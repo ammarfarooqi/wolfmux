@@ -474,9 +474,12 @@ ls ~/.wolfmux/state ~/.wolfmux/worktrees    # per-project state and worktrees
 - Each Claude-family agent is given its own conversation id when it starts, and `--continue`
   reopens that id — so two leads in one folder come back in their own conversations. The
   stored id is in `teamctl status --json` (`.agents[].session_id`), and
-  `teamctl restart <role> --resume <session-id>` pins a different one. An agent recorded
-  before ids were stored has none: `--continue` then falls back to the newest conversation in
-  the folder (which with two leads there may be the other one's) and warns in one line.
+  `teamctl restart <role> --resume <session-id>` pins a different one, and
+  `teamctl pin <role> <session-id>` stores one without restarting anything. An agent recorded
+  before ids were stored has none, and one whose stored id has no transcript file (it never
+  got as far as one) is treated the same: `--continue` then falls back to the newest
+  conversation in the folder (which with two leads there may be the other one's) and warns
+  in one line.
   Codex-based agents have no id flag: they resume their own last conversation, and in a
   shared folder that stays ambiguous.
 - Codex-based agents (`astra`, `codex:<id>`) have no worktree guard and no lead-approval

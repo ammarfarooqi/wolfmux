@@ -56,6 +56,14 @@ new_session_id() {
   printf '%s\n' "$id"
 }
 
+# transcript_path <workdir> <id> — the file Claude Code keeps that conversation in. Fails when
+# the folder cannot be resolved, so a caller can tell "no file" from "cannot tell".
+transcript_path() {
+  local dir
+  dir="$(transcripts_dir "$1" 2>/dev/null)" || return 1
+  printf '%s/%s.jsonl\n' "$dir" "$2"
+}
+
 require_session() {
   SESSION="$(session_name_for_project)"
   tm_session_exists "$SESSION" || die "team '$TEAM' has no session running. Start it: teamctl start <fable|astra>$([ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$TEAM")"
@@ -256,7 +264,12 @@ cmd_start() {
   # A pinned conversation wins over the one it had, and over the fresh one it was born with.
   if [ -n "$pin" ]; then
     reg_set "$WOLFMUX_LEAD_ROLE" session_id "$pin"
-  elif [ -n "$previous_session" ]; then reg_set "$WOLFMUX_LEAD_ROLE" session_id "$previous_session"; fi
+  elif [ -n "$previous_session" ]; then reg_set "$WOLFMUX_LEAD_ROLE" session_id "$previous_session"
+  elif [ "$resume" -eq 1 ]; then
+    # --continue on a record that never had an id (from before 1.11.0): the id the new record
+    # was born with names no conversation. Leave it empty, so the record does not claim one.
+    reg_set "$WOLFMUX_LEAD_ROLE" session_id ""
+  fi
   if [ "$resume" -eq 1 ]; then agent_command "$WOLFMUX_LEAD_ROLE" --continue; else agent_command "$WOLFMUX_LEAD_ROLE"; fi
   pane="$(tm_new_session "$SESSION" "$ROOT" "${AGENT_CMD[@]}")" || {
     reg_delete "$WOLFMUX_LEAD_ROLE"
@@ -490,7 +503,7 @@ write_agent_settings() {
 }
 
 cmd_run_agent() {
-  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id session_id
+  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id session_id transcript
   [ -n "$root" ] && [ -n "$role" ] || die_usage "internal use: _run-agent <root> <role> [--continue]"
   if [ "${3:-}" = "--continue" ]; then resume=1; fi
   export WOLFMUX_ROOT="$root"
@@ -558,7 +571,12 @@ $prompt
       if [ "$permissions" = "skip" ]; then args+=(--dangerously-skip-permissions); fi
       session_id="$(reg_field "$role" session_id)"
       if [ "$resume" -eq 1 ]; then
-        if [ -n "$session_id" ]; then
+        if [ -n "$session_id" ] && transcript="$(transcript_path "$workdir" "$session_id")" && [ ! -e "$transcript" ]; then
+          # An id was stored but that conversation never got as far as a transcript (a record
+          # minted at start, then never used): the CLI would die on --resume.
+          warn "stored conversation id $session_id for '$role' has no transcript in $(dirname "$transcript"): resuming the newest transcript in $workdir instead. Pin one: teamctl restart $role --resume <session-id>"
+          args+=(--continue)
+        elif [ -n "$session_id" ]; then
           # This agent's own conversation, whoever else works in the same folder.
           args+=(--resume "$session_id")
         else
@@ -623,6 +641,37 @@ restart_without_session() {
   if ! beads_dir >/dev/null 2>&1; then start_args+=(--skip-beads); fi
   WOLFMUX_TEAM_ARG="$TEAM" # the team this restart resolved, also when it was not named
   cmd_start "${start_args[@]}"
+}
+
+# teamctl pin <role> <session-id> — store the conversation an agent comes back in, without
+# restarting it. A running agent keeps working; the id is read at its next --continue.
+cmd_pin() {
+  local role="" id="" transcript
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -*) die_usage "unknown option for pin: $1" ;;
+      *)
+        if [ -z "$role" ]; then role="$1"
+        elif [ -z "$id" ]; then id="$1"
+        else die_usage "usage: teamctl pin <role> <session-id>"; fi
+        ;;
+    esac
+    shift
+  done
+  [ -n "$role" ] && [ -n "$id" ] || die_usage "usage: teamctl pin <role> <session-id>   (stores the id, restarts nothing; ids: teamctl status --json)"
+  valid_session_id "$id" || die_usage "pin: '$id' is not a conversation id (a uuid, 8-4-4-4-12 hex)"
+  require_tools
+  load_project
+  require_manager pin
+  reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
+  [ "$(reg_field "$role" family)" != "codex" ] || die "'$role' runs on Codex, which has no conversation id to store: it resumes its own last conversation"
+  transcript="$(transcript_path "$(reg_field "$role" workdir)" "$id")" || die "cannot pin '$role': its working directory is gone ($(reg_field "$role" workdir))"
+  [ -e "$transcript" ] || die "no transcript for $id in $(dirname "$transcript"): nothing to resume. Ids of that folder are the file names there."
+  lock_acquire
+  reg_set "$role" session_id "$id"
+  event_log pin "$role" "$id"
+  lock_release
+  say "pinned: $role will continue conversation $id (nothing restarted; it is used at the next --continue)"
 }
 
 cmd_restart() {

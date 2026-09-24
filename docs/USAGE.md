@@ -139,6 +139,7 @@ lead can never take over a team that already has a lead; a worker can never foun
 | `teamctl stop <role>` | close a pane; worktree, branch and commits stay |
 | `teamctl remove <role>... [--force] [--yes]` | take a stopped worker off the books: worktree, branch and record. Refuses when the worker holds uncommitted files or commits your branch does not have, and lists them; `--force` discards them after one question |
 | `teamctl restart <role> [--continue] [--resume <session-id>]` | same worktree and branch; `--continue` resumes that agent's own conversation, `--resume` the one you name. Without either it starts a new one |
+| `teamctl pin <role> <session-id>` | store that conversation id in the agent's record and restart nothing; refused when the id is malformed or has no transcript in the agent's folder. Use it on a running agent that has no stored id, then `--continue` reopens exactly that one |
 | `teamctl nudge <role>\|--all [--id <bead>] [--quiet]` | re-send the one-line notification. `--quiet`: nobody to notify is not an error (what the Beads hook passes) |
 | `teamctl status [--json]` (alias `workers`) | team by team: role, model, running / exited(N) / stopped, pane, branch, commits ahead, dirty files |
 | `teamctl teams` | the short list per team: state, lead, number of agents, the disk its teammates' worktrees take, session |
@@ -241,7 +242,9 @@ when it starts, and `--continue` reopens exactly that one — so with several te
 project each lead comes back in its own conversation, not in whichever was written to last.
 `teamctl status --json` prints the stored id per agent (`.agents[].session_id`), and
 `--resume <session-id>` pins a different one; it is stored, and it wins over `--continue`.
-An agent recorded before this existed has no stored id: `--continue` then falls back to the
+`teamctl pin <role> <session-id>` stores one without restarting the agent.
+An agent recorded before this existed has no stored id, and an id with no transcript file
+in the folder is as good as none: `--continue` then falls back to the
 newest conversation in that folder and says so in one warning line. Codex-family agents
 (`astra`, `codex:<id>`) have no id flag; they resume their own last conversation, which in a
 shared folder carries the same ambiguity.

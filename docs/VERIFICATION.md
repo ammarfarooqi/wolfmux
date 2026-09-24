@@ -6,7 +6,7 @@ their first screen; everything else used stub agents or a localhost mock.
 ## Re-run it
 
 ```bash
-tests/smoke.sh                 # 2 to 4 minutes, 190 checks, isolated from any running team
+tests/smoke.sh                 # 2 to 4 minutes, 196 checks, isolated from any running team
 tests/providers.sh             # the provider table, 116 checks
 tests/docs.sh                  # ~2 seconds, 28 checks, starts nothing
 tests/migration.sh             # ~30 seconds, 24 checks, in a throwaway HOME
@@ -20,7 +20,7 @@ teamctl doctor
 contains a space, and `tests/stub-agent` in place of every CLI. It was run while a
 real team was live on the same machine; the real team was unaffected.
 
-## smoke.sh: 190 of 190 pass (v1.11.0)
+## smoke.sh: 196 of 196 pass (v1.11.1)
 
 | Area | Checks |
 |------|--------|

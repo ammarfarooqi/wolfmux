@@ -29,7 +29,7 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
          With one team you never need it. teamctl status shows them all; teamctl teams is the short list.
     teamctl start fable --team review               a second team, named by you, with its own session
     teamctl start fable --team next --handover <bead-id>    (a lead may do this too) the new lead starts by reading that bead
-  Lead  (the only manager of its team; start/stop/restart/remove/destroy/policy/approve/deny are reserved for it and for you)
+  Lead  (the only manager of its team; start/stop/restart/pin/remove/destroy/policy/approve/deny are reserved for it and for you)
     teamctl start <fable|astra|any model> [--no-attach] [--continue] [--resume <session-id>] [--init-beads|--skip-beads]
                   [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]
                   --continue reopens this agent's own conversation (its stored id); --resume names one instead
@@ -46,6 +46,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       record); --force discards work that is nowhere else
     teamctl restart <role> [--continue] [--resume <session-id>]    its own conversation, or the one you name
                                                       (ids: teamctl status --json | jq -r '.agents[].session_id')
+    teamctl pin <role> <session-id>                   store that conversation id in the agent's record, restart nothing
+                                                      (the id must have a transcript in the agent's folder)
     teamctl nudge <role>|--all [--id <bead-id>] [--quiet]    one fixed notification line in a pane
                                                       (--quiet: nobody to notify is not an error; the Beads hook uses it)
   Policy and permissions
@@ -127,6 +129,7 @@ main() {
     stop) cmd_stop "$@" ;;
     remove) cmd_remove "$@" ;;
     restart) cmd_restart "$@" ;;
+    pin) cmd_pin "$@" ;;
     destroy) cmd_destroy "$@" ;;
     nudge) cmd_nudge "$@" ;;
     policy) cmd_policy "$@" ;;

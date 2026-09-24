@@ -400,6 +400,18 @@ this needed. A record without an id keeps the old behaviour and says so in one w
 Codex keeps `resume --last`: that CLI has no id flag, so the ambiguity stays there, documented.
 `teamctl status --json` now carries `session_id` per agent. `tests/smoke.sh`: 181 → 190.
 
+v1.11.1: `teamctl start fable --continue` on a team whose lead record was older than 1.11.0 ended
+in `No conversation found with session ID: …` and a dead pane. Every new record is born with a
+fresh id; a record without an old id kept that fresh one, and `--continue` then passed it to
+`claude --resume`, which had never heard of it. Two changes. `_run-agent` now checks that the
+stored id has a transcript file before it passes `--resume`; without one it warns, naming the
+id and the folder, and passes `--continue` (the same fallback a record with no id always had).
+And `start --continue`, when there is no previous id to keep, empties the new record's id
+instead of leaving the invented one (the smaller of the two options: one `reg_set`, and the
+record no longer claims a conversation it does not have). New `teamctl pin <role> <session-id>`
+stores an id in a record without restarting the agent, for a running lead that has none; it
+refuses a malformed id, an id with no transcript, and a Codex agent. `tests/smoke.sh`: 190 → 196.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |
