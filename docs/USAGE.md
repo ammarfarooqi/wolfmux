@@ -988,8 +988,10 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | Mechanical: lookups, ticket moves, format and lint fixes, polling, summaries, simple scripted edits | `haiku` | Claude plan |
 | Normal implementation, reviews of ordinary code | `sonnet` | Claude plan |
 | Hard code, security, money, auth, adversarial review | `opus` | Claude plan |
-| Reviews and second opinions on the already-paid plan (default GPT) | `codex:gpt-6.1-terra` | ChatGPT plan |
-| Only when the human asks | `fable`, `sol`, `astra` | Claude or ChatGPT plan |
+| Code work and code reviews on the already-paid plan (default GPT for code) | `sol` | ChatGPT plan |
+| Writing, visual work, second opinions | `codex:gpt-6.1-terra` | ChatGPT plan |
+| Simple, high-volume work on that plan | `codex:gpt-6-luna` | ChatGPT plan |
+| Only when the human asks | `fable`, `astra` | Claude or ChatGPT plan |
 | Mechanical work only, never security, money or customer data | `moonshot`, `deepseek`, `openrouter` | metered |
 
 The other plan keys (`glm53`, `flash`, `kimi`, `minimax`, `qwen`) are still supported; each

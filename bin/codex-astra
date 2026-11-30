@@ -1,12 +1,12 @@
 #!/bin/bash
-# codex-astra — Codex CLI on the ChatGPT/Codex subscription login, pinned to GPT-6 Astra.
+# codex-astra — Codex CLI on the ChatGPT/Codex subscription login, pinned to GPT-6.2 Astra.
 #
 # Holds no credential. It removes API-key style credentials from ITS OWN process
 # environment, forces the built-in OpenAI provider and ChatGPT login (so an API
 # key can never be used, even if one is stored later), then execs `codex`.
 # Your shell environment is not modified.
 #
-#   WOLFMUX_ASTRA_MODEL   model slug to pin (default: gpt-6-astra)
+#   WOLFMUX_ASTRA_MODEL   model slug to pin (default: gpt-6.2-astra)
 #   WOLFMUX_CODEX_BIN     explicit path to the codex binary
 #   WOLFMUX_DRY_RUN=1     print what would run (no secrets) and exit
 set -euo pipefail
@@ -29,7 +29,7 @@ CODEX_BIN="$(wolfmux_resolve_codex)" || {
   exit 127
 }
 
-MODEL="${WOLFMUX_ASTRA_MODEL:-gpt-6-astra}"
+MODEL="${WOLFMUX_ASTRA_MODEL:-gpt-6.2-astra}"
 
 # -c overrides are global, so they are valid in front of any subcommand.
 CMD=("$CODEX_BIN"

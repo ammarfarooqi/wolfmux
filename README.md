@@ -41,7 +41,7 @@ teamctl start                                 # a new lead runs Opus; Fable only
 teamctl spawn backend sonnet                  # name the model every time: the cheapest that can do the job
 teamctl spawn qa haiku                        # mechanical work
 teamctl start --team review                   # a further team in the same project, named by you; teamctl status shows them all
-teamctl spawn fe-review codex:gpt-6.1-terra   # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
+teamctl spawn fe-review sol                   # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
 teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · minimax · qwen · openrouter
 ```
 
@@ -424,8 +424,9 @@ For `teamctl start` and `teamctl spawn`:
 
 **Which one to use:** the cheapest model that can do the job. `haiku` for mechanical work,
 `sonnet` for normal implementation and ordinary reviews, `opus` only for hard code, security,
-money, auth and adversarial review, `fable` only when you ask. For reviews and second opinions
-on the ChatGPT plan, `codex:gpt-6.1-terra`; `sol` and `astra` only when you ask. Metered
+money, auth and adversarial review, `fable` only when you ask. On the ChatGPT plan: `sol` for
+code work and code reviews, `codex:gpt-6.1-terra` for writing, visual work and second opinions,
+`codex:gpt-6-luna` for simple high-volume work, `astra` only when you ask. Metered
 providers do mechanical work only, never security, money or customer data. The full table, with
 prices and sources, is in the Staff step of [TEAM_PROTOCOL.md](config/wolfmux/TEAM_PROTOCOL.md#lead).
 

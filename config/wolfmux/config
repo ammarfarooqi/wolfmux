@@ -263,4 +263,4 @@
 #WOLFMUX_OPUS_MODEL=claude-opus-5-5
 #WOLFMUX_SONNET_MODEL=claude-sonnet-5-5
 #WOLFMUX_HAIKU_MODEL=claude-haiku-5-5
-#WOLFMUX_ASTRA_MODEL=gpt-6-astra
+#WOLFMUX_ASTRA_MODEL=gpt-6.2-astra

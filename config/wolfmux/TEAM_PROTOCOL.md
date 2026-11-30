@@ -147,7 +147,7 @@ integration; you do not do the bulk implementation yourself.
    teamctl spawn chores haiku                      # mechanical work
    teamctl spawn backend sonnet                    # normal implementation
    teamctl spawn authfix opus                      # hard code, security, money, auth
-   teamctl spawn review codex:gpt-6.1-terra        # review or second opinion on the ChatGPT plan
+   teamctl spawn review sol                        # code work or code review on the ChatGPT plan
    ```
 
    | Model (spawn key) | Best for | Avoid for | Billing | Context | Price in / out per MTok, source |
@@ -156,10 +156,10 @@ integration; you do not do the bulk implementation yourself.
    | `sonnet` (Sonnet 5.5, fast) | normal implementation, tests, reviews of ordinary code | mechanical chores; the hardest or riskiest work | Claude plan | 1M | $2 / $10 [A] |
    | `opus` (Opus 5.5, moderate) | hard code, security, money, auth, adversarial review | anything Sonnet can do | Claude plan | 1M | $4 / $20 [A] |
    | `fable` (Fable 5.2, moderate) | only what the human asks it for | everything else | Claude plan; on some plans usage credits [C] | 1M | $8 / $40 [A] |
-   | `codex:gpt-6.1-terra` | **default GPT**: reviews, second opinions | being the only reviewer of security or money code | ChatGPT plan | 500k in Codex | $1 / $5 [O] |
+   | `sol` (GPT-6.2 Sol) | **default GPT for code**: code work and code reviews | being the only reviewer of security or money code | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
+   | `codex:gpt-6.1-terra` | writing, visual work, second opinions | the default for code | ChatGPT plan | 500k in Codex | $1 / $5 [O] |
    | `codex:gpt-6-luna` | simple, high-volume work | reviews, hard code | ChatGPT plan | 272k in Codex | $0.10 / $0.50 [O] |
    | `codex:gpt-6.1-sol` | only when the human asks | routine work | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
-   | `sol` (GPT-6.2 Sol) | only when the human asks | routine work | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
    | `astra` (GPT-6.2 Astra) | only when the human asks (expensive) | routine work | ChatGPT plan | 272k in Codex | $8 / $40 [O] |
    | `deepseek`, `openrouter` (DeepSeek V4) | mechanical work | security, money, auth, customer data | **metered** | 1M direct [D]; OpenRouter: not found | direct, off-peak to peak: Pro, uncached $0.66-1.32 / $1.98-3.96; Flash $0.15-0.30 / $0.60-1.20 [D]; OpenRouter varies by host [R] |
    | `moonshot` (Kimi K3) | mechanical work | security, money, auth, customer data | **metered** | 1M [M] | not found [M] |
@@ -182,8 +182,9 @@ integration; you do not do the bulk implementation yourself.
      **Opus** only for hard code, security, money, auth and adversarial review.
    - **Fable only when the human asks for it.**
    - **GPT is already paid for** (ChatGPT plan): prefer it for reviews and second opinions.
-     Default to `codex:gpt-6.1-terra`; GPT-6.2 (`sol`, `astra`) only when the human asks. A
-     Codex agent has no worktree guard and no lead approval, so use it mainly to read and review.
+     For code work and code reviews use `sol` (GPT-6.2 Sol); Terra for writing, visual work and
+     second opinions; Luna for simple high-volume work; `astra` only when the human asks. A
+     Codex agent has no worktree guard and no lead approval.
    - **Metered providers** (`moonshot`, `deepseek`, `openrouter`) do mechanical work only,
      never anything with security, money or customer data.
    - **Always pass the model explicitly**: `teamctl spawn <role> <model>`,
