@@ -38,10 +38,10 @@ teamctl doctor                                # no "!! WARNING !!" lines = ready
 
 cd ~/code/your-project
 teamctl start                                 # a new lead runs Opus; Fable only when asked: teamctl start fable
-teamctl spawn backend glm53
-teamctl spawn qa flash
+teamctl spawn backend sonnet                  # name the model every time: the cheapest that can do the job
+teamctl spawn qa haiku                        # mechanical work
 teamctl start --team review                   # a further team in the same project, named by you; teamctl status shows them all
-teamctl spawn fe-review astra                 # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
+teamctl spawn fe-review codex:gpt-6.1-terra   # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
 teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · minimax · qwen · openrouter
 ```
 
@@ -421,6 +421,13 @@ For `teamctl start` and `teamctl spawn`:
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT subscription |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
+
+**Which one to use:** the cheapest model that can do the job. `haiku` for mechanical work,
+`sonnet` for normal implementation and ordinary reviews, `opus` only for hard code, security,
+money, auth and adversarial review, `fable` only when you ask. For reviews and second opinions
+on the ChatGPT plan, `codex:gpt-6.1-terra`; `sol` and `astra` only when you ask. Metered
+providers do mechanical work only, never security, money or customer data. The full table, with
+prices and sources, is in the Staff step of [TEAM_PROTOCOL.md](config/wolfmux/TEAM_PROTOCOL.md#lead).
 
 The provider facts (endpoint, model ids, context window, billing) live in one table,
 `config/wolfmux/lib/providers.sh`; `teamctl`, the launchers, `doctor` and this page all

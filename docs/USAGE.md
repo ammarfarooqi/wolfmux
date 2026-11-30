@@ -968,7 +968,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 
 | Model key | Runs | Pays with |
 |-----------|------|-----------|
-| `glm53` · `flash` | Claude Code + GLM-5.3 / GLM-5.3 Flash | Z.ai GLM Coding Plan — the default for workers |
+| `glm53` · `flash` | Claude Code + GLM-5.3 / GLM-5.3 Flash | Z.ai GLM Coding Plan |
 | `kimi` | Claude Code + Kimi for Coding | Kimi for Coding subscription |
 | `minimax` | Claude Code + MiniMax M3 | MiniMax Coding Plan |
 | `qwen` | Claude Code + Qwen 3.7 Plus | Alibaba Model Studio coding plan |
@@ -980,6 +980,21 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT / Codex subscription |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable) | the same plan, or the same metered account |
+
+**Which one to use:** the cheapest model that can do the job, always named explicitly.
+
+| Work | Model | Billing |
+|------|-------|---------|
+| Mechanical: lookups, ticket moves, format and lint fixes, polling, summaries, simple scripted edits | `haiku` | Claude plan |
+| Normal implementation, reviews of ordinary code | `sonnet` | Claude plan |
+| Hard code, security, money, auth, adversarial review | `opus` | Claude plan |
+| Reviews and second opinions on the already-paid plan (default GPT) | `codex:gpt-6.1-terra` | ChatGPT plan |
+| Only when the human asks | `fable`, `sol`, `astra` | Claude or ChatGPT plan |
+| Mechanical work only, never security, money or customer data | `moonshot`, `deepseek`, `openrouter` | metered |
+
+The other plan keys (`glm53`, `flash`, `kimi`, `minimax`, `qwen`) are still supported; each
+needs its own key. Context windows, prices and their sources are in the table in the Staff
+step of [TEAM_PROTOCOL.md](../config/wolfmux/TEAM_PROTOCOL.md#lead).
 
 New leads run Opus unless you name another model or set `teamctl policy lead-model <model>`.
 Existing leads keep their recorded model on start, restart and restore. For example, the
