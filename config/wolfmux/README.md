@@ -116,10 +116,10 @@ That is a choice for that team, not a built-in exception to the Opus default.
 ## Spawning workers
 
 ```bash
-teamctl spawn backend glm53      # GLM-5.3: substantial implementation
-teamctl spawn frontend glm53
-teamctl spawn qa flash           # GLM-5.3 Flash: simple / repetitive / QA
-teamctl spawn fe-review astra    # any model can join any team: fable · opus · sonnet · haiku · astra
+teamctl spawn chores haiku       # mechanical work
+teamctl spawn backend sonnet     # normal implementation and ordinary reviews
+teamctl spawn authfix opus       # hard code, security, money, auth
+teamctl spawn review sol         # code work or code review on the ChatGPT plan
 teamctl spawn docs2 kimi         # another provider's plan, same isolation (key in the Keychain first)
 teamctl spawn x claude:<model-id>   # …or codex:<model-id>, for a model that has no key
 ```

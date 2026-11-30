@@ -123,6 +123,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                 kimi · moonshot · deepseek · minimax · qwen · openrouter      other providers, through Claude Code (each needs its own Keychain key)
                 claude:<model-id> · codex:<model-id> · kimi:<model-id> · moonshot:<model-id> · deepseek:<model-id>
                 minimax:<model-id> · qwen:<model-id> · openrouter:<model-id>      any model (openrouter ids are vendor/model) in any team, whoever leads
+                pick the cheapest that can do the job: haiku mechanical · sonnet normal · opus hard or security ·
+                sol GPT code and code reviews · fable, astra only when the human asks (protocol, Staff step)
                 moonshot, deepseek and openrouter bill every token (metered): refused unless the owner's config file says WOLFMUX_METERED=on;
                 teamctl status marks them with $
         --from-worktree <role>: a fresh conversation for a NEW role in that stopped worker's worktree,
