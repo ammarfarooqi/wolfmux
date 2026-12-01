@@ -64,7 +64,7 @@ wolfmux_provider_info() {
     kimi)
       PROVIDER_VENDOR="Moonshot AI (Kimi Code membership)"
       PROVIDER_LABEL="Kimi Code"
-      PROVIDER_BASE_URL="https://api.kimi.com/coding/"
+      PROVIDER_BASE_URL="https://api.kimi.ai/coding/"
       PROVIDER_KEYCHAIN="wolfmux-kimi"
       PROVIDER_KEY_LABEL="Kimi Code API key"
       PROVIDER_BILLING="plan"
@@ -77,7 +77,7 @@ wolfmux_provider_info() {
       # WOLFMUX_KIMI_CONTEXT once you have seen what your own membership serves.
       PROVIDER_CONTEXT="262144"
       PROVIDER_AUTH_VAR="ANTHROPIC_API_KEY"
-      PROVIDER_EXTRA_ENV="CLAUDE_CODE_EFFORT_LEVEL=high"
+      PROVIDER_EXTRA_ENV="CLAUDE_CODE_EFFORT_LEVEL=max"
       PROVIDER_PINNABLE=1
       PROVIDER_KEY_URL="https://www.kimi.com/code/docs/en/third-party-tools/claude-code"
       # Two consoles both say "Kimi" and both keys start with sk-, and only this one works

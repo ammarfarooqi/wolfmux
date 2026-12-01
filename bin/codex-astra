@@ -35,8 +35,10 @@ MODEL="${WOLFMUX_ASTRA_MODEL:-gpt-6.2-astra}"
 CMD=("$CODEX_BIN"
   -c 'forced_login_method="chatgpt"'
   -c 'model_provider="openai"'
-  -c "model=\"$MODEL\""
-  "$@")
+  -c "model=\"$MODEL\"")
+# Sol runs at max effort; every other Codex model keeps ~/.codex/config.toml's effort.
+case "$MODEL" in *-sol) CMD+=(-c 'model_reasoning_effort="max"') ;; esac
+CMD+=("$@")
 
 if [ "${WOLFMUX_DRY_RUN:-}" = "1" ]; then
   echo "launcher:        codex-astra"

@@ -108,7 +108,7 @@ at their own terminal; no agent may switch it on.
 | key | vendor | endpoint host | billing | auth variable |
 |-----|--------|---------------|---------|---------------|
 | `glm` | Z.ai | `api.z.ai` | plan (GLM Coding Plan) | `ANTHROPIC_AUTH_TOKEN` |
-| `kimi` | Moonshot AI | `api.kimi.com` | plan (Kimi for Coding) | `ANTHROPIC_API_KEY` |
+| `kimi` | Moonshot AI | `api.kimi.ai` | plan (Kimi for Coding) | `ANTHROPIC_API_KEY` |
 | `moonshot` | Moonshot AI | `api.moonshot.ai` | metered | `ANTHROPIC_AUTH_TOKEN` |
 | `deepseek` | DeepSeek | `api.deepseek.com` | metered | `ANTHROPIC_AUTH_TOKEN` |
 | `minimax` | MiniMax | `api.minimax.io` | plan (Coding Plan) | `ANTHROPIC_AUTH_TOKEN` |
@@ -144,7 +144,7 @@ sets `WOLFMUX_METERED=on`. Endpoint `https://openrouter.ai/api` (not `/api/v1`: 
 ## Sources (fetched 2026-09-20)
 
 - DeepSeek: [Claude Code integration](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/) · [Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api) · [pricing](https://api-docs.deepseek.com/quick_start/pricing) (metered; no coding plan)
-- Kimi Code: [Claude Code guide](https://www.kimi.com/code/docs/en/third-party-tools/claude-code) · [membership guide](https://www.kimi.com/en/help/kimi-code/membership-guide). The two name `api.kimi.ai/coding/` and `api.kimi.com/coding/`; both answer, the table uses the second
+- Kimi Code: [Claude Code guide](https://www.kimi.com/code/docs/en/third-party-tools/claude-code) · [membership guide](https://www.kimi.com/en/help/kimi-code/membership-guide). The two name `api.kimi.ai/coding/` and `api.kimi.ai/coding/`; both answer, the table uses the second
 - Moonshot platform: [Claude Code with Kimi](https://platform.kimi.ai/docs/guide/claude-code-kimi) · [API troubleshooting](https://www.kimi.ai/help/kimi-api/api-troubleshooting)
 - MiniMax: [Claude Code](https://platform.minimax.io/docs/coding-plan/claude-code) · [coding plan](https://platform.minimax.io/docs/coding-plan/intro)
 - Alibaba Model Studio: [Claude Code](https://www.alibabacloud.com/help/en/model-studio/claude-code) · [coding plan](https://www.alibabacloud.com/help/en/model-studio/coding-plan). Plan keys are for interactive coding tools only: a team in tmux panes is that, a script is not

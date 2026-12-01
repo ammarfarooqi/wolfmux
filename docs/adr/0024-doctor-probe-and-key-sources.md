@@ -30,7 +30,7 @@ provider whose Keychain item exists, and reports only the HTTP status.
   | endpoint | `GET /v1/models` | `POST /v1/messages` with `{}` |
   |----------|------------------|-------------------------------|
   | api.z.ai/api/anthropic | 200 (no key needed) | 401 |
-  | api.kimi.com/coding | 401 | 401 |
+  | api.kimi.ai/coding | 401 | 401 |
   | api.moonshot.ai/anthropic | 404 | 401 |
   | api.deepseek.com/anthropic | 401 | 401 |
   | api.minimax.io/anthropic | 401 | 401 |
