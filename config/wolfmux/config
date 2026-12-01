@@ -264,3 +264,5 @@
 #WOLFMUX_SONNET_MODEL=claude-sonnet-5-5
 #WOLFMUX_HAIKU_MODEL=claude-haiku-5-5
 #WOLFMUX_ASTRA_MODEL=gpt-6.2-astra
+# The Kimi Code alias the kimicode key starts the Kimi Code CLI on (kimicode:<alias> names one per agent).
+#WOLFMUX_KIMICODE_MODEL=kimi-code/k3.1-pro

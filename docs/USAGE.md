@@ -978,7 +978,9 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `fable` · `opus` · `sonnet` · `haiku` | Claude Code + that Claude model | Claude subscription |
 | `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT / Codex subscription |
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT / Codex subscription |
+| `kimicode` | Kimi Code CLI + Kimi K3.1 Pro | Kimi Code membership plan, on the CLI's own login (`kimi login`) |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
+| `kimicode:<alias>` | any other model alias of the Kimi Code CLI (`kimi-code/<model>`) | the same membership |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable) | the same plan, or the same metered account |
 
 **Which one to use:** the cheapest model that can do the job, always named explicitly.
@@ -1155,6 +1157,7 @@ The lead's id is kept with the team, so `teamctl destroy` in the evening and `te
 | no id on record: an agent from before 1.12, a first `start --continue`, a team that was purged | what it did before: the newest conversation in that folder, with one warning line. In a shared folder that is a guess; pin one with `--resume <session-id>` |
 | a Claude lead after a Codex lead led the team in between | the last Claude lead's own conversation: the team keeps that id, and a Codex lead does not overwrite it |
 | a Codex-family agent (`astra`, `codex:<id>`) | `resume --last`: Codex takes no conversation id from teamctl, so in a shared folder the ambiguity stays. `--resume` is refused for it (exit 64) |
+| a Kimi Code agent (`kimicode`, `kimicode:<alias>`) | the CLI's own `--continue`, the newest conversation in that folder; the same ambiguity, the same refusal of `--resume`. Its role prompt is not passed again (the CLI refuses `--agent-file` with `--continue`) |
 
 `--resume` of an id that has no transcript anywhere is refused before anything is restarted,
 and so is the id another agent of the project has on record: two agents in one conversation
@@ -1251,6 +1254,7 @@ the agent's turns.
   typed, pending or not.
 - **A Codex pane** (`astra`, `codex:<model>`), whatever its role. Codex has no hook to
   hand a notice over with, so typing is the only channel that reaches that agent at all.
+  The same for a Kimi Code pane (`kimicode`, `kimicode:<alias>`).
 
 The knob for the rest is `WOLFMUX_NUDGE_TYPE`: `off` (never type into anybody),
 `workers`, `detached-lead` (the default — workers, plus the lead's pane while nobody is

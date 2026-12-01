@@ -785,7 +785,7 @@ reclaim_remove() {
   fi
   pane="$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)"
   if [ -n "$pane" ]; then tmx kill-pane -t "$pane" 2>/dev/null || true; fi
-  /bin/rm -f "$STATE_DIR/settings/$role.json"
+  /bin/rm -f "$STATE_DIR/settings/$role.json" "$STATE_DIR/settings/$role.kimi.md"
   event_log reclaim "$role" "trigger=$trigger branch=$branch tip=$tip proof=$RECLAIM_PROOF_HOW:$RECLAIM_PROOF_SHA freed_kb=$kb"
   reg_delete "$role"
   RECLAIM_FREED_KB="$kb"

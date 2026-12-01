@@ -56,7 +56,8 @@ WOLFMUX_GLM_GUARD_TOKEN="wolfmux-glm-worker-no-anthropic-credential"
 # v1.25.0: the defaults of the lead-context and context-exclude policies (lib/policy.sh), each with its knob.
 # Also v1.25.0: WOLFMUX_CONTEXT_ROOM, the room to work in that a worker's compact window is made with, and
 # WOLFMUX_STALL_AFTER, how long an agent idle after an API error waits before its lead is told (ADR-0038).
-WOLFMUX_CONFIG_KEYS="WOLFMUX_GLM_AUTH_MODE WOLFMUX_GLM_CONTEXT WOLFMUX_FABLE_MODEL WOLFMUX_ASTRA_MODEL
+# WOLFMUX_KIMICODE_MODEL arrived with the kimicode key: the alias it starts the Kimi Code CLI on (ADR-0041).
+WOLFMUX_CONFIG_KEYS="WOLFMUX_GLM_AUTH_MODE WOLFMUX_GLM_CONTEXT WOLFMUX_FABLE_MODEL WOLFMUX_ASTRA_MODEL WOLFMUX_KIMICODE_MODEL
 WOLFMUX_OPUS_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_MODEL_POLICY WOLFMUX_LEAD_MODEL
 WOLFMUX_LEAD_PERMISSIONS WOLFMUX_WORKER_PERMISSIONS WOLFMUX_WORKER_SPAWN WOLFMUX_WORKER_ISOLATION WOLFMUX_LEAD_TEAMS WOLFMUX_ORPHAN_STEWARD WOLFMUX_APPROVAL_TIMEOUT WOLFMUX_BRANCH_TEMPLATE
 WOLFMUX_DISK_GUARD WOLFMUX_DISK_MIN_GB WOLFMUX_LINK_NODE_MODULES WOLFMUX_AUTO_PRUNE WOLFMUX_AUTO_RECLAIM WOLFMUX_RESTORE_ON_LIMIT
@@ -145,6 +146,23 @@ CODEX_ACCESS_TOKEN
 AZURE_OPENAI_API_KEY
 "
 WOLFMUX_CODEX_PROVIDER_PREFIXES="OPENAI_"
+
+# Variables that can move the Kimi Code CLI off the membership's OAuth login: another endpoint or
+# OAuth host, extra headers, and KIMI_MODEL_* (with KIMI_MODEL_NAME set the CLI builds a provider of
+# its own from them, with an API key). The CLI does not read KIMI_API_KEY or KIMI_BASE_URL from the
+# shell (it takes them from config.toml); they are on the list so no tool it starts inherits them.
+# The Anthropic and OpenAI lists ride along: nothing a Kimi agent starts may bill those either.
+# KIMI_CODE_HOME is not on it: like CODEX_HOME it only moves the data root, and doctor follows it.
+WOLFMUX_KIMI_CODE_PROVIDER_VARS="
+KIMI_API_KEY
+KIMI_BASE_URL
+KIMI_CODE_BASE_URL
+KIMI_CODE_OAUTH_HOST
+KIMI_CODE_CUSTOM_HEADERS
+$WOLFMUX_CLAUDE_PROVIDER_VARS
+$WOLFMUX_CODEX_PROVIDER_VARS
+"
+WOLFMUX_KIMI_CODE_PROVIDER_PREFIXES="KIMI_MODEL_ $WOLFMUX_CLAUDE_PROVIDER_PREFIXES $WOLFMUX_CODEX_PROVIDER_PREFIXES"
 
 # Subcommands of `claude` that do not start a model session; --model and
 # --append-system-prompt are not injected in front of them.
@@ -245,6 +263,13 @@ wolfmux_scrub_codex_env() {
   done
 }
 
+wolfmux_scrub_kimi_code_env() {
+  local name
+  for name in $(wolfmux_list_set_vars "$WOLFMUX_KIMI_CODE_PROVIDER_VARS" "$WOLFMUX_KIMI_CODE_PROVIDER_PREFIXES"); do
+    unset "$name"
+  done
+}
+
 # wolfmux_merge_settings <helper-command-or-empty> <json-file>... — one JSON value
 # for Claude Code's --settings flag. Later files win; missing files are skipped.
 # Used for: the GLM worker overlay, the per-agent settings teamctl generates
@@ -306,6 +331,18 @@ wolfmux_resolve_codex() {
     "/Applications/Codex.app/Contents/Resources/codex"; do
     if [ -n "$candidate" ] && [ -x "$candidate" ]; then
       wolfmux_real_file "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Resolve the Kimi Code CLI: explicit override, PATH, then where its installer puts it.
+wolfmux_resolve_kimi_code() {
+  local candidate
+  for candidate in "${WOLFMUX_KIMI_CODE_BIN:-}" "$(command -v kimi 2>/dev/null || true)" "$HOME/.kimi-code/bin/kimi"; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
       return 0
     fi
   done

@@ -161,6 +161,7 @@ integration; you do not do the bulk implementation yourself.
    | `codex:gpt-6-luna` | simple, high-volume work | reviews, hard code | ChatGPT plan | 272k in Codex | $0.10 / $0.50 [O] |
    | `codex:gpt-6.1-sol` | only when the human asks | routine work | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
    | `astra` (GPT-6.2 Astra) | only when the human asks (expensive) | routine work | ChatGPT plan | 272k in Codex | $8 / $40 [O] |
+   | `kimicode` (Kimi K3.1 Pro, Kimi Code CLI) | implementation work when the human has a Kimi Code membership; `kimicode:<alias>` for another of its models | security or money code without a guard (it has no worktree guard and no lead approval, like Codex) | Kimi Code membership plan | 1M | not sourced (plan) |
    | `deepseek`, `openrouter` (DeepSeek V4) | mechanical work | security, money, auth, customer data | **metered** | 1M direct [D]; OpenRouter: not found | direct, off-peak to peak: Pro, uncached $0.66-1.32 / $1.98-3.96; Flash $0.15-0.30 / $0.60-1.20 [D]; OpenRouter varies by host [R] |
    | `moonshot` (Kimi K3) | mechanical work | security, money, auth, customer data | **metered** | 1M [M] | not found [M] |
    | `glm53`, `flash`, `kimi`, `minimax`, `qwen` | when the human asks and the key is set up | a team without that key | that vendor's plan; each needs its own key | what wolfmux declares in `lib/providers.sh` | not sourced (plan) |
@@ -190,7 +191,7 @@ integration; you do not do the bulk implementation yourself.
    - **Always pass the model explicitly**: `teamctl spawn <role> <model>`,
      `teamctl task ... --spawn <model>`, and the model of any in-process subagent.
    - What the human asks for beats this table. Any model can join any team, whatever model
-     leads it. For a model without a key use `claude:<model-id>` or `codex:<model-id>`.
+     leads it. For a model without a key use `claude:<model-id>`, `codex:<model-id>` or `kimicode:<alias>`.
 
    `moonshot`, `deepseek` and `openrouter` are metered (billed per request): `spawn` refuses them
    while `WOLFMUX_METERED` is off, and that switch is the owner's. A lead never sets
