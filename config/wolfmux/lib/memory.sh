@@ -286,6 +286,8 @@ memory_status() {
   family="$("$JQ_BIN" -r '.family // empty' "$(memory_team_state "$team")/agents/$WOLFMUX_LEAD_ROLE.json" 2>/dev/null || true)"
   if [ "$family" = "codex" ]; then
     warn "the lead of $team runs Codex: Codex has no autoMemoryDirectory, so MEMORY.md is not loaded for it, and a resumed Codex lead (resume --last) opens the newest conversation of the folder every lead shares. Team memory is built for a Claude lead: teamctl model lead opus --team $team"
+  elif [ "$family" = "kimi-code" ]; then
+    warn "the lead of $team runs Kimi Code: Kimi Code has no autoMemoryDirectory, so MEMORY.md is not loaded for it, and a resumed Kimi Code lead (--continue) opens the newest conversation of the folder every lead shares. Team memory is built for a Claude lead: teamctl model lead opus --team $team"
   fi
   settings="$(memory_team_state "$team")/settings/$WOLFMUX_LEAD_ROLE.json"
   session="$( (team_paths "$team" && session_name_for_project) 2>/dev/null || true)"
@@ -360,10 +362,10 @@ memory_unpinned_reason() {
 # --continue opens the NEWEST conversation in it: the memory team's lead could be handed another lead's conversation,
 # and any other lead the memory lead's, where mem boot printed the card. Refused before anything is changed. With the
 # policy off, nothing here refuses (_run-agent warns and guesses, as before team memory). Codex resumes with
-# `resume --last` whatever is said here; memory_status warns about a Codex memory lead.
+# `resume --last` and Kimi Code with --continue whatever is said here; memory_status warns about either as memory lead.
 memory_require_pinned() {
   local team
-  [ "$1" = "$WOLFMUX_LEAD_ROLE" ] && [ "$2" -eq 1 ] && [ -z "$3" ] && [ -z "$4" ] && [ "$5" != "codex" ] || return 0
+  [ "$1" = "$WOLFMUX_LEAD_ROLE" ] && [ "$2" -eq 1 ] && [ -z "$3" ] && [ -z "$4" ] && ! cli_without_hooks "$5" || return 0
   team="$(memory_team)"
   [ -n "$team" ] || return 0
   die "$(memory_unpinned_reason "$team" "$ROOT") Name the conversation: teamctl restart $1 --team ${TEAM:-$WOLFMUX_DEFAULT_TEAM} --resume <session-id> (teamctl status --json shows the ids), or start it fresh$([ "$team" = "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ] && printf ': its memory brings it back up to date (mem boot)')."

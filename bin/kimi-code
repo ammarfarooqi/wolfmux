@@ -1,0 +1,51 @@
+#!/bin/bash
+# kimi-code — the Kimi Code CLI (`kimi`) on the Kimi Code membership's own OAuth login,
+# pinned to Kimi K3.1 Pro.
+#
+# Holds no credential. It removes API-key style and endpoint variables (Kimi's, Anthropic's,
+# OpenAI's) from ITS OWN process environment, so the CLI can only use the login stored by
+# `kimi login`, then execs `kimi`. Your shell environment is not modified.
+#
+#   WOLFMUX_KIMI_CODE_MODEL  model alias to pin (default: WOLFMUX_KIMICODE_MODEL from the config
+#                            file, else kimi-code/k3.1-pro)
+#   WOLFMUX_KIMI_CODE_BIN    explicit path to the kimi binary
+#   WOLFMUX_DRY_RUN=1        print what would run (no secrets) and exit
+set -euo pipefail
+
+LIB="${WOLFMUX_HOME:-$HOME/.config/wolfmux}/lib/provider-env.sh"
+if [ ! -r "$LIB" ]; then
+  echo "kimi-code: missing $LIB — refusing to launch without environment scrubbing" >&2
+  exit 78
+fi
+# shellcheck source=/dev/null
+. "$LIB"
+wolfmux_load_config
+
+SCRUBBED="$(wolfmux_list_set_vars "$WOLFMUX_KIMI_CODE_PROVIDER_VARS" "$WOLFMUX_KIMI_CODE_PROVIDER_PREFIXES" | tr '\n' ' ')"
+wolfmux_scrub_kimi_code_env
+
+KIMI_BIN="$(wolfmux_resolve_kimi_code)" || {
+  echo "kimi-code: Kimi Code CLI not found (looked at WOLFMUX_KIMI_CODE_BIN, on PATH and in ~/.kimi-code/bin)." >&2
+  echo "  Install: https://moonshotai.github.io/kimi-code/  then sign in: kimi login" >&2
+  exit 127
+}
+
+MODEL="${WOLFMUX_KIMI_CODE_MODEL:-${WOLFMUX_KIMICODE_MODEL:-kimi-code/k3.1-pro}}"
+
+# The workspace is trusted without the CLI's question (a teammate's worktree is wolfmux's own),
+# the CLI does not update itself under a running team, and sends no telemetry.
+export KIMI_CODE_TRUST_WORKSPACE=1 KIMI_CODE_NO_AUTO_UPDATE=1 KIMI_DISABLE_TELEMETRY=1
+
+CMD=("$KIMI_BIN" -m "$MODEL" "$@")
+
+if [ "${WOLFMUX_DRY_RUN:-}" = "1" ]; then
+  echo "launcher:        kimi-code"
+  echo "billing:         Kimi Code membership login (kimi login); no API key is passed"
+  echo "scrubbed vars:   ${SCRUBBED:-(none were set)}"
+  echo "provider env now: $(wolfmux_list_set_vars "$WOLFMUX_KIMI_CODE_PROVIDER_VARS" "$WOLFMUX_KIMI_CODE_PROVIDER_PREFIXES" | tr '\n' ' ')(none expected)"
+  echo "set:             KIMI_CODE_TRUST_WORKSPACE=1 KIMI_CODE_NO_AUTO_UPDATE=1 KIMI_DISABLE_TELEMETRY=1"
+  printf 'would exec:     '; printf ' %q' "${CMD[@]}"; echo
+  exit 0
+fi
+
+exec "${CMD[@]}"

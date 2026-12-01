@@ -656,7 +656,7 @@ inbox_clients_attached() {
 
 # inbox_type_allowed <role> — 0 when a notice for this role may still be TYPED into its
 # pane. WOLFMUX_NUDGE_TYPE decides, with one exception that is not a preference: a
-# Codex-family pane has no hooks, so typing is the only channel that reaches that agent
+# Codex- or Kimi Code-family pane has no hooks, so typing is the only channel that reaches that agent
 # at all, lead or worker. WOLFMUX_NUDGE_TYPE=off silences even that.
 inbox_type_allowed() {
   local role="$1"
@@ -664,7 +664,7 @@ inbox_type_allowed() {
     off) return 1 ;;
     all) return 0 ;;
   esac
-  [ "$(reg_field "$role" family 2>/dev/null || true)" = "codex" ] && return 0
+  cli_without_hooks "$(reg_field "$role" family 2>/dev/null || true)" && return 0
   [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 0 # workers keep the idle typed fallback
   [ "$WOLFMUX_NUDGE_TYPE" = "detached-lead" ] || return 1
   # The lead's pane is the human's conversation only while a human is in front of it.
@@ -752,7 +752,7 @@ inbox_human_typing_off() { [ "$(policy_get human-pane-typing 2>/dev/null || true
 # has no hooks, so typing stays its one channel, gated by inbox_human_pane like a worker's.
 inbox_claude_lead_attached() {
   [ "$1" = "$WOLFMUX_LEAD_ROLE" ] || return 1
-  [ "$(reg_field "$1" family 2>/dev/null || true)" != "codex" ] || return 1
+  ! cli_without_hooks "$(reg_field "$1" family 2>/dev/null || true)" || return 1
   inbox_clients_attached "${SESSION:-}"
 }
 

@@ -419,7 +419,9 @@ For `teamctl start` and `teamctl spawn`:
 | `fable` · `opus` · `sonnet` · `haiku` | Claude Code + that Claude model | Claude subscription |
 | `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT subscription |
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT subscription |
+| `kimicode` | Kimi Code CLI + Kimi K3.1 Pro (`kimi-code/k3.1-pro`) | Kimi Code membership plan, on the CLI's own login (`kimi login`); no API key. No worktree guard, no lead approval |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
+| `kimicode:<alias>` | any other model alias of the Kimi Code CLI (`kimi-code/<model>`) | the same membership |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
 
 **Which one to use:** the cheapest model that can do the job. `haiku` for mechanical work,
@@ -519,7 +521,7 @@ own CLI compacts its conversation about 33,000 tokens below `WOLFMUX_WORKER_COMP
 used/limit against exactly that limit ([ADR-0038](docs/adr/0038-one-context-number.md)).
 
 Behind the keys are launchers you can also run by hand: `claude-fable`, `claude-opus`,
-`claude-sonnet`, `claude-haiku`, `codex-astra`, `claude-glm`, `claude-glm-flash`,
+`claude-sonnet`, `claude-haiku`, `codex-astra`, `kimi-code`, `claude-glm`, `claude-glm-flash`,
 `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter`.
 Each one first removes every inherited API key and endpoint override from its own
 process; `claude-glm` then sets that provider's endpoint and model ids, for that

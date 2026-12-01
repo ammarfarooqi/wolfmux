@@ -355,7 +355,7 @@ a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXC
 }
 
 # effective_permissions <kind> <family> — the mode an agent is launched with.
-# Codex has no permission-request hook, so "lead" degrades to its own prompts.
+# Codex and Kimi Code have no permission-request hook, so "lead" degrades to their own prompts.
 effective_permissions() {
   local mode
   if [ "$1" = "lead" ]; then
@@ -363,7 +363,7 @@ effective_permissions() {
     return 0
   fi
   mode="$(policy_get worker-permissions)"
-  if [ "$mode" = "lead" ] && [ "$2" = "codex" ]; then mode="ask"; fi
+  if [ "$mode" = "lead" ] && cli_without_hooks "$2"; then mode="ask"; fi
   printf '%s\n' "$mode"
 }
 
@@ -761,7 +761,7 @@ context_limit() {
 # view and the watch divide by ("" = unknown, and then nothing is divided). Claude Code: the
 # smaller of the window its CLI was told to compact at and its model's window, minus the reserve.
 # Codex states its own window in its rollout and nothing here measured where it compacts: its
-# limit is that window, unreduced. No fork: status calls this once per agent.
+# limit is that window, unreduced; so is Kimi Code's. No fork: status calls this once per agent.
 context_limit_for() {
   local window="${2:-}" compact="${3:-}"
   CTX_LIMIT=""
@@ -769,7 +769,7 @@ context_limit_for() {
   case "$compact" in "" | 0 | *[!0-9]*) compact="" ;; esac
   [ "${#window}" -le 9 ] || window=""
   [ "${#compact}" -le 9 ] || compact=""
-  if [ "$1" = "codex" ]; then
+  if cli_without_hooks "$1"; then
     CTX_LIMIT="$window"
     return 0
   fi
