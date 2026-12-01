@@ -553,29 +553,29 @@ curl_calls() { [ -f "$PROBE_LOG.calls" ] && /usr/bin/wc -l <"$PROBE_LOG.calls" |
 check "probe: 200, 400, 422 and 429 mean the key was accepted, and the raw status is printed next to it" \
   'for c in 200 400 422 429; do
      R="$(probe kimi "$KEY_KIMI" $c)"
-     case "$R" in *"probe: key accepted by https://api.kimi.com/coding/ (HTTP $c"*) ;; *) exit 1 ;; esac
+     case "$R" in *"probe: key accepted by https://api.kimi.ai/coding/ (HTTP $c"*) ;; *) exit 1 ;; esac
      [ "$(counts "$R")" = "warn=0 fail=0" ] || exit 1
    done'
 check "probe: 401 and 403 are a FAIL naming the Keychain slot, the endpoint and the console the key comes from" \
   'for c in 401 403; do
      R="$(probe kimi "$KEY_KIMI" $c)"
-     printf "%s\n" "$R" | /usr/bin/grep -q "^  FAIL  probe: the key in .wolfmux-kimi. is rejected by https://api.kimi.com/coding/ (HTTP $c)" || exit 1
+     printf "%s\n" "$R" | /usr/bin/grep -q "^  FAIL  probe: the key in .wolfmux-kimi. is rejected by https://api.kimi.ai/coding/ (HTTP $c)" || exit 1
      case "$R" in *"kimi.com/code/console"*) ;; *) exit 1 ;; esac
      [ "$(counts "$R")" = "warn=0 fail=1" ] || exit 1
    done'
 check "probe: no answer and any other status are a warning that says the key was not checked" \
   'R="$(probe kimi "$KEY_KIMI" 000)"
-   case "$R" in *"probe: no answer from https://api.kimi.com/coding/"*"not checked"*) ;; *) exit 1 ;; esac
+   case "$R" in *"probe: no answer from https://api.kimi.ai/coding/"*"not checked"*) ;; *) exit 1 ;; esac
    [ "$(counts "$R")" = "warn=1 fail=0" ] || exit 1
    for c in 302 404 500 503; do
      R="$(probe kimi "$KEY_KIMI" $c)"
-     case "$R" in *"https://api.kimi.com/coding/ answered HTTP $c"*) ;; *) exit 1 ;; esac
+     case "$R" in *"https://api.kimi.ai/coding/ answered HTTP $c"*) ;; *) exit 1 ;; esac
      [ "$(counts "$R")" = "warn=1 fail=0" ] || exit 1
    done'
 check "probe: a kimi key that does not start with sk-kim is called what it looks like, and the endpoint still decides" \
   'R="$(probe kimi "$KEY_PLATFORM" 401)"
    case "$R" in *"the key in ${SQ}wolfmux-kimi$SQ does not start with ${SQ}sk-kim$SQ"*"Moonshot platform key"*"moonshot provider"*) ;; *) exit 1 ;; esac
-   case "$R" in *"is rejected by https://api.kimi.com/coding/ (HTTP 401)"*) ;; *) exit 1 ;; esac
+   case "$R" in *"is rejected by https://api.kimi.ai/coding/ (HTTP 401)"*) ;; *) exit 1 ;; esac
    [ "$(counts "$R")" = "warn=1 fail=1" ] || exit 1
    R="$(probe kimi "$KEY_KIMI" 400)"
    case "$R" in *"does not start with"*) exit 1 ;; esac'
