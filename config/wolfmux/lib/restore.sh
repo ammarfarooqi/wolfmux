@@ -295,8 +295,8 @@ restore_verdict() {
   RV="restore"
   RV_FAMILY="$(reg_field "$WOLFMUX_LEAD_ROLE" family 2>/dev/null || true)"
   RV_SID="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
-  if [ "$RV_FAMILY" = "codex" ]; then
-    RV_HOW="continue" RV_SID="" RV_NOTE="Codex: --continue (it has no stored id)"
+  if cli_without_hooks "$RV_FAMILY"; then
+    RV_HOW="continue" RV_SID="" RV_NOTE="$([ "$RV_FAMILY" = codex ] && printf Codex || printf 'Kimi Code'): --continue (it has no stored id)"
   elif [ -z "$RV_SID" ]; then
     RV="missingid" RV_WHY="no stored conversation id: --continue could open another lead's conversation. Bring it back by hand: teamctl restart lead --team $TEAM --resume <session-id>"
   elif [ -z "$(session_transcript "$RV_SID" "$(reg_field "$WOLFMUX_LEAD_ROLE" workdir 2>/dev/null || true)")" ]; then
@@ -407,7 +407,7 @@ restore_wait_up() {
     pane="$(tm_pane_for_role "$session" "$WOLFMUX_LEAD_ROLE" 2>/dev/null || true)"
     state="$(tm_pane_state "$pane")"
     [ "$state" = "running" ] || return 2
-    if [ "$family" != "codex" ]; then
+    if ! cli_without_hooks "$family"; then
       if found="$(_restore_session_record "$sid" "$session" "$marker")"; then
         [ -z "$found" ] || RU_SID="$found"
         return 0
@@ -702,8 +702,8 @@ cmd_restore() {
     case "$rc" in
       0) say "    up: conversation ${T_SHOWN[$i]:-${RU_SID:-?}} is running" ;;
       1)
-        if [ "${T_FAMILY[$i]}" = "codex" ]; then
-          say "    up: its pane runs (${RESTORE_UP_MAX}s passed; Codex keeps no session record to look at)"
+        if cli_without_hooks "${T_FAMILY[$i]}"; then
+          say "    up: its pane runs (${RESTORE_UP_MAX}s passed; $([ "${T_FAMILY[$i]}" = codex ] && printf Codex || printf 'Kimi Code') keeps no session record to look at)"
         else
           say "    up: its pane runs (${RESTORE_UP_MAX}s passed, and no session record named the conversation)"
         fi
@@ -727,7 +727,7 @@ cmd_restore() {
   # nudge makes it do; so the transcripts are read last, after the last lead had time to answer.
   if [ "${#R_TEAM[@]}" -gt 0 ] && [ "$RESTORE_LIMIT_WAIT" -gt 0 ]; then sleep "$RESTORE_LIMIT_WAIT"; fi
   for ((i = 0; i < ${#R_TEAM[@]}; i++)); do
-    [ "${R_FAMILY[$i]}" != "codex" ] && [ -n "${R_SID[$i]}" ] || continue
+    ! cli_without_hooks "${R_FAMILY[$i]}" && [ -n "${R_SID[$i]}" ] || continue
     restore_project "${R_KEY[$i]}" "${R_ROOT[$i]}" "${R_TEAM[$i]}"
     transcript="$(session_transcript "${R_SID[$i]}" "$(reg_field "$WOLFMUX_LEAD_ROLE" workdir 2>/dev/null || true)")"
     limit="$(restore_limit_text "$transcript" "${R_SINCE[$i]}")"

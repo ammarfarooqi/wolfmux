@@ -205,7 +205,9 @@ A provider worker needs that provider's key in the Keychain first (one-time setu
 | `fable` · `opus` · `sonnet` · `haiku` | Claude Code + that Claude model | Claude subscription |
 | `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT subscription |
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT subscription |
+| `kimicode` | Kimi Code CLI + Kimi K3.1 Pro (`kimi-code/k3.1-pro`) | Kimi Code membership plan, on the CLI's own login (`kimi login`); no API key. No worktree guard, no lead approval |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
+| `kimicode:<alias>` | any other model alias of the Kimi Code CLI (`kimi-code/<model>`) | the same membership |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<model-id>` | any other model id of that provider (GLM is not pinnable; an OpenRouter id is `vendor/model`, or `@preset/<slug>`) | the same plan, or the same metered account |
 
 The same keys work for `teamctl start <model>`: any of them can lead.
@@ -640,7 +642,8 @@ Under `human-pane-typing idle` only, two notices still reach your conversation o
 - **A Codex pane** (`astra`, `codex:<model-id>`), whatever its role — the lead included.
   Codex has no hook to hand a notice over with, so typing is the only channel that
   reaches that agent at all. A Codex lead is therefore deliberately noisier than a
-  Claude lead; `WOLFMUX_NUDGE_TYPE=off` is the way to silence even that.
+  Claude lead; `WOLFMUX_NUDGE_TYPE=off` is the way to silence even that. A Kimi Code pane
+  (`kimicode`, `kimicode:<alias>`) has no hooks either and is treated the same.
 
 That case used to be broken and v1.16.1 fixed it: a client attached and the lead idle
 meant the notice was filed and nothing more, and a filed notice reaches the agent through
@@ -917,7 +920,7 @@ meanwhile, nothing is deleted). Wolfmux never runs it itself. A weekly habit: ru
 
 | What | Where |
 |------|-------|
-| Launchers + CLI | `~/bin/`: `teamctl`, `claude-fable`, `codex-astra`, `claude-glm`; symlinks `claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter` → `claude-glm` (it picks the provider from the name it was started as) and `claude-opus`, `claude-sonnet`, `claude-haiku` → `claude-fable` (the model the same way); `codex`, a small `sh` wrapper (one `exec` line) that starts ChatGPT.app's bundled CLI by its real path (only when no other `codex` is installed) |
+| Launchers + CLI | `~/bin/`: `teamctl`, `claude-fable`, `codex-astra`, `kimi-code`, `claude-glm`; symlinks `claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter` → `claude-glm` (it picks the provider from the name it was started as) and `claude-opus`, `claude-sonnet`, `claude-haiku` → `claude-fable` (the model the same way); `codex`, a small `sh` wrapper (one `exec` line) that starts ChatGPT.app's bundled CLI by its real path (only when no other `codex` is installed) |
 | Code, tmux config, protocol, this file | `~/.config/wolfmux/` (`lib/*.sh`, `hooks/beads-nudge`, `tmux.conf`, `TEAM_PROTOCOL.md`, `config`, `glm-worker-settings.json`) |
 | Notifications | `~/.config/wolfmux/Wolfmux.app` (built by `install.sh`; owns the notifications of a team that is not open in a terminal which can show them itself — iTerm2, kitty, Ghostty, WezTerm — so a click opens the team) and `~/.wolfmux/notify/` (the message in transit, the last project, the script a click runs) |
 | Provider credentials | macOS login Keychain, one service each: `zai-coding-plan` (Z.ai), `wolfmux-kimi`, `wolfmux-moonshot`, `wolfmux-deepseek`, `wolfmux-minimax`, `wolfmux-qwen`, `wolfmux-openrouter`. Nowhere else. |
@@ -975,6 +978,7 @@ the same name wins for a launcher you start by hand.
 | `WOLFMUX_KIMI_MODEL` · `WOLFMUX_MOONSHOT_MODEL` · `WOLFMUX_DEEPSEEK_MODEL` · `WOLFMUX_MINIMAX_MODEL` · `WOLFMUX_QWEN_MODEL` · `WOLFMUX_OPENROUTER_MODEL` · `WOLFMUX_OPENROUTER_FAST_MODEL` · `WOLFMUX_KIMI_FAST_MODEL` · `WOLFMUX_MOONSHOT_FAST_MODEL` · `WOLFMUX_DEEPSEEK_FAST_MODEL` · `WOLFMUX_MINIMAX_FAST_MODEL` · `WOLFMUX_QWEN_FAST_MODEL` | the ids in `lib/providers.sh` | model pins per provider, for when a vendor changes its ids. GLM is not pinnable |
 | `WOLFMUX_MODEL_POLICY` | `latest` | what `fable`, `opus`, `sonnet` and `haiku` mean: `latest` asks Claude Code (once a day per alias, when an agent starts) for the newest model of that family; `pinned` keeps the built-in ids. `teamctl models` shows both and where each id came from |
 | `WOLFMUX_LEAD_MODEL` | `opus` | the default model for a new lead when `teamctl start` names none. The human can override it per project with `teamctl policy lead-model <model>`; `default` returns to this config value. Existing teams keep their lead's recorded model |
+| `WOLFMUX_KIMICODE_MODEL` | unset (`kimi-code/k3.1-pro`) | the Kimi Code alias the `kimicode` key starts the CLI on (`kimi -m`); `kimicode:<alias>` names one per agent instead |
 | `WOLFMUX_FABLE_MODEL` · `WOLFMUX_OPUS_MODEL` · `WOLFMUX_SONNET_MODEL` · `WOLFMUX_HAIKU_MODEL` · `WOLFMUX_ASTRA_MODEL` · `WOLFMUX_SOL_MODEL` | unset (the newest model; astra: `gpt-6.2-astra`, sol: `gpt-6.2-sol`) | a pin: that key always means this model id, under either policy, and is never probed |
 
 ## How subscription separation works
@@ -987,6 +991,11 @@ the same name wins for a launcher you start by hand.
 - `claude-fable`: no key, no endpoint → the only credential left is your `/login`.
 - `codex-astra`: `forced_login_method="chatgpt"`, `model_provider="openai"`,
   `model="gpt-6.2-astra"` → an API key cannot be used even if one appears later.
+- `kimi-code`: removes `KIMI_MODEL_*` (with which the CLI builds a provider with an API key),
+  `KIMI_API_KEY`, `KIMI_BASE_URL`, `KIMI_CODE_BASE_URL`, `KIMI_CODE_OAUTH_HOST`,
+  `KIMI_CODE_CUSTOM_HEADERS` and the Anthropic and OpenAI lists, sets
+  `KIMI_CODE_TRUST_WORKSPACE=1`, `KIMI_CODE_NO_AUTO_UPDATE=1`, `KIMI_DISABLE_TELEMETRY=1`, and
+  runs `kimi -m kimi-code/k3.1-pro` → the only credential left is the membership's `kimi login`.
 - `claude-glm` and every name it is linked as (`claude-glm-flash`,
   `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`,
   `claude-qwen`, `claude-openrouter`): reads provider, endpoint, key, billing and model ids from one
@@ -1115,7 +1124,7 @@ Keychain item and Beads. By hand:
 ```bash
 teamctl destroy --worktrees                      # in each project that has a team
 rm ~/bin/teamctl ~/bin/claude-fable ~/bin/claude-opus ~/bin/claude-sonnet ~/bin/claude-haiku \
-   ~/bin/codex-astra ~/bin/claude-glm ~/bin/claude-glm-flash \
+   ~/bin/codex-astra ~/bin/kimi-code ~/bin/claude-glm ~/bin/claude-glm-flash \
    ~/bin/claude-kimi ~/bin/claude-moonshot ~/bin/claude-deepseek ~/bin/claude-minimax ~/bin/claude-qwen ~/bin/claude-openrouter
 grep -q wolfmux-codex-wrapper ~/bin/codex && rm ~/bin/codex      # only the wrapper install.sh wrote
 rm -r ~/.config/wolfmux ~/.wolfmux               # includes Wolfmux.app
@@ -1161,6 +1170,11 @@ ls ~/.wolfmux/state ~/.wolfmux/worktrees    # per-project state and worktrees
   and in a shared folder that stays ambiguous.
 - Codex-based agents (`astra`, `codex:<id>`) have no worktree guard and no lead-approval
   mode: Codex offers no hook for either. They do send notifications.
+- Kimi Code agents (`kimicode`, `kimicode:<alias>`) have no worktree guard, no lead-approval
+  mode (`worker-permissions lead` runs them as `ask`) and send no notifications: the CLI's hooks
+  live in your global `~/.kimi-code/config.toml`, which wolfmux does not edit
+  ([ADR-0041](../../docs/adr/0041-kimi-code-a-third-cli-family.md)). Their kickoff is typed into
+  the pane once the TUI is up, since the TUI takes no first prompt on its command line.
 
 - Notifications are typed into a pane. If an agent is mid-turn its CLI queues the line;
   if a CLI is showing a modal dialog (first-run folder trust), answer the dialog first.

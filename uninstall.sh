@@ -74,7 +74,7 @@ if [ "$PURGE" -eq 1 ] && [ -n "$(find "$MEMORY_DIR" -type f -print -quit 2>/dev/
 fi
 
 echo "== launchers and CLI"
-for name in teamctl claude-fable codex-astra claude-glm; do
+for name in teamctl claude-fable codex-astra kimi-code claude-glm; do
   if [ -f "$BIN_DIR/$name" ]; then
     /bin/rm -f "$BIN_DIR/$name"
     note "removed: $BIN_DIR/$name"

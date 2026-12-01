@@ -164,13 +164,13 @@ session_holder() {
 
 # require_pin <id> <family> [<own-role>]: a conversation named with --resume has to be one the CLI can reopen,
 # and nobody else's. A pane that is started on an id nobody ever used dies at once ("No conversation found
-# with session ID"); a Codex agent takes no id at all; and two agents in one conversation is the fault this
+# with session ID"); a Codex or Kimi Code agent takes no id at all; and two agents in one conversation is the fault this
 # exists to end. All three are refused here, before anything is stopped or rewritten. Needs the project loaded.
 require_pin() {
   local holder
   [ -n "$1" ] || return 0
-  if [ "$2" = "codex" ]; then
-    die_usage "--resume names a Claude Code conversation; a Codex agent resumes its own last one. Use --continue."
+  if cli_without_hooks "$2"; then
+    die_usage "--resume names a Claude Code conversation; a $([ "$2" = codex ] && printf Codex || printf 'Kimi Code') agent resumes its own last one. Use --continue."
   fi
   [ -n "$(session_transcript "$1")" ] ||
     die "--resume: no conversation $1 under $(short_path "$(transcripts_base)") (its transcript would be <folder>/$1.jsonl). teamctl status --json shows each agent's stored id."
@@ -208,8 +208,8 @@ new_record() {
   launcher="$(launcher_path "$3")"
   [ -x "$launcher" ] || die "launcher missing or not executable: $launcher  (run: teamctl doctor)"
   permissions="$(effective_permissions "$2" "$MODEL_FAMILY")"
-  # Codex takes no conversation id; it resumes its own last one (resume --last).
-  if [ "$MODEL_FAMILY" != "codex" ]; then session_id="$(new_session_id "$4" || true)"; fi
+  # Codex and Kimi Code take no conversation id; each resumes its own last one (resume --last, --continue).
+  if ! cli_without_hooks "$MODEL_FAMILY"; then session_id="$(new_session_id "$4" || true)"; fi
   # model_id is the id this agent is started with (run_agent passes it as --model), for an alias
   # as for claude:<id>: what an agent runs is on record, and model_source says where it came from.
   # model_at is when that id was recorded: an answer written before it says nothing about this
@@ -525,7 +525,7 @@ cmd_start() {
         meta_put lead_model "$model"
         # Another model, the same conversation: --continue asked for that one, not a new one (and when the
         # record held no id, for the newest one in the folder, as before conversation ids).
-        if [ "$resume" -eq 1 ] && [ "$MODEL_FAMILY" != "codex" ]; then reg_set "$WOLFMUX_LEAD_ROLE" session_id "${previous_session:-$previous_kept}"; fi
+        if [ "$resume" -eq 1 ] && ! cli_without_hooks "$MODEL_FAMILY"; then reg_set "$WOLFMUX_LEAD_ROLE" session_id "${previous_session:-$previous_kept}"; fi
       fi
       lock_release
       # In a subshell: a `die` in there ends only the attempt, not this command.
@@ -571,8 +571,8 @@ cmd_start() {
   # Which conversation: the one you name; with --continue the one this lead had. With --continue and none on
   # record (a first start, a team from before conversation ids, a team that was purged) NO id is stored: the
   # CLI refuses to resume an id it never used, so --continue is then what it always was, the newest
-  # conversation in this folder, and the pane says so. Codex takes no id.
-  if [ "$MODEL_FAMILY" != "codex" ]; then
+  # conversation in this folder, and the pane says so. Codex and Kimi Code take no id.
+  if ! cli_without_hooks "$MODEL_FAMILY"; then
     if [ -n "$pin" ]; then
       reg_set "$WOLFMUX_LEAD_ROLE" session_id "$pin"
     elif [ "$resume" -eq 1 ]; then
@@ -787,7 +787,7 @@ cmd_spawn() {
       die "could not create branch $branch in $(short_path "$path") (is that directory still a git worktree of $(short_path "$spawn_repo")?)"
     fi
     reg_delete "$from_tree"
-    /bin/rm -f "$STATE_DIR/settings/$from_tree.json"
+    /bin/rm -f "$STATE_DIR/settings/$from_tree.json" "$STATE_DIR/settings/$from_tree.kimi.md"
   else
     path="$(wt_create "$spawn_repo" "$trees/$role-$stamp" "$branch" "$base_commit")"
     # Only a brand-new worktree: a handed-over one already has the dependencies it installed.
@@ -933,8 +933,8 @@ build_role_prompt() {
 # SessionStart hook already put its assignment, its inbox and its checkpoint into the
 # conversation before this prompt runs (lib/hooks.sh, v1.24.0): its kickoff only has to say to
 # act on what is already there, not to go fetch it with bd list + bd show. A Codex agent has
-# no hooks (family = codex): its kickoff still fetches its own inbox, in the one command that
-# carries bodies (`teamctl mail`, D2) instead of bd list + bd show per item.
+# no hooks (family = codex), nor has a Kimi Code agent (kimi-code): its kickoff still fetches its own
+# inbox, in the one command that carries bodies (`teamctl mail`, D2) instead of bd list + bd show per item.
 # A worker on a provider of the table (not a subscription model) also learns what a 401 means and who
 # checks it (issue #1): the key in its Keychain slot is rejected by that endpoint, and doctor --probe
 # says so. Only a request that got through can carry this, so it is for a key that fails later.
@@ -943,7 +943,7 @@ kickoff_text() {
   if [ -n "${3:-}" ] && wolfmux_provider_info "$3"; then
     hint=" If your requests fail with 401 or an authentication error, tell the lead: the key in '$PROVIDER_KEYCHAIN' is rejected by $PROVIDER_BASE_URL; the lead or the human runs \`teamctl doctor --probe\` to check the key."
   fi
-  if [ "${4:-}" = "codex" ]; then
+  if cli_without_hooks "${4:-}"; then
     printf 'You are the %s worker of a Wolfmux session. Check your inbox now: run `teamctl mail`, then act as the team protocol in your system prompt says. If a task of yours is already in_progress, you were restarted in the middle of it: run `git status` and `teamctl diff %s --commits` to see what you already did, then continue it; do not start over. If nothing is assigned to you yet, answer with one line saying you are ready, and wait.%s' "$1" "$1" "$hint"
     return 0
   fi
@@ -1080,8 +1080,30 @@ write_agent_settings() {
   printf '%s\n' "$path"
 }
 
+# _kimi_code_type_first <pane> <text> <screen before the launcher ran> — a kimi-code agent's first
+# prompt (kickoff, handover, memory boot), typed into its pane once the TUI is up: the screen has
+# changed from what it was before the CLI started, then held still for 1.5 s. After
+# WOLFMUX_KIMI_CODE_READY_MAX seconds (default 60) it is typed anyway. Runs in the background of the
+# pane's own process; nothing is typed into a pane that has exited.
+_kimi_code_type_first() {
+  local pane="$1" text before="$3" now last="" still=0 polls=0 max
+  text="$(printf '%s' "$2" | tr '\n' ' ')" # a newline would submit half of it
+  max="${WOLFMUX_KIMI_CODE_READY_MAX:-60}"
+  case "$max" in "" | *[!0-9]*) max=60 ;; esac
+  while [ "$polls" -lt $((max * 2)) ]; do
+    sleep 0.5
+    polls=$((polls + 1))
+    now="$(tmx capture-pane -p -t "$pane" 2>/dev/null)" || return 0
+    [ "$now" != "$before" ] || continue
+    if [ "$now" = "$last" ]; then still=$((still + 1)); else still=0 last="$now"; fi
+    [ "$still" -lt 3 ] || break
+  done
+  [ "$(tm_pane_state "$pane")" = "running" ] || return 0
+  tm_type_line "$pane" "$text"
+}
+
 cmd_run_agent() {
-  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir
+  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir agent_file typed=""
   [ -n "$root" ] && [ -n "$role" ] || die_usage "internal use: _run-agent <root> <role> [--continue]"
   if [ "${3:-}" = "--continue" ]; then resume=1; fi
   export WOLFMUX_ROOT="$root"
@@ -1134,7 +1156,7 @@ cmd_run_agent() {
 
   permissions="$(reg_field "$role" permissions)"
   model_id="$(reg_field "$role" model_id)" # only for claude:<id> / codex:<id>
-  if [ "$family" != "codex" ]; then
+  if ! cli_without_hooks "$family"; then
     WOLFMUX_EXTRA_SETTINGS="$(write_agent_settings "$role")"
     export WOLFMUX_EXTRA_SETTINGS
   fi
@@ -1167,6 +1189,27 @@ $prompt
         args+=(resume --last)
       elif [ "$(reg_field "$role" kickoff)" = "1" ]; then
         args+=("$(kickoff_text "$role" "$BEADS_ACTOR" "" "$family")")
+      fi
+      ;;
+    kimi-code)
+      args=()
+      if [ -n "$model_id" ]; then export WOLFMUX_KIMI_CODE_MODEL="$model_id"; fi
+      # Never Ask. "ask" is the CLI's own Always Ask; "lead" never gets here (effective_permissions).
+      if [ "$permissions" = "skip" ]; then args+=(--auto); fi
+      if [ "$resume" -eq 1 ]; then
+        # Its own last conversation in this folder. The CLI refuses --agent-file with --continue:
+        # the conversation already carries the role prompt it was started with.
+        args+=(--continue)
+      else
+        # The role prompt is an agent definition (--agent-file): ${base_prompt} keeps the CLI's own
+        # system prompt, and ours follows it. Beside the settings files, readable by you alone.
+        agent_file="$STATE_DIR/settings/$role.kimi.md"
+        /bin/mkdir -p "$STATE_DIR/settings"
+        # shellcheck disable=SC2016 # ${base_prompt} is the CLI's template variable, written as is
+        (umask 077 && printf -- '---\nname: wolfmux-%s\ndescription: Wolfmux team agent %s (%s)\n---\n${base_prompt}\n\n%s\n' \
+          "$(reg_field "$role" kind)" "$role" "$TEAM" "$prompt" >"$agent_file.tmp.$$" && /bin/mv -f "$agent_file.tmp.$$" "$agent_file")
+        args+=(--agent-file "$agent_file")
+        if [ "$(reg_field "$role" kickoff)" = "1" ]; then typed="$(kickoff_text "$role" "$BEADS_ACTOR" "" "$family")"; fi
       fi
       ;;
     *)
@@ -1235,7 +1278,15 @@ $prompt
       first="$(memory_boot_text "$memdir")"
     fi
   fi
-  if [ -n "$first" ]; then args+=("$first"); fi
+  if [ "$family" = "kimi-code" ]; then
+    # Kimi Code's TUI takes no first prompt on its command line (-p is print mode): it is typed in.
+    if [ -n "$first" ]; then typed="${typed:+$typed }$first"; fi
+    if [ -n "$typed" ] && [ -n "${TMUX_PANE:-}" ]; then
+      _kimi_code_type_first "$TMUX_PANE" "$typed" "$(tmx capture-pane -p -t "$TMUX_PANE" 2>/dev/null || true)" </dev/null >/dev/null 2>&1 &
+    fi
+  elif [ -n "$first" ]; then
+    args+=("$first")
+  fi
   # The model pins and policy this pane inherited were frozen into the tmux server's environment
   # when the team started (the environment outranks the config file). The record already says which
   # model this agent runs; the launcher reads the config file afresh for whatever else it needs.
@@ -1450,11 +1501,11 @@ cmd_restart() {
       model_at "$(if [ -n "$MODEL_ID" ]; then now_iso; fi)" label "$MODEL_LABEL"
   fi
   # Which conversation this pane comes back in: the one you named, the one it had, or a new
-  # one. Codex has no id to store; it resumes its own last conversation. The pane reads the id as it
-  # starts, so it is stored first, and put back if no pane comes of it.
+  # one. Codex and Kimi Code have no id to store; each resumes its own last conversation. The pane reads
+  # the id as it starts, so it is stored first, and put back if no pane comes of it.
   was_session="$(reg_field "$role" session_id)"
   was_kept="$(meta_get lead_session 2>/dev/null || true)"
-  if [ "$(reg_field "$role" family)" != "codex" ]; then
+  if ! cli_without_hooks "$(reg_field "$role" family)"; then
     if [ -n "$pin" ]; then
       reg_set "$role" session_id "$pin"
     elif [ "$resume" -eq 0 ]; then
@@ -1725,7 +1776,7 @@ cmd_remove() {
     fi
     pane="$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)"
     if [ -n "$pane" ]; then tmx kill-pane -t "$pane" 2>/dev/null || true; fi
-    /bin/rm -f "$STATE_DIR/settings/$role.json"
+    /bin/rm -f "$STATE_DIR/settings/$role.json" "$STATE_DIR/settings/$role.kimi.md"
     reg_delete "$role"
     event_log remove "$role" "force=$force dirty=$dirty unmerged=$unmerged freed_kb=$((kb + swept)) branch=$branch tip=$LANE_TIP"
     say "removed: $role  (worktree, branch $branch and record)$repo_note — freed $(human_size "$((kb + swept))")"
@@ -1918,11 +1969,11 @@ agent_context() {
   # MR_*: which model it runs, by the one resolver (lib/models.sh). Args 6 and 7 are the id and
   # the time of it on its record. An agent that is not on an alias keeps its recorded id.
   MR_ID="${6:-}" MR_HOW="" MR_LABEL="" MR_MARK="" MR_WINDOW=""
-  if [ "$3" = "codex" ]; then
-    _ctx_of_codex "$1"
-  else
-    _ctx_of_claude "$1" "${4:-}"
-  fi
+  case "$3" in
+    codex) _ctx_of_codex "$1" ;;
+    kimi-code) ;; # Kimi Code's own session files are not read: its tokens are unknown, never another agent's
+    *) _ctx_of_claude "$1" "${4:-}" ;;
+  esac
   if models_is_alias "$2"; then
     models_running "$2" "${6:-}" "${5:-}" "${7:-}" "$CTX_MODEL" "$CTX_MODEL_AT"
     computed="$MR_WINDOW"

@@ -163,7 +163,7 @@ rotate_will_follow() {
   fi
   policy="${answer%% *}" family="${answer#* }"
   [ -n "$policy" ] || policy="${WOLFMUX_WORKER_ROTATION:-auto}"
-  [ "$policy" = "auto" ] && [ "$family" != "codex" ] || return 1
+  [ "$policy" = "auto" ] && ! cli_without_hooks "$family" || return 1
   ! _rotate_guarded "$HOOK_RUN" "$(hook_input .session_id)"
 }
 
@@ -448,7 +448,7 @@ _rotate_auto_body() {
   local role="$1" reason="$2" dir policy task lead
   dir="$(run_dir "$role")"
   reg_exists "$role" || return 0
-  [ "$(reg_field "$role" family)" != "codex" ] || return 0
+  ! cli_without_hooks "$(reg_field "$role" family)" || return 0
   task="$(memory_store_inprogress_task "$(team_identity "$TEAM" "$role")")" || task=""
   policy="$(policy_get worker-rotation)"
   [ "$policy" != "off" ] || return 0
@@ -502,7 +502,7 @@ rotate_run() {
   # Whoever calls it: the lead is never rotated (its restart is the lead's own, or the founder's, call).
   [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die "the lead is not rotated (restart it: teamctl restart lead)" 77
   dir="$(run_dir_ensure "$role")"
-  [ "$(reg_field "$role" family)" != "codex" ] || die "teamctl rotate is for Claude Code agents in this release; '$role' runs Codex (restart it: teamctl restart $role)"
+  ! cli_without_hooks "$(reg_field "$role" family)" || die "teamctl rotate is for Claude Code agents in this release; '$role' runs $([ "$(reg_field "$role" family)" = codex ] && printf Codex || printf 'Kimi Code') (restart it: teamctl restart $role)"
   if [ "$now" -eq 0 ] && ! _rotate_wait_idle "$dir" "$WOLFMUX_ROTATE_WAIT"; then
     # No rotation after all: the Stop hooks of this conversation may speak again.
     /bin/rm -f "$dir/memory/rotate-due" 2>/dev/null || true

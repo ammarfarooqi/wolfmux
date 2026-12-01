@@ -166,6 +166,34 @@ _doc_astra() {
   _note "Configured for subscription authentication; verify account status in the CLI (/status)."
 }
 
+# _doc_kimi_code: the kimicode key (bin/kimi-code). Optional: a machine without the Kimi Code CLI
+# is told what the key needs, nothing fails. The login is checked by file names and sizes only:
+# no credential file is read.
+_doc_kimi_code() {
+  local bin inherited creds
+  _head "Kimi Code CLI + Kimi K3.1 Pro   (expected billing: Kimi Code membership plan)"
+  _doc_launcher kimi-code
+  if ! bin="$(wolfmux_resolve_kimi_code)"; then
+    _note "Kimi Code CLI not found (WOLFMUX_KIMI_CODE_BIN, PATH, ~/.kimi-code/bin): the kimicode key needs it (https://moonshotai.github.io/kimi-code/)"
+    return 0
+  fi
+  _ok "kimi      $bin  ($("$bin" --version 2>/dev/null | head -1))"
+  if [ -n "${KIMI_CODE_HOME:-}" ]; then
+    _risk "KIMI_CODE_HOME is set ($KIMI_CODE_HOME): Kimi Code reads config and login from there, not ~/.kimi-code. The check below follows it; make sure that is intended."
+  fi
+  # A missing folder is no login, not the end of doctor (pipefail would make it one).
+  creds="$( (/usr/bin/find "$KIMI_DIR/credentials" -maxdepth 1 -type f -name '*.json' -size +0 2>/dev/null || true) | wc -l | tr -d ' ')"
+  if [ "${creds:-0}" -gt 0 ]; then
+    _ok "kimi login: $(short_path "$KIMI_DIR/credentials") holds a stored login (not read)"
+  else
+    _warn "no stored Kimi Code login in $(short_path "$KIMI_DIR/credentials"): sign in with your membership: kimi login"
+  fi
+  inherited="$(wolfmux_list_set_vars "$WOLFMUX_KIMI_CODE_PROVIDER_VARS" "KIMI_MODEL_" | tr '\n' ' ')"
+  case " $inherited" in *" KIMI_MODEL_"*) _risk "KIMI_MODEL_* is set in this environment. kimi-code removes it, but plain 'kimi' would build a provider from it with an API key (metered)." ;; esac
+  [ -z "$inherited" ] || _note "provider variables present here (all removed by kimi-code): $inherited"
+  _note "kimicode agents have no hooks: no worktree guard, no approval in the lead (worker-permissions lead runs them as ask), no finished-turn notification"
+}
+
 # _doc_overlay: the Claude Code settings overlay every third-party provider's agents get
 _doc_overlay() {
   local overlay="$WOLFMUX_HOME/glm-worker-settings.json"
@@ -736,10 +764,12 @@ cmd_doctor() {
   ROOT="$(resolve_root 2>/dev/null || true)"
   CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+  KIMI_DIR="${KIMI_CODE_HOME:-$HOME/.kimi-code}"
   printf '%steamctl doctor%s  (teamctl %s)\n' "$_C_BLD" "$_C_OFF" "$WOLFMUX_VERSION"
   _doc_tools
   _doc_fable
   _doc_astra
+  _doc_kimi_code
   _doc_providers
   _head "Shell profiles"
   _doc_profiles

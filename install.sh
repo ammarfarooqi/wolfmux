@@ -158,7 +158,7 @@ done
 say "== files"
 /bin/mkdir -p "$BIN_DIR" "$CONF_DIR/lib" "$CONF_DIR/hooks"
 /bin/chmod 700 "$CONF_DIR"
-for name in teamctl claude-fable codex-astra claude-glm; do
+for name in teamctl claude-fable codex-astra kimi-code claude-glm; do
   install_file "$REPO/bin/$name" "$BIN_DIR/$name" 755
 done
 for path in "$REPO"/config/wolfmux/lib/*.sh; do

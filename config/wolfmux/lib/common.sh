@@ -146,7 +146,8 @@ valid_bead_id() {
 # model_info <key> — sets MODEL_KEY MODEL_ID MODEL_LAUNCHER MODEL_LABEL MODEL_FAMILY MODEL_BILLING
 # MODEL_CONTEXT MODEL_SOURCE
 # A model is a key from this table, or "claude:<model id>" / "codex:<model id>" for any
-# other model of those two subscriptions. (GLM: the Coding Plan covers only the two ids
+# other model of those two subscriptions, and "kimicode:<alias>" for any model alias of the
+# Kimi Code CLI (its aliases are vendor/model, like kimi-code/k3.1-pro). (GLM: the Coding Plan covers only the two ids
 # behind glm53 and flash, so there is no "glm:<id>".) Every other provider of the provider
 # table (lib/providers.sh) is a key of its own, and "<key>:<model id>" where the provider
 # lets you name the model. MODEL_BILLING: subscription (Claude, ChatGPT), plan (a coding plan
@@ -159,13 +160,14 @@ valid_model_id() {
 }
 
 # valid_provider_model_id <provider> <id>: valid_model_id, except that OpenRouter's ids are
-# vendor/model (deepseek/deepseek-v4-pro) and a saved preset is @preset/<slug>. Exactly one
+# vendor/model (deepseek/deepseek-v4-pro) and a saved preset is @preset/<slug>; Kimi Code's
+# aliases (kimicode) are vendor/model too. Exactly one
 # slash, a non-empty name on each side, an @ only as the first character, nothing that could
 # climb a path. Still only these characters, so it is safe in a file name only after the slash is
 # replaced: the places that build file names from a model id keep using valid_model_id.
 valid_provider_model_id() {
   case "$1" in
-    openrouter)
+    openrouter | kimicode)
       case "$2" in
         "" | */ | /* | *//* | *..* | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._\[\]/@-]*) return 1 ;;
         *@*) case "$2" in @*) ;; *) return 1 ;; esac ;;
@@ -225,6 +227,18 @@ model_info() {
     sol)
       MODEL_ID="gpt-6.2-sol" MODEL_LAUNCHER="codex-astra" MODEL_LABEL="GPT-6.2 Sol" MODEL_FAMILY="codex"
       ;;
+    kimicode)
+      # The Kimi Code CLI on the membership's own login (bin/kimi-code). WOLFMUX_KIMICODE_MODEL pins
+      # another alias for this key, as the alias the CLI is started with.
+      MODEL_ID="${WOLFMUX_KIMICODE_MODEL:-kimi-code/k3.1-pro}"
+      valid_provider_model_id kimicode "$MODEL_ID" || return 1
+      MODEL_LAUNCHER="kimi-code" MODEL_LABEL="Kimi K3.1 Pro (Kimi Code)" MODEL_FAMILY="kimi-code" MODEL_BILLING="plan" MODEL_CONTEXT="1048576"
+      if [ -n "${WOLFMUX_KIMICODE_MODEL:-}" ]; then MODEL_LABEL="$MODEL_ID (Kimi Code)" MODEL_CONTEXT="" MODEL_SOURCE="pinned in config"; fi
+      ;;
+    kimicode:*)
+      valid_provider_model_id kimicode "${1#kimicode:}" || return 1
+      MODEL_ID="${1#kimicode:}" MODEL_LAUNCHER="kimi-code" MODEL_LABEL="${1#kimicode:}" MODEL_FAMILY="kimi-code" MODEL_BILLING="plan"
+      ;;
     glm53)
       # The window is the glm provider row's, not a second number kept in step by hand:
       # whoever updates PROVIDER_CONTEXT when Z.ai changes it does not also have to know
@@ -275,11 +289,11 @@ model_context_window() {
 
 # What usage lines and "unknown model" errors list: the fixed keys, then whatever the provider
 # table holds (so a new provider is named everywhere without editing a string).
-WOLFMUX_MODEL_KEYS="glm53 flash fable opus sonnet haiku astra sol"
+WOLFMUX_MODEL_KEYS="glm53 flash fable opus sonnet haiku astra sol kimicode"
 for _wm_provider in $WOLFMUX_PROVIDERS; do
   [ "$_wm_provider" = "glm" ] || WOLFMUX_MODEL_KEYS="$WOLFMUX_MODEL_KEYS $_wm_provider"
 done
-WOLFMUX_MODEL_KEYS="$WOLFMUX_MODEL_KEYS claude:<model-id> codex:<model-id>"
+WOLFMUX_MODEL_KEYS="$WOLFMUX_MODEL_KEYS claude:<model-id> codex:<model-id> kimicode:<alias>"
 for _wm_provider in $WOLFMUX_PROVIDERS; do
   [ "$_wm_provider" = "glm" ] && continue
   if wolfmux_provider_info "$_wm_provider" && [ "$PROVIDER_PINNABLE" = "1" ]; then
@@ -287,6 +301,14 @@ for _wm_provider in $WOLFMUX_PROVIDERS; do
   fi
 done
 unset _wm_provider
+
+# cli_without_hooks <family>: 0 for an agent CLI that is not Claude Code (codex, kimi-code). Such an
+# agent gets no settings file, no hooks (no worktree guard, no approval in the lead, no mail spool),
+# no conversation id of ours (it resumes its own last conversation) and no rotation.
+cli_without_hooks() {
+  case "${1:-}" in codex | kimi-code) return 0 ;; esac
+  return 1
+}
 
 # require_metered_ok, after model_info: a metered model (every token is billed to a prepaid
 # balance) is refused unless the owner's config file says WOLFMUX_METERED=on (wolfmux_metered_on).
