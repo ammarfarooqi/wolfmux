@@ -146,12 +146,9 @@ hook() { # <role> <_inbox-stop|_inbox-prompt>
 # asks the real tmux, so a check that breaks tmux on PATH breaks only the hook's own reads.
 REAL_TMUX="$(command -v tmux)"
 hook_in() {
-  local pid socket
-  pid="$("$REAL_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$1" '#{pane_pid}' 2>/dev/null)"
-  socket="$("$REAL_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$1" '#{socket_path}' 2>/dev/null)"
-  (cd "$PROJECT" && TMUX="$socket,0,0" TMUX_PANE="$1" \
-    WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:$pid" \
-    TEAM_ROLE="$2" WOLFMUX_TEAM=default teamctl "$3" </dev/null 2>/dev/null)
+  # t58 #3: run inside that pane for real (tests/in-pane hands it to the pane's request server)
+  (cd "$PROJECT" && unset TMUX TMUX_PANE && IN_PANE_TARGET="$1" \
+    TEAM_ROLE="$2" WOLFMUX_TEAM=default "$REPO/tests/in-pane" "$3" </dev/null 2>/dev/null)
 }
 # hook_bare <role> <hook> — the same hook with the agent's environment and no pane at all: a
 # background chat of Claude's daemon that inherited it (2026-10-19). It must be given nothing.
@@ -1799,9 +1796,8 @@ as_daemon_chat() {
 }
 # as_lead_in_pane <command…> — the same command from the lead's own pane
 as_lead_in_pane() {
-  (cd "$PROJECT" && TMUX="$REAL_SOCKET,0,0" TMUX_PANE="$LEAD_PANE" TEAM_ROLE=lead WOLFMUX_TEAM=default BEADS_ACTOR=lead \
-    WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:$("$REAL_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$LEAD_PANE" '#{pane_pid}')" \
-    teamctl "$@" </dev/null 2>&1)
+  (cd "$PROJECT" && unset TMUX TMUX_PANE && IN_PANE_TARGET="$LEAD_PANE" TEAM_ROLE=lead WOLFMUX_TEAM=default BEADS_ACTOR=lead \
+    "$REPO/tests/in-pane" "$@" </dev/null 2>&1)
 }
 NOT_YOU="[wolfmux] This chat is not running in default's lead pane, so it is NOT lead. Do not send Beads or run teamctl as that role, and ignore wolfmux notices. BEADS_ACTOR in this chat's environment is inherited, not yours."
 CLAIMS="this process claims lead but does not run in its pane (a background or inherited chat). Run teamctl from the agent's own pane, or from a plain Terminal as yourself."
@@ -1821,9 +1817,8 @@ check "no pane at all: the same line, on EVERY prompt (it may have forgotten aft
 check "nothing was taken from the inbox: the notice is still undelivered" 'delivered_of lead idn-lead-1 false'
 check "identity-refused: four refusals inside a minute log ONE line, naming the role and why" '[ "$(refused_events)" -eq $((REFUSED_BEFORE + 1)) ] && grep "\"type\":\"identity-refused\"" "$STATE_DIR/events.jsonl" | tail -1 | jq -e ".role == \"lead\" and .by == \"not-in-its-pane\" and (.detail | test(\"not among its parents\"))"'
 # case 3: another role's pane (qa's), really an ancestor, but the claim is lead
-OTHER_PROMPT="$(cd "$PROJECT" && TMUX="$REAL_SOCKET,0,0" TMUX_PANE="$QA_PANE" TEAM_ROLE=lead WOLFMUX_TEAM=default \
-  WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:$("$REAL_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$QA_PANE" '#{pane_pid}')" \
-  teamctl _inbox-prompt </dev/null 2>/dev/null)"
+OTHER_PROMPT="$(cd "$PROJECT" && unset TMUX TMUX_PANE && IN_PANE_TARGET="$QA_PANE" TEAM_ROLE=lead WOLFMUX_TEAM=default \
+  "$REPO/tests/in-pane" _inbox-prompt </dev/null 2>/dev/null)"
 check "TMUX_PANE of another role's pane: refused, the not-you line, nothing taken" '[ "$OTHER_PROMPT" = "$NOT_YOU" ] && delivered_of lead idn-lead-1 false'
 # the notification hook: no "lead: finished" on your screen from a chat that is not the lead
 NOTIFY_BEFORE="$(wc -c <"$WOLFMUX_NOTIFY_TTY" | tr -d ' ')"
