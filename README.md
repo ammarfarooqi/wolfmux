@@ -30,14 +30,143 @@ No metered proxy, ever.**
 
 ## The delivery loop
 
-The goal: work gets finished, not talked about. The delivery loop is a set of changes that
-help a team do that. We build it in small releases, and we measure first, so that we can
-see later whether a change helped.
+It is for one thing: work gets finished, not talked about. A task says what done means, the
+tool runs the tests, somebody else accepts the result, and a wait does not go unnoticed.
 
-**1.28.0 ships measurement only.** Nothing changes how agents behave. No agent is stopped,
-reminded or slowed. The store records each task status change and each message to the
-human, and two commands report on it.
+**Everything here is off until you turn it on. An existing team sees no change.**
 
+### Turn it on, turn it off
+
+```bash
+teamctl policy preset delivery    # turn it on, for this team
+teamctl policy preset classic     # turn it off again
+```
+
+The lead of the team, or you, may run these. `delivery` sets `lead-rotation auto`,
+`reader-model haiku`, `task-contract require`, `review-gate on`, `task-context fresh`,
+`clocks on` and `stop-gate workers`. `classic` puts those back to their defaults. Neither
+touches `autonomy`. `delivery` needs the native store. `reader-model` takes effect for agents
+started or restarted from then on. You can also set each key by itself with
+`teamctl policy <key> <value>`. Most of the loop needs the native store.
+
+### The task contract
+
+A task says what done means: lines in words, and commands that must exit 0.
+Policy `task-contract` is `off`, `warn` (say what is missing) or `require` (refuse).
+
+```bash
+teamctl task api "Add paging" -d "Page the user list" \
+  --done-when "the list is paged" --check "bash tests/api.sh"
+teamctl contract t5 --check "make test"    # a manager changes it later
+```
+
+Also `--evidence <text>` (for work with no command to run), `--authority act|propose|human`,
+`--review-within <minutes>`, `--rounds <n>` and `--budget-tokens <n>`. A worker cannot write
+the contract of its own task.
+
+### `teamctl done` runs the checks
+
+With `review-gate on`, `done` runs the task's checks first. A failed check keeps the task in
+progress and prints what failed. All green: the task goes to **review**, not closed. The tree
+must be clean (commit first), because the checks must pass on the commit you report.
+
+```bash
+teamctl done "paging added" --tests "bash tests/api.sh: 12 passed"
+```
+
+A check runs with a clean environment and a fixed `PATH`. Each has 600 seconds
+(`WOLFMUX_CHECK_TIMEOUT`).
+
+### `teamctl verify`
+
+Runs the checks again on a clean copy of the reported commit, so a file that only exists on
+the worker's disk cannot make them pass. The lead, you, or the CTO's checker; never the
+worker itself. Exit 0 pass, 1 fail, 2 could not run.
+
+```bash
+teamctl verify t5
+```
+
+If a Claude worker fails verify twice on one task, the lead gets one message that suggests
+the next model up. Nothing changes the model by itself.
+
+### `teamctl accept`
+
+A manager closes a reviewed task. A task with checks needs the newest verify on that commit
+to have passed. `--override "<why>"` accepts anyway, and the reason is kept.
+
+```bash
+teamctl accept t5
+teamctl accept t5 --override "the check needs a server we do not have here"
+```
+
+### Reopen rounds
+
+Send work back with a reason. Each time counts as one round. At the cap (`--rounds`) the tool
+refuses, so you decide: take it over, split it, or raise the cap.
+
+```bash
+teamctl reopen t5 "page 2 is empty"
+teamctl reopen t5 "one more try" --rounds 5
+```
+
+### `teamctl ask`
+
+A question that does not stop the work. With `--default` and `--within`, no answer in time
+means the default applies. Without them it is a question for a human: it stays open. Needs
+`clocks on`.
+
+```bash
+teamctl ask lead "Run the long checks now?" --default "after this build" --within 15 --task t12
+teamctl send backend "Answer" "run them now" --re m42    # the answer; m42 is the question
+```
+
+### Clocks
+
+With `clocks on`, the tool watches waits and sends reminders. There is no background daemon:
+the next `teamctl status`, dashboard, lead tool call or wake looks, so after downtime overdue
+clocks fire at the next look. Turning clocks off pauses them and keeps the deadlines.
+
+| What waits | Reminder (to whom) | Escalation (to whom) |
+|---|---|---|
+| a task in review | 30 min: the reviewer (the lead) | 60 min: you. With `--review-within <n>`: at half of n and at n |
+| a blocked task | 20 min: the lead | 40 min: you |
+| a worker went quiet with a task in progress | 20 min: the worker (not a Codex worker, and not a pane you are using) | 40 min: its lead |
+| a task handed to a lead and not claimed | 20 min: that lead | 40 min: the sender |
+| a `teamctl ask` with a default | at `--within`: the default applies; both sides are told | none |
+| a `teamctl ask` with no default | 30 min: who was asked | none |
+
+When the CTO team has the project, "you" means the CTO lead while it runs. The minutes are
+settings (`WOLFMUX_CLOCK_*`, see [docs/USAGE.md](docs/USAGE.md#clocks-and-questions)).
+
+### The stop gate
+
+A Claude worker that tries to end its turn with a task still in progress is told to go on.
+At most 3 times per task; then the turn ends and the lead is told.
+
+```bash
+teamctl policy stop-gate workers    # or: all (the lead too), or: off
+```
+
+It says nothing in a pane you are using. It does nothing for Codex (Codex has no hooks; the
+clocks cover it). `WOLFMUX_STOP_GATE=off` in the config file switches it off everywhere.
+
+### Who decides: act, propose, human
+
+| Tier | Covers | What the agent does |
+|---|---|---|
+| `act` | reading, editing in its worktree, choosing an approach, tests, reversible choices | decide, note it, go on |
+| `propose` | changes outside the task's files or team, shared branches, shared dev deploys, scope | `teamctl ask` one level up, with a default |
+| `human` | production, spending, credentials, deleting data, force-push, messages outside the teams | a person decides |
+
+A separate switch says whether agents may make the reversible `act` choices without asking.
+**Only you can set it**, from your own terminal. No preset touches it.
+
+```bash
+teamctl policy autonomy proceed    # or: ask (the default)
+```
+
+### `teamctl metrics`
 ### `teamctl metrics`
 
 ```
@@ -83,8 +212,9 @@ worker: 3 calls, 100 tokens per call on average
 model claude-sonnet-5-5: 100% of calls
 ```
 
-The full output ends with the lines that later releases will fill (`not measured yet`) and
-a few notes.
+The output also has a **Lead rotations (Claude only)** part (rotations per week, ok and
+failed, and refusals by reason) and a **Team memory card** part with the card's size. It ends with
+lines marked `not measured yet` and a few notes.
 
 How to read it:
 
@@ -125,13 +255,66 @@ prompt health: findings above (1 file(s) read; nothing was changed)
 
 A finding is not an error. Such a rule may be what you want.
 
-### What comes next (planned, not shipped)
+## Spend fewer tokens
 
-- 1.29: a context budget, and reading with the cheapest model that can do it.
-- A done test and a review before a task counts as done.
-- Clocks, and a set way of asking.
-- A stop gate.
-- The CTO team.
+- **A fresh lead conversation.** With `lead-rotation auto`, a Claude lead whose context is over
+  `context-budget` tokens (default 150000, at least 60000) gets a new conversation at its turn
+  end. The new one reads the team's state from the store. Claude only.
+  `teamctl policy lead-rotation auto`
+- **A cheaper model for reading.** `teamctl policy reader-model haiku` runs an agent's reading
+  helpers on that model. For Claude: the model named. For Codex: any value but `off` means
+  `gpt-6-luna`. A helper that names its own model keeps it. Takes effect at the next start.
+- **A fresh worker conversation per task.** `teamctl policy task-context fresh`: when a Claude
+  worker claims a new task, it starts a new conversation with a hand-over.
+- **Cheap model first.** Spawn the cheapest model that can do the job. The lead is told to move
+  up one model only after two failed verifies.
+- **A token budget per task.** `teamctl task dev "Fix tags" --budget-tokens 200000 ...`. Over it,
+  the worker and its lead are told once. Nothing is stopped.
+- **See what it costs.** `teamctl metrics` now also shows tokens per call, how many tokens
+  went to each model, and how many lead rotations happened (Claude only).
+
+## The CTO team
+
+One team for the whole machine that looks after your projects. It is created once and then
+only brought back, never rebuilt. It has three agents: the **lead** (plans across projects),
+**comms** (the only one that writes to you) and a **checker** (runs `teamctl verify` for the
+CTO). Without it, nothing changes.
+
+```bash
+teamctl cto start                          # you, once; later it brings the team back
+teamctl cto grant ~/code/shop-fe           # you: let the CTO act on a project
+teamctl cto grant --all --preset delivery  # every project, with the delivery loop on
+teamctl cto revoke ~/code/shop-fe          # take it back
+teamctl cto projects                       # what is granted
+teamctl cto request ~/code/api "the bug spans fe and api"   # the CTO lead asks you
+teamctl cto ledger                         # one line per team
+teamctl cto digest --send                  # what happened, as one message to you
+teamctl cto page shop-fe                   # a project's memory page
+teamctl cto tidy --dry-run                 # what the daily memory tidy would move
+```
+
+- **Address.** `<project>:<team>.<role>` is an agent in another project, for example
+  `teamctl task shop-fe:tagging.lead "Fix tags" -d "..."`. `--project <name>` runs a command
+  there (CTO team only). Any agent of a granted project writes up to `cto`:
+  `teamctl send cto "t12 done"`. `--parent <t-id>` links a task to the CTO's task.
+- **One voice to you.** While the CTO lead runs, `teamctl send human` from an agent of a granted
+  project is refused and told to send it to `cto`. If it does not run, messages reach you as before.
+- **Memory in four layers.** A **card** (always read), a **ledger** (open work and one line per
+  team, read at each start), one **page per project** (read when that project comes up) and an
+  **archive** (searched, never read whole). A daily tidy pass moves old lines down. Nothing is deleted.
+
+## What is not a hard lock
+
+Agents run as the same macOS user as you. So these are guards against mistakes, not walls:
+
+- The human-only commands (starting the CTO, granting a project, setting `autonomy`) and the rule
+  "a worker cannot accept its own task" hold against a plain command or one environment variable.
+- If somebody tampers with the CTO registry, it fails closed (nothing is granted) and
+  `teamctl doctor` and `teamctl cto projects` say so.
+- An agent that sets out to tamper on purpose is **not** stopped by the operating system. It could,
+  for example, open its own terminal window, edit the store or the installed files, or put a fake
+  program on the `PATH` the checks use.
+- Stopping that needs a separate macOS user for the agents. Wolfmux does not do that.
 
 ## Quick start
 
