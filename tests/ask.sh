@@ -94,6 +94,7 @@ run() { # <role|""> args... — sets OUT, ERR, RC
   local role="$1"
   shift
   OUT="$( (
+    set -euo pipefail # as bin/teamctl runs it
     [ -z "$role" ] || export TEAM_ROLE="$role"
     cmd_ask "$@"
   ) 2>"$WORK/err")"
