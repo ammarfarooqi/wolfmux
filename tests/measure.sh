@@ -157,7 +157,7 @@ check "prompts with --probe: usage error" '[ "$RC" -eq 64 ]'
 
 echo "== help and completion"
 OUT="$(teamctl help 2>&1)"
-check "help names metrics and doctor --prompts" 'has "teamctl metrics [--since <YYYY-MM-DD>]" && has "[--prompts]"'
+check "help names metrics and doctor --prompts" 'has "teamctl metrics [--since <YYYY-MM-DD>]" && has "teamctl doctor --prompts"'
 OUT="$(teamctl _complete -- "")"
 check "completion offers metrics" 'row "^metrics"'
 OUT="$(teamctl _complete -- metrics --)"

@@ -306,8 +306,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]    what happened to tasks and messages: closed, accepted,
                                                       reopened, blocked time, messages to the human, tokens (an estimate).
                                                       Native store only; the numbers start at the upgrade to 1.28.0
-    teamctl doctor --prompts                          prompt health of this project's instruction files (report only)
-    teamctl doctor [--probe] [--prompts]              provider / billing isolation report; --probe also asks each provider whose
+    teamctl doctor --prompts                          prompt health of this project's instruction files (report only);
+                                                      not together with --probe
+    teamctl doctor [--probe]                          provider / billing isolation report; --probe also asks each provider whose
                                                       key is set up if its endpoint accepts it (one incomplete request each,
                                                       nothing billed, only the HTTP status is shown). Also: which model each
                                                       running agent started on, and the restart that moves it to a newer one

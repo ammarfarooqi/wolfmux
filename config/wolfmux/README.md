@@ -896,6 +896,21 @@ not count: those are written down only so that `teamctl teams` can say, under ea
 team, what it holds and why it is still here. The status bar shows `orph N` and the
 dashboard `orphaned teams: N holding X`.
 
+## Metrics
+
+```bash
+teamctl metrics                                 # tasks, blocked time, messages to the human, tokens
+teamctl metrics --since 2026-12-07 --team review   # from that day, one team
+teamctl doctor --prompts                        # prompt health of this project's instruction files
+```
+
+`teamctl metrics` is a report and nothing else. It needs the native store, and its numbers start
+at the upgrade to 1.28.0. Token numbers are an estimate: the tokens the assignee used while the
+task was in progress. Codex agents, overlapping or reassigned tasks, tasks that no transcript
+covers and providers that report only zeros are left out, and the report says how many tasks
+it counted. Messages moved in by `teamctl store native --migrate` after the upgrade count as
+sent at the move.
+
 ## Diagnostics
 
 ```bash
