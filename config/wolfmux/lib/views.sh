@@ -344,6 +344,7 @@ cmd_status() {
   stalled="" asked="$TEAM"
   for team in $teams; do
     team_paths "$team"
+    if declare -F clock_tick >/dev/null; then TEAM="$team" clock_tick view >/dev/null 2>&1 || true; fi
     stalled="$stalled$(TEAM="$team" stall_scan | sed "s|^|$team/|")
 "
   done
