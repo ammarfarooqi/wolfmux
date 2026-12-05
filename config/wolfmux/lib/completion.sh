@@ -183,6 +183,8 @@ complete_first_word() {
   complete_emit "$prefix" completion "<zsh|bash>: print the tab-completion script of that shell"
   complete_emit "$prefix" store "show, or switch, which backend holds tasks, mail and shared team notes"
   complete_emit "$prefix" send "<role>|--all \"<subject>\": message an agent"
+  complete_emit "$prefix" ask '<to> "<question>" with an optional timed default'
+  complete_emit "$prefix" cto "start, grant, revoke, request, projects, ledger, digest, page, tidy: the CTO team"
   complete_emit "$prefix" mail "[<role>]: unread mail and open tasks, with their bodies"
   complete_emit "$prefix" task "<role> \"<title>\": assign work"
   complete_emit "$prefix" claim "[<id>]: claim your only open task, or the one you name"
@@ -193,6 +195,11 @@ complete_first_word() {
   complete_emit "$prefix" note "<id> \"<text>\": a durable note on a task"
   complete_emit "$prefix" reopen "<id> \"<why>\": (lead) send a closed task back"
   complete_emit "$prefix" close "<id> -r \"<reason>\": (lead) close or reject a task"
+  complete_emit "$prefix" verify "<id>: run a reviewed task's checks on a clean copy"
+  complete_emit "$prefix" accept "<id>: (lead) close a reviewed task after a passing verify"
+  complete_emit "$prefix" contract "<id>: (lead) change or print a task's contract"
+  complete_emit "$prefix" metrics "what happened to tasks, messages and tokens"
+  complete_emit "$prefix" cto "the CTO team: start grant revoke request projects ledger digest page tidy"
   complete_emit "$prefix" ledger "open work, recent reports, decisions: what the lead gets back after a compaction"
   complete_emit "$prefix" decide "\"<text>\": (lead) record a decision that outlives a compaction"
   complete_emit "$prefix" checkpoint "\"<text>\": save where you left off"
@@ -202,6 +209,7 @@ complete_first_word() {
   complete_emit "$prefix" memories "[<query>]: search the shared team notes"
   complete_emit "$prefix" forget "<key>: remove one shared team note"
   complete_emit "$prefix" --team "<name>: act on another team of this project"
+  complete_emit "$prefix" --project "<name>: the CTO team, on a granted project"
   complete_emit "$prefix" help "the full help"
   complete_emit "$prefix" version "the version line"
 }
@@ -239,7 +247,12 @@ complete_options() {
     mail) options="--peek --json" ;;
     checkpoint) options="--body-file --show" ;;
     rotate) options="--reason --now" ;;
-    task) options="--after --body-file --spawn" ;;
+    task) options="--after --body-file --spawn --done --check --evidence --authority --review-within --rounds --budget-tokens --parent" ;;
+    contract) options="--done --check --evidence --authority --review-within --rounds --budget-tokens" ;;
+    reopen) options="--rounds" ;;
+    accept) options="--override" ;;
+    ask) options="--default --within --task" ;;
+    metrics) options="--since --team" ;;
     done) options="--tests --body-file --allow-dirty" ;;
     tasks) options="--all --status --json" ;;
     show) options="--json --report" ;;
@@ -285,6 +298,7 @@ complete_options() {
     esac
   done
   complete_emit "$prefix" --team "<name>: act on another team of this project"
+  complete_emit "$prefix" --project "<name>: the CTO team, on a granted project"
 }
 
 # complete_value <option> <prefix> — what the option before the cursor expects.
@@ -470,9 +484,12 @@ cmd_complete() {
               for key in $POLICY_KEYS; do
                 complete_emit "$cur" "$key"
               done
+              complete_emit "$cur" preset
               ;;
             1)
-              if [ "${pos[0]}" = "lead-model" ]; then
+              if [ "${pos[0]}" = "preset" ]; then
+                complete_policy_choices "$cur" delivery classic
+              elif [ "${pos[0]}" = "lead-model" ]; then
                 complete_models "$cur"
                 complete_emit "$cur" default
               else
@@ -497,6 +514,9 @@ cmd_complete() {
             0) complete_policy_choices "$cur" status enable disable adopt path check ;;
             1) case "${pos[0]}" in enable | adopt) complete_teams "$cur" "" ;; esac ;;
           esac
+          ;;
+        cto)
+          [ "$position" -eq 0 ] && complete_policy_choices "$cur" start grant revoke request projects ledger digest page tidy
           ;;
       esac
       ;;

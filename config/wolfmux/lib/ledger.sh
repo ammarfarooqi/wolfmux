@@ -508,7 +508,8 @@ ${decisions:-(none)}"
 # ledger_fresh_pending: in a SessionStart hook, 0 when this is the new conversation of a
 # rotated lead
 ledger_fresh_pending() {
-  [ "$HOOK_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "$HOOK_SOURCE" = "startup" ] && [ -e "$HOOK_RUN/$WOLFMUX_LEAD_SWAP_PENDING" ]
+  [ "$HOOK_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "$HOOK_SOURCE" = "startup" ] && [ -e "$HOOK_RUN/$WOLFMUX_LEAD_SWAP_PENDING" ] &&
+    { ! type -t rotate_lead_pending_ours >/dev/null || rotate_lead_pending_ours; } # t47 #2: only the rotation's own conversation
 }
 
 # ledger_fresh_start: the whole SessionStart answer of a rotated lead, in this order: state,
