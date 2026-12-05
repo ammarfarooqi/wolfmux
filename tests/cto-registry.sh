@@ -279,7 +279,16 @@ check "valid JSON" '"$JQ_BIN" -e . "$(cto_registry_file)"'
 check "ten more entries" '[ "$(nproj)" = $((n + 10)) ]'
 check "granted-keys matches the registry" '[ "$(reg ".projects[].key" | sort)" = "$(sort "$(cto_granted_keys_file)")" ]'
 check "the lock is released" '[ ! -d "$(cto_dir)/.lock" ]'
-check "a stale lock is broken" '/bin/mkdir "$(cto_dir)/.lock" && echo 1 >"$(cto_dir)/.lock/ts" && cto_registry_lock && cto_registry_unlock'
+check "a stale lock (no holder, old) is broken" '/bin/mkdir "$(cto_dir)/.lock" && echo 1 >"$(cto_dir)/.lock/ts" && cto_registry_lock && cto_registry_unlock'
+sleep 300 &
+live=$!
+dead="$(sh -c 'echo $$')"
+check "a lock whose holder died is broken" '/bin/mkdir "$(cto_dir)/.lock" && echo "$dead" >"$(cto_dir)/.lock/pid" && date +%s >"$(cto_dir)/.lock/ts" && cto_registry_lock && cto_registry_unlock'
+/bin/mkdir "$(cto_dir)/.lock" && echo "$live" >"$(cto_dir)/.lock/pid" && echo 1 >"$(cto_dir)/.lock/ts"
+check "a lock held by a live process is kept, however old (cto start holds it)" '! CTO_LOCK_TRIES=3 cto_registry_lock && [ "$(/bin/cat "$(cto_dir)/.lock/pid")" = "$live" ]'
+kill "$live" 2>/dev/null
+wait "$live" 2>/dev/null
+cto_registry_unlock
 
 echo "== 13. projects"
 echo native >"$WOLFMUX_DATA/state/$key/store"
