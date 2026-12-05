@@ -37,6 +37,9 @@ policy_get() {
   esac
 }
 
+# No tmux here: the caller is whoever TEAM_ROLE says, with no pane to prove it.
+caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE="${TEAM_ROLE:-}" CALLER_TEAM="$WOLFMUX_DEFAULT_TEAM" CALLER_NOT_HERE=""; }
+
 STUB=0
 if ! declare -F store_task_contract_set >/dev/null; then
   STUB=1
@@ -220,6 +223,27 @@ TC=off
 out="$(run_cmd lead "$tid3" --done y 2>&1)"
 rc=$?
 check "off: cmd_contract refuses and names the policy" '[ $rc -ne 0 ] && printf %s "$out" | grep -q task-contract'
+
+echo "== under set -e, as bin/teamctl runs"
+TC=warn
+tid4="$(new_task)"
+(
+  set -euo pipefail
+  contract_reset
+  set -- --done x --check true other
+  while [ "$#" -gt 0 ]; do
+    if declare -F contract_parse_opt >/dev/null && contract_parse_opt "$@"; then
+      shift "$CONTRACT_SHIFT"
+      continue
+    fi
+    shift
+  done
+  contract_precheck api lead
+  contract_save "$tid4" lead
+  contract_print "$tid4" >/dev/null
+  echo reached >"$WORK/reached"
+)
+check "parse, precheck, save and print run through" '[ -f "$WORK/reached" ] && [ "$(field "$tid4" ".checks[0]")" = true ]'
 
 printf '\n%s passed, %s failed (store stubbed: %s)\n' "$passed" "$failed" "$STUB"
 [ "$failed" -eq 0 ]
