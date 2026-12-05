@@ -285,7 +285,10 @@ clock_remote_notice c7 due up "t3 is due" "body" t3 >/dev/null
 rc2=$?
 check "two calls, same clock and stage: both 0, one message" '[ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$(home_count)" = $((n + 1)) ]'
 check "the stamp is named <project-key>-<clock>-<stage>" '[ -f "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-c7-due" ]'
-check "another stage sends again" 'clock_remote_notice c7 overdue up "late" "b" t3 >/dev/null && [ "$(home_count)" = $((n + 2)) ]'
+check "the relayed notice names the proven caller (fix 10)" 'home_msgs | tail -1 | /usr/bin/grep -q "^p1:fe.lead|"'
+check "BEADS_ACTOR does not sign it, an unproven claim signs as wolfmux (fix 10)" 'BEADS_ACTOR=cto.lead STUB_NOT_HERE="not its pane" CALLER_RESOLVED="" clock_remote_notice c11 due up "spoof" "b" t3 >/dev/null && home_msgs | tail -1 | /usr/bin/grep -q "^p1:wolfmux|.*|spoof$"'
+CALLER_RESOLVED=""
+check "another stage sends again" 'clock_remote_notice c7 overdue up "late" "b" t3 >/dev/null && [ "$(home_count)" = $((n + 3)) ]'
 : >"$WORK/remote.log"
 STUB_SEND_FAIL=1
 check "a failed remote send: non-zero, no stamp" '! clock_remote_notice c8 due p9:fe.lead "s" "b" t4 && [ ! -e "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-c8-due" ]'
