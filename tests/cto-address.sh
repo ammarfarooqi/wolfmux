@@ -426,12 +426,12 @@ rc=$?
 check "--parent cto:t1: written" '[ "$rc" -eq 0 ] && tasks_of "$P1" | grep -q "^cto|fe.lead|With parent$"'
 load_at "$P1" ops
 PRESET=""
-policy_preset_apply() { PRESET="$1"; }
+preset_apply() { PRESET="$1"; }
 check "after a start of a team cto.lead founded: the delivery preset" 'cto_after_start && [ "$PRESET" = delivery ]'
 PRESET=""
 load_at "$P1" fe
 check "after a start of a team the human founded: nothing" '! cto_after_start && [ -z "$PRESET" ]'
-unset -f policy_preset_apply
+unset -f preset_apply
 
 echo "== 8. no CTO"
 /bin/rm -f "$WOLFMUX_DATA/cto/team.json"
