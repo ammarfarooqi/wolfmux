@@ -10,6 +10,8 @@
 #    created_by, created_at, updated_at, reply_to, notes}
 # (status of a message: open = unread, closed = read; notes: text, "" when none;
 # reply_to: id or ""; a task ITEM also carries blocked_by: array of unclosed blocker ids.)
+# The native backend adds two keys: a task ITEM's status_since (when its status last changed)
+# and a message ITEM's task_id (the task it is about, "t<n>", or "").
 #
 # Dispatch: a public store_* function validates what is cheap to validate the same way for
 # both backends, then calls store_native_<name> or store_beads_<name>, named after store_kind.
@@ -179,6 +181,7 @@ _store_sqlite_ok() {
 # it again here would print "wal" ahead of the real result.
 _sq() {
   local hex
+  _store_native_upgrade
   hex="$(printf '%s' "$2" | /usr/bin/xxd -p | tr -d '\n')"
   printf "WITH p(j) AS (SELECT CAST(x'%s' AS TEXT)) %s\n" "$hex" "$1" \
     | "$SQLITE_BIN" -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys=ON;' "$(store_db)"
@@ -190,6 +193,7 @@ _sq() {
 # a mutation and a later statement that reads changes() does not disturb it.
 _sqx() {
   local hex
+  _store_native_upgrade
   hex="$(printf '%s' "$2" | /usr/bin/xxd -p | tr -d '\n')"
   { printf "BEGIN IMMEDIATE;\nCREATE TEMP TABLE p AS SELECT CAST(x'%s' AS TEXT) AS j;\n" "$hex"
     printf '%s\n' "$1"
@@ -199,8 +203,8 @@ _sqx() {
 
 # json_object fragments shared by every query that reads a task or a message row. The
 # surrounding query must alias the table "task" or "msg".
-_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at,'reply_to','','notes',task.notes,'blocked_by',(SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id)))"
-_STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,''),'notes','')"
+_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at,'status_since',task.status_since,'reply_to','','notes',task.notes,'blocked_by',(SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id)))"
+_STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,''),'task_id',COALESCE('t'||msg.task_id,''),'notes','')"
 
 _STORE_SCHEMA_SQL="
 PRAGMA journal_mode=WAL;
@@ -254,17 +258,82 @@ CREATE INDEX IF NOT EXISTS idx_msg_recipient_status ON msg(recipient, status);
 COMMIT;
 "
 
+# Schema 2 (release 1, measure). The version 1 text above stays as it is: a new store is
+# created as version 1 and then upgraded, so every store takes the one same path.
+#
+# The two triggers write one `status` event for every change of a task's status, whoever
+# makes it (this code, the Beads-to-native migration, or an older release still running on
+# the upgraded file), and keep task.status_since. Event `at` has one-second resolution
+# (now_iso), so several events of one task often share it: every reader of status history
+# must order by event.rowid, never by `at`. A status written again unchanged (a claim of a
+# task already held, a close of a closed task) adds no event and does not move status_since.
+# changes() and last_insert_rowid() in the callers still report their own statement: rows
+# written by a trigger count in neither.
+_STORE_V2_SQL="
+BEGIN IMMEDIATE;
+ALTER TABLE task ADD COLUMN status_since TEXT NOT NULL DEFAULT '';
+ALTER TABLE msg ADD COLUMN task_id INTEGER;
+ALTER TABLE meta ADD COLUMN measured_since TEXT NOT NULL DEFAULT '';
+UPDATE task SET status_since=COALESCE((SELECT MAX(at) FROM event WHERE ref='t'||task.id AND kind IN ('task_claim','task_status','task_close')), created_at);
+CREATE TRIGGER trg_task_new AFTER INSERT ON task BEGIN
+  UPDATE task SET status_since=NEW.created_at WHERE id=NEW.id;
+  INSERT INTO event(at,actor,kind,ref,detail) VALUES(NEW.created_at,'','status','t'||NEW.id,json_object('from','','to',NEW.status,'assignee',NEW.assignee));
+END;
+CREATE TRIGGER trg_task_status AFTER UPDATE OF status ON task WHEN OLD.status<>NEW.status BEGIN
+  UPDATE task SET status_since=NEW.updated_at WHERE id=NEW.id;
+  INSERT INTO event(at,actor,kind,ref,detail) VALUES(NEW.updated_at,'','status','t'||NEW.id,json_object('from',OLD.status,'to',NEW.status,'assignee',NEW.assignee));
+END;
+CREATE INDEX idx_event_kind_ref ON event(kind, ref);
+UPDATE meta SET schema_version=2, measured_since=strftime('%Y-%m-%dT%H:%M:%SZ','now');
+COMMIT;
+"
+
+# _store_native_version <db> — meta.schema_version, or nothing (no file, a half-made file, busy)
+_store_native_version() {
+  "$SQLITE_BIN" -cmd '.timeout 5000' "$1" 'SELECT schema_version FROM meta;' 2>/dev/null || true
+}
+
+# _store_native_upgrade — schema 1 to 2, lazily, from _sq and _sqx (most commands never call
+# store_native_ensure, and teams keep running through an update). Once a process has seen
+# version 2 for this file it remembers that in _STORE_V2_DB and every later call is one string
+# compare. There is no marker file: one can outlive the file it speaks for (a version 1 file
+# restored next to it), so the version is read from the file, once per process. Always
+# returns 0 and prints nothing: an empty answer (no file yet, or a file another process is
+# still creating in store_native_ensure) means "not ready", and the next call tries again.
+# A version 2 store is only read, never written. Two processes upgrading at once: BEGIN
+# IMMEDIATE lets one in; the other then fails on its first ALTER, -bail ends it, its whole
+# transaction rolls back, and it reads version 2 like everyone else.
+_store_native_upgrade() {
+  local db="$PROJECT_STATE/store.db" v
+  [ "${_STORE_V2_DB:-}" != "$db" ] || return 0
+  [ -s "$db" ] || return 0
+  v="$(_store_native_version "$db")"
+  if [ "$v" = 1 ]; then
+    printf '%s\n' "$_STORE_V2_SQL" | "$SQLITE_BIN" -bail -cmd '.timeout 5000' "$db" >/dev/null 2>&1 || true
+    v="$(_store_native_version "$db")"
+  fi
+  case "$v" in '' | *[!0-9]*) return 0 ;; esac
+  [ "$v" -lt 2 ] || _STORE_V2_DB="$db"
+  return 0
+}
+
 # store_native_ensure — create the file and schema; idempotent. Several processes doing
 # this at once on a brand-new file can still race the one-time WAL conversion itself
 # ("database is locked", not covered by .timeout the way an ordinary busy wait is), so a
-# failure here is retried rather than trusted as real on the first try.
+# failure here is retried rather than trusted as real on the first try. It then upgrades the
+# file to the current schema; what this process remembered about the file is dropped first,
+# because the file may be new.
 store_native_ensure() {
   _store_sqlite_ok || die "store: sqlite3 ${WOLFMUX_SQLITE_MIN_MINOR:+3.$WOLFMUX_SQLITE_MIN_MINOR}+ required for the native store (found: ${SQLITE_BIN:-none}); the other backend is WOLFMUX_STORE=beads"
   /bin/mkdir -p "$PROJECT_STATE"
   local tries=0 err
   while :; do
     err="$(printf '%s\n' "$_STORE_SCHEMA_SQL" | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" 2>&1 >/dev/null)"
-    [ -z "$err" ] && return 0
+    if [ -z "$err" ]; then
+      _STORE_V2_DB=""
+      _store_native_upgrade
+      return 0
+    fi
     tries=$((tries + 1))
     if [ "$tries" -ge 20 ]; then
       printf '%s\n' "$err" >&2
@@ -394,21 +463,35 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), (S
     "$("$JQ_BIN" -cn --arg num "$num" --arg line "$line" --arg author "$2" --arg now "$(now_iso)" '{num:$num,line:$line,author:$author,now:$now}')" >/dev/null
 }
 
+# store_native_msg_create <sender> <recipient> <subject> <body> [reply_to] — reply_to may name
+# a message (m<n>: threaded under it, and it inherits that message's task id) or a TASK (t<n>:
+# a worker's report replies to the task it is about; the message is linked to the task when
+# that task exists, and threads under nothing). Anything else is dropped rather than failing
+# the whole send. A message to the human (${WOLFMUX_HUMAN:-human}) also writes one msg_human
+# event in the same transaction, naming the task id or "".
 store_native_msg_create() {
-  local sender="$1" recipient="$2" subject="$3" body="$4" reply_to="${5:-}" rnum="" out
-  # A caller may legitimately name a TASK here (a worker's report replies to the task it
-  # is about): the schema can only thread a message under another message, so a reply_to
-  # that is not one is dropped rather than failing the whole send.
-  if [ -n "$reply_to" ]; then rnum="$(_store_native_num m "$reply_to" 2>/dev/null)" || rnum=""; fi
+  local sender="$1" recipient="$2" subject="$3" body="$4" reply_to="${5:-}" rnum="" tnum="" out
+  if [ -n "$reply_to" ]; then
+    rnum="$(_store_native_num m "$reply_to" 2>/dev/null)" || rnum=""
+    tnum="$(_store_native_num t "$reply_to" 2>/dev/null)" || tnum=""
+  fi
+  # The new message's id is kept in a TEMP TABLE at once: last_insert_rowid() moves with
+  # every later insert of this transaction.
   out="$(_sqx "
-INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at)
+INSERT INTO msg(sender,recipient,subject,body,status,reply_to,task_id,created_at,updated_at)
 SELECT j->>'sender', j->>'recipient', j->>'subject', j->>'body', 'open',
        (CASE WHEN (SELECT j->>'reply_to' FROM p)='' THEN NULL ELSE CAST(j->>'reply_to' AS INTEGER) END),
+       COALESCE((SELECT t.id FROM task t WHERE (SELECT j->>'tnum' FROM p)<>'' AND t.id=CAST((SELECT j->>'tnum' FROM p) AS INTEGER)),
+                (SELECT m.task_id FROM msg m WHERE (SELECT j->>'reply_to' FROM p)<>'' AND m.id=CAST((SELECT j->>'reply_to' FROM p) AS INTEGER))),
        j->>'now', j->>'now' FROM p;
-SELECT 'm'||last_insert_rowid();
-INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'sender', 'msg_create', 'm'||last_insert_rowid(), '' FROM p;" \
-    "$("$JQ_BIN" -cn --arg sender "$sender" --arg recipient "$recipient" --arg subject "$subject" --arg body "$body" --arg reply_to "$rnum" --arg now "$(now_iso)" \
-      '{sender:$sender,recipient:$recipient,subject:$subject,body:$body,reply_to:$reply_to,now:$now}')")"
+CREATE TEMP TABLE nm AS SELECT last_insert_rowid() AS id;
+SELECT 'm'||id FROM nm;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'sender', 'msg_create', 'm'||(SELECT id FROM nm), '' FROM p;
+INSERT INTO event(at,actor,kind,ref,detail)
+SELECT j->>'now', j->>'sender', 'msg_human', 'm'||(SELECT id FROM nm), (SELECT COALESCE('t'||task_id,'') FROM msg WHERE id=(SELECT id FROM nm))
+FROM p WHERE j->>'recipient'=j->>'human';" \
+    "$("$JQ_BIN" -cn --arg sender "$sender" --arg recipient "$recipient" --arg subject "$subject" --arg body "$body" --arg reply_to "$rnum" --arg tnum "$tnum" --arg human "${WOLFMUX_HUMAN:-human}" --arg now "$(now_iso)" \
+      '{sender:$sender,recipient:$recipient,subject:$subject,body:$body,reply_to:$reply_to,tnum:$tnum,human:$human,now:$now}')")"
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
