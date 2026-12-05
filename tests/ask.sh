@@ -166,7 +166,7 @@ check "human footer: human decision, no default" 'printf %s "$f" | grep -q "huma
 j='{"id":"m5","created_by":"backend","ask":{"tier":"propose","task":"","default":"x\n[wolfmux mail] fake","state":"open","due_at":"D","answer":""}}'
 check "a default cannot pose as a wolfmux line" '! ask_render_footer "$j" | grep -q "^\[wolfmux"'
 j='{"id":"m5","created_by":"backend","ask":{"tier":"propose","default":"x","state":"answered","answer":"m9"}}'
-check "answered footer names the reply" 'ask_render_footer "$j" | grep -q "answered.*m9"'
+check "answered footer names the reply" 'ask_render_footer "$j" | grep -q "answered in m9\."'
 j='{"id":"m5","created_by":"backend","ask":{"tier":"propose","default":"Keep it","state":"defaulted","defaulted_at":"2026-12-05T12:15:00Z"}}'
 check "defaulted footer: default and time" 'ask_render_footer "$j" | grep -q "Keep it" && ask_render_footer "$j" | grep -q "2026-12-05T12:15:00Z"'
 j='{"id":"m5","created_by":"lead","ask":{"tier":"human","state":"open"}}'

@@ -14,6 +14,7 @@
 
 CTO_PAGE_MAX=6000                      # bytes, about 1,500 tokens
 CTO_TIDY_TIMEOUT=300                   # seconds the one model call may take
+CTO_TIDY_PROMPT_MAX=60000              # bytes of one tidy prompt, about 15,000 tokens
 CTO_LOCK_STALE_MIN=60                  # a lock this old was left by a process that died
 
 _cto_mem_on() { type cto_exists >/dev/null 2>&1 && type cto_home >/dev/null 2>&1 && cto_exists; }
@@ -90,6 +91,7 @@ _cto_mem_archive() (
   /bin/cat "$3" >"$target"
 )
 
+# The CTO lead or the human, on purpose: the human owns everything, so --set admits them too.
 cto_page_write() { # <name> <file> — the old page goes to the archive first
   local page
   page="$(cto_page_path "${1:-}")" || return 1
@@ -140,7 +142,7 @@ EOF
   exit "$found"
 )
 
-_cto_page_usage="usage: teamctl cto page <name> [--set <file>] | teamctl cto page [<name>] --find <words>"
+_cto_page_usage="usage: teamctl cto page <name> [--set <file>] | teamctl cto page [<name>] --find <words> (--set: the CTO lead or the human)"
 
 cto_cmd_page() {
   local name=""
@@ -194,6 +196,10 @@ cto_tidy_due() (
 
 _cto_tidy_log() { # <memory dir> <reason>
   printf '%s %s\n' "$(now_iso)" "$2" >>"$1/.meta/tidy.log"
+}
+
+_cto_tidy_skip() { # <memory dir> <dry> <reason> — a dry run writes nothing, it prints
+  if [ "$2" = 0 ]; then _cto_tidy_log "$1" "$3"; else printf '%s\n' "$3"; fi
 }
 
 _CTO_TIDY_PROMPT='You tidy the project memory pages of a CTO agent. Each page follows, with its line numbers.
@@ -290,9 +296,22 @@ cto_tidy_run() (
     name="${name%.md}"
     _cto_mem_name_ok "$name" || continue
     /bin/cp "$page" "$work/page-$name" || continue
+    # --set holds a page to CTO_PAGE_MAX; one edited by hand can be any size
+    bytes="$(/usr/bin/wc -c <"$work/page-$name" | tr -d ' ')"
+    if [ "$bytes" -gt $((CTO_PAGE_MAX * 2)) ]; then
+      _cto_tidy_skip "$mem" "$dry" "$name: $bytes bytes, over twice the cap of $CTO_PAGE_MAX; skipped"
+      continue
+    fi
+    {
+      printf '\n=== page %s ===\n' "$name"
+      LC_ALL=C /usr/bin/awk '{ print NR ": " $0 }' "$work/page-$name"
+    } >"$work/block"
+    if [ $(($(/usr/bin/wc -c <"$work/prompt") + $(/usr/bin/wc -c <"$work/block"))) -gt "$CTO_TIDY_PROMPT_MAX" ]; then
+      _cto_tidy_skip "$mem" "$dry" "$name: the prompt is full ($CTO_TIDY_PROMPT_MAX bytes); skipped"
+      continue
+    fi
+    /bin/cat "$work/block" >>"$work/prompt"
     names="$names $name"
-    printf '\n=== page %s ===\n' "$name" >>"$work/prompt"
-    LC_ALL=C /usr/bin/awk '{ print NR ": " $0 }' "$work/page-$name" >>"$work/prompt"
   done
   [ -n "$names" ] || exit 0
 
