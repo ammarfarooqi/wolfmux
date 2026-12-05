@@ -47,14 +47,101 @@ number.)
 
 ## Re-run it
 
-<!-- 1.29.0-SUITE-NUMBERS: the lead fills this in -->
-**v1.29.0 (the delivery loop and the CTO team): final suite numbers are not filled in yet.**
-The figures below are for the release before it.
+**v1.29.0 (the delivery loop and the CTO team).** Every suite in `tests/` except the opt-in
+`credential-routing.sh` ran from a clean clone of commit `99fcab0`, one at a time, with `/bin/bash`,
+a short `TMPDIR` and `BEADS_DIR` unset, in a worker's Wolfmux pane on 2026-12-05.
 
-Not verified live in 1.29.0: no real CTO team was started on the build machine, and the lead
-conversation swap was not run against a real lead. Both were tested with stand-ins.
+| Suite (`tests/`) | Passed | Failed | Skipped |
+|------------------|-------:|-------:|--------:|
+| `ask.sh` | 59 | 0 | 0 |
+| `authority.sh` | 60 | 0 | 0 |
+| `beads-hotpath.sh` | 17 | 0 | 0 |
+| `budget.sh` | 36 | 0 | 0 |
+| `checks.sh` | 75 | 0 | 0 |
+| `clock-task.sh` | 44 | 0 | 0 |
+| `clock.sh` | 222 | 0 | 0 |
+| `commands.sh` | 22 | 0 | 0 |
+| `context.sh` | 35 | 0 | 0 |
+| `contract.sh` | 56 | 0 | 0 |
+| `cto-address.sh` | 137 | 0 | 0 |
+| `cto-e2e.sh` | 38 | 0 | 0 |
+| `cto-human.sh` | 79 | 0 | 0 |
+| `cto-ledger.sh` | 41 | 0 | 0 |
+| `cto-memory.sh` | 68 | 0 | 0 |
+| `cto-off.sh` (1) | 8 | 0 | 0 |
+| `cto-registry.sh` | 163 | 0 | 0 |
+| `cto-start.sh` | 70 | 0 | 0 |
+| `dashboard.sh` | 136 | 0 | 0 |
+| `disk.sh` | 175 | 0 | 0 |
+| `docs.sh` | 36 | 0 | 0 |
+| `finish.sh` | 59 | 0 | 0 |
+| `fresh.sh` | 28 | 0 | 0 |
+| `human-inbox-keys.sh` | 73 | 0 | 0 |
+| `inbox.sh` | 220 | 0 | 0 |
+| `integration-off.sh` (1) | 5 | 0 | 0 |
+| `integration-on.sh` | 24 | 0 | 0 |
+| `lead-model.sh` | 48 | 0 | 0 |
+| `lead-rotate.sh` | 61 | 0 | 0 |
+| `lead-state.sh` | 35 | 0 | 0 |
+| `ledger.sh` | 147 | 0 | 0 |
+| `mail.sh` | 62 | 0 | 0 |
+| `measure.sh` | 32 | 0 | 0 |
+| `memory-skeleton.sh` | 299 | 0 | 0 |
+| `memory.sh` | 129 | 1 | 0 |
+| `metrics.sh` | 85 | 0 | 0 |
+| `migration.sh` | 36 | 0 | 0 |
+| `models.sh` | 34 | 0 | 0 |
+| `native-callsites.sh` | 34 | 0 | 0 |
+| `nudge-typing.sh` | 62 | 0 | 0 |
+| `offload.sh` | 235 | 1 | 0 |
+| `operator.sh` | 94 | 0 | 0 |
+| `permissions.sh` | 13 | 0 | 0 |
+| `policy-1b.sh` | 52 | 0 | 0 |
+| `preset.sh` | 32 | 0 | 0 |
+| `prompts.sh` | 63 | 0 | 0 |
+| `providers.sh` | 162 | 0 | 6 |
+| `reader.sh` | 32 | 0 | 0 |
+| `recall.sh` | 73 | 0 | 0 |
+| `reclaim.sh` | 142 | 0 | 0 |
+| `restore.sh` | 41 | 0 | 0 |
+| `review-metrics.sh` | 22 | 0 | 0 |
+| `review.sh` | 78 | 0 | 0 |
+| `rotate.sh` | 78 | 0 | 0 |
+| `smoke.sh` | 380 | 4 | 0 |
+| `stall-wedged.sh` (2) | - | - | - |
+| `stopgate-hook.sh` (3) | 38 | 0 | 0 |
+| `stopgate.sh` | 96 | 0 | 0 |
+| `store.sh` | 313 | 0 | 0 |
+| `tasks.sh` | 48 | 0 | 0 |
+| `tokens.sh` | 47 | 0 | 0 |
+| **Total (60 suites with counts)** | **5089** | **6** | **6** |
 
-**The last release with figures here is v1.28.0** (measure). Its figures come first. Everything after the
+Not verified live: no real CTO team was started on the build machine.
+Not verified live: the lead conversation swap was not run against a real lead.
+Not verified live: the stop gate live check used stand-ins for the gate and inbox commands.
+
+1. Run with `CTO_OFF_OLD_TREE` / `INTEGRATION_OLD_TREE` pointing at a clone of `release/v1.28.0`.
+   A fresh clone of one branch has no local `release/v1.28.0`, so without these the two suites
+   compare nothing and still exit 0.
+2. Prints no counts. It exited 0: a task store read that sleeps 30 s was cut off after 5 s.
+3. Stubbed figure. As run from the agent pane it was 16 passed, 22 failed: the suite runs
+   `teamctl task` as the human, and 1.29.0 refuses that from a Wolfmux pane. The 38/0 run used a
+   throwaway copy of the clone with `operator_is_human` returning success. It was not run from the
+   human's own terminal.
+
+The 6 failures also happen on `release/v1.28.0`, same check names, same launch shape:
+
+- `memory.sh`: "H2: a worker runs its Bash tool in bash ... a lead keeps its own shell" (a worker's shell).
+- `offload.sh`: "safety net off (not in the settings): no answer, nothing read". With the pane's
+  `WOLFMUX_OFFLOAD_SAFETY` unset, 1.29.0 gives 236 passed, 0 failed.
+- `smoke.sh`: "models: a Codex teammate in a team that is led by another model"; "wolf: the splash
+  draws the wolf, the wordmark and the team line"; "teams: asking for another lead model while a team
+  runs never hijacks that team; it says how to start a second one"; "teams: teamctl teams is the short
+  list". Cause not looked into.
+
+The 6 skips in `providers.sh` are the closed-gate checks for moonshot, deepseek and openrouter.
+
+**The release before this one is v1.28.0** (measure). Its figures come next. Everything after the
 heading "Earlier releases" below is history.
 
 Every suite in `tests/` except the opt-in `credential-routing.sh` ran from a clean clone of
