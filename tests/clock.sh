@@ -358,6 +358,24 @@ eq "dashboard: paths kept, silent" "$TEAM $STATE_DIR$(cat "$DB/out")" "$before"
 echo off >"$STATE_DIR/clocks"; clock_dashboard_tick
 eq "dashboard: nobody opted in" "$CLOCK_DASHBOARD_ACTIVE" 0
 
+# a clock of any kind stops when its cause ends
+running() { _db_get -r '[.clocks[] | select(.stopped_at == "") | .ref] | join(",")'; }
+fresh
+_db_edit '.items += [{id:"t1",assignee:"w",created_by:"lead"},{id:"t2",assignee:"w",created_by:"lead"},{id:"t3",assignee:"lead.x",created_by:"lead"},{id:"t4",assignee:"other.w",created_by:"other.lead"},{id:"m5",assignee:"human",created_by:"backend"},{id:"m6",assignee:"lead",created_by:"other.w"}]'
+store_clock_set review t1 lead 30 60 human "$T0" >/dev/null
+store_clock_set blocked t2 lead 20 40 human "$T0" >/dev/null
+store_clock_set handoff t3 lead.x 20 40 lead "$T0" >/dev/null
+store_clock_set review t4 lead 30 60 human "$T0" >/dev/null
+store_clock_set question m5 human 30 "" "" "$T0" >/dev/null
+store_clock_set question m6 lead 30 "" "" "$T0" >/dev/null
+echo garbage >"$STATE_DIR/tasks.json"; echo garbage >"$STATE_DIR/asks.json"; scan
+eq "over: failed reads stop nothing" "$(running)" t1,t2,t3,t4,m5,m6
+echo '[]' >"$STATE_DIR/tasks.json"; scan
+eq "over: tasks read stops task clocks only" "$(running)" t3,t4,m5,m6
+# t3 is held by team lead (lead.x), t4 and m6's asker by team other: none is this team's
+echo '[]' >"$STATE_DIR/asks.json"; scan
+eq "over: asks read stops this team's question" "$(running)" t3,t4,m6
+
 # recall tick
 fresh
 WOLFMUX_HOOK_EVERY=10 WOLFMUX_STALL_LOOK=0
