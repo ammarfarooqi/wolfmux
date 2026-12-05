@@ -79,7 +79,7 @@ out="$(as lead task backend "Write hello.txt" -d "a file named hello.txt" -p 1 -
 printf '%s\n' "$out" | sed 's/^/    /'
 id="$(printf '%s\n' "$out" | sed -n -E 's/^task ([^ ]+) ->.*/\1/p' | tail -1)"
 check "the task with a contract is created" '[ $rc -eq 0 ] && [ -n "$id" ]'
-check "contract prints its check" 'tc contract "$id" | grep -q "test -f hello.txt"'
+check "contract prints its check" 'as lead contract "$id" | grep -q "test -f hello.txt"'
 
 echo "== claim, then the stop gate"
 out="$(as backend claim "$id")"; rc=$?
