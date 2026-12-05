@@ -86,7 +86,6 @@ RUNB="$(ls -d "$WORK"/data/state/*/run/backend 2>/dev/null | head -1)"
 check "the worker has a run folder" '[ -d "$RUNB" ]'
 stop1="$(printf '{}' | TEAM_ROLE=backend WOLFMUX_RUN_DIR="$RUNB" "$REPO/tests/in-pane" _hook Stop 2>&1)"
 printf '%s\n' "$stop1" | sed 's/^/    stop: /'
-[ -z "${ION_DEBUG:-}" ] || { tc list 2>&1 | sed 's/^/    list: /'; }
 check "a Stop with the task in progress is turned back (1 of 3)" 'printf %s "$stop1" | grep -q "Stop gate (1 of 3): $id"'
 check "the answer is additionalContext, not decision:block" 'printf %s "$stop1" | grep -q additionalContext && ! printf %s "$stop1" | grep -q "\"decision\""'
 
@@ -115,13 +114,17 @@ echo "== an ask with a default"
 out="$(as lead ask backend "Which port?" --default "8080" --within 1)"; rc=$?
 printf '%s\n' "$out" | sed 's/^/    /'
 check "the ask is sent" '[ $rc -eq 0 ]'
-before="$(tc mail backend --peek | grep -c "default applied")"
-check "no default before its time" '[ "$before" = 0 ]'
+before="$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")"
+tc status >/dev/null # a look at the real time: the question's clock is running, nothing is due
+check "no default before its time" '[ "$before" = 0 ] && [ "$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 0 ]'
 DATE_AHEAD=180 tc status >/dev/null
-[ -z "${ION_DEBUG:-}" ] || { tc mail backend --peek | sed 's/^/    mail: /'; tc show "$(printf '%s' "$out" | tail -1)" --json | sed 's/^/    ask: /'; }
-check "the clock fires: the default applies" '[ "$(tc mail backend --peek | grep -c "default applied")" = 1 ]'
+[ -z "${ION_DEBUG:-}" ] || {
+  tc mail backend --peek | sed 's/^/    mail: /'
+  for db in $(find "$WORK/data" -name '*.db' 2>/dev/null); do sqlite3 "$db" 'SELECT * FROM clock' 2>&1 | sed 's/^/    clock: /'; done
+}
+check "the clock fires: the default applies" '[ "$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 1 ]'
 DATE_AHEAD=400 tc status >/dev/null
-check "it fires once" '[ "$(tc mail backend --peek | grep -c "default applied")" = 1 ]'
+check "it fires once" '[ "$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 1 ]'
 
 printf '\nintegration-on: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
