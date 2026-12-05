@@ -1546,6 +1546,12 @@ cmd_restart() {
   model="${new_model:-$(reg_field "$role" model)}"
   models_refresh "$model" # fable/opus/sonnet/haiku: a restart is how an agent moves to a newer model
   lock_acquire
+  # t47 #2: a rotation's own restart stops here if a human restarted the lead first (no-op unless
+  # the rotation set ROTATE_LEAD_EXPECT)
+  if [ -n "${ROTATE_LEAD_EXPECT:-}" ] && type -t rotate_lead_restart_guard >/dev/null; then
+    local rot_why
+    if ! rot_why="$(rotate_lead_restart_guard)"; then lock_release; die "not restarted for the rotation: $rot_why"; fi
+  fi
   # restart --model: that model is recorded first, as what this agent starts on from now on (the restore lane's
   # restore-on-limit uses it). It is put back if no pane comes of the restart (restart_undone).
   if [ -n "$new_model" ] && [ "$new_model" != "$(reg_field "$role" model)" ]; then
@@ -1578,6 +1584,10 @@ cmd_restart() {
     fi
   fi
   lead_session_remember "$role"
+  # t47 #2: the rotation's pending marker is bound to the conversation this restart starts
+  if [ -n "${ROTATE_LEAD_TOKEN:-}" ] && type -t rotate_lead_pending_bind >/dev/null; then
+    rotate_lead_pending_bind "$(reg_field "$role" session_id)" || true
+  fi
 
   if [ "$resume" -eq 1 ]; then agent_command "$role" --continue; else agent_command "$role"; fi
   pane="$(tm_pane_for_role "$SESSION" "$role")"
