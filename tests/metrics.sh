@@ -188,6 +188,11 @@ check "tokens, even median" 'has "counted for 2 of 4 closed tasks" && row "^  in
 tokens_task_json() { return 1; }
 run
 check "nothing counted: not measured yet" 'has "counted for 0 of 5 closed tasks" && row "^  not measured yet"'
+tokens_prepare() { PREPARED=1; }
+tokens_task_json() { [ -n "${PREPARED:-}" ] && echo '{"input":1,"output":1,"cache_read":1,"cache_write":1}'; }
+run
+check "tokens_prepare is called once, in the shell of the token calls" 'has "counted for 5 of 5 closed tasks"'
+unset -f tokens_prepare
 tokens_task_json() { :; }
 tokens_usage_lines() { :; }
 run
