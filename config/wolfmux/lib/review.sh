@@ -84,6 +84,10 @@ _review_require_reviewer() {
   REVIEW_ME=""
   if [ "$verb" = verify ] && [ "$(type -t cto_caller_in_cto_team)" = function ] &&
     cto_caller_in_cto_team && [ "${IDENTITY_PANE_ROLE:-}" = checker ]; then
+    # only in a project the human granted to the CTO (t53 fix 6); no registry code: not granted
+    if [ "$(type -t cto_granted_root)" != function ] || ! cto_granted_root "${ROOT:-}"; then
+      die "the checker of the CTO team verifies only in a project the human granted to the CTO, and $(short_path "${ROOT:-?}") is not one (teamctl cto projects). Nothing was run." 77
+    fi
     REVIEW_ME="$(team_identity "$IDENTITY_TEAM" checker)"
     return 0
   fi

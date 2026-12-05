@@ -414,7 +414,13 @@ check "13. verify refuses a caller that fails the pane proof (77)" '[ $rc -eq 77
 out="$( (store_check_record() { return 4; }; as lead cmd_verify "$vt") 2>&1)"
 rc=$?
 check "13. the store refusing the assignee's verify (4) has its own message" '[ $rc -eq 77 ] && printf %s "$out" | grep -q assignee'
+out="$( (cto_caller_in_cto_team() { IDENTITY_PANE_ROLE=checker IDENTITY_TEAM=cto; }; cto_granted_root() { return 1; }; as checker cmd_verify "$vt") 2>&1)"
+rc=$?
+check "t53 6. the CTO checker in a project not granted to the CTO: 77, nothing recorded" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 0 ] && printf %s "$out" | grep -q "granted"'
 out="$( (cto_caller_in_cto_team() { IDENTITY_PANE_ROLE=checker IDENTITY_TEAM=cto; }; as checker cmd_verify "$vt") 2>&1)"
+rc=$?
+check "t53 6. ...and with no registry code loaded at all: 77" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 0 ]'
+out="$( (cto_caller_in_cto_team() { IDENTITY_PANE_ROLE=checker IDENTITY_TEAM=cto; }; cto_granted_root() { [ "$1" = "$ROOT" ]; }; as checker cmd_verify "$vt") 2>&1)"
 rc=$?
 check "1. the checker of the CTO team may verify" '[ $rc -eq 0 ] && [ "$(verifies "$vt")" = 1 ]'
 
