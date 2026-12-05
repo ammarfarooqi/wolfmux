@@ -118,6 +118,7 @@ check "find by name and several words" 'as lead cto_cmd_page shop-fe --find frid
 check "all words must be on one line" '! as lead cto_cmd_page --find zebra pnpm'
 check "find in another project finds nothing" '! as lead cto_cmd_page other --find zebra'
 check "bad usage is 64" '(as lead cto_cmd_page shop-fe --bogus) >/dev/null 2>&1; [ $? -eq 64 ]'
+check "the usage line says who may --set" '(as lead cto_cmd_page shop-fe --bogus) 2>&1 | /usr/bin/grep -q -- "--set: the CTO lead or the human"'
 check "mem check does not flag the pages or the archive" 'MEM_ROOT="$MEM" "$MEM/bin/mem" check'
 
 # --- tidy due ------------------------------------------------------------------

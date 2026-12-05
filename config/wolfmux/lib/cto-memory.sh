@@ -91,6 +91,7 @@ _cto_mem_archive() (
   /bin/cat "$3" >"$target"
 )
 
+# The CTO lead or the human, on purpose: the human owns everything, so --set admits them too.
 cto_page_write() { # <name> <file> — the old page goes to the archive first
   local page
   page="$(cto_page_path "${1:-}")" || return 1
@@ -141,7 +142,7 @@ EOF
   exit "$found"
 )
 
-_cto_page_usage="usage: teamctl cto page <name> [--set <file>] | teamctl cto page [<name>] --find <words>"
+_cto_page_usage="usage: teamctl cto page <name> [--set <file>] | teamctl cto page [<name>] --find <words> (--set: the CTO lead or the human)"
 
 cto_cmd_page() {
   local name=""
