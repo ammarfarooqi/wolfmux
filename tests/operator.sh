@@ -191,41 +191,52 @@ echo "== 3. the tmux binaries"
 check "a relative TMUX_BIN is not asked" '! (TMUX_BIN=tmux _op_tmux_bins | grep -qx tmux)'
 check "an absolute TMUX_BIN is asked as an extra" '(TMUX_BIN=/bin/sh; _op_tmux_bins | grep -qx /bin/sh)'
 
-echo "== 4. operator_confirm"
+echo "== 4. operator_confirm (a one-time word, t53 fix 3)"
 TTYF="$WORK/tty"
 _op_tty() { printf '%s\n' "$TTYF"; }
+# the seams: the word is fixed here, and stdin counts as the terminal unless STUB_STDIN=0
+_op_word() { printf 'kqzvmx'; }
+_op_stdin_is() { [ "${STUB_STDIN:-1}" = 1 ]; }
+printf 'kqzvmx\n' >"$TTYF"
+check "the word typed back on the terminal: 0" 'operator_confirm "cto grant x"'
+check "the question went to the terminal, not stdout" 'out="$(printf "kqzvmx\n" >"$TTYF"; operator_confirm "cto grant x")"; [ -z "$out" ]'
+check "the terminal shows the word to type" 'printf "kqzvmx\n" >"$TTYF"; operator_confirm "cto grant x"; grep -q "type this word: kqzvmx" "$TTYF"'
 printf 'yes\n' >"$TTYF"
-check "yes on the terminal: 0" 'operator_confirm "cto grant x"'
-check "the question went to the terminal, not stdout" 'out="$(printf "yes\n" >"$TTYF"; operator_confirm "cto grant x")"; [ -z "$out" ]'
-printf 'no\n' >"$TTYF"
-check "no on the terminal: 1" '! operator_confirm "cto grant x"'
-printf 'YES\n' >"$TTYF"
-check "YES is not yes: 1" '! operator_confirm "cto grant x"'
+check "a fixed yes is no longer an answer: 1" '! operator_confirm "cto grant x"'
+printf 'kqzvm\n' >"$TTYF"
+check "a word that is not the one shown: 1" '! operator_confirm "cto grant x"'
 printf '\n' >"$TTYF"
 check "an empty line: 1" '! operator_confirm "cto grant x"'
+printf 'kqzvmx\n' >"$TTYF"
+check "stdin is not the terminal (a pipe): 1, and says so" '! (STUB_STDIN=0; operator_confirm "cto grant x") && (STUB_STDIN=0; operator_confirm "cto grant x" 2>&1 >/dev/null) | grep -q "stdin is not that terminal"'
+check "no word could be made: 1" '! (_op_word() { :; }; operator_confirm "cto grant x")'
 TTYF="$WORK/no/such/tty"
-check "no terminal: 1, and stdin is never read" '! (printf "yes\n" | operator_confirm "cto grant x")'
+check "no terminal: 1, and stdin is never read" '! (printf "kqzvmx\n" | operator_confirm "cto grant x")'
 check "no terminal: says so on stderr" '(operator_confirm "cto grant x" 2>&1 >/dev/null) | grep -q "no terminal\|there is none here"'
-unset -f _op_tty
+unset -f _op_tty _op_word _op_stdin_is
 . "$WOLFMUX_HOME/lib/operator.sh"
 _op_pane_pids() { printf '%s\n' "${STUB_PANES:-}"; }
 _op_pane_ttys() { printf '%s\n' "${STUB_PANE_TTYS:-}"; }
 _op_ssh_loopback() { [ "${STUB_SSH_LOOP:-0}" = 1 ]; }
 _op_ps_table() { printf '%s\n' "$STUB_TABLE"; }
+check "the real word: 6 letters from /dev/urandom, a new one each time" 'a="$(_op_word)"; b="$(_op_word)"; [[ "$a" =~ ^[a-z]{6}$ ]] && [[ "$b" =~ ^[a-z]{6}$ ]] && [ "$a" != "$b" ]'
+check "the real stdin test: a pipe is not the terminal" '! (printf x | _op_stdin_is /dev/tty) && ! (_op_stdin_is "$WORK/tty" </dev/null)'
 if ! (: </dev/tty) 2>/dev/null; then
-  check "the real /dev/tty is absent here: yes on stdin is refused" '! (printf "yes\n" | operator_confirm x)'
+  check "the real /dev/tty is absent here: a word on stdin is refused" '! (printf "yes\n" | operator_confirm x)'
 fi
 
 echo "== 5. operator_require"
 TTYF="$WORK/tty"
 _op_tty() { printf '%s\n' "$TTYF"; }
+_op_word() { printf 'kqzvmx'; }
+_op_stdin_is() { :; }
 STUB_TABLE="$TERMINAL
 $ME 700 501 ttys001 bash bash teamctl"
-printf 'yes\n' >"$TTYF"
+printf 'kqzvmx\n' >"$TTYF"
 check "human and confirmed: passes" '(operator_require "cto grant x")'
 printf 'no\n' >"$TTYF"
 check "human, not confirmed: 77" '(operator_require "cto grant x"); [ $? = 77 ]'
-printf 'yes\n' >"$TTYF"
+printf 'kqzvmx\n' >"$TTYF"
 STUB_TABLE="$TMUXSRV
 $ME 410 501 ttys005 bash bash teamctl"
 STUB_PANES=410
