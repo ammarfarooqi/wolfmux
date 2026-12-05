@@ -611,7 +611,7 @@ EOF
   say '  cpu and mem are that agent'"'"'s whole process tree: a process reading, not a claim about what the agent is doing.'
   say '  wrote = when the agent'"'"'s own transcript file was last written. A file timestamp, nothing more.'
   say '  lane totals are the number teamctl teams left behind; nothing here runs du (about 12 s over this machine'"'"'s lanes).'
-  say '  read-only: this view changes nothing.'
+  if [ "${CLOCK_DASHBOARD_ACTIVE:-0}" = 1 ]; then say '  enabled delivery clocks check for due notices while this view is open.'; else say '  read-only: this view changes nothing.'; fi
 }
 
 # teamctl dashboard [--json] [--once] [--interval <seconds>] [--full]
@@ -645,16 +645,19 @@ cmd_dashboard() {
   # tmx and $WOLFMUX_TMUX_SOCKET, which is right for the command line.
   dash_socket_set "$socket"
   if [ "$json" -eq 1 ]; then
+    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
     dash_collect $full
     return 0
   fi
   if [ "$once" -eq 1 ]; then
+    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
     dash_render "$(dash_collect $full)"
     return 0
   fi
   # The popup: draw, then wait for the interval OR for a key. q closes it, anything else
   # redraws at once. Not a terminal (a pipe, a test) and one draw is all there is to do.
   while :; do
+    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
     doc="$(dash_collect $full)"
     printf '\033[H\033[2J'
     dash_render "$doc"

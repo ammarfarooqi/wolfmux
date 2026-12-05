@@ -191,7 +191,7 @@ team_beads_load() {
     out="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/wolfmux-finish.XXXXXX" 2>/dev/null || true)"
     [ -n "$out" ] || { _team_beads_down "no scratch file could be made in ${TMPDIR:-/tmp}" || return 1; }
     reclaim_scratch_done "$out"
-    reclaim_native_tasks "$out.beads" "open,in_progress,blocked" || { _team_beads_down "the native store could not be read" || return 1; }
+    reclaim_native_tasks "$out.beads" "open,in_progress,blocked,review" || { _team_beads_down "the native store could not be read" || return 1; }
     TEAM_BEADS_FILE="$out.beads"
     TEAM_BEADS_AT="$ROOT"
     return 0
