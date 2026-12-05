@@ -145,6 +145,7 @@ send_lead() { teamctl send lead "$1" "$2" 2>/dev/null | grep -oE 'm[0-9]+' | hea
 new_task() { teamctl task w1 "$1" -d "body of $1" 2>/dev/null | tail -1 | sed -E 's/^task ([^ ]+) ->.*/\1/'; }
 sum() { /sbin/md5 -q "$1" 2>/dev/null || md5 -q "$1"; }
 refusals() { grep -c . "$RL/memory/lead-rotate-refused" 2>/dev/null || echo 0; }
+mark() { R0="$(refusals)"; B0="$(started)"; C0="$(sid)"; } # before a step: what a refusal leaves alone
 rotated_events() { grep -c "\"type\":\"lead-rotated\".*\"detail\":\"ok" "$STATE/events.jsonl" 2>/dev/null || echo 0; }
 
 echo "== setup =="
@@ -218,51 +219,60 @@ check "the refusal is an event with its reason" 'grep -q "lead-rotate-refused" "
 approval A1 approved
 LPANE="$(record lead pane_id)"
 printf 'idle\n' >"$RL/state"
+mark
 WOLFMUX_INBOX_CLIENT_LIST="$LPANE|focused|$(date +%s)" stop >/dev/null
+AT_STOP="lock=$([ -e "$RL/rotate.lock" ] && echo yes || echo no) refusals=$(refusals)"
+settled
 check "the lead's pane in use (a focused client, a key just now): refused by the Stop itself, no lock, no detached run (t47 #5)" \
-  '[ ! -e "$RL/rotate.lock" ] && [ "$(refusals)" = 2 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "in use" && settled && [ "$(sid)" = "$S0" ]'
+  '[ "$AT_STOP" = "lock=no refusals=$((R0 + 1))" ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "in use" && [ "$(sid)" = "$C0" ]'
 "$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" send-keys -t "$LPANE" -l "a half typed draft"
 sleep 0.5
 printf 'idle\n' >"$RL/state"
+mark
 stop >/dev/null
 check "a half-typed line in the lead's pane: refused (tm_pane_human_busy, the nudge test)" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(refusals)" = 3 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "input line"'
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "input line"'
 "$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" send-keys -t "$LPANE" C-u
 sleep 0.5
 printf 'busy\n' >"$RL/state"
+mark
 WOLFMUX_ROTATE_WAIT=2 stop >/dev/null
 printf 'busy\n' >"$RL/state"
 check "the turn did not stay ended (busy again): refused" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(refusals)" = 4 ]'
-BEFORE="$(started)"
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(refusals)" = $((R0 + 1)) ]'
 : >"$WORK/fault/nopid"
 printf 'idle\n' >"$RL/state"
+mark
 stop >/dev/null
 check "tmux does not tell the pane's process: refused before the restart (t47 #10)" \
-  'settled && /bin/rm -f "$WORK/fault/nopid" && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 5 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "which process"'
+  'settled && /bin/rm -f "$WORK/fault/nopid" && [ "$(sid)" = "$C0" ] && [ "$(started)" = "$B0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "which process"'
 /bin/rm -f "$WORK/fault/nopid"
 approval A0 pending
 /bin/chmod 000 "$STATE/approvals/A0.json"
 printf 'idle\n' >"$RL/state"
+mark
 stop >/dev/null
 check "an approval request that cannot be read: refused (t47 #6)" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 6 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "could not be read"'
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(started)" = "$B0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "could not be read"'
 /bin/rm -f "$STATE/approvals/A0.json"
 printf 'idle\n' >"$RL/state"
+mark
 stop >/dev/null
-tokens "$S0" 400000 # the turn went on: an inbox Stop beside this one handed notices over, no stamp seen
+tokens "$(sid)" 400000 # the turn went on: an inbox Stop beside this one handed notices over, no stamp seen
 check "the transcript grew after the turn end (no state change, no inbox stamp): refused (t47 #1)" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 7 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "transcript grew"'
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(started)" = "$B0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "transcript grew"'
 printf '3 0\n' >"$RL/memory/lead-rotate-backoff" # three in a row, their wait over
 approval A0 pending
 printf 'idle\n' >"$RL/state"
+mark
 WOLFMUX_LEAD_ROTATE_BACKOFF=60 stop >/dev/null
 check "a fourth refusal in a row: the next try waits 120 s (60, doubled once) (t47 #5)" \
-  'settled && [ "$(refusals)" = 8 ] && read -r n u <"$RL/memory/lead-rotate-backoff" && [ "$n" = 4 ] && w=$((u - $(date +%s))) && [ "$w" -gt 110 ] && [ "$w" -le 120 ]'
+  'settled && [ "$(refusals)" = $((R0 + 1)) ] && read -r n u <"$RL/memory/lead-rotate-backoff" && [ "$n" = 4 ] && w=$((u - $(date +%s))) && [ "$w" -gt 110 ] && [ "$w" -le 120 ]'
 printf 'idle\n' >"$RL/state"
+mark
 stop >/dev/null
 check "... a turn end inside that wait starts nothing, not even a refusal" \
-  '[ ! -e "$RL/rotate.lock" ] && sleep 2 && [ ! -e "$RL/rotate.lock" ] && [ "$(refusals)" = 8 ] && [ "$(sid)" = "$S0" ]'
+  'AT="$([ -e "$RL/rotate.lock" ] && echo held)"; settled; [ -z "$AT" ] && sleep 2 && [ ! -e "$RL/rotate.lock" ] && [ "$(refusals)" = "$R0" ] && [ "$(sid)" = "$C0" ]'
 check "... and the wait is capped at 30 minutes" \
   '(for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
     /bin/mkdir -p "$WORK/fake2/memory"; printf "20 0\n" >"$WORK/fake2/memory/lead-rotate-backoff"
