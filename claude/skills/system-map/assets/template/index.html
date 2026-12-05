@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{PRODUCT}} system map</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>{{PRODUCT}} <span>system map</span></h1>
+  <div class="search">
+    <input id="q" type="search" placeholder="Find a part" aria-label="Find a part" autocomplete="off">
+    <ul id="results" hidden></ul>
+  </div>
+  <select id="flow" aria-label="Show a flow"><option value="">Show a flow</option></select>
+  <button id="notes-btn" type="button" aria-expanded="false">Notes</button>
+</header>
+<main id="stage" aria-label="System diagram. Drag to pan, pinch or scroll to zoom.">
+  <div id="world"><svg id="wires" aria-hidden="true"></svg></div>
+  <section id="player" hidden aria-label="Flow player">
+    <p id="count"></p>
+    <p id="caption" aria-live="polite"></p>
+    <p id="src"></p>
+    <div>
+      <button id="back" type="button">Back</button>
+      <button id="play" type="button">Pause</button>
+      <button id="next" type="button">Next</button>
+      <button id="clear" type="button">Clear</button>
+    </div>
+  </section>
+  <aside id="detail" class="panel" hidden aria-labelledby="d-name"></aside>
+  <aside id="notes" class="panel" hidden aria-label="Known gaps and doc drift"></aside>
+</main>
+<footer>
+  <span class="key request">request</span>
+  <span class="key job">async job</span>
+  <span class="key data">data</span>
+  <span class="key outside">outside call</span>
+  <span class="hint">Hover to trace, click for detail, dashed boxes open a group.</span>
+  <div class="zoom">
+    <button id="zin" type="button" aria-label="Zoom in">+</button>
+    <button id="zout" type="button" aria-label="Zoom out">-</button>
+    <button id="fit" type="button">Fit</button>
+  </div>
+</footer>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
