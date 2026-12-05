@@ -71,6 +71,7 @@ case "\$mode" in
   exit) exit 3 ;;
   silent | resumed) exec /bin/cat ;;
   delay) sleep 3 ;;
+  slow) sleep 12 ;;
 esac
 if [ -n "\$sid" ]; then
   t="$WORK/claude-projects/stub/\$sid.jsonl"
@@ -90,6 +91,10 @@ case " \$* " in
   *" respawn-pane "*)
     [ ! -e "$WORK/fault/respawn" ] || exit 1
     [ ! -e "$WORK/fault/noop" ] || exit 0
+    if [ -e "$WORK/fault/respawn2" ]; then # the first respawn goes through, every later one fails
+      [ ! -e "$WORK/fault/respawn2.used" ] || exit 1
+      : >"$WORK/fault/respawn2.used"
+    fi
     ;;
   *" #{pane_pid} "*) [ ! -e "$WORK/fault/nopid" ] || exit 1 ;;
 esac
@@ -356,7 +361,82 @@ check "respawn fails: the old process was never replaced" '! grep -q "resumed=" 
 failure_case "a step after the respawn fails (the pane still runs the old process)" ': >"$WORK/fault/noop"'
 failure_case "the new conversation exits at start" 'printf "exit\n" >"$WORK/stub-mode"'
 check "... and the lead is started again on its old conversation (--resume)" 'grep -q "mode=resumed" "$WORK/stub.log"'
-failure_case "the new conversation never reports a start" 'printf "silent\n" >"$WORK/stub-mode"'
+
+long_settled() { local i; for i in $(seq 1 120); do [ ! -e "$RL/rotate.lock" ] && return 0; sleep 0.25; done; return 1; }
+resumed_count() { grep -c "mode=resumed" "$WORK/stub.log" 2>/dev/null || echo 0; }
+prepare() { # the current conversation, seen under the budget, then over it
+  CUR="$(sid)"
+  tokens "$CUR" 50000
+  stop >/dev/null
+  tokens "$CUR" 300000
+  RES0="$(resumed_count)"
+}
+
+echo "== a slow new conversation is kept, not killed (t47 #3) =="
+prepare
+printf 'slow\n' >"$WORK/stub-mode"
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+check "no start reported within SWAP_WAIT, but it runs: the record stays on it, the old one is not resumed" \
+  'long_settled && [ "$(sid)" != "$CUR" ] && [ "$(resumed_count)" = "$RES0" ] && [ "$("$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" display -p -t "$LPANE" "#{pane_dead}")" = 0 ]'
+check "... the event says slow, the pending marker is gone, and the lead is told how to go back" \
+  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "slow from $CUR" && [ ! -e "$RL/memory/lead-swap.pending" ] && BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead teamctl mail --peek 2>/dev/null | grep -q "rotation slow"'
+poll '[ -e "$WORK/start-$(sid).json" ]' # its late start
+printf 'ok\n' >"$WORK/stub-mode"
+
+echo "== a human restarts the lead during the rotation (t47 #2) =="
+prepare
+printf 'silent\n' >"$WORK/stub-mode"
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+poll '[ "$(sid)" != "$CUR" ] && grep -q "sid=$(sid) .*mode=silent" "$WORK/stub.log"'
+ROT="$(sid)"
+printf 'ok\n' >"$WORK/stub-mode"
+teamctl restart lead >/dev/null 2>&1
+HUMAN="$(sid)"
+check "the human's restart stands: the rotation gives up, puts nothing back and resumes nothing" \
+  'long_settled && sleep 1 && [ "$HUMAN" != "$ROT" ] && [ "$(sid)" = "$HUMAN" ] && [ "$(resumed_count)" = "$RES0" ] && [ "$("$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" display -p -t "$LPANE" "#{pane_dead}")" = 0 ]'
+check "... a failed event that names the other restart, the lead told, no marker left" \
+  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "somebody else" && [ ! -e "$RL/memory/lead-swap.pending" ] && BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead teamctl mail --peek 2>/dev/null | grep -q "rotation given up"'
+lib_run() { # <commands>: in a shell with the libraries a hook has
+  (for m in provider-env common registry ledger; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    STATE_DIR="$STATE" WOLFMUX_LEAD_ROLE=lead HOOK_RUN="$RL"
+    run_dir() { printf '%s/run/%s\n' "$STATE" "$1"; }
+    eval "$1")
+}
+/bin/mkdir -p "$RL/rotate.lock"
+printf 'stop %s tok.9\n' "$(date +%s)" >"$RL/rotate.lock/by"
+printf '%s 1 tok.9\n' "$HUMAN" >"$RL/memory/lead-swap.pending"
+check "hook rotate_lead_restart_guard: passes while the record and the lock are the rotation's" \
+  'lib_run "ROTATE_LEAD_EXPECT=$HUMAN ROTATE_LEAD_TOKEN=tok.9 rotate_lead_restart_guard"'
+check "... refuses when the record changed, or the lock is no longer the rotation's" \
+  '! lib_run "ROTATE_LEAD_EXPECT=$ROT ROTATE_LEAD_TOKEN=tok.9 rotate_lead_restart_guard" && ! lib_run "ROTATE_LEAD_EXPECT=$HUMAN ROTATE_LEAD_TOKEN=tok.8 rotate_lead_restart_guard"'
+check "... and a restart that is no rotation's is never refused" 'lib_run "rotate_lead_restart_guard"'
+check "hook rotate_lead_pending_bind: the new id becomes the marker's fourth field, for its token only" \
+  'lib_run "ROTATE_LEAD_TOKEN=tok.8 rotate_lead_pending_bind newid-x" && ! grep -q newid "$RL/memory/lead-swap.pending" &&
+   lib_run "ROTATE_LEAD_TOKEN=tok.9 rotate_lead_pending_bind newid-1" && [ "$(cat "$RL/memory/lead-swap.pending")" = "$HUMAN 1 tok.9 newid-1" ]'
+check "hook rotate_lead_pending_ours: a bound marker is taken by that conversation only" \
+  'lib_run "hook_input() { printf newid-1; }; rotate_lead_pending_ours" && ! lib_run "hook_input() { printf other-id; }; rotate_lead_pending_ours"'
+printf '%s 1 tok.9\n' "$HUMAN" >"$RL/memory/lead-swap.pending"
+check "... an unbound one only while the rotation that wrote it holds the lock" \
+  'lib_run "hook_input() { printf any; }; rotate_lead_pending_ours" && printf "stop 1 tok.7\n" >"$RL/rotate.lock/by" && ! lib_run "hook_input() { printf any; }; rotate_lead_pending_ours"'
+/bin/rm -rf "$RL/rotate.lock" "$RL/memory/lead-swap.pending"
+
+echo "== the resume after a failure fails too: no lead (t47 #7) =="
+prepare
+: >"$WORK/fault/respawn2"
+printf 'exit\n' >"$WORK/stub-mode"
+printf 'idle\n' >"$RL/state"
+WOLFMUX_NOTIFY_TTY="$WORK/notify.tty" stop >/dev/null
+check "the new conversation died and its resume failed: lead-down is written, the human is notified" \
+  'long_settled && [ -e "$RL/memory/lead-down" ] && grep -q "NO LEAD RUNNING" "$WORK/notify.tty" && grep -q "lead-down" "$STATE/events.jsonl"'
+check "... and the status line says so" \
+  'lib_run "rotate_lead_status_line" | grep -q "NO LEAD RUNNING.*--resume $CUR"'
+/bin/rm -f "$WORK"/fault/*
+printf 'ok\n' >"$WORK/stub-mode"
+teamctl restart lead --resume "$CUR" >/dev/null 2>&1
+check "... until the lead runs again" \
+  'sleep 1; ! (for m in provider-env common registry tmuxctl; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"; STATE_DIR="$STATE"; rotate_lead_status_line) | grep -q "NO LEAD"'
 
 echo "== the inbox hooks stay out of a rotation =="
 inbox_stop() { printf '{}' | env TEAM_ROLE=lead BEADS_ACTOR=lead WOLFMUX_RUN_DIR="$RL" WOLFMUX_TEAM=default WOLFMUX_INBOX_CLIENTS=0 WOLFMUX_INBOX_STOP_COOLDOWN=0 "$REPO/tests/in-pane" _inbox-stop; }
