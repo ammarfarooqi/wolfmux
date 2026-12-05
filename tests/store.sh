@@ -987,7 +987,7 @@ q3="$(store_ask_create bob human "Spend money?" human "" "")"
 check "human tier: no due_at, within null, ask_default 3" \
   '[ "$(store_item_json "$q3" | "$JQ_BIN" -c "[.ask.due_at,.ask.within]")" = "[\"\",null]" ] && [ "$(rc_of store_ask_default "$q3")" = 3 ]'
 check "ask_answer: recipient only (4), then answered, then 3" \
-  'q4="$(store_ask_create bob lead "Q4" propose d 30)" && r4="$(store_msg_create lead carol "x" "x")" && [ "$(rc_of store_ask_answer "$q4" carol "$r4")" = 4 ] && store_ask_answer "$q4" lead "$r4" && [ "$(tf "$q4" ask.state)" = "\"answered\"" ] && [ "$(rc_of store_ask_answer "$q4" lead "$r4")" = 3 ]'
+  'q4="$(store_ask_create bob lead "Q4" propose d 30)" && r4="$(store_msg_create lead bob "x" "x")" && [ "$(rc_of store_ask_answer "$q4" carol "$r4")" = 4 ] && store_ask_answer "$q4" lead "$r4" && [ "$(tf "$q4" ask.state)" = "\"answered\"" ] && [ "$(rc_of store_ask_answer "$q4" lead "$r4")" = 3 ]'
 check "ask_withdraw: asker only (4), then withdrawn" \
   'q5="$(store_ask_create bob lead "Q5" propose d 30)" && [ "$(rc_of store_ask_withdraw "$q5" lead)" = 4 ] && store_ask_withdraw "$q5" bob && [ "$(tf "$q5" ask.state)" = "\"withdrawn\"" ]'
 check "asks_json: by state and identity, with created_at and task" \
@@ -1049,6 +1049,7 @@ check "clock_fire: once per stage, 3 after; stage 2 also sets fired1_at" \
   'store_clock_fire "$kf" 2 && [ "$(rc_of store_clock_fire "$kf" 2)" = 3 ] && [ "$(rc_of store_clock_fire "$kf" 1)" = 3 ] && [ -n "$(dbq "SELECT fired1_at FROM clock WHERE id=${kf#c};")" ]'
 qa="$(store_ask_create bob lead "Timed?" propose "go small" 5 "$g_t")"
 kqa="$(store_clock_set question "$qa" bob 5 "" "" 2026-12-01T10:00:00Z)"
+dbq "UPDATE ask SET due_at='$ISO_PAST' WHERE msg_id=${qa#m};" >/dev/null # due: the default applies
 qa_msgs="$(store_clock_dispatch "$kqa" 1 bob "No answer: your default applies" "go small" lead)"
 check "dispatch of a question clock applies the default in the same transaction" \
   '[ "$(tf "$qa" ask.state)" = "\"defaulted\"" ] && [ "$(printf "%s\n" "$qa_msgs" | wc -l | tr -d " ")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'ask_default'"'"' AND ref='"'"'$qa'"'"';")" = 1 ]'
@@ -1080,6 +1081,100 @@ check "task_msg_since: 0 for a message from bob on the task since the past, 1 fo
 echo "== schema 3: one sqlite3 run per call on a version 3 store"
 s3_runs="$(SQLITE_BIN="$WORK/sqlite-count"; : >"$WORK/sqlite-runs"; x="$(store_task_contract_set "$m_t" lead "{\"checks\":[\"true\"]}")"; x="$(store_clock_set blocked "$m_t" lead 20)"; x="$(store_asks_json)"; x="$(store_task_checks_json "$m_t")"; wc -l <"$WORK/sqlite-runs" | tr -d ' ')"
 check "four schema 3 calls: four sqlite3 runs" '[ "$s3_runs" = 4 ]'
+
+echo "== schema 3: review fixes (t50)"
+# 1: the read-only functions take no write lock. Another process holds BEGIN IMMEDIATE for 4 s;
+# each read must come back while that process still holds it.
+f_t="$(store_task_create lead bob 2 "Fix reads" "x")"
+f_q="$(store_ask_create bob lead "Read under lock?" propose d 30 "$f_t")"
+( printf "BEGIN IMMEDIATE;\nINSERT INTO memory(key,text,author,updated_at) VALUES('lock3','x','x','2026-12-01T00:00:00Z');\n"
+  /bin/sleep 4
+  printf 'ROLLBACK;\n' ) | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" >/dev/null 2>&1 &
+rl_pid=$!
+/bin/sleep 0.5
+: >"$WORK/read-lock.out"
+for rl_call in "store_task_msg_since $f_t bob $ISO_PAST" "store_clocks_due_json" "store_clocks_json" "store_events_json task_create" \
+  "store_asks_json" "store_task_checks_json $f_t" "store_task_contract_json $f_t" "store_task_children_json $f_t"; do
+  rl_rc=0
+  $rl_call >/dev/null 2>&1 || rl_rc=$?
+  if kill -0 "$rl_pid" 2>/dev/null; then echo "fast $rl_rc $rl_call" >>"$WORK/read-lock.out"; else echo "slow $rl_rc $rl_call" >>"$WORK/read-lock.out"; fi
+done
+wait "$rl_pid"
+check "1: eight schema 3 reads return at once while another process holds the write lock" \
+  '[ "$(grep -c "^fast 0 " "$WORK/read-lock.out")" = 8 ]'
+check "1: a read takes one sqlite3 run, as before" \
+  '[ "$(SQLITE_BIN="$WORK/sqlite-count"; : >"$WORK/sqlite-runs"; x="$(store_clocks_json)"; wc -l <"$WORK/sqlite-runs" | tr -d " ")" = 1 ]'
+# 2: a store error is not "no message"
+check "2: task_msg_since on a store that cannot be read: 75, not 1" \
+  '[ "$(SQLITE_BIN=/usr/bin/false rc_of store_task_msg_since "$f_t" bob "$ISO_PAST")" = 75 ] && [ "$(rc_of store_task_msg_since "$f_t" carol "$ISO_PAST")" = 1 ]'
+# 3: a stale "use the older form" flag does not refuse a v3-only call on a file that is version 3
+: >"$PROJECT_STATE/store.v2.$$"
+check "3: under a fresh old-form flag on a version 3 file, a v3-only call still works" \
+  '[ "$(store_task_contract_json "$f_t" | "$JQ_BIN" -r .authority)" = act ]'
+check "3: and the stale flag is gone afterwards" '[ ! -e "$PROJECT_STATE/store.v2.$$" ]'
+/bin/rm -f "$PROJECT_STATE/store.v2.$$"
+# 4: refs are rebuilt as t<int> / m<int>
+f_k="$(store_clock_set quiet "t0${f_t#t}" bob 20)"
+check "4: clock_set with t0<n> stores t<n>; a second set with t<n> is the same clock (3)" \
+  '[ "$(dbq "SELECT ref FROM clock WHERE id=${f_k#c};")" = "$f_t" ] && [ "$(rc_of store_clock_set quiet "$f_t" bob 20)" = 3 ]'
+check "4: clock_stop with t00<n> stops it" 'store_clock_stop quiet "t00${f_t#t}" "x" && [ "$(store_clocks_json quiet "$f_t" | "$JQ_BIN" length)" = 0 ]'
+f_kq="$(store_clock_set question "m0${f_q#m}" bob 5 "" "" 2026-12-01T10:00:00Z)"
+check "4: a question clock with m0<n> stores m<n>" '[ "$(dbq "SELECT ref FROM clock WHERE id=${f_kq#c};")" = "$f_q" ]'
+# 5: a question clock that fires before the ask is due does not apply the default
+store_clock_dispatch "$f_kq" 1 bob "reminder" "x" >/dev/null
+check "5: dispatch of a question clock before the ask's due_at: ask stays open, no ask_default event" \
+  '[ "$(tf "$f_q" ask.state)" = "\"open\"" ] && [ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'ask_default'"'"' AND ref='"'"'$f_q'"'"';")" = 0 ]'
+# 6: impossible times are invalid input
+check "6: impossible times are 2: seconds 99, hour 24, month 13, 30 February" \
+  '[ "$(rc_of store_clock_set handoff "$f_t" lead 20 "" "" 2026-12-01T10:00:99Z)" = 2 ] && [ "$(rc_of store_clocks_due_json 2026-12-01T24:00:00Z)" = 2 ] && [ "$(rc_of store_task_msg_since "$f_t" bob 2026-13-01T00:00:00Z)" = 2 ] && [ "$(rc_of store_clock_set handoff "$f_t" lead 20 "" "" 2026-02-30T10:00:00Z)" = 2 ]'
+check "6: 29 February of a leap year is a time" '[ "$(rc_of store_clocks_due_json 2028-02-29T23:59:59Z)" = 0 ]'
+# 7
+check "7: store_task_status to review: 2" '[ "$(rc_of store_task_status "$f_t" review)" = 2 ]'
+# 8: ask_answer needs a reply from the recipient to the asker
+f_q8="$(store_ask_create bob lead "Q8" propose d 30)"
+f_r8a="$(store_msg_create lead carol "x" "x")"
+f_r8b="$(store_msg_create carol bob "x" "x")"
+check "8: ask_answer with a reply to someone else, or from someone else: 2, still open" \
+  '[ "$(rc_of store_ask_answer "$f_q8" lead "$f_r8a")" = 2 ] && [ "$(rc_of store_ask_answer "$f_q8" lead "$f_r8b")" = 2 ] && [ "$(tf "$f_q8" ask.state)" = "\"open\"" ]'
+# 9: reopen from closed clears close_reason and failed
+f_t9="$(store_task_create lead bob 2 "Nine" "x")"
+store_task_claim "$f_t9" bob
+store_task_close "$f_t9" "gave up" failed lead
+check "9: reopen of a failed closed task: close_reason empty, failed 0" \
+  'store_task_reopen "$f_t9" lead "try again" >/dev/null && [ "$(dbq "SELECT close_reason||'"'"'|'"'"'||failed FROM task WHERE id=${f_t9#t};")" = "|0" ]'
+# 10
+check "10: task_contract_set with {}: 2, no event" \
+  'n10="$(n_kind contract_set)"; [ "$(rc_of store_task_contract_set "$f_t" lead "{}")" = 2 ] && [ "$(n_kind contract_set)" = "$n10" ]'
+# 11
+check "11: task_children_json of a missing task: 1" '[ "$(rc_of store_task_children_json t99999)" = 1 ] && [ "$(store_task_children_json "$f_t")" = "[]" ]'
+# 12: shas compare by prefix; 64-character shas are accepted
+f_t12="$(store_task_create lead bob 2 "Twelve" "x" "{\"checks\":[\"true\"]}")"
+store_task_claim "$f_t12" bob
+f_sha40="abcdef0123456789abcdef0123456789abcdef01"
+store_task_review "$f_t12" bob abcdef0123 >/dev/null
+store_check_record "$f_t12" checker verify "$f_sha40" 1 "$ok_res" >/dev/null
+check "12: reported abcdef0123, verify on the full sha: accept closes it" \
+  'store_task_accept "$f_t12" lead && [ "$(item_field "$f_t12" status)" = closed ]'
+f_t12b="$(store_task_create lead bob 2 "Twelve b" "x" "{\"checks\":[\"true\"]}")"
+store_task_claim "$f_t12b" bob
+f_sha64="$(printf 'ab%.0s' $(seq 1 32))"
+check "12: a 64-character sha is accepted by review and check_record" \
+  'store_task_review "$f_t12b" bob "$f_sha64" && [ "$(out_of store_check_record "$f_t12b" checker verify "${f_sha64:0:12}" 1 "$ok_res" | cut -c1)" = v ]'
+check "12: ... and a verify on its 12-character prefix lets accept close it" 'store_task_accept "$f_t12b" lead'
+f_t12c="$(store_task_create lead bob 2 "Twelve c" "x" "{\"checks\":[\"true\"]}")"
+store_task_claim "$f_t12c" bob
+store_task_review "$f_t12c" bob abcdef0123 >/dev/null
+store_check_record "$f_t12c" checker verify abcdef0124 1 "$ok_res" >/dev/null
+check "12: a verify on another sha with a shared start: still 6" '[ "$(rc_of store_task_accept "$f_t12c" lead)" = 6 ]'
+# 13: leaving review: not by the plain setter, not by the assignee's close
+check "13: store_task_status out of review: refused, still review" \
+  '[ "$(rc_of store_task_status "$f_t12c" in_progress)" != 0 ] && [ "$(item_field "$f_t12c" status)" = review ]'
+check "13: the assignee's close of its own task in review: 4, still review" \
+  '[ "$(rc_of store_task_close "$f_t12c" "done" "" bob)" = 4 ] && [ "$(item_field "$f_t12c" status)" = review ]'
+check "13: the lead's close (force) of a task in review: closed" \
+  'store_task_close "$f_t12c" "cancelled" "" lead force && [ "$(item_field "$f_t12c" status)" = closed ]'
+check "13: with no review the assignee's close works as before" \
+  'f_t13="$(store_task_create lead bob 2 "Thirteen" "x")" && store_task_claim "$f_t13" bob && store_task_close "$f_t13" "done" "" bob && [ "$(item_field "$f_t13" status)" = closed ]'
 
 echo "== schema 3: a Beads project"
 new_repo s3-beads
