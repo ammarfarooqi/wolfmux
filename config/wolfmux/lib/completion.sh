@@ -183,6 +183,7 @@ complete_first_word() {
   complete_emit "$prefix" store "show, or switch, which backend holds tasks, mail and shared team notes"
   complete_emit "$prefix" send "<role>|--all \"<subject>\": message an agent"
   complete_emit "$prefix" ask '<to> "<question>" with an optional timed default'
+  complete_emit "$prefix" cto "start, grant, revoke, request, projects, ledger, digest, page, tidy: the CTO team"
   complete_emit "$prefix" mail "[<role>]: unread mail and open tasks, with their bodies"
   complete_emit "$prefix" task "<role> \"<title>\": assign work"
   complete_emit "$prefix" claim "[<id>]: claim your only open task, or the one you name"
@@ -207,6 +208,7 @@ complete_first_word() {
   complete_emit "$prefix" memories "[<query>]: search the shared team notes"
   complete_emit "$prefix" forget "<key>: remove one shared team note"
   complete_emit "$prefix" --team "<name>: act on another team of this project"
+  complete_emit "$prefix" --project "<name>: the CTO team, on a granted project"
   complete_emit "$prefix" help "the full help"
   complete_emit "$prefix" version "the version line"
 }
@@ -293,6 +295,7 @@ complete_options() {
     esac
   done
   complete_emit "$prefix" --team "<name>: act on another team of this project"
+  complete_emit "$prefix" --project "<name>: the CTO team, on a granted project"
 }
 
 # complete_value <option> <prefix> — what the option before the cursor expects.
