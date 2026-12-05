@@ -158,6 +158,31 @@ $ME 410 bash teamctl"
 STUB_PANES=410
 check "an agent pane, even with yes on a terminal: 77, and the reason" '(operator_require "cto grant x"); [ $? = 77 ] && (operator_require "cto grant x" 2>&1) | grep -q "human.s alone.*Wolfmux pane"'
 
+echo "== 6. operator_send_guard (security fixes 3 and 4)"
+# caller_resolve/caller_require_proven (lib/policy.sh) stubbed: STUB_ROLE is the claim, STUB_NOT_HERE
+# a failed pane proof (for a WOLFMUX_ROOT of another project the team's session does not match)
+caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE="${STUB_ROLE:-}" CALLER_TEAM="${STUB_TEAM:-default}" CALLER_NOT_HERE="${STUB_NOT_HERE:-}" IDENTITY_SESSION="${STUB_SESSION:-}"; }
+caller_require_proven() { caller_resolve; [ -z "$CALLER_NOT_HERE" ] || die "claims but not in its pane: $CALLER_NOT_HERE" 77; }
+tm_session_root() { [ "$1" = team-fe ] && printf '/code/fe\n'; }
+STUB_TABLE="$TERMINAL
+$ME 700 bash teamctl"
+STUB_PANES=""
+check "the human's terminal, no claim: sender is the human" 'operator_send_guard && [ "$OPERATOR_SENDER" = human ]'
+check "WOLFMUX_HUMAN names the human" '(WOLFMUX_HUMAN=ammar; operator_send_guard && [ "$OPERATOR_SENDER" = ammar ])'
+STUB_TABLE="$TMUXSRV
+$ME 410 bash teamctl"
+STUB_PANES=410
+check "no claim from an agent pane (env -u TEAM_ROLE -u TMUX_PANE): 77" '(operator_send_guard); [ $? = 77 ]'
+check "...and it says why" '(operator_send_guard 2>&1) | grep -q "no agent identity is the human.s.*Wolfmux pane"'
+STUB_ROLE=lead STUB_TEAM=fe STUB_SESSION=team-fe
+check "a proven agent: its team identity, never BEADS_ACTOR" '(BEADS_ACTOR=ceo; operator_send_guard && [ "$OPERATOR_SENDER" = fe.lead ])'
+check "a proven default-team lead is plain lead" '(STUB_TEAM=default; operator_send_guard && [ "$OPERATOR_SENDER" = lead ])'
+check "a claim that fails the pane proof (another project loaded): 77" '(STUB_NOT_HERE="session team-x, not team-fe"; operator_send_guard); [ $? = 77 ]'
+check "operator_caller_root: the root of the pane's session" '[ "$(operator_caller_root)" = /code/fe ]'
+check "operator_caller_root ignores WOLFMUX_ROOT" '[ "$(WOLFMUX_ROOT=/elsewhere operator_caller_root)" = /code/fe ]'
+check "operator_caller_root: none without a proven claim" '(STUB_ROLE=""; ! operator_caller_root) && (STUB_NOT_HERE=x; ! operator_caller_root)'
+STUB_ROLE="" STUB_TEAM="" STUB_SESSION=""
+
 echo
 echo "operator: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

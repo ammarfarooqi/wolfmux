@@ -98,13 +98,34 @@ _cto_h_human() {
 # A registry that no longer matches its checksum (cto_registry_intact, lib/cto-registry.sh) fails
 # closed here too: emptying granted-keys by hand must not reopen the channel, so while it is broken
 # every agent outside the CTO team is refused (CTO_H_REFUSE_WHY=registry), whatever its project.
+#
+# Which project counts is the caller's OWN, the one its pane proves (operator_caller_root, from
+# lib/operator.sh: the @wolfmux_root of its pane's session), not the loaded ROOT: with
+# `WOLFMUX_ROOT=<ungranted repo> teamctl send human` the loaded project is the caller's choice.
+# The loaded ROOT is used only when the caller has no proven pane. And a caller that claims no
+# role is the human only when operator_is_human agrees (the process tree, not the environment):
+# `env -u TEAM_ROLE -u TMUX_PANE` from an agent's pane is refused like the agent it is.
 cto_human_send_refused() {
-  local root="${ROOT:-}"
+  local root="${ROOT:-}" own
   CTO_H_REFUSE_WHY=""
-  [ -n "$root" ] || return 1
   _cto_h_have cto_is_home cto_granted_root cto_lead_running cto_caller_in_cto_team caller_is_you || return 1
   _cto_h_exists || return 1
-  ! caller_is_you >/dev/null 2>&1 || return 1
+  if _cto_h_have operator_caller_root && own="$(operator_caller_root 2>/dev/null)" && [ -n "$own" ]; then
+    root="$own"
+  fi
+  [ -n "$root" ] || return 1
+  if caller_is_you >/dev/null 2>&1; then
+    if ! _cto_h_have operator_is_human; then
+      # shellcheck source=/dev/null
+      . "$WOLFMUX_HOME/lib/operator.sh" 2>/dev/null || true
+    fi
+    _cto_h_have operator_is_human || return 1 # no operator.sh at all: today's behaviour
+    operator_is_human >/dev/null 2>&1 && return 1
+    # no role claimed and not the human's terminal: no project of its own can be proven, so
+    # refuse whatever ROOT says
+    CTO_H_REFUSE_WHY=nothuman
+    return 0
+  fi
   ! cto_caller_in_cto_team >/dev/null 2>&1 || return 1
   if _cto_h_have cto_registry_intact && ! cto_registry_intact >/dev/null 2>&1; then
     CTO_H_REFUSE_WHY=registry
@@ -120,6 +141,10 @@ cto_human_send_refused() {
 cto_human_refusal_text() {
   if [ "${CTO_H_REFUSE_WHY:-}" = registry ]; then
     printf 'the CTO registry was changed outside teamctl, so no agent may message the human until the human checks it (teamctl cto grant --reseal). Send it to your lead instead.\n'
+    return 0
+  fi
+  if [ "${CTO_H_REFUSE_WHY:-}" = nothuman ]; then
+    printf 'a message to the human with no agent identity must come from the human'"'"'s own terminal window, and this does not look like one (%s). An agent sends from its own pane, as itself.\n' "${OPERATOR_WHY:-not a terminal}"
     return 0
   fi
   printf 'the CTO team is the only voice to the human in this project. Send it to the CTO instead: teamctl send cto "%s" "<body>"\n' "${1:-<subject>}"

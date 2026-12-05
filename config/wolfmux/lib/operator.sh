@@ -139,6 +139,43 @@ operator_confirm() {
   [ "$word" = yes ]
 }
 
+# --- who sends (security fixes 3 and 4) ----------------------------------------------------------
+
+# operator_caller_root — the root of the proven caller's OWN project: the @wolfmux_root of the tmux
+# session its pane is in (set when the team was started). 1, printing nothing, when the caller
+# claims no role, fails the pane proof, or the session names no root. WOLFMUX_ROOT never counts.
+operator_caller_root() {
+  local r
+  type caller_resolve tm_session_root >/dev/null 2>&1 || return 1
+  caller_resolve
+  [ -n "${CALLER_ROLE:-}" ] && [ -z "${CALLER_NOT_HERE:-}" ] && [ -n "${IDENTITY_SESSION:-}" ] || return 1
+  r="$(tm_session_root "$IDENTITY_SESSION" 2>/dev/null)" || return 1
+  [ -n "$r" ] || return 1
+  printf '%s\n' "$r"
+}
+
+# operator_send_guard — for cmd_send, right after load_project. Sets OPERATOR_SENDER, the only
+# name the message may carry (BEADS_ACTOR is the caller's own free text and is not used):
+#   - a caller that claims an agent must run in that agent's pane, and that pane's session must be
+#     its team's session in the LOADED project (caller_require_proven, exit 77). So
+#     `WOLFMUX_ROOT=<other project> teamctl send fe.lead` from an agent pane is refused: the
+#     loaded project is not the caller's own. The CTO team passes for granted projects only
+#     (caller_resolve's hook P3, cto_caller_session). Sender: its team identity.
+#   - a caller that claims nothing must be the human at their own terminal (operator_is_human,
+#     exit 77 otherwise). Sender: the human's name.
+operator_send_guard() {
+  OPERATOR_SENDER=""
+  caller_require_proven
+  if [ -n "${CALLER_ROLE:-}" ]; then
+    OPERATOR_SENDER="$(team_identity "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$CALLER_ROLE")"
+    return 0
+  fi
+  if ! operator_is_human; then
+    die "a message with no agent identity is the human's, sent from their own terminal window, and this does not look like one: $OPERATOR_WHY. An agent sends from its own pane, as itself. Nothing was sent." 77
+  fi
+  OPERATOR_SENDER="${WOLFMUX_HUMAN:-human}"
+}
+
 # operator_require "<what was typed>" — die 77 unless operator_is_human, then unless confirmed.
 # For the commands only the human may run (cto start the first time, cto grant, cto revoke,
 # the human-only policies).
