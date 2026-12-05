@@ -2738,6 +2738,10 @@ Releases 1b to 5 of the design of 2026-12-04 (ADR-0042). Everything is off until
 Honest limit, from the security reviews: agents run as the same macOS user as the human. The
 guards stop mistakes, not an agent that tampers on purpose.
 
+The stronger human test is used for `autonomy` and the CTO commands, and for the older human-only
+settings only once a CTO exists. Not verified live: no real CTO team was started on the build
+machine, and the lead conversation swap was not run against a real lead (stand-ins only).
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

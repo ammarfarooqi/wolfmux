@@ -934,7 +934,8 @@ keep|fresh, `clocks` off|on, `autonomy` ask|proceed (yours alone), `stop-gate` o
 `lead-rotation` off|auto, `context-budget` 150000 (at least 60000), `reader-model` off or a Claude
 model, `memory-tidy` off|daily. The others are the team's lead's or yours.
 
-Settings: `WOLFMUX_CHECK_TIMEOUT` (600 s), `WOLFMUX_STOP_GATE=off`, and the clock minutes
+Environment variables (the config file does not read these two): `WOLFMUX_CHECK_TIMEOUT` (600 s) and
+`WOLFMUX_STOP_GATE=off`. Config settings: the clock minutes
 `WOLFMUX_CLOCK_{REVIEW,BLOCKED,QUIET,HANDOFF}_{REMIND,ESCALATE}` and
 `WOLFMUX_CLOCK_HUMAN_REMIND`. Full tables: [docs/USAGE.md](../../docs/USAGE.md#the-delivery-loop).
 
@@ -954,7 +955,11 @@ teamctl cto page <name> [--set <file>]     # or: page [<name>] --find <words>
 teamctl cto tidy [--dry-run]
 ```
 
+`policy autonomy` and the human-only `cto` commands check that you are at your own terminal and ask
+for a typed `yes`. The older human-only settings get that stronger check only once a CTO exists.
 These guards stop mistakes, not an agent that tampers on purpose: agents run as your macOS user.
+Not tried live: a real CTO team, and the lead conversation swap against a real lead (both tested
+with stand-ins).
 
 ## Diagnostics
 
