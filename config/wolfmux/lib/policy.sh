@@ -470,8 +470,11 @@ caller_resolve() {
   # this project, as the records name it (not checked before a project is loaded: restore_who).
   if [ -n "${PROJECT_STATE:-}" ]; then
     # release 5 (P3, t39 H7): the CTO team's session counts only in its home or a granted project
-    if [ "$CALLER_TEAM" = cto ] && type cto_caller_session >/dev/null 2>&1; then session="$(cto_caller_session)" || session=""; fi
-    if [ -z "$session" ]; then
+    # (a CTO caller outside them is not here; no CTO on the machine: the classic check)
+    if [ "$CALLER_TEAM" = cto ] && type cto_caller_session cto_exists >/dev/null 2>&1 && cto_exists; then
+      session="$(cto_caller_session)" || session=""
+      [ -n "$session" ] || CALLER_NOT_HERE="the CTO team acts only in its home or a granted project"
+    else
       session="$(team_paths "$CALLER_TEAM" && session_name_for_project 2>/dev/null)" || session=""
     fi
     if [ -n "$session" ] && [ "$session" != "$IDENTITY_SESSION" ]; then
