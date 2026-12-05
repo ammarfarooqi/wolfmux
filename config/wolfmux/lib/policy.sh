@@ -581,6 +581,13 @@ _policy_no_role_refuse() {
 _policy_refuse_in_check() {
   [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set)" 77
   if type operator_in_check_run >/dev/null 2>&1 && operator_in_check_run; then
+    # t58 #7: ps could not be read, or this process not followed up its parents. That is not "a
+    # check run", so it gets its own message; and with no delivery policy on in the project and no
+    # CTO (checks are part of the delivery loop) it is no reason to refuse at all, as on 1.28.0.
+    if [ "${OPERATOR_CHECK_WHY:-runner}" != runner ]; then
+      _policy_human_proof_on || return 0
+      die "$(operator_check_unsure_text "$1")" 77
+    fi
     die "'teamctl $1' does not run inside a check run (one of its parent processes is the check runner)" 77
   fi
   return 0

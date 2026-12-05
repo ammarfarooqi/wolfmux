@@ -44,6 +44,8 @@ if [ "${1:-}" = "_hook" ] && [ "${2:-}" = "PostToolUse" ] && [ -n "${WOLFMUX_RUN
   fi
 fi
 
+# t58 #7, #8: what the caller set itself (empty: not set), before the defaults below fill them in
+_wm_home_given="${WOLFMUX_HOME:-}" _wm_data_given="${WOLFMUX_DATA:-}"
 WOLFMUX_HOME="${WOLFMUX_HOME:-$HOME/.config/wolfmux}"
 # The offload rewrite (lib/offload.sh): a PreToolUse hook on every Bash call, so it loads that one
 # module and nothing else: one bash start and one jq.
@@ -101,20 +103,46 @@ if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
       eval "_wm_pinned=~$_wm_user/.config/wolfmux"
       ;;
   esac
-  # (WOLFMUX_HOME is set: line 47 defaulted it from $HOME)
-  if [ "$WOLFMUX_HOME" != "$_wm_pinned" ]; then
+  # t58 #8: the data folder is pinned the same way, <home>/.wolfmux beside that library: pointed at an
+  # empty folder, the tool would find no policy, no CTO and no record, and every proof would be off.
+  _wm_pdata="${_wm_pinned%/.config/wolfmux}/.wolfmux"
+  # t58 #7: the process-tree check (operator_is_human, two ps reads) runs only when the caller ASKED
+  # for another library or data folder (WOLFMUX_HOME / WOLFMUX_DATA set and not the pinned ones):
+  # that is the one case a proof decides. A HOME that differs, with neither set, just gets the pinned
+  # ones. The warning is printed once per process tree: WOLFMUX_PIN_WARNED, exported, keeps the
+  # teamctl calls a teamctl makes quiet (it only silences a line; it never keeps a path).
+  _wm_asked=""
+  if [ -n "$_wm_home_given" ] && [ "$_wm_home_given" != "$_wm_pinned" ]; then _wm_asked="WOLFMUX_HOME=$_wm_home_given"; fi
+  if [ -n "$_wm_data_given" ] && [ "$_wm_data_given" != "$_wm_pdata" ]; then _wm_asked="${_wm_asked:+$_wm_asked, }WOLFMUX_DATA=$_wm_data_given"; fi
+  if [ -z "$_wm_asked" ]; then
+    if [ "$WOLFMUX_HOME" != "$_wm_pinned" ] || [ "${WOLFMUX_DATA:-$HOME/.wolfmux}" != "$_wm_pdata" ]; then
+      [ "${WOLFMUX_PIN_WARNED:-}" = 1 ] ||
+        echo "teamctl: HOME=$HOME is not used for the library and data: the installed teamctl uses $_wm_pinned and $_wm_pdata." >&2
+      export WOLFMUX_PIN_WARNED=1
+    fi
+    WOLFMUX_HOME="$_wm_pinned"
+    export WOLFMUX_DATA="$_wm_pdata"
+  else
     _wm_keep=0
     if [ -r "$_wm_pinned/lib/operator.sh" ]; then
       # shellcheck source=/dev/null
       . "$_wm_pinned/lib/operator.sh" && operator_is_human >/dev/null 2>&1 && _wm_keep=1
     fi
     if [ "$_wm_keep" = 0 ]; then
-      echo "teamctl: WOLFMUX_HOME=$WOLFMUX_HOME (or HOME=$HOME) is not used: only the human, from their own terminal, points the installed teamctl at another library. Using $_wm_pinned." >&2
+      [ "${WOLFMUX_PIN_WARNED:-}" = 1 ] ||
+        echo "teamctl: $_wm_asked (or HOME=$HOME) is not used: only the human, from their own terminal, points the installed teamctl at another library or data folder. Using $_wm_pinned and $_wm_pdata." >&2
+      export WOLFMUX_PIN_WARNED=1
       WOLFMUX_HOME="$_wm_pinned"
+      export WOLFMUX_DATA="$_wm_pdata"
+    else
+      # the human asked: what was not asked for is still the pinned one
+      [ -n "$_wm_home_given" ] || WOLFMUX_HOME="$_wm_pinned"
+      [ -n "$_wm_data_given" ] || export WOLFMUX_DATA="$_wm_pdata"
     fi
   fi
-  unset _wm_user _wm_pinned _wm_keep _wm_self _wm_link _wm_n
+  unset _wm_user _wm_pinned _wm_keep _wm_self _wm_link _wm_n _wm_pdata _wm_asked
 fi
+unset _wm_home_given _wm_data_given
 
 for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
