@@ -460,6 +460,20 @@ wait
 check "six breakers at once: each held the lock alone, all six got it" '[ "$(grep -c ok "$WORK/crit.log")" = 6 ] && ! grep -q "overlap\|nolock" "$WORK/crit.log"'
 check "after them the lock is gone, and nothing is left behind" '[ ! -d "$LK" ] && ! ls -d "$WOLFMUX_DATA/cto/.lock."* >/dev/null 2>&1'
 
+echo "== 18. registry writes (security fix 9)"
+as_human
+D="$WOLFMUX_DATA/cto"
+printf 'keep\n' >"$WORK/victim-file"
+/bin/ln -sf "$WORK/victim-file" "$D/projects.json.tmp.$$"
+/bin/ln -sf "$WORK/victim-file" "$D/granted-keys.tmp.$$"
+new_repo "$WORK/code/modes"
+check "a grant works with symlinks planted at the old fixed temp names" 'cto_cmd_grant "$WORK/code/modes" >/dev/null && cto_granted_root "$WORK/code/modes"'
+check "the planted symlinks were not followed" '[ "$(cat "$WORK/victim-file")" = keep ]'
+/bin/rm -f "$D/projects.json.tmp.$$" "$D/granted-keys.tmp.$$"
+check "the registry files are the user's alone (0600)" 'for f in projects.json granted-keys registry.sum; do [ "$(/usr/bin/stat -f %Lp "$D/$f")" = 600 ] || exit 1; done'
+check "no temp file is left behind" '! ls "$D" | grep -q "\.[A-Za-z0-9]\{6\}$\|\.tmp\."'
+check "a failed write leaves no temp file" '! (_cto_registry_write "not json") && ! ls "$D" | grep -q "\.[A-Za-z0-9]\{6\}$"'
+
 echo
 echo "cto-registry: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

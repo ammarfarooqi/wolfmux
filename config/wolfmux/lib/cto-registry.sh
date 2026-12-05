@@ -247,26 +247,25 @@ _cto_registry_read() {
 }
 
 # _cto_registry_write <json> — temp file, mv -f, then granted-keys from the result
-_cto_registry_write() {
+# Security fix 9: a subshell with umask 077 (the files are the user's alone; other macOS users
+# cannot read who is granted) and mktemp names (a fixed name.tmp.$$ could be planted beforehand
+# as a symlink, and the write would follow it). The same user can still write them: see fix 1.
+_cto_registry_write() (
+  umask 077
   local dir="$WOLFMUX_DATA/cto" tmp ktmp stmp
-  tmp="$dir/projects.json.tmp.$$"
-  ktmp="$dir/granted-keys.tmp.$$"
-  stmp="$dir/registry.sum.tmp.$$"
-  printf '%s\n' "$1" | "$JQ_BIN" -e '.' >"$tmp" 2>/dev/null || {
-    /bin/rm -f "$tmp"
-    return 1
-  }
-  "$JQ_BIN" -r '.projects[]?.key' "$tmp" >"$ktmp" 2>/dev/null || {
-    /bin/rm -f "$tmp" "$ktmp"
-    return 1
-  }
-  _cto_sum_text "$tmp" "$ktmp" >"$stmp" 2>/dev/null || {
+  tmp="$(/usr/bin/mktemp "$dir/projects.json.XXXXXX")" || exit 1
+  ktmp="$(/usr/bin/mktemp "$dir/granted-keys.XXXXXX")" || { /bin/rm -f "$tmp"; exit 1; }
+  stmp="$(/usr/bin/mktemp "$dir/registry.sum.XXXXXX")" || { /bin/rm -f "$tmp" "$ktmp"; exit 1; }
+  if ! printf '%s\n' "$1" | "$JQ_BIN" -e '.' >"$tmp" 2>/dev/null ||
+    ! "$JQ_BIN" -r '.projects[]?.key' "$tmp" >"$ktmp" 2>/dev/null ||
+    ! _cto_sum_text "$tmp" "$ktmp" >"$stmp" 2>/dev/null; then
     /bin/rm -f "$tmp" "$ktmp" "$stmp"
-    return 1
-  }
-  # granted-keys first: a reader between the moves sees a mismatch, so it fails closed
+    exit 1
+  fi
+  # granted-keys first (on a revoke the key goes before the entry): a reader between the moves
+  # sees a checksum mismatch, so it fails closed
   /bin/mv -f "$ktmp" "$dir/granted-keys" && /bin/mv -f "$tmp" "$dir/projects.json" && /bin/mv -f "$stmp" "$dir/registry.sum"
-}
+)
 
 # _cto_registry_die <what failed> — unlock and die, naming a broken registry when that is why
 _cto_registry_die() {
