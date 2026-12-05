@@ -261,6 +261,8 @@ cto_inbox_state() {
     if [ -n "${PROJECT_KEY:-}" ] && [ "${ROOT:-}" = "$root" ]; then
       key="$PROJECT_KEY"
     else
+      # the real path (security fix 10): the badge may pass a symlinked spelling of the root
+      if [ -d "$root" ]; then root="$(cd -P "$root" 2>/dev/null && pwd -P)" || return 1; fi
       key="$(project_key "$root" 2>/dev/null)" || return 1
     fi
   fi

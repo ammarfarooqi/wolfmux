@@ -260,6 +260,8 @@ in_project "$P1"
 check "granted p1: prints the home's PROJECT_STATE" '[ "$(cto_inbox_state "$P1")" = "$HOME_STATE" ]'
 check "with the key given: the same" '[ "$(cto_inbox_state "$P1" "$(project_key "$P1")")" = "$HOME_STATE" ]'
 check "from another directory (badge): the same" '[ "$(cd / && unset ROOT PROJECT_KEY; cto_inbox_state "$P1")" = "$HOME_STATE" ]'
+/bin/ln -s "$P1" "$WORK/p1-link"
+check "a symlinked spelling of p1: the same (fix 10)" '[ "$(cd / && unset ROOT PROJECT_KEY; cto_inbox_state "$WORK/p1-link")" = "$HOME_STATE" ]'
 check "p2 (not granted): 1" '! cto_inbox_state "$P2" && [ -z "$(cto_inbox_state "$P2")" ]'
 check "the home itself: 1" '! cto_inbox_state "$HOME_DIR"'
 check "a team.json with spaces and another key order still reads" 'cp "$WOLFMUX_DATA/cto/team.json" "$WORK/tj"; printf "{ \"key\" : \"%s\" ,\n \"root\": \"x\" }\n" "$(project_key "$HOME_DIR")" >"$WOLFMUX_DATA/cto/team.json"; r="$(cto_inbox_state "$P1")"; cp "$WORK/tj" "$WOLFMUX_DATA/cto/team.json"; [ "$r" = "$HOME_STATE" ]'
