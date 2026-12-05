@@ -126,6 +126,10 @@ _metrics_tokens() { # <params>
     printf '  not measured yet\n'
     return 0
   fi
+  # optional: lets tokens.sh read every task's periods once; not inside $(), or it is lost
+  if [ "$(type -t tokens_prepare)" = function ]; then
+    tokens_prepare >/dev/null 2>&1 </dev/null || true
+  fi
   while IFS='|' read -r ref week; do
     [ -n "$ref" ] || continue
     total=$((total + 1))
