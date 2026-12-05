@@ -79,7 +79,7 @@ Why A: the owner's problem is closing, not structure. B and C add structure with
 
 ## 5. The design
 
-All new behaviour is off for existing teams. Section 5.9 says how a new user gets it switched on.
+All new behaviour is off for existing teams. Section 5.10 says how a new user gets it switched on.
 
 ### 5.1 The contract on a task
 
@@ -230,6 +230,9 @@ One CTO team per machine. It manages the leads of the teams it was given, across
 **Home.** `teamctl cto start [<model>]` creates a small git repository at `~/.wolfmux/cto/home` (so the
 existing project loading works unchanged) and starts a team named `cto` in it. Only the human may run it.
 
+**Persistent.** The CTO team is created once and never rebuilt. Where a CTO team already exists,
+`teamctl cto start` resumes it and never makes a second one. Only its conversations are replaced (5.9.1).
+
 **Reach.** A registry file `~/.wolfmux/cto/projects.json`: one entry per project the CTO may act on, with
 its root path, a short name, who granted it and when, and a `parent` field (empty now; for departments).
 
@@ -324,12 +327,141 @@ belong to.
 - messages to the human per accepted task, and the share of accepted tasks with none;
 - reopen rate;
 - share of `done` reports whose `verify` failed (false completion);
-- stop gate blocks and clock escalations per task.
+- stop gate blocks and clock escalations per task;
+- tokens per closed task;
+- tokens per call, by role;
+- share of calls by model;
+- lead rotations per week;
+- card size.
 
 Measurement ships first and runs for at least a week before any gate is turned on. That week is the
 baseline. Before that week, "accepted" is counted as "closed and not reopened within 7 days".
 
-### 5.9 How a new user gets it
+### 5.9 Token and memory management
+
+**Why.** Measured by the lead on 2026-12-05, from 14 days of Claude transcripts on the owner's machine (613
+files): about 26.6 billion tokens were cached context read again, and about 0.07 billion were new output.
+Sessions that are not worker lanes (mostly leads) did 77% of the re-reading, at about 370k tokens per call.
+Workers used about 130k per call. Workers made 41,961 calls on Opus and 3,904 on Sonnet. So the cost is the
+size of the conversation times the number of calls, not the writing. The protocol text (about 6,700 tokens)
+is not a lever.
+
+**The owner's two requirements (2026-12-05):**
+
+1. The CTO team is persistent. It is created once and never rebuilt. Token management must work for a team
+   that runs for months.
+2. Reading (code, logs, diffs, search) is done by the cheapest model.
+
+#### 5.9.1 A persistent team with a swapped conversation
+
+- The team, its name, panes, grants, inbox, tasks and memory stay. Only the lead's conversation is replaced.
+  `teamctl cto start` on a machine that already has a CTO team resumes it and never makes a second one.
+- New policy `lead-rotation off|auto` (default `off`; `auto` in the `delivery` preset and for the CTO team).
+  New policy `context-budget <tokens>` (default 150000). At a turn end, when the lead's context is over the
+  budget, the tool rotates it: fresh conversation, same role, same pane.
+- Never rotate in the middle of a turn, while a permission request waits for this lead, or while a human is
+  using the pane (`tm_pane_in_use`, `lib/tmuxctl.sh`).
+- Before the swap the tool writes the state itself: open tasks, tasks in review, running clocks, unread mail,
+  and pending questions with their defaults. The agent adds at most ten lines: what it was doing, what comes
+  next, what to watch.
+- After the swap the new conversation gets, in this order: the card, the ledger, the checkpoint, unread mail.
+  Nothing else.
+- The human sees one line in the digest: "CTO conversation swapped at <time>".
+
+**What is reused, and what has to change.**
+
+- Today `worker-rotation auto` works through `recall_hook` (`lib/recall.sh`), `rotate_at_stop` and
+  `_rotate_auto_body` (`lib/rotate.sh`). It triggers at `WOLFMUX_CONTEXT_ROTATE` (80% of the compact limit)
+  or on repeated compaction, and only with a task in progress. `teamctl rotate` is `cmd_rotate`; the swap is
+  `_rotate_switch`, which calls `cmd_restart` for a fresh conversation. That swap is reused.
+- `cmd_rotate` and `rotate_at_stop` refuse the lead today. Codex is refused too; lead rotation is for Claude
+  leads.
+- `rotate_handover_write` is built around one task and a worktree diff. A lead needs its own hand-over: it
+  holds the plan, the approvals and the human channel, often with no task in progress.
+- `rotate.sh` waits for the turn to end. No check for a waiting permission request or a human at the pane was
+  found there. Both are new.
+- `cmd_restart` already updates the stored lead conversation (`lead_session_remember`). The wake waiter and
+  `mem boot` start again at launch.
+- `teamctl checkpoint` (`cmd_checkpoint`, `lib/recall.sh`) stores up to 8,000 characters. The ten-line limit
+  is new.
+- `teamctl ledger` (`ledger_text`, `lib/ledger.sh`) holds open and recently done tasks and decisions, at most
+  4,000 characters. It has no unread mail, no pending questions and no section for review. These are added.
+- `ledger_session_start` gives the ledger to a lead only after a compaction or a resume. A rotated lead
+  starts as `startup`, so this has to change to give it the ledger.
+
+#### 5.9.2 Memory in four layers
+
+Lives in the CTO home (`~/.wolfmux/cto/home/memory/`) and the CTO store. It builds on the existing team
+memory (`lib/memory.sh`, `config/wolfmux/memory-skeleton`, `bin/mem boot`). It is not a second system.
+
+| Layer | Holds | When it is loaded | Limit |
+|---|---|---|---|
+| 1. Card | Identity, standing rules of the owner, goals now, open decisions | Always | about 2,000 tokens; the tool refuses a longer card |
+| 2. Ledger | Open tasks, decisions, one line of state per managed team | At every fresh start | one line per item |
+| 3. Project page | One page per granted project: how to build and test, what broke and why, last digest | Only when that project comes up | about 1,500 tokens each |
+| 4. Archive | Closed tasks, old digests, old checkpoints | Never whole; searched by word | none |
+
+Today: `mem boot` prints `core/card.md`. The card is limited to 2,000 bytes (`CARD_MAX`), which is far less
+than 2,000 tokens, and a longer card is cut, not refused. There is an `archive` folder and
+`mem recall --archive`. There are no project pages. The folder is
+`~/.wolfmux/memory/<project>/<team>/` (`memory_dir_for`), for one team per project, and never for a team an agent
+founded. The builder of release 5 settles these differences (see 8a item 13).
+
+Rules:
+
+- A fact is written when it happens, not at the end of a conversation.
+- Each fact once, with its date and its source (who said it, which task).
+- Nothing is deleted. A fact that is replaced or old moves to the archive.
+- A daily tidy pass on the cheapest model merges doubles and moves stale lines down a layer. It proposes; the
+  tool applies only moves and merges, never a delete. The card is changed only by the CTO lead. The pass is a
+  tool job (one model call started by a looker, only on a day with activity), so it needs no new teammate.
+- The existing rule stays: nobody copies what the private memory holds into other stores, tickets or reports.
+- An idle CTO costs no tokens. It does not poll. The clocks of 5.3 and the notice waiter wake it.
+
+#### 5.9.3 Reading goes to the cheapest model
+
+- Reading to find: search, opening files, logs, diffs, summaries. Always the cheapest model (Haiku today). It
+  returns a short answer with file and line numbers.
+- Reading to judge: a review, a security check, a design call. Done by the model the model table names for
+  that job, on the exact lines the finder returned, not on whole files.
+- New policy `reader-model <model>` (default `haiku`). The tool sets it at launch so an agent's in-process
+  helpers use it.
+- Protocol text for every role: do not read whole files or whole diffs into your own conversation when a
+  finder can return the lines.
+
+What each CLI allows (from the official documentation on 2026-12-05; not yet tried here):
+
+- **Claude Code.** `CLAUDE_CODE_SUBAGENT_MODEL` is a default only. A model on the call, or in the agent's own
+  definition, wins over it. The built-in Explore agent follows its own rule; a user or project agent named
+  `Explore` with `model: haiku` changes it. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` forces one model on every
+  subagent. It is not used, because it would also move judging helpers to the cheapest model. So the tool
+  sets the default and the Explore definition, and the protocol covers the rest.
+- Today `wolfmux_scrub_claude_env` (`lib/provider-env.sh`) removes an inherited
+  `CLAUDE_CODE_SUBAGENT_MODEL`, so the tool must set it after that, near `write_agent_settings` and
+  `cmd_run_agent` (`lib/agents.sh`). `bin/claude-glm` sets it to the provider's main model; for those
+  providers `haiku` means their fast model.
+- **Codex.** It has subagents. `config.toml` has `agents.default_subagent_model`, and a role file can set
+  `model`. A model chosen at spawn time can win. The documentation does not confirm that a `-c` flag on the
+  command line works for this. Until that is tried, the rule is protocol text only for Codex.
+
+#### 5.9.4 Workers and models
+
+- One fresh worker conversation per task by default in the `delivery` preset. It starts from the task
+  contract.
+- `worker-context trim` is something else: it makes a conversation start smaller (some tools denied, plugins
+  and claude.ai connectors off, chosen instruction files left out: `agent_context_settings`,
+  `context_reductions`, `lib/policy.sh`). It does not start a new conversation per task. Nothing does that
+  today; the lead chooses between restart and a new spawn.
+- Cheapest model first. A task starts on the model the table names. After two failed `verify` runs the lead
+  is told to move it one model up. Security, money and auth start on Opus as today.
+- New contract field `budget_tokens` (optional). At the limit the worker is warned and the lead is told. It
+  never stops the work.
+
+#### 5.9.5 Measured
+
+The numbers this section adds are listed in 5.8.
+
+### 5.10 How a new user gets it
 
 - `teamctl policy preset delivery` sets `task-contract require`, `review-gate on`, `clocks on`,
   `stop-gate workers` for a team. `teamctl policy preset classic` sets them back.
@@ -338,7 +470,7 @@ baseline. Before that week, "accepted" is counted as "closed and not reopened wi
   A team founded by the CTO gets the `delivery` preset.
 - An existing install changes nothing until one of these commands is run.
 
-### 5.10 Protocol text
+### 5.11 Protocol text
 
 - Lead: write the contract before assigning. Decide the act tier yourself and record it. Use `teamctl ask`
   with a default for the propose tier. Verify, merge, accept. Report upward (to the CTO when managed), not
@@ -354,13 +486,17 @@ Each is its own release with ADR, BUILD-LOG entry and tests.
 
 1. **Measure.** Status-change events, `status_since`, `teamctl metrics`, `teamctl doctor --prompts`, the
    protocol audit. No behaviour change. Baseline week starts.
+
+1b. **Spend less.** `lead-rotation`, `context-budget`, `reader-model`. Right after Measure.
+
 2. **Contract and review.** Contract fields and migration, `task-contract`, `review` status, checks run by
-   `done`, `verify`, `accept`, rounds, `review-gate`.
+   `done`, `verify`, `accept`, rounds, `review-gate`. Also a fresh worker per task, the model ladder and
+   `budget_tokens`.
 3. **Clocks and asking.** `lib/clock.sh`, `clocks`, `teamctl ask`, the tier table in the protocol,
    `autonomy`.
 4. **Stop gate.** `stop-gate`, the `delivery` preset.
 5. **CTO team.** Home, registry, cross-project address, CTO powers, teammates preset, enforced human
-   channel, `cto ledger`, digest, comms retirement, SETUP and README.
+   channel, `cto ledger`, digest, comms retirement, SETUP and README, and the four memory layers.
 6. Later, its own design: departments.
 
 Releases 1 to 4 work inside one project and are useful without a CTO.
@@ -373,7 +509,8 @@ Releases 1 to 4 work inside one project and are useful without a CTO.
 | Review becomes the bottleneck | Machines check first; the checker teammate; the review clock; the human sees a digest. |
 | A manager that only gives feedback | The CTO accepts on verify results; reopen rounds are capped. |
 | Splitting work that is sequential | Protocol rule for the CTO: split only along separate files or repositories; otherwise one team. |
-| Token cost | The CTO reads one line per team; cheaper models for comms and checker; the gate and clocks are capped; tokens per closed task are measured from release 1. |
+| Token cost | Tokens are measured from release 1; lead rotation; a reader model; a fresh worker per task; a model ladder; a token budget per task. |
+| A swapped conversation loses the thread | The tool writes the state; card and ledger are loaded first; swaps are counted; never mid-turn. |
 | An agent acts where it should have asked | The human tier never takes a default; `autonomy` is the human's switch; default is `ask`. |
 | A blocked loop that never ends | Three blocks per task, then the turn ends and a clock reports it. |
 
@@ -420,6 +557,10 @@ except where marked open.
 11. **Limits of the quiet clock.** Its reminder reaches a worker through hooks or the idle typed fallback.
     A Codex worker and a worker in a pane a human is using are not reminded; their second stage (the
     report to the lead) still fires.
+12. **Token and memory management (asked by the owner, 2026-12-05).** Both requirements are the owner's: a
+    persistent CTO team that is never rebuilt, and reading done by the cheapest model. Section 5.9.
+13. **Open: team memory today does not match 5.9.2.** The card limit, refusal of a long card, the folder
+    location and project pages differ from the code. To be settled before release 5 is planned.
 
 ## 9. Calls the lead made (for the owner to check)
 
