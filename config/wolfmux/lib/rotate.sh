@@ -666,10 +666,28 @@ _rotate_pane_pid() { tmx display-message -p -t "$1" '#{pane_pid}' 2>/dev/null ||
 
 # lead_rotation_blockers <run-dir> <session> <since-epoch> - prints one reason and returns 0 when the
 # lead must not be rotated now; 1 (and nothing) when it may.
+# _rotate_lead_pending_approvals - the number of pending permission requests; 1 when any request file
+# (or the folder) cannot be read: approvals_pending_count would count that one as not pending.
+_rotate_lead_pending_approvals() {
+  local adir file status n=0
+  adir="$(approvals_dir 2>/dev/null)" || return 1
+  [ -n "$adir" ] || return 1
+  for file in "$adir"/A*.json; do
+    [ -e "$file" ] || continue
+    [ -f "$file" ] && [ -r "$file" ] || return 1
+    status="$("$JQ_BIN" -r '.status // empty' "$file" 2>/dev/null)" || return 1
+    [ "$status" != "pending" ] || n=$((n + 1))
+  done
+  printf '%s\n' "$n"
+}
+
 lead_rotation_blockers() {
   local dir="$1" session="$2" since="$3" state="" stamp pane count
-  count="$(approvals_pending_count 2>/dev/null)" || count=""
-  case "$count" in "" | *[!0-9]*) count=0 ;; esac
+  # A request that cannot be read may be a pending one: it blocks, it is never counted as none.
+  if ! count="$(_rotate_lead_pending_approvals)" || ! _rotate_num "$count"; then
+    printf 'the permission requests could not be read (teamctl approvals)\n'
+    return 0
+  fi
   if [ "$count" -gt 0 ]; then
     printf 'a permission request is pending (%s; teamctl approvals)\n' "$count"
     return 0
@@ -774,6 +792,12 @@ _rotate_lead_body() {
   kept="$(meta_get lead_session 2>/dev/null || true)"
   pane="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_id)"
   pid0="$(_rotate_pane_pid "$pane")"
+  # Without the pane's process before the restart, no step after it can tell the old process from the
+  # new one (an empty second read equals it), and the undo would kill a good new conversation.
+  if ! _rotate_num "$pid0"; then
+    _rotate_lead_refused "$dir" "tmux did not say which process runs in the lead's pane (${pane:-no pane on record})"
+    return 0
+  fi
   # What the new conversation reads is written before the restart: the restart ends the old one.
   /bin/rm -f "$dir/$WOLFMUX_LEAD_SWAP_STARTED" 2>/dev/null || true
   printf '%s %s\n' "$session" "$(now_epoch)" >"$dir/$WOLFMUX_LEAD_SWAP_PENDING"

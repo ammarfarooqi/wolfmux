@@ -90,6 +90,7 @@ case " \$* " in
     [ ! -e "$WORK/fault/respawn" ] || exit 1
     [ ! -e "$WORK/fault/noop" ] || exit 0
     ;;
+  *" #{pane_pid} "*) [ ! -e "$WORK/fault/nopid" ] || exit 1 ;;
 esac
 exec "$REALTMUX" "\$@"
 EOF
@@ -227,6 +228,20 @@ WOLFMUX_ROTATE_WAIT=2 stop >/dev/null
 printf 'busy\n' >"$RL/state"
 check "the turn did not stay ended (busy again): refused" \
   'settled && [ "$(sid)" = "$S0" ] && [ "$(refusals)" = 4 ]'
+BEFORE="$(started)"
+: >"$WORK/fault/nopid"
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+check "tmux does not tell the pane's process: refused before the restart (t47 #10)" \
+  'settled && /bin/rm -f "$WORK/fault/nopid" && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 5 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "which process"'
+/bin/rm -f "$WORK/fault/nopid"
+approval A0 pending
+/bin/chmod 000 "$STATE/approvals/A0.json"
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+check "an approval request that cannot be read: refused (t47 #6)" \
+  'settled && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 6 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "could not be read"'
+/bin/rm -f "$STATE/approvals/A0.json"
 
 echo "== a real swap: everything comes back =="
 TA="$(new_task "alpha thing")"
