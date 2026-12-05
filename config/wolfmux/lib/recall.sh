@@ -92,9 +92,23 @@ recall_hook() {
       _recall_stall_look
       ;;
     PreCompact) _memory_precompact ;;
-    Stop) rotate_at_stop ;;
+    Stop)
+      _recall_turn_usage # before a rotation changes the conversation
+      rotate_at_stop
+      ;;
   esac
   return 0
+}
+
+# _recall_turn_usage - the turn's calls as turn_usage events (lib/tokens.sh, loaded here: the
+# hook's module list may not have it). Never changes the hook's answer.
+_recall_turn_usage() {
+  if ! declare -F tokens_turn_record >/dev/null 2>&1; then
+    [ -r "${WOLFMUX_HOME:-}/lib/tokens.sh" ] || return 0
+    # shellcheck source=/dev/null
+    . "$WOLFMUX_HOME/lib/tokens.sh" || return 0
+  fi
+  tokens_turn_record || true
 }
 
 # _recall_stall_look - the lead's tenth tool call is one of the three lookers of lib/stall.sh:
