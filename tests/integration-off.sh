@@ -88,7 +88,7 @@ scenario() {
   ) | sed -E -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wolfmux-ioff-$label-$$|<socket>|g" \
     -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?Z?/<ts>/g' \
     -e 's/[0-9]{8}-[0-9]{6}/<ts>/g' -e 's/[0-9]+(s|m|h|d) ago/<ago>/g' \
-    -e 's/%[0-9]+/%<pane>/g' -e 's/[0-9a-f]{12}/<hash>/g'
+    -e 's/%[0-9]+/%<pane>/g' -e 's/[0-9a-f]{12}/<hash>/g' -e 's/project-[0-9a-f]{6}/project-<id>/g'
 }
 
 passed=0
