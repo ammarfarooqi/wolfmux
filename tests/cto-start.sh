@@ -216,6 +216,26 @@ unset STUB_SLOW
 check "exactly one start" '[ "$(calls "^--team cto start")" = 1 ]'
 check "exactly one spawn of each teammate" '[ "$(calls " spawn comms ")" = 1 ] && [ "$(calls " spawn checker ")" = 1 ]'
 
+fresh
+/bin/mkdir -p "$WOLFMUX_DATA/cto/.start-lock"
+echo 999999 >"$WOLFMUX_DATA/cto/.start-lock/pid"
+check "a dead holder's lock is taken over, nothing left beside it" '(_cto_start_lock; [ "$(cat "$WOLFMUX_DATA/cto/.start-lock/pid")" = "$$" ]) && [ "$(ls -A "$WOLFMUX_DATA/cto")" = .start-lock ]'
+# another waiter takes the dead lock over between our look at it and our takeover
+echo 999999 >"$WOLFMUX_DATA/cto/.start-lock/pid"
+(
+  WOLFMUX_CTO_START_WAIT=1
+  kill() {
+    if [ "$2" = 999999 ]; then
+      echo 424242 >"$WOLFMUX_DATA/cto/.start-lock/pid"
+      return 1
+    fi
+    return 0 # the new holder is alive
+  }
+  _cto_start_lock
+) >"$WORK/out" 2>&1
+rc=$?
+check "a lock another waiter just took is not removed" '[ "$rc" != 0 ] && [ "$(cat "$WOLFMUX_DATA/cto/.start-lock/pid")" = 424242 ] && [ "$(ls -A "$WOLFMUX_DATA/cto")" = .start-lock ]'
+
 echo "== bad words"
 fresh
 run start no-such-model
