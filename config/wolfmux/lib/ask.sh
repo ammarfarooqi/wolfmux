@@ -147,7 +147,7 @@ ASKFIELDS
       esac
       printf 'Marked read. Answer: teamctl send %s "Answer" "<answer>" --re %s' "$asker" "$id"
       ;;
-    answered) printf 'Question %s: answered by %s.' "$id" "$answer" ;;
+    answered) printf 'Question %s: answered in %s.' "$id" "$answer" ;;
     defaulted) printf 'Question %s: no answer in time; default applied at %s:\n%s' "$id" "$at" "$fallback" ;;
     withdrawn) printf 'Question %s: withdrawn by the asker.' "$id" ;;
     *) return 1 ;;
