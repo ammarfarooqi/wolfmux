@@ -122,7 +122,11 @@ store_tasks_json() { "store_$(store_kind)_tasks_json" "${1:-}" "${2:-}"; }
 store_task_claim() { "store_$(store_kind)_task_claim" "$@"; }
 
 store_task_status() {
-  case "${2:-}" in open | in_progress | blocked) ;; *) return 1 ;; esac
+  case "${2:-}" in
+    open | in_progress | blocked) ;;
+    review) return 2 ;; # schema 3: only task_review enters review (contract section 4)
+    *) return 1 ;;
+  esac
   "store_$(store_kind)_task_status" "$@"
 }
 
@@ -731,14 +735,19 @@ SELECT 'rc=5' FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND 
   [ "$out" != "rc=5" ] || return 5
 }
 
+# A task in review (schema 3) is not closed by its own assignee: exit 4. Leaving review is the
+# reviewer's (accept, reopen) or another actor's close, such as the lead's teamctl close.
 store_native_task_close() {
-  local num failed=0
+  local num failed=0 out
   num="$(_store_native_num t "$1")" || return 1
   [ "${3:-}" = "failed" ] && failed=1
-  _sqx "
-UPDATE task SET status='closed', close_reason=(SELECT j->>'reason' FROM p), failed=(SELECT CAST(j->>'failed' AS INTEGER) FROM p), updated_at=(SELECT j->>'now' FROM p) WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p);
-INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), (SELECT j->>'actor' FROM p), 'task_close', 't'||(SELECT j->>'num' FROM p), (SELECT j->>'reason' FROM p) FROM p WHERE changes()=1;" \
-    "$("$JQ_BIN" -cn --arg num "$num" --arg reason "$2" --arg failed "$failed" --arg actor "${4:-}" --arg now "$(now_iso)" '{num:$num,reason:$reason,failed:$failed,actor:$actor,now:$now}')" >/dev/null
+  out="$(_sqx "
+UPDATE task SET status='closed', close_reason=(SELECT j->>'reason' FROM p), failed=(SELECT CAST(j->>'failed' AS INTEGER) FROM p), updated_at=(SELECT j->>'now' FROM p)
+  WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND NOT (status='review' AND assignee<>'' AND assignee=(SELECT j->>'actor' FROM p));
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), (SELECT j->>'actor' FROM p), 'task_close', 't'||(SELECT j->>'num' FROM p), (SELECT j->>'reason' FROM p) FROM p WHERE changes()=1;
+SELECT 'rc=4' FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND status='review' AND assignee<>'' AND assignee=(SELECT j->>'actor' FROM p);" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg reason "$2" --arg failed "$failed" --arg actor "${4:-}" --arg now "$(now_iso)" '{num:$num,reason:$reason,failed:$failed,actor:$actor,now:$now}')")" || return 1
+  [ "$out" != "rc=4" ] || return 4
 }
 
 # store_native_task_note <id> <author> <text> — appended with author and time, in one TEXT
@@ -922,7 +931,7 @@ _s3_iso() { # a real UTC time: no second 60 or more, no hour 24, no 30 February
   esac
   [ "$d" -ge 1 ] && [ "$d" -le "$dim" ]
 }
-_s3_sha() { [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]; }
+_s3_sha() { [[ "$1" =~ ^[0-9a-f]{7,64}$ ]]; }
 _s3_int() { # <value> <min> <max>
   [[ "$1" =~ ^[0-9]{1,9}$ ]] || return 1
   [ "$((10#$1))" -ge "$2" ] && [ "$((10#$1))" -le "$3" ]
@@ -1009,6 +1018,7 @@ store_native_task_contract_set() {
   num="$(_store_native_num t "$1")" || return 2
   [ -n "${2:-}" ] || return 2
   cj="$(_s3_contract "${3:-}")" || return 2
+  case "$cj" in *'"keys":[]'*) return 2 ;; esac # {}: nothing to set, no empty event
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee=(SELECT j->>'actor' FROM p) THEN 4
   WHEN t.status IN ('review','closed') THEN 5 WHEN ${_S3_PARENT_BAD} THEN 2 ELSE 0 END AS c ${_S3_T};
@@ -1050,10 +1060,10 @@ store_native_task_children_json() {
   local num
   num="$(_store_native_num t "$1")" || return 1
   _s3r "
-CREATE TEMP TABLE r AS SELECT 0 AS c;
+CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 ELSE 0 END AS c ${_S3_T};
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
   SELECT ${_STORE_TASK_JSON} AS x FROM task WHERE task.parent=(SELECT 't'||(j->>'num') FROM p)
-  ORDER BY task.priority ASC, task.created_at ASC, task.id ASC)), '[]');" \
+  ORDER BY task.priority ASC, task.created_at ASC, task.id ASC)), '[]') WHERE (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg num "$num" '{num:$num}')"
 }
 
@@ -1113,6 +1123,10 @@ SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
     "$("$JQ_BIN" -cn --arg num "$num" '{num:$num}')"
 }
 
+# A check run cr is on the reported commit of task t: the shorter sha is a prefix of the longer
+# (each is 7 to 64 hex characters, checked on the way in), so a short report matches a full verify.
+_S3_SAME_SHA="length(cr.sha)>=7 AND length(t.reported_sha)>=7 AND (substr(cr.sha,1,length(t.reported_sha))=t.reported_sha OR substr(t.reported_sha,1,length(cr.sha))=cr.sha)"
+
 # store_native_task_accept <id> <actor> [<override-reason>] — review to closed
 store_native_task_accept() {
   local num ov="${3:-}"
@@ -1121,9 +1135,9 @@ store_native_task_accept() {
   [ "$(_s3_bytes "$ov")" -le 2000 ] || return 2
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee=(SELECT j->>'actor' FROM p) THEN 4 WHEN t.status<>'review' THEN 5
-  WHEN t.checks<>'[]' AND (SELECT j->>'ov' FROM p)='' AND NOT EXISTS(SELECT 1 FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND cr.sha=t.reported_sha) THEN 6
+  WHEN t.checks<>'[]' AND (SELECT j->>'ov' FROM p)='' AND NOT EXISTS(SELECT 1 FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND ${_S3_SAME_SHA}) THEN 6
   ELSE 0 END AS c,
-  (SELECT MAX(cr.id) FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND cr.sha=t.reported_sha) AS vid, t.reported_sha AS sha ${_S3_T};
+  (SELECT MAX(cr.id) FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND ${_S3_SAME_SHA}) AS vid, t.reported_sha AS sha ${_S3_T};
 UPDATE task SET status='closed', close_reason='accepted', failed=0, accepted_by=(SELECT j->>'actor' FROM p), accepted_at=(SELECT j->>'now' FROM p),
   accept_override=(SELECT j->>'ov' FROM p), updated_at=(SELECT j->>'now' FROM p)
   WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
@@ -1140,7 +1154,7 @@ store_native_task_reopen() {
   [ "$(_s3_bytes "$3")" -le 2000 ] || return 2
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.status NOT IN ('review','closed') THEN 5 WHEN t.rounds>=t.rounds_max THEN 7 ELSE 0 END AS c ${_S3_T};
-UPDATE task SET status='in_progress', rounds=rounds+1, accepted_by='', accepted_at='', accept_override='', updated_at=(SELECT j->>'now' FROM p)
+UPDATE task SET status='in_progress', rounds=rounds+1, accepted_by='', accepted_at='', accept_override='', close_reason='', failed=0, updated_at=(SELECT j->>'now' FROM p)
   WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
 SELECT rounds FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task_reopen', 't'||(j->>'num'),
@@ -1223,7 +1237,8 @@ store_native_ask_answer() {
   [ -n "${2:-}" ] || return 2
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1 WHEN a.recipient<>(SELECT j->>'who' FROM p) THEN 4 WHEN a.state<>'open' THEN 3
-  WHEN NOT EXISTS(SELECT 1 FROM msg WHERE id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p)) THEN 2 ELSE 0 END AS c ${_S3_A};
+  WHEN NOT EXISTS(SELECT 1 FROM msg WHERE id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p) AND sender=a.recipient AND recipient=a.asker) THEN 2
+  ELSE 0 END AS c ${_S3_A};
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'ask_answer', 'm'||(j->>'num'), json_object('reply','m'||(j->>'rnum')) FROM p WHERE (SELECT c FROM r)=0;
 UPDATE ask SET state='answered', answer_msg_id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p), answered_by=(SELECT j->>'who' FROM p), answered_at=(SELECT j->>'now' FROM p)
   WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
