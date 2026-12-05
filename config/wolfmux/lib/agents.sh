@@ -926,11 +926,51 @@ build_role_prompt() {
   else
     printf 'Team protocol file is missing: %s/TEAM_PROTOCOL.md\n' "$WOLFMUX_HOME"
   fi
+  # Releases 2 to 4: a sentence for each policy that is on; nothing at all with every one off.
+  _role_policy_protocol "$kind"
   # The lead of the memory team, and nobody else: its folder, the rules and its card (lib/memory.sh)
   if [ "$kind" = "lead" ] && memdir="$(memory_lead_dir "$role")"; then
     printf '\n\n'
     memory_prompt_block "$memdir"
   fi
+}
+
+# _role_policy_protocol <worker|lead> — the protocol sentences of releases 2 (task-contract,
+# review-gate), 3 (clocks, autonomy: lib/authority.sh) and 4 (stop-gate), each only while its
+# policy is on. Prints nothing when they are all off, so the prompt is as it was.
+_role_policy_protocol() {
+  local kind="$1" text="" gate
+  if declare -F contract_on >/dev/null && contract_on; then
+    if [ "$kind" = "lead" ]; then
+      text="$text- Write the contract before you assign: --done, and --check or --evidence. A brief names the task id and does not retell the contract. Security, money and auth tasks start on Opus; others start on the cheapest model that fits.
+"
+    else
+      text="$text- Your task has a contract (teamctl show <id>). You cannot change it. Ask the lead if it is wrong.
+"
+    fi
+  fi
+  if declare -F review_on >/dev/null && review_on; then
+    if [ "$kind" = "lead" ]; then
+      text="$text- A reported task waits in review. Run teamctl verify <id>, merge the work, then teamctl accept <id>. Send it back with teamctl reopen <id> \"<why>\". Use accept --override only with a reason you would show the human.
+"
+    else
+      text="$text- teamctl done runs the task's checks and refuses while one fails. Keep going until they pass. blocked is for a named missing thing, not for doubt.
+"
+    fi
+  fi
+  if declare -F stopgate_hook >/dev/null; then
+    gate="$(policy_get stop-gate 2>/dev/null)"
+    if [ "$kind" = "worker" ] && { [ "$gate" = "workers" ] || [ "$gate" = "all" ]; }; then
+      text="$text- Stop gate is on: do not end your turn while your task is in progress. End it with \`teamctl done\`, \`teamctl blocked \"<why>\"\` or \`teamctl ask\`.
+"
+    elif [ "$kind" = "lead" ] && [ "$gate" = "all" ]; then
+      text="$text- Stop gate is on for you: before you end a turn, handle tasks in review and unanswered blocked reports.
+"
+    fi
+  fi
+  if [ -n "$text" ]; then printf '\n\n## This team'"'"'s policies\n\n%s' "$text"; fi
+  if declare -F authority_protocol >/dev/null; then authority_protocol "$kind"; fi
+  return 0
 }
 
 # kickoff_text <role> <beads-identity> <provider> <family> — a Claude Code family agent's
