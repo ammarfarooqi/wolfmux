@@ -101,7 +101,9 @@ run() { # <role|""> args... — sets OUT, ERR, RC
   RC=$?
   ERR="$(/bin/cat "$WORK/err")"
 }
-msgs() { _sq "$(store_db)" 'SELECT count(*) FROM msg;' 2>/dev/null; }
+# dbq '<sql>': straight to the store file (store.sh's _sq takes '<sql>' '<json>', not a path)
+dbq() { /usr/bin/sqlite3 -cmd '.timeout 5000' "$(store_db)" "$1"; }
+msgs() { dbq 'SELECT count(*) FROM msg;' 2>/dev/null; }
 item() { store_item_json "$1" | "$JQ_BIN" -r "$2"; }
 
 echo "== file a question"
@@ -221,12 +223,12 @@ else
   bad=0
   for i in 1 2 3 4 5; do
     r="$(store_ask_create backend lead "race $i?" propose "go" 1 "")"
-    _sq "$(store_db)" "UPDATE ask SET due_at='2000-01-01T00:00:00Z' WHERE msg_id=${r#m};"
+    dbq "UPDATE ask SET due_at='2000-01-01T00:00:00Z' WHERE msg_id=${r#m};"
     store_msg_create lead backend Answer no "$r" >/dev/null 2>&1 &
     store_ask_default "$r" >/dev/null 2>&1 &
     wait
     state="$(item "$r" .ask.state)"
-    n="$(_sq "$(store_db)" "SELECT count(*)||':'||group_concat(kind) FROM event WHERE ref='$r' AND kind IN('ask_answer','ask_default');")"
+    n="$(dbq "SELECT count(*)||':'||group_concat(kind) FROM event WHERE ref='$r' AND kind IN('ask_answer','ask_default');")"
     case "$state/$n" in answered/1:ask_answer | defaulted/1:ask_default) ;; *) bad=1 ;; esac
     [ "$state" != defaulted ] || [ "$(item "$r" .ask.default)" = go ] || bad=1
   done

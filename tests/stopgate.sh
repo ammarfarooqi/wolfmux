@@ -508,6 +508,8 @@ else
   set_policy workers
   as_role backend
   t="$(mk_task backend "M1")"; claim "$t" backend; stop; stop; stop
+  # the gate names the oldest in_progress task: M1 must leave in_progress, or M2 and M3 never count
+  store_task_status "$t" blocked >/dev/null
   t="$(mk_task backend "M2")"; claim "$t" backend; stop
   store_task_status "$t" blocked >/dev/null
   t="$(mk_task backend "M3")"; claim "$t" backend; stop; stop; stop
