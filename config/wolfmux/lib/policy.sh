@@ -517,9 +517,10 @@ caller_is_you() {
 }
 
 # _policy_operator_checks <what was typed> — 0 when the release 5 operator checks apply: to the cto
-# commands always, to everything else only while a CTO exists on this machine (a file test).
+# commands and the new human-only key autonomy always (no v1.28 team sets it), to everything else
+# only while a CTO exists on this machine (a file test).
 _policy_operator_checks() {
-  case "$1" in "cto "*) return 0 ;; esac
+  case "$1" in "cto "* | "policy autonomy") return 0 ;; esac
   type cto_exists >/dev/null 2>&1 && cto_exists
 }
 
@@ -537,6 +538,8 @@ _policy_operator_confirm() {
 # something any lead can grant, so pointing a refused agent at its lead would send it to ask
 # the one person who cannot say yes. The owner runs it, from a terminal of their own.
 require_operator() {
+  # t48: a check run (lib/checks.sh sets WOLFMUX_IN_CHECK) never acts as the owner
+  [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set)" 77
   # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
   # CTO exists on this machine (and always for the cto commands): without one, as in v1.28.
   if type operator_is_human >/dev/null 2>&1 && _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! operator_is_human; then
@@ -694,6 +697,8 @@ founder_announce() {
 
 require_manager() { # <command name> [<role>]
   local hint=""
+  # t48: a check run (lib/checks.sh sets WOLFMUX_IN_CHECK) never manages
+  [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set)" 77
   is_manager && return 0
   case " $FOUNDER_COMMANDS " in
     *" $1 "*)
