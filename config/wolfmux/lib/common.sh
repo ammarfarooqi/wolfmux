@@ -526,9 +526,10 @@ identity_pid_in_tree() {
 # pane, a record whose pid is not the pane's process now, or whose start time is not that
 # process's, are refused. restart (and so rotation, which restarts through cmd_restart) writes the
 # new pid and start time, because respawn-pane starts a new process in the same pane; stop clears
-# them. A record written before this has no pane_pid: that agent is restarted once. Same user, not
+# them (an empty pane_pid then fails closed until a restart). Same user, not
 # a sandbox: a process that writes ~/.wolfmux can still forge the registry (a documented limit);
-# what is gone is the one tmux command.
+# what is gone is the one tmux command. A record from before this release (no pane_pid and no
+# pane_started key) is bound once at the first proven call from its pane (_identity_upgrade_bind).
 
 # _identity_pane_read <pane> — "<pane pid>|<@wolfmux_team>|<@wolfmux_root>|<session>": ONE read,
 # from the fixed tmux (WM_TMUX) on the team's socket. A function: the suites override it.
@@ -576,7 +577,27 @@ _identity_records() {
   done
   [ "$any" = 1 ] || return 0
   "$WM_JQ" -r --arg p "$2" 'select(type == "object" and .pane_id == $p and $p != "")
-    | "\(input_filename | split("/") | last | rtrimstr(".json"))|\(.pane_pid // "")|\(.pane_started // "")"' "$1"/agents/*.json 2>/dev/null
+    | "\(input_filename | split("/") | last | rtrimstr(".json"))|\(if has("pane_pid") or has("pane_started") then (.pane_pid // "") else "@old" end)|\(.pane_started // "")"' "$1"/agents/*.json 2>/dev/null
+}
+
+# _identity_upgrade_bind <state dir> <role> <pid> <started> — an upgrade from a release before pane
+# records (t58 #1): the record of <role> names its pane but has NO pane_pid and NO pane_started key
+# at all, so it was written before this release (reg_bind_pane always writes both keys, empty or
+# not). identity_in_own_pane calls this once the rest of the proof held (the pane's process is this
+# process or one of its ancestors, the session matches): it writes the pane's pid and start time
+# into the record, once, with one event pane_bound_on_upgrade. A record that has either key is
+# never touched here, so a record of this release is never rebound this way. The fixed jq only;
+# the write is a temp file and a rename. Never fails the caller.
+_identity_upgrade_bind() {
+  local f="$1/agents/$2.json" tmp
+  [ -n "${WM_JQ:-}" ] && [ -f "$f" ] || return 0
+  tmp="$f.bind.$$"
+  "$WM_JQ" -e --arg p "$3" --arg s "$4" --arg t "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    if type == "object" and (has("pane_pid") or has("pane_started") | not)
+    then .pane_pid = $p | .pane_started = $s | .updated_at = $t else error("bound") end' "$f" >"$tmp" 2>/dev/null &&
+    /bin/mv -f "$tmp" "$f" || { /bin/rm -f "$tmp"; return 0; }
+  "$WM_JQ" -cn --arg ts "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" --arg role "$2" --arg d "pane ${TMUX_PANE:-?} pid $3 started $4 (a record written before pane records)" \
+    '{ts: $ts, type: "pane_bound_on_upgrade", role: $role, by: $role, detail: $d}' >>"$1/events.jsonl" 2>/dev/null || true
 }
 
 # identity_in_own_pane <role> [<session>] — 0 when this process runs inside <role>'s own pane:
@@ -590,7 +611,7 @@ _identity_records() {
 # when it answers 1. What the read found stays in IDENTITY_PANE_ROLE (the record's role; empty
 # when no record names the pane), IDENTITY_SESSION and IDENTITY_TEAM (the session's @wolfmux_team).
 identity_in_own_pane() {
-  local role="${1:-}" want_session="${2:-}" got pid root dir recs n rec_pid rec_started
+  local role="${1:-}" want_session="${2:-}" got pid root dir recs n rec_pid rec_started upgrade
   IDENTITY_WHY="" IDENTITY_PANE_ROLE="" IDENTITY_SESSION="" IDENTITY_TEAM=""
   if [ -z "${TMUX_PANE:-}" ]; then
     IDENTITY_WHY="no TMUX_PANE"
@@ -626,8 +647,16 @@ EOF
   IFS='|' read -r IDENTITY_PANE_ROLE rec_pid rec_started <<EOF
 $recs
 EOF
+  # A record from before pane records (no pane_pid / pane_started key): bound once below, after
+  # the rest of the proof held (_identity_upgrade_bind), so running agents keep their role across
+  # the upgrade without a restart.
+  upgrade=""
+  if [ "$rec_pid" = "@old" ]; then
+    rec_pid="$pid" rec_started="$(_identity_started "$pid")"
+    upgrade=1
+  fi
   if [ -z "$rec_pid" ] || [ -z "$rec_started" ]; then
-    IDENTITY_WHY="the record of $IDENTITY_PANE_ROLE names pane $TMUX_PANE but not its process (written before pane records): restart it once (teamctl restart $IDENTITY_PANE_ROLE --continue)"
+    IDENTITY_WHY="the record of $IDENTITY_PANE_ROLE names pane $TMUX_PANE but not its process: restart it once (teamctl restart $IDENTITY_PANE_ROLE --continue)"
     return 1
   fi
   if [ "$rec_pid" != "$pid" ]; then
@@ -650,6 +679,7 @@ EOF
     IDENTITY_WHY="this process does not run in pane $TMUX_PANE (pid ${pid:-?} is not among its parents)"
     return 1
   fi
+  [ -z "$upgrade" ] || _identity_upgrade_bind "$dir" "$IDENTITY_PANE_ROLE" "$pid" "$rec_started"
   return 0
 }
 

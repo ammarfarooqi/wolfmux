@@ -1489,7 +1489,7 @@ restart_without_session() {
   cmd_start "${start_args[@]}"
 }
 
-# restart_undone <role> <its id before> <the team's kept id before> <message>: no pane came of a restart, so
+# restart_undone <role> <its id before> <the team's kept id before> <message> [<pane>]: no pane came of a restart, so
 # the conversation it had is the one on record again (for the lead, in the team's meta too), and it ends.
 restart_undone() {
   # A restart --model had already recorded the new model: the record it had is put back whole.
@@ -1499,6 +1499,14 @@ restart_undone() {
   fi
   reg_set "$1" session_id "$2"
   if [ "$1" = "$WOLFMUX_LEAD_ROLE" ]; then meta_put lead_session "$3"; fi
+  # t58 #1: a respawn that failed may still have put a new process into the pane (respawn-pane -k
+  # ends the old one first), and the record put back above names the old pid: bind the pane to
+  # whatever it runs now, so the agent there is not refused until its next restart. Only when the
+  # pane still answers with a pid; a pane that is gone keeps the record as it was.
+  if [ -n "${5:-}" ] && [ -n "${WM_TMUX:-}" ] &&
+    "$WM_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$5" '#{pane_pid}' 2>/dev/null </dev/null | grep -q '^[0-9][0-9]*$'; then
+    reg_bind_pane "$1" "$5"
+  fi
   die "$4"
 }
 
@@ -1606,7 +1614,7 @@ cmd_restart() {
   if [ "$resume" -eq 1 ]; then agent_command "$role" --continue; else agent_command "$role"; fi
   pane="$(tm_pane_for_role "$SESSION" "$role")"
   if [ -n "$pane" ]; then
-    tm_respawn "$pane" "$workdir" "${AGENT_CMD[@]}" || restart_undone "$role" "$was_session" "$was_kept" "respawn failed for pane $pane"
+    tm_respawn "$pane" "$workdir" "${AGENT_CMD[@]}" || restart_undone "$role" "$was_session" "$was_kept" "respawn failed for pane $pane" "$pane"
   else
     target="$(tm_split_target "$SESSION")" || restart_undone "$role" "$was_session" "$was_kept" "no pane to split in session $SESSION"
     pane="$(tm_split "$target" "$workdir" "${AGENT_CMD[@]}")" || restart_undone "$role" "$was_session" "$was_kept" "could not create a tmux pane for '$role'"
