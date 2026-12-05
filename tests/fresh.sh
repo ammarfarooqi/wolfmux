@@ -212,6 +212,16 @@ check "fresh_after_claim never makes the caller fail under set -e" '
   cmd_rotate() { exit 9; }
   (set -e; fresh_after_claim w1 t1 >/dev/null; fresh_after_claim w1 t2 >/dev/null; echo reached) | /usr/bin/grep -qx reached'
 
+# Run outside check: bash ignores set -e inside an if condition, so check could not see it.
+setup
+fresh_after_claim w1 t1 >/dev/null
+/bin/chmod 500 "$STATE_DIR/run/w1" # the rotation's output file cannot be written
+(set -e; fresh_after_claim w1 t2; echo reached) >"$WORK/errexit.out" 2>/dev/null
+/bin/chmod 700 "$STATE_DIR/run/w1"
+check "a failed redirect under set -e does not end the claim" '
+  /usr/bin/grep -qx reached "$WORK/errexit.out" &&
+  /usr/bin/grep -qx "not rotated for t2: the rotation gave no reason. The claim stands." "$WORK/errexit.out"'
+
 # --- the real cmd_rotate and its loop guard ----------------------------------------------------
 # lib/rotate.sh:142 holds back a conversation that a rotation started, unless the context watch saw
 # it under its rotate threshold (memory/below-seen). A per-task rotation starts such a conversation;
