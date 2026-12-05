@@ -157,8 +157,8 @@ INDEX idx_ask_state_due ON ask(state, due_at)
 ```
 
 The question id is its message id, `m<n>`. **Answering is a reply:** trigger `trg_ask_answer` (AFTER
-INSERT ON msg) marks an `open` ask `answered` when a new message has `reply_to` = the question and its
-sender is the ask's recipient. So `teamctl send <asker> "..." --re m<n>` answers without new code.
+INSERT ON msg) marks an `open` ask `answered` when a new message has `reply_to` = the question, its
+sender is the ask's recipient, and its recipient is the ask's asker. So `teamctl send <asker> "..." --re m<n>` answers without new code.
 `ask_answer` exists for callers that want it explicitly. A question in state `defaulted` that gets a
 reply later stays `defaulted`; the reply is a normal message.
 
@@ -306,23 +306,43 @@ Telling both sides is the caller's job (`lib/clock.sh`).
 **`store_ask_withdraw <m-id> <identity>`** — asker only (exit 4); exit 3 not `open`.
 
 **`store_asks_json [<state>] [<identity>]`** — asks, oldest first; identity matches asker or recipient.
-Element: the `ask` object of section 9 plus `"id":"m<n>"`, `"asker"`, `"recipient"`, `"question"`.
+Element: the `ask` object of section 9 plus `"id":"m<n>"`, `"asker"`, `"recipient"`, `"question"`,
+`"created_at"` (the message's), `"task"` (`t<n>` or `""`).
 
 ### 7.5 Clocks
 
-**`store_clock_set <kind> <ref> <owner> <stage1-min> [<stage2-min>] [<up>]`** — kind of 5.3; ref
-`t<n>` or `m<n>` and it must exist (exit 2; `question` needs an open ask); minutes 1 to 10080 and
-stage 2 after stage 1. Deadlines are counted from now. When a running clock of (kind, ref) exists:
-prints its id, exit 3, changes nothing. Else prints `c<n>`.
+**`store_clock_set <kind> <ref> <owner> <stage1-min> [<stage2-min>] [<up>] [<started-at>]`** — kind of
+5.3; ref `t<n>` or `m<n>` and it must exist (exit 2; `question` needs an open ask, of either tier: a
+human-tier ask gets a reminder clock while its `due_at` stays empty); minutes 1 to 10080 and stage 2
+after stage 1. Deadlines are counted from `<started-at>` (ISO UTC, `YYYY-MM-DDTHH:MM:SSZ`, not in the
+future; exit 2 otherwise), default now; so a looker that starts late can count from `status_since`, the
+Stop time or `ask.due_at`. When a running clock of (kind, ref) exists: prints its id, exit 3, changes
+nothing. Else prints `c<n>`.
 
-**`store_clock_stop <kind> <ref> <why>`** — stops the running one. Exit 3 none running.
+**`store_clock_stop <kind> <ref> <why> [<c-id>]`** — stops the running one. With `<c-id>` it stops only
+that clock (a scanner then never stops a replacement clock started meanwhile). Exit 3 none running (or
+the running one is another id).
 
-**`store_clocks_due_json [<now>]`** — running clocks with a stage whose deadline passed and that has
-not fired: `[{"id":"c4","kind":"review","ref":"t9","owner":"lead","up":"","stage":1,"due":"..",
-"started_at":".."}]`, by id. `<now>` (ISO) is for tests; default now.
+**`store_clocks_due_json [<now>]`** — running clocks whose first unfired stage is due: stage 1 when it
+has not fired and `stage1_at` <= now; else stage 2 when it has not fired and `stage2_at` <= now.
+`[{"id":"c4","kind":"review","ref":"t9","owner":"lead","up":"","stage":1,"due":"..","started_at":".."}]`,
+by id. `<now>` (ISO) is for tests; default now.
 
-**`store_clock_fire <c-id> <stage>`** — stage `1` or `2`. Marks it fired once (exit 3 when it already
-fired or the clock stopped). Stage 2 sets `level` 2, and also `fired1_at` when stage 1 never fired.
+**`store_clock_dispatch <c-id> <stage> <to> <subject> <body> [<also-to>]`** — the normal way to fire a
+stage. One transaction: claims the stage only when the clock is running, that stage has not fired, the
+stages before it have fired, and its deadline has passed; writes one message from `wolfmux` to `<to>`
+(and one to `<also-to>` when given, same subject and body), linked to the clock's task (`msg.task_id`:
+the task of a `t<n>` clock, or the ask's task); writes `clock_fire` and one `clock_fire_sent` per
+message. For a `question` clock whose ask is `propose` tier and still `open`, the same transaction
+applies the default (as `ask_default`: state `defaulted`, `defaulted_at`, event `ask_default`); a
+human-tier ask is only reminded. A message to the human also writes `msg_human`, as `msg_create` does.
+Prints the new message ids, one per line, for the caller's normal announce. Exit 2 bad input; 3 stale or
+already fired (nothing written). So a crash can neither lose a reminder (fire without a message) nor
+send it twice (message without the fire).
+
+**`store_clock_fire <c-id> <stage>`** — stage `1` or `2`. Marks it fired once without a message (exit 3
+when it already fired or the clock stopped): for a deliberate skip, and later for remote routing. Stage 2
+sets `level` 2, and also `fired1_at` when stage 1 never fired.
 
 **`store_clocks_json [<kind>] [<ref>]`** — running clocks, by id, with every column.
 
@@ -336,6 +356,12 @@ when a required key is missing or has the wrong type; extra keys are refused too
 **`store_events_json <kind> [<ref>] [<since-rowid>]`** — events of a kind, by rowid:
 `[{"rowid":12,"at":"..","actor":"..","ref":"..","detail":{...}}]` (`detail` parsed when it is JSON,
 else a string). Limit 5000 rows; `since-rowid` pages.
+
+### 7.6a Reads for the stop gate (release 4)
+
+**`store_task_msg_since <t-id> <sender> <iso-time>`** — exit 0 when a message from `<sender>` with
+`msg.task_id` = that task has `created_at` >= `<iso-time>`; exit 1 when none (or no such task). Exit 2
+bad input. Prints nothing. Read only.
 
 ### 7.7 Unchanged functions
 
@@ -362,13 +388,13 @@ All schema 2 functions keep their arguments, output and exit codes. Changed only
 | `ask_default` | `ask_default` | `''` | `m<n>` | `{"default":""}` |
 | `ask_withdraw` | `ask_withdraw` | asker | `m<n>` | `{}` |
 | `clock_start` | `clock_set` | `''` | `c<n>` | `{"kind":"","ref":"","owner":"","stage1_at":"","stage2_at":""}` |
-| `clock_fire` | `clock_fire` | `''` | `c<n>` | `{"kind":"","ref":"","stage":1}` |
+| `clock_fire` | `clock_fire`, `clock_dispatch` | `''` | `c<n>` | `{"kind":"","ref":"","stage":1}` |
 | `clock_stop` | `clock_stop`, triggers | `''` | `c<n>` | `{"kind":"","ref":"","why":""}` |
 | `lead_rotated` | `event_add` (release 1b) | the lead | `lead` | `{"team":"","tokens":0,"from":"<id>","to":"<id>","result":"ok\|failed","why":""}` |
 | `turn_usage` | `event_add` (release 1b) | identity | `''` or `t<n>` | `{"role":"lead\|worker","model":"<id>","calls":0,"input":0,"output":0,"cache_read":0,"cache_write":0}` |
 | `task_tokens` | `event_add` (today `lib/tokens.sh`) | assignee | `t<n>` | the object `lib/tokens.sh` writes today |
 | `budget_over` | `event_add` (release 2) | assignee | `t<n>` | `{"tokens":0,"budget":0}` |
-| `clock_fire_sent` | `event_add` (release 3) | `''` | `c<n>` | `{"stage":1,"to":"","msg":"m<n>"}` |
+| `clock_fire_sent` | `clock_dispatch`, or `event_add` (release 3) | `''` | `c<n>` | `{"stage":1,"to":"","msg":"m<n>"}` |
 
 Number fields are JSON numbers, booleans are JSON booleans. In `turn_usage` and `lead_rotated` every key
 is required. `why` may be `""`.
