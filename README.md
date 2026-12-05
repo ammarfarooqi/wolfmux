@@ -149,7 +149,7 @@ teamctl policy stop-gate workers    # or: all (the lead too), or: off
 ```
 
 It says nothing in a pane you are using. It does nothing for Codex (Codex has no hooks; the
-clocks cover it). `WOLFMUX_STOP_GATE=off` in the config file switches it off everywhere.
+clocks cover it). The environment variable `WOLFMUX_STOP_GATE=off` switches it off for processes that see it.
 
 ### Who decides: act, propose, human
 
@@ -160,7 +160,8 @@ clocks cover it). `WOLFMUX_STOP_GATE=off` in the config file switches it off eve
 | `human` | production, spending, credentials, deleting data, force-push, messages outside the teams | a person decides |
 
 A separate switch says whether agents may make the reversible `act` choices without asking.
-**Only you can set it**, from your own terminal. No preset touches it.
+**Only you can set it**, from your own terminal. Wolfmux checks that it is you and asks you to type
+`yes`. No preset touches it.
 
 ```bash
 teamctl policy autonomy proceed    # or: ask (the default)
@@ -301,19 +302,26 @@ teamctl cto tidy --dry-run                 # what the daily memory tidy would mo
 - **Memory in four layers.** A **card** (always read), a **ledger** (open work and one line per
   team, read at each start), one **page per project** (read when that project comes up) and an
   **archive** (searched, never read whole). A daily tidy pass moves old lines down. Nothing is deleted.
+  Turn the CTO's memory folder on with `teamctl memory enable cto` (you only).
 
 ## What is not a hard lock
 
 Agents run as the same macOS user as you. So these are guards against mistakes, not walls:
 
-- The human-only commands (starting the CTO, granting a project, setting `autonomy`) and the rule
-  "a worker cannot accept its own task" hold against a plain command or one environment variable.
-- If somebody tampers with the CTO registry, it fails closed (nothing is granted) and
-  `teamctl doctor` and `teamctl cto projects` say so.
+- The human-only commands and the rule "a worker cannot accept its own task" are checked, so that
+  a plain command or one environment variable is meant to be refused.
+- The stronger check (is this really your terminal, and a typed `yes`) is used for `autonomy` and
+  for the CTO commands only you may run. For the older human-only settings it starts once a CTO team
+  exists on the machine. Before that they work as in 1.28.0.
+- A hand change to the CTO registry that breaks its seal makes it fail closed (nothing is granted),
+  and `teamctl doctor` and `teamctl cto projects` say so.
 - An agent that sets out to tamper on purpose is **not** stopped by the operating system. It could,
   for example, open its own terminal window, edit the store or the installed files, or put a fake
-  program on the `PATH` the checks use.
+  program on the `PATH` the checks use. Checks run with the same rights as the agent.
 - Stopping that needs a separate macOS user for the agents. Wolfmux does not do that.
+
+Not tried live: no real CTO team was started on the build machine, and the lead conversation swap
+was not run against a real lead. Both were tested with stand-ins.
 
 ## Quick start
 

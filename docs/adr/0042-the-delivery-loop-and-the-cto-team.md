@@ -56,3 +56,8 @@ machine sits on top of them. Everything is off until switched on, by key or by
 - An agent that tampers on purpose is not stopped by the operating system. Tampering with the CTO
   registry fails closed and `teamctl doctor` reports it.
 - Checks run commands from the task. They run with the same rights as the agent.
+- The stronger human test (own terminal, typed word) applies to `autonomy` and the CTO commands
+  always, and to the older human-only settings only once a CTO exists, so a machine without a CTO
+  behaves as in 1.28.0.
+- No real CTO team was started on the build machine, and the lead conversation swap was not run
+  against a real lead. Both were tested with stand-ins.

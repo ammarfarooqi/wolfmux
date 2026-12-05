@@ -963,13 +963,15 @@ the question stays open. Answer with `teamctl send <role> "Answer" "..." --re <m
 | `propose` | outside the task's files or team, shared branches, shared dev deploys, scope | asks one level up with a default |
 | `human` | production, spending, credentials, deleting data, force-push, messages outside the teams | waits for a person |
 
-`teamctl policy autonomy proceed` lets agents make the reversible `act` choices without asking.
+`teamctl policy autonomy proceed` lets agents make the reversible `act` choices without asking. Only
+you may set it: Wolfmux checks that the command comes from your own terminal and asks you to type `yes`.
 
 ### The stop gate
 
 A Claude worker that ends its turn with a task in progress is told to go on, at most 3 times per task.
 Then the turn ends and the lead is told. It says nothing in a pane you are using, and does nothing for
-Codex. `WOLFMUX_STOP_GATE=off` in the config file switches it off everywhere.
+Codex. The environment variable `WOLFMUX_STOP_GATE=off` switches it off for processes that see it (the config
+file does not read it).
 
 ## Clocks and questions
 
@@ -1004,7 +1006,7 @@ One team for the whole machine. You create it once; after that it is only resume
 
 | Command | Who | Does |
 |---|---|---|
-| `teamctl cto start [<model>]` | you | create the CTO team once, or bring it back |
+| `teamctl cto start [<model>]` | you | create the CTO team once (you type `yes`), or bring it back |
 | `teamctl cto grant <path>\|--all [--preset delivery]` | you | let the CTO act on a project |
 | `teamctl cto grant --reseal` | you | accept a registry that was changed by hand |
 | `teamctl cto revoke [--force] <path>\|<name>` | you | take a project back |
@@ -1016,6 +1018,14 @@ One team for the whole machine. You create it once; after that it is only resume
 | `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages |
 | `teamctl cto tidy [--dry-run]` | the CTO lead or you | run the memory tidy pass now |
 
+The human-only commands are checked against your own terminal, and ask for a typed `yes` where they
+change something. `policy autonomy` always does this. The older human-only settings
+(`human-pane-typing`, `lead-wake`, `orphan-steward`, `lead-model`) get the same stronger check only
+once a CTO exists on the machine; before that they work as in 1.28.0. Not tried live: no real CTO
+team was started on the build machine, and the lead conversation swap was not run against a real
+lead (both tested with stand-ins).
+
+- The CTO's memory folder is turned on with `teamctl memory enable cto` (you only).
 - `<project>:<team>.<role>` addresses an agent in another project. `--project <name>` runs a command
   there (CTO team only). Any agent of a granted project can `teamctl send cto "..."`. `--parent <t-id>`
   links a task to the CTO's task.

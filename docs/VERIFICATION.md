@@ -51,7 +51,10 @@ number.)
 **v1.29.0 (the delivery loop and the CTO team): final suite numbers are not filled in yet.**
 The figures below are for the release before it.
 
-**The current release is v1.28.0** (measure). Its figures come first. Everything after the
+Not verified live in 1.29.0: no real CTO team was started on the build machine, and the lead
+conversation swap was not run against a real lead. Both were tested with stand-ins.
+
+**The last release with figures here is v1.28.0** (measure). Its figures come first. Everything after the
 heading "Earlier releases" below is history.
 
 Every suite in `tests/` except the opt-in `credential-routing.sh` ran from a clean clone of
