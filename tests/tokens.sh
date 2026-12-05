@@ -201,6 +201,13 @@ check "another team has none" 'tokens_usage_lines 2026-01-01T00:00:00Z other | g
 check "the caller keeps its team" 'team_paths default; tokens_usage_lines 2026-01-01T00:00:00Z other >/dev/null; [ "$STATE_DIR" = "$PROJECT_STATE" ]'
 check "works under set -euo pipefail" '(set -euo pipefail; tokens_usage_lines 2026-01-01T00:00:00Z; tokens_task_json t1)'
 
+OLD_ID=22222222-2222-2222-2222-222222222222
+row "$RDIR/$OLD_ID.jsonl" 2026-01-01T10:00:00 o1 1 1 1 1
+printf '{"ts":"2026-01-01T11:00:00Z","type":"restart","role":"lead","detail":"continue %s"}\n' "$OLD_ID" >>"$STATE_DIR/events.jsonl"
+OUT="$(tokens_usage_lines 2026-01-01T00:00:00Z)"
+check "an earlier lead conversation named in the event log counts as lead" \
+  'printf %s "$OUT" | grep -q "^lead: 5 calls" && printf %s "$OUT" | grep -q "not tied to a role: 1 call"'
+
 echo "== speed: 50 MB of transcript"
 lane big
 agent big worker claude "$LANE"
