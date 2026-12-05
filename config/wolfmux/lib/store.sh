@@ -316,6 +316,15 @@ _store_native_forget_forms() { # [<pid>] — remove the fallback flags of this s
 _store_native_run_old() { # <form> <script>
   case "$2" in
     *"-- v3 only"*)
+      # The flag may be stale: another process may have upgraded the file since it was set.
+      # Probe once; on a version 3 file forget the older form and run the script as it is.
+      if _store_native_run "$_STORE_PROBE"; then
+        _STORE_OLD_FORM=""
+        /bin/rm -f "$PROJECT_STATE/store.v1.$$" "$PROJECT_STATE/store.v2.$$" 2>/dev/null || true
+        _store_native_forget_forms $$
+        _store_native_run "$2"
+        return
+      fi
       _STORE_ERR="store: this needs store schema 3, and the upgrade of $(store_db) could not run now (busy); try again"
       return 1
       ;;
@@ -900,7 +909,19 @@ SELECT 'rc='||c FROM r;" "$2")" || return 1
 }
 
 # --- input checks ----------------------------------------------------------------------
-_s3_iso() { [[ "$1" =~ ^[0-9]{4}-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z$ ]]; }
+_s3_iso() { # a real UTC time: no second 60 or more, no hour 24, no 30 February
+  local y mo d h mi s dim
+  [[ "$1" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$ ]] || return 1
+  y=$((10#${BASH_REMATCH[1]})) mo=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
+  h=$((10#${BASH_REMATCH[4]})) mi=$((10#${BASH_REMATCH[5]})) s=$((10#${BASH_REMATCH[6]}))
+  [ "$mo" -ge 1 ] && [ "$mo" -le 12 ] && [ "$h" -le 23 ] && [ "$mi" -le 59 ] && [ "$s" -le 59 ] || return 1
+  case "$mo" in
+    2) if [ $((y % 4)) -eq 0 ] && { [ $((y % 100)) -ne 0 ] || [ $((y % 400)) -eq 0 ]; }; then dim=29; else dim=28; fi ;;
+    4 | 6 | 9 | 11) dim=30 ;;
+    *) dim=31 ;;
+  esac
+  [ "$d" -ge 1 ] && [ "$d" -le "$dim" ]
+}
 _s3_sha() { [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]; }
 _s3_int() { # <value> <min> <max>
   [[ "$1" =~ ^[0-9]{1,9}$ ]] || return 1
@@ -1257,6 +1278,11 @@ _s3_clock_ref() { # <kind> <ref> — a ref of the right form for the kind
     *) return 1 ;;
   esac
 }
+_s3_ref_norm() { # <ref> — t05 or m0012 as t5, m12 (what the triggers and the unique index see)
+  local d="${1#?}"
+  [ "${#d}" -le 18 ] || return 1
+  printf '%s%s\n' "${1:0:1}" "$((10#$d))"
+}
 _S3_CLOCK_JSON="json_object('id','c'||k.id,'kind',k.kind,'ref',k.ref,'owner',k.owner,'up',k.up,'started_at',k.started_at,'stage1_at',k.stage1_at,'stage2_at',k.stage2_at,
   'level',k.level,'fired1_at',k.fired1_at,'fired2_at',k.fired2_at,'stopped_at',k.stopped_at,'stop_why',k.stop_why)"
 
@@ -1264,6 +1290,7 @@ _S3_CLOCK_JSON="json_object('id','c'||k.id,'kind',k.kind,'ref',k.ref,'owner',k.o
 store_native_clock_set() {
   local kind="${1:-}" ref="${2:-}" owner="${3:-}" s1="${4:-}" s2="${5:-}" up="${6:-}" started="${7:-}" now
   _s3_clock_ref "$kind" "$ref" && [ -n "$owner" ] && _s3_int "$s1" 1 10080 || return 2
+  ref="$(_s3_ref_norm "$ref")" || return 2
   if [ -n "$s2" ]; then
     _s3_int "$s2" 1 10080 && [ "$((10#$s2))" -gt "$((10#$s1))" ] || return 2
     s2="$((10#$s2))"
@@ -1293,8 +1320,10 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), ''
 
 # store_native_clock_stop <kind> <ref> <why> [<c-id>]
 store_native_clock_stop() {
-  local cnum=""
+  local cnum="" ref
   _s3_clock_ref "${1:-}" "${2:-}" || return 2
+  ref="$(_s3_ref_norm "$2")" || return 2
+  set -- "$1" "$ref" "${3:-}" "${4:-}"
   if [ -n "${4:-}" ]; then cnum="$(_store_native_num c "$4")" || return 2; fi
   _s3 "
 CREATE TEMP TABLE k1 AS SELECT id FROM clock WHERE kind=(SELECT j->>'kind' FROM p) AND ref=(SELECT j->>'ref' FROM p) AND stopped_at=''
@@ -1357,9 +1386,11 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), 'w
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire_sent', 'c'||(SELECT j->>'cnum' FROM p),
   json_object('stage',(SELECT j->'st' FROM p),'to',who,'msg','m'||id) FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'ask_default', 'm'||a.msg_id, json_object('default',a.default_text) FROM ask a
-  WHERE (SELECT kind FROM r)='question' AND a.msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND a.state='open' AND a.tier='propose' AND (SELECT c FROM r)=0;
+  WHERE (SELECT kind FROM r)='question' AND a.msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND a.state='open' AND a.tier='propose'
+    AND a.due_at<>'' AND a.due_at<=(SELECT j->>'now' FROM p) AND (SELECT c FROM r)=0;
 UPDATE ask SET state='defaulted', defaulted_at=(SELECT j->>'now' FROM p)
-  WHERE (SELECT kind FROM r)='question' AND msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND state='open' AND tier='propose' AND (SELECT c FROM r)=0;" \
+  WHERE (SELECT kind FROM r)='question' AND msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND state='open' AND tier='propose'
+    AND due_at<>'' AND due_at<=(SELECT j->>'now' FROM p) AND (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg cnum "$cnum" --arg stage "$2" --argjson st "$2" --arg to "$3" --arg subject "$4" --arg body "${5:-}" --arg also "${6:-}" \
       --arg h1 "$h1" --arg h2 "$h2" --arg now "$(now_iso)" \
       '{cnum:$cnum,stage:$stage,st:$st,to:$to,subject:$subject,body:$body,also:$also,h1:$h1,h2:$h2,now:$now}')"

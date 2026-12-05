@@ -1049,6 +1049,7 @@ check "clock_fire: once per stage, 3 after; stage 2 also sets fired1_at" \
   'store_clock_fire "$kf" 2 && [ "$(rc_of store_clock_fire "$kf" 2)" = 3 ] && [ "$(rc_of store_clock_fire "$kf" 1)" = 3 ] && [ -n "$(dbq "SELECT fired1_at FROM clock WHERE id=${kf#c};")" ]'
 qa="$(store_ask_create bob lead "Timed?" propose "go small" 5 "$g_t")"
 kqa="$(store_clock_set question "$qa" bob 5 "" "" 2026-12-01T10:00:00Z)"
+dbq "UPDATE ask SET due_at='$ISO_PAST' WHERE msg_id=${qa#m};" >/dev/null # due: the default applies
 qa_msgs="$(store_clock_dispatch "$kqa" 1 bob "No answer: your default applies" "go small" lead)"
 check "dispatch of a question clock applies the default in the same transaction" \
   '[ "$(tf "$qa" ask.state)" = "\"defaulted\"" ] && [ "$(printf "%s\n" "$qa_msgs" | wc -l | tr -d " ")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'ask_default'"'"' AND ref='"'"'$qa'"'"';")" = 1 ]'
