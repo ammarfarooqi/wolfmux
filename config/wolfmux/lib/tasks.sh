@@ -465,7 +465,11 @@ cmd_tasks() {
   [ -z "$target" ] || [ "$all" -eq 0 ] || die_usage "usage: teamctl tasks [<role>|--all] [--status <list>] [--json]"
   require_tools
   load_project
-  [ -n "$statuses" ] || statuses="open,in_progress,blocked"
+  if [ -z "$statuses" ]; then
+    # release 2: a task waiting in review is not closed (only the native store has that status)
+    statuses="open,in_progress,blocked"
+    if [ "$(store_kind)" = native ]; then statuses="$statuses,review"; fi
+  fi
   if [ -n "$target" ]; then
     case "$target" in
       *.*)
@@ -620,8 +624,20 @@ cmd_note() {
 # teamctl reopen <id> "<why>" — the lead sends a closed task back: open, the reason noted,
 # the assignee told (mail_announce treats this as an update).
 cmd_reopen() {
-  local id="" why="" args=() me title
-  for a in "$@"; do args+=("$a"); done
+  local id="" why="" args=() me title rounds=""
+  # --rounds <n> (release 2): raise the task's round cap as it is sent back (lib/review.sh)
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --rounds)
+        [ "$#" -ge 2 ] || die_usage "--rounds needs a number"
+        rounds="$2"
+        shift
+        ;;
+      --rounds=*) rounds="${1#--rounds=}" ;;
+      *) args+=("$1") ;;
+    esac
+    shift
+  done
   case "${#args[@]}" in
     2) id="${args[0]}" why="${args[1]}" ;;
     *) die_usage 'usage: teamctl reopen <id> "<why>"' ;;
@@ -634,9 +650,15 @@ cmd_reopen() {
   me="${BEADS_ACTOR:-$(caller_role)}"
   title="$(tasks_store_title "$id")"
   [ -n "$title" ] || die "no such task: $id"
-  store_task_status "$id" open || die "could not reopen $id"
-  store_task_note "$id" "$me" "reopened: $why" || true
-  mail_announce update "$(store_item_json "$id")" "$me"
+  if declare -F review_applies >/dev/null && review_applies "$id"; then
+    # review_reopen writes the note and tells the assignee itself
+    review_reopen "$id" "$why" "$me" "$rounds"
+  else
+    [ -z "$rounds" ] || die_usage "--rounds needs policy review-gate on (teamctl policy review-gate on)"
+    store_task_status "$id" open || die "could not reopen $id"
+    store_task_note "$id" "$me" "reopened: $why" || true
+    mail_announce update "$(store_item_json "$id")" "$me"
+  fi
   say "reopened: $id"
 }
 
