@@ -356,7 +356,19 @@ clock_remote_notice() {
   if ! (set -o noclobber && : >"$stamp") 2>/dev/null; then
     return 0
   fi
-  from="${BEADS_ACTOR:-${TEAM_ROLE:-wolfmux}}"
+  # The sender is the proven caller (security fix 10), not BEADS_ACTOR: an environment variable
+  # would let any process sign a relayed notice as another team's lead. A caller whose pane
+  # proves no role (the clock daemon, a plain terminal, an unproven claim) signs as wolfmux.
+  from=wolfmux
+  if _cto_h_have caller_resolve; then
+    caller_resolve >/dev/null 2>&1 || true
+    if [ -n "${CALLER_ROLE:-}" ] && [ -z "${CALLER_NOT_HERE:-}" ]; then
+      case "${CALLER_TEAM:-}" in
+        "" | "${WOLFMUX_DEFAULT_TEAM:-default}") from="$CALLER_ROLE" ;;
+        *) from="$CALLER_TEAM.$CALLER_ROLE" ;;
+      esac
+    fi
+  fi
   case "$ref" in t[0-9]*) case "${ref#t}" in *[!0-9]*) ;; *) task="$ref" ;; esac ;; esac
   if [ -n "$ref" ] && [ -z "$task" ]; then
     body="${body:+$body
