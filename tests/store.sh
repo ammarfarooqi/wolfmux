@@ -948,8 +948,10 @@ check "rounds_max_set on a closed task: 5" '[ "$(rc_of store_task_rounds_max_set
 e_t="$(store_task_create lead bob 2 "Evidence only" "x" "{\"evidence\":\"a screenshot\"}")"
 store_task_claim "$e_t" bob; store_task_review "$e_t" bob 0abcdef
 check "a task with evidence and no checks: accept needs no verify" 'store_task_accept "$e_t" lead && [ "$(item_field "$e_t" status)" = closed ]'
-check "close (the lead's path) still works from review" \
-  'x_t="$(store_task_create lead bob 2 "X" "x")" && store_task_claim "$x_t" bob && store_task_review "$x_t" bob abcdef1 && store_task_close "$x_t" "cancelled" "" lead && [ "$(item_field "$x_t" status)" = closed ]'
+check "close (the lead's path) from review: refused with 8 (t53 #8); after a reopen it closes" \
+  'x_t="$(store_task_create lead bob 2 "X" "x")" && store_task_claim "$x_t" bob && store_task_review "$x_t" bob abcdef1 &&
+   [ "$(rc_of store_task_close "$x_t" "cancelled" "" lead force)" = 8 ] && [ "$(item_field "$x_t" status)" = review ] &&
+   store_task_reopen "$x_t" lead "cancel" >/dev/null && store_task_close "$x_t" "cancelled" "" lead force && [ "$(item_field "$x_t" status)" = closed ]'
 
 echo "== schema 3: stop gate"
 g_t="$(store_task_create lead bob 2 "Gate" "x")"
@@ -1173,12 +1175,18 @@ check "13: the assignee's close of its own task in review: 8, still review" \
   '[ "$(rc_of store_task_close "$f_t12c" "done" "" bob)" = 8 ] && [ "$(item_field "$f_t12c" status)" = review ]'
 check "13 (t53 #8): the lead's close (force) of a task in review: 8 too, still review" \
   '[ "$(rc_of store_task_close "$f_t12c" "cancelled" "" lead force)" = 8 ] && [ "$(item_field "$f_t12c" status)" = review ]'
-check "13 (t53 #8): ... and the human'"'"'s close: 8, still review" \
+check "13 (t53 #8): ... and the human's close: 8, still review" \
   '[ "$(rc_of store_task_close "$f_t12c" "cancelled" "" human)" = 8 ] && [ "$(item_field "$f_t12c" status)" = review ]'
 check "13 (t53 #8): after a reopen the lead's close works" \
   'store_task_reopen "$f_t12c" lead "cancel it" >/dev/null && store_task_close "$f_t12c" "cancelled" "" lead force && [ "$(item_field "$f_t12c" status)" = closed ]'
 check "13: with no review the assignee's close works as before" \
   'f_t13="$(store_task_create lead bob 2 "Thirteen" "x")" && store_task_claim "$f_t13" bob && store_task_close "$f_t13" "done" "" bob && [ "$(item_field "$f_t13" status)" = closed ]'
+
+check "t53 #9: a read error is not an empty list: tasks_json, inbox_json, thread_json fail" \
+  'f_m9="$(store_msg_create lead bob "nine" "x")" && store_thread_json "$f_m9" >/dev/null &&
+   (SQLITE_BIN=/usr/bin/false; out="$(store_tasks_json "" "")"; rc=$?; [ $rc -ne 0 ] && [ -z "$out" ]) &&
+   (SQLITE_BIN=/usr/bin/false; ! store_inbox_json bob >/dev/null 2>&1) &&
+   (SQLITE_BIN=/usr/bin/false; ! store_thread_json "$f_m9" >/dev/null 2>&1)'
 
 echo "== schema 3: a Beads project"
 new_repo s3-beads

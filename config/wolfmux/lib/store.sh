@@ -696,13 +696,14 @@ store_native_task_dep_add() {
 
 store_native_tasks_json() {
   local assignee="${1:-}" statuses="${2:-}" out
-  out="$(_sq "SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
+  out="$(_sqr "SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
     SELECT ${_STORE_TASK_JSON} AS x FROM task
     WHERE ((SELECT j->>'assignee' FROM p)='' OR task.assignee=(SELECT j->>'assignee' FROM p))
       AND ((SELECT j->>'statuses' FROM p)='' OR (','||(SELECT j->>'statuses' FROM p)||',') LIKE ('%,'||task.status||',%'))
     ORDER BY task.priority ASC, task.created_at ASC, task.id ASC)), '[]');" \
-    "$("$JQ_BIN" -cn --arg assignee "$assignee" --arg statuses "$statuses" '{assignee:$assignee,statuses:$statuses}')")"
-  printf '%s\n' "${out:-[]}"
+    "$("$JQ_BIN" -cn --arg assignee "$assignee" --arg statuses "$statuses" '{assignee:$assignee,statuses:$statuses}')")" || return 1
+  [ -n "$out" ] || return 1
+  printf '%s\n' "$out"
 }
 
 # store_native_task_claim <id> <identity> — atomic: WHERE already restricts the update to a
@@ -803,11 +804,12 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'sender', 'msg
 
 store_native_inbox_json() {
   local identity="$1" tasks msgs
-  tasks="$(store_native_tasks_json "$identity" "open,in_progress,blocked")"
-  msgs="$(_sq "SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
+  tasks="$(store_native_tasks_json "$identity" "open,in_progress,blocked")" || return 1
+  msgs="$(_sqr "SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
     SELECT ${_STORE_MSG_JSON} AS x FROM msg WHERE msg.recipient=(SELECT j->>'identity' FROM p) AND msg.status='open' ORDER BY msg.created_at ASC)), '[]');" \
-    "$("$JQ_BIN" -cn --arg identity "$identity" '{identity:$identity}')")"
-  "$JQ_BIN" -cn --argjson a "${tasks:-[]}" --argjson b "${msgs:-[]}" '$a + $b'
+    "$("$JQ_BIN" -cn --arg identity "$identity" '{identity:$identity}')")" || return 1
+  [ -n "$msgs" ] || return 1
+  "$JQ_BIN" -cn --argjson a "$tasks" --argjson b "$msgs" '$a + $b'
 }
 
 store_native_msg_read() {
@@ -827,7 +829,7 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), (S
 store_native_thread_json() {
   local num out
   num="$(_store_native_num m "$1")" || return 1
-  out="$(_sq "SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
+  out="$(_sqr "SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
     SELECT ${_STORE_MSG_JSON} AS x, msg.created_at AS ord FROM msg WHERE msg.id=(SELECT CAST(j->>'num' AS INTEGER) FROM p)
     UNION ALL
     SELECT ${_STORE_MSG_JSON} AS x, msg.created_at AS ord FROM msg WHERE msg.id=(SELECT reply_to FROM msg WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p))
