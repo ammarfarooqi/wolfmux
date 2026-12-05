@@ -452,6 +452,22 @@ scan; : >"$DB/calls"; at 12:10:00; scan; eq "nothing due: one read" "$(reads)" 1
 eq "two quiet rows due: one re-read" "$(reads)" 2
 eq "two quiet rows due: both sent" "$(msgs)" 2
 
+# the throttle on GNU stat, where `stat -f %m` succeeds and prints junk
+fresh
+stat() {
+  case "$1" in
+    -c) date -r "$3" +%s 2>/dev/null ;;
+    -f) printf '  File: "%s"\n    ID: 0 Namelen: 255\n' "$3" ;;
+  esac
+}
+_CLOCK_STAT="" WOLFMUX_STALL_LOOK=600
+clock_scan_due; eq "gnu stat: first look" "$?" 0
+clock_scan_due; eq "gnu stat: throttled" "$?" 1
+unset -f stat
+_CLOCK_STAT=""
+clock_scan_due; eq "this system's stat: throttled" "$?" 1
+unset WOLFMUX_STALL_LOOK
+
 # recall tick
 fresh
 WOLFMUX_HOOK_EVERY=10 WOLFMUX_STALL_LOOK=0
