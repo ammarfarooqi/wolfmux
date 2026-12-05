@@ -146,9 +146,10 @@ cto_projects_tsv() {
 # Waits up to 30 s (CTO_LOCK_TRIES x 0.1 s), then answers 1. Only writers call it: it creates
 # the cto directory.
 #
-# Breaking is an atomic rename to a name of our own, so two breakers cannot both win, and the
-# renamed lock is deleted only when it is still the one judged stale (same pid and time); a lock
-# taken fresh in between is put back. Unlocking removes the lock only when its pid is this
+# Breaking takes a second lock (.lock.breaking), reads the lock again under it and deletes it only
+# when it is still the one judged stale (same pid and time), so two breakers cannot both win and a
+# lock taken fresh in between is never removed. (A first version renamed the lock aside and put it
+# back on a mismatch; a third process could take the lock in that gap, and two held it.) Unlocking removes the lock only when its pid is this
 # process's ($$, which a subshell shares), so a command never removes a lock it does not hold.
 # A live pid written into .lock/pid by hand blocks every write; the human breaks it with
 # `teamctl cto revoke --force`.
@@ -156,18 +157,25 @@ CTO_LOCK_STALE="${CTO_LOCK_STALE:-10}"
 
 # _cto_lock_break <guard> <holder seen> <ts seen> — 0 when this process removed that stale lock
 _cto_lock_break() {
-  local guard="$1" aside pid ts
-  aside="$guard.stale.$$.$RANDOM"
-  /bin/mv "$guard" "$aside" 2>/dev/null || return 1
-  pid="$(/bin/cat "$aside/pid" 2>/dev/null || true)"
-  ts="$(/bin/cat "$aside/ts" 2>/dev/null || true)"
-  if [ "$pid" = "$2" ] && [ "$ts" = "$3" ]; then
-    /bin/rm -rf "$aside" 2>/dev/null || true
-    return 0
+  local guard="$1" brk="$1.breaking" pid ts bts now rc=1
+  # One breaker at a time: a second mkdir lock. Under it the lock is read again and removed only
+  # when it is still the one judged stale. Nobody else removes .lock meanwhile: its holder is dead
+  # (or named none for 10 s) and every other breaker waits here. A breaker that died inside this
+  # leaves .lock.breaking behind; it is cleared after CTO_LOCK_STALE seconds.
+  if ! /bin/mkdir "$brk" 2>/dev/null; then
+    bts="$(/usr/bin/stat -f %m "$brk" 2>/dev/null || true)"
+    now="$(date +%s)"
+    case "$bts" in "" | *[!0-9]*) return 1 ;; esac
+    [ $((now - bts)) -gt "$CTO_LOCK_STALE" ] && /bin/rmdir "$brk" 2>/dev/null
+    return 1
   fi
-  # a fresh lock was taken between the look and the rename: give it back
-  [ -e "$guard" ] || /bin/mv "$aside" "$guard" 2>/dev/null || true
-  return 1
+  pid="$(/bin/cat "$guard/pid" 2>/dev/null || true)"
+  ts="$(/bin/cat "$guard/ts" 2>/dev/null || true)"
+  if [ -d "$guard" ] && [ "$pid" = "$2" ] && [ "$ts" = "$3" ]; then
+    /bin/rm -rf "$guard" 2>/dev/null && rc=0
+  fi
+  /bin/rmdir "$brk" 2>/dev/null || true
+  return "$rc"
 }
 
 cto_registry_lock() {

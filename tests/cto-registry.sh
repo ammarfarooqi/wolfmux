@@ -423,6 +423,38 @@ as_human
 check "nothing ran" '[ ! -e "$WORK/pwned" ]'
 check "_cto_root_safe: each shell character is refused" 'for c in "\$" "\`" "\\" "\"" "!" ";" "&" "|" "<" ">" "(" ")" "{" "}" "[" "]" "*" "?" "#" "~" "'"'"'"; do _cto_root_safe "/a/b${c}c" && ok=0; done; [ "${ok:-1}" = 1 ]'
 
+echo "== 17. the lock (security fix 6)"
+as_human
+LK="$WOLFMUX_DATA/cto/.lock"
+sleep 60 & LIVE=$!
+/bin/mkdir -p "$LK"; printf '%s\n' "$LIVE" >"$LK/pid"; date +%s >"$LK/ts"
+check "unlock of a lock this process does not hold keeps it" 'cto_registry_unlock; [ -d "$LK" ] && [ "$(cat "$LK/pid")" = "$LIVE" ]'
+check "a live foreign holder blocks a write (lock answers 1)" '(CTO_LOCK_TRIES=3 cto_registry_lock); [ $? = 1 ] && [ "$(cat "$LK/pid")" = "$LIVE" ]'
+check "revoke --force breaks a live holder's lock" 'out="$(cto_cmd_revoke --force 2>&1)"; [ ! -d "$LK" ] && printf "%s" "$out" | grep -q "live process $LIVE"'
+check "revoke --force as an agent is refused, the lock stays" '/bin/mkdir -p "$LK"; printf "%s\n" "$LIVE" >"$LK/pid"; STUB_TREE=agent; (cto_cmd_revoke --force) >/dev/null 2>&1; rc=$?; STUB_TREE=human; [ $rc != 0 ] && [ -d "$LK" ]'
+kill "$LIVE" 2>/dev/null; wait "$LIVE" 2>/dev/null
+/bin/rm -rf "$LK"
+/bin/mkdir -p "$LK"; printf '99999\n' >"$LK/pid"; date +%s >"$LK/ts"
+check "a dead holder's lock is broken and taken" '( cto_registry_lock && [ "$(cat "$LK/pid")" = "$$" ] && cto_registry_unlock && [ ! -d "$LK" ] )'
+check "a stale break leaves no .lock.stale.* folders" '! ls -d "$WOLFMUX_DATA/cto/.lock.stale."* >/dev/null 2>&1'
+/bin/mkdir -p "$LK"; printf '99999\n' >"$LK/pid"; printf '1\n' >"$LK/ts"
+check "_cto_lock_break gives back a lock that changed since the look" '! _cto_lock_break "$LK" 99999 2 && [ -d "$LK" ] && [ "$(cat "$LK/ts")" = 1 ]'
+check "_cto_lock_break removes the lock it judged stale" '_cto_lock_break "$LK" 99999 1 && [ ! -d "$LK" ]'
+/bin/mkdir -p "$LK"; printf '99999\n' >"$LK/pid"; date +%s >"$LK/ts"
+# Six separate processes (a subshell shares $$, a real teamctl call does not) break the dead
+# holder's lock at once: each must hold it alone, and all six must get it.
+: >"$WORK/crit.log"
+for i in 1 2 3 4 5 6; do
+  /bin/bash -c '. "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/cto-registry.sh"
+    cto_registry_lock || { echo nolock >>"$1"; exit 1; }
+    if [ -e "$1.in" ]; then echo overlap >>"$1"; fi
+    : >"$1.in"; sleep 0.1; /bin/rm -f "$1.in"; echo ok >>"$1"
+    cto_registry_unlock' _ "$WORK/crit.log" &
+done
+wait
+check "six breakers at once: each held the lock alone, all six got it" '[ "$(grep -c ok "$WORK/crit.log")" = 6 ] && ! grep -q "overlap\|nolock" "$WORK/crit.log"'
+check "after them the lock is gone, and nothing is left behind" '[ ! -d "$LK" ] && ! ls -d "$WOLFMUX_DATA/cto/.lock."* >/dev/null 2>&1'
+
 echo
 echo "cto-registry: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
