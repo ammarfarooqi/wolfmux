@@ -30,6 +30,7 @@ _cto_on() {
 _cto_valid_project() {
   case "$1" in
     "" | .* | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._-]*) return 1 ;;
+    cto) return 1 ;; # reserved: the CTO team's own name (security fix 10)
   esac
   [ "${#1}" -le 64 ]
 }
@@ -101,6 +102,9 @@ cto_enter() {
   _cto_on || return 1
   _cto_valid_project "${1:-}" || return 1
   root="$(cto_project_root "$1")" || return 1
+  # the real path (security fix 10), so ROOT and PROJECT_KEY are the ones the project's own
+  # commands compute
+  root="$(cd -P "$root" 2>/dev/null && pwd -P)" || return 1
   ! cto_is_home "$root" || return 1
   _cto_enter_root "$root" "${2:-}"
 }

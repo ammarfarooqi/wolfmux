@@ -474,6 +474,16 @@ check "the registry files are the user's alone (0600)" 'for f in projects.json g
 check "no temp file is left behind" '! ls "$D" | grep -q "\.[A-Za-z0-9]\{6\}$\|\.tmp\."'
 check "a failed write leaves no temp file" '! (_cto_registry_write "not json") && ! ls "$D" | grep -q "\.[A-Za-z0-9]\{6\}$"'
 
+echo "== 19. small ones (security fix 10)"
+as_human
+new_repo "$WORK/code/cto"
+check "a repository named cto is not given the reserved name cto" 'cto_cmd_grant "$WORK/code/cto" >/dev/null && [ "$(cto_project_name "$WORK/code/cto")" = cto-2 ]'
+new_repo "$WORK/code/linked"
+/bin/ln -s "$WORK/code/linked" "$WORK/link-to-linked"
+cto_cmd_grant "$WORK/code/linked" >/dev/null
+/bin/rm -rf "$WORK/code/linked/.git"
+check "revoke through a symlink to a folder that is no repository any more matches the real root" 'cto_cmd_revoke "$WORK/link-to-linked" >/dev/null && ! cto_granted_root "$WORK/code/linked"'
+
 echo
 echo "cto-registry: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

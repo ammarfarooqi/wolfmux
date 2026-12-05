@@ -365,7 +365,8 @@ _cto_grant_one() {
     base="$(sanitize_name "$(basename "$root")")"
     [ -n "$base" ] || base=project
     name="$base" n=1
-    while printf '%s' "$json" | "$JQ_BIN" -e --arg n "$name" 'any(.projects[]; .name == $n)' >/dev/null 2>&1; do
+    # "cto" is reserved (security fix 10): it is the CTO team's own name in every address
+    while [ "$name" = cto ] || printf '%s' "$json" | "$JQ_BIN" -e --arg n "$name" 'any(.projects[]; .name == $n)' >/dev/null 2>&1; do
       n=$((n + 1))
       name="$base-$n"
     done
@@ -606,6 +607,8 @@ cto_cmd_revoke() {
   else
     case "$arg" in /*) root="${arg%/}" ;; *) root="$PWD/${arg%/}" ;; esac
   fi
+  # the real path (security fix 10): a symlink or a /tmp vs /private/tmp spelling still matches
+  root="$(_cto_phys "$root")"
   key="$(project_key "$root")"
   cto_registry_lock || die "the CTO registry is busy ($(cto_dir)/.lock); try again"
   json="$(_cto_registry_read)" || {
