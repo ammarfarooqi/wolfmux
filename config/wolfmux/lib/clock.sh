@@ -238,7 +238,9 @@ Reminded first: $owner
 See it: teamctl show $ref"
   fi
 
-  if [ "$route" = up ] || _clock_qualified "$to"; then
+  # Never a question: a relay only fires the stage, and a propose question's default is applied by
+  # store_clock_dispatch below.
+  if [ "$kind" != question ] && { [ "$route" = up ] || _clock_qualified "$to"; }; then
     rc=2
     if declare -F clock_remote_notice >/dev/null 2>&1; then
       rc=0

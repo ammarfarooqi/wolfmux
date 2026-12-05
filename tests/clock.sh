@@ -431,6 +431,16 @@ eq "crash: then fired" "$(grep -c . "$DB/fires")" 2
 eval "$(declare -f real_store_clock_fire | sed 's/^real_//')"
 unset -f clock_remote_notice
 
+# a question is never relayed: it is only fired by the dispatch that applies its default
+fresh
+clock_remote_notice() { echo relayed >>"$DB/relay"; return 0; }
+_db_edit '.items += [{id:"m7",issue_type:"message",title:"Skip?",assignee:"proj:cto.lead",created_by:"backend",ask:{tier:"propose",default:"Run it"}}]'
+cand asks question m7 lead "" 15 null
+at 12:15:00; scan
+eq "question: not relayed" "$(cat "$DB/relay" 2>/dev/null)" ""
+eq "question: dispatched with its default" "$(tos)" proj:cto.lead,backend
+unset -f clock_remote_notice
+
 # recall tick
 fresh
 WOLFMUX_HOOK_EVERY=10 WOLFMUX_STALL_LOOK=0
