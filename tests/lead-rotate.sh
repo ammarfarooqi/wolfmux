@@ -26,6 +26,7 @@ unset WOLFMUX_WORKER_ROTATION WOLFMUX_CONTEXT_ROTATE WOLFMUX_CONTEXT_WARN WOLFMU
 unset WOLFMUX_INBOX_CLIENT_LIST
 export WOLFMUX_NOTIFY=off WOLFMUX_SPLASH=off WOLFMUX_NUDGE_TYPE=off
 export WOLFMUX_LEAD_ROTATE_SETTLE=1 WOLFMUX_LEAD_SWAP_WAIT=8 WOLFMUX_ROTATE_WAIT=6
+export WOLFMUX_LEAD_ROTATE_BACKOFF=0 # no wait after refusals in a row, but where a check sets one
 teamctl() { "$REPO/bin/teamctl" "$@"; }
 JQ="$(command -v jq)"
 REALTMUX="$(command -v tmux)"
@@ -213,8 +214,8 @@ approval A1 approved
 LPANE="$(record lead pane_id)"
 printf 'idle\n' >"$RL/state"
 WOLFMUX_INBOX_CLIENT_LIST="$LPANE|focused|$(date +%s)" stop >/dev/null
-check "the lead's pane in use (a focused client, a key just now): refused" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(refusals)" = 2 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "in use"'
+check "the lead's pane in use (a focused client, a key just now): refused by the Stop itself, no lock, no detached run (t47 #5)" \
+  '[ ! -e "$RL/rotate.lock" ] && [ "$(refusals)" = 2 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "in use" && settled && [ "$(sid)" = "$S0" ]'
 "$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" send-keys -t "$LPANE" -l "a half typed draft"
 sleep 0.5
 printf 'idle\n' >"$RL/state"
@@ -247,6 +248,23 @@ stop >/dev/null
 tokens "$S0" 400000 # the turn went on: an inbox Stop beside this one handed notices over, no stamp seen
 check "the transcript grew after the turn end (no state change, no inbox stamp): refused (t47 #1)" \
   'settled && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 7 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "transcript grew"'
+printf '3 0\n' >"$RL/memory/lead-rotate-backoff" # three in a row, their wait over
+approval A0 pending
+printf 'idle\n' >"$RL/state"
+WOLFMUX_LEAD_ROTATE_BACKOFF=60 stop >/dev/null
+check "a fourth refusal in a row: the next try waits 120 s (60, doubled once) (t47 #5)" \
+  'settled && [ "$(refusals)" = 8 ] && read -r n u <"$RL/memory/lead-rotate-backoff" && [ "$n" = 4 ] && w=$((u - $(date +%s))) && [ "$w" -gt 110 ] && [ "$w" -le 120 ]'
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+check "... a turn end inside that wait starts nothing, not even a refusal" \
+  '[ ! -e "$RL/rotate.lock" ] && sleep 2 && [ ! -e "$RL/rotate.lock" ] && [ "$(refusals)" = 8 ] && [ "$(sid)" = "$S0" ]'
+check "... and the wait is capped at 30 minutes" \
+  '(for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    /bin/mkdir -p "$WORK/fake2/memory"; printf "20 0\n" >"$WORK/fake2/memory/lead-rotate-backoff"
+    WOLFMUX_LEAD_ROTATE_BACKOFF=60 _rotate_lead_backoff_bump "$WORK/fake2"
+    read -r n u <"$WORK/fake2/memory/lead-rotate-backoff"; w=$((u - $(date +%s))); [ "$n" = 21 ] && [ "$w" -gt 1790 ] && [ "$w" -le 1800 ])'
+/bin/rm -f "$STATE/approvals/A0.json"
+printf '4 0\n' >"$RL/memory/lead-rotate-backoff" # the wait is over
 
 echo "== a real swap: everything comes back =="
 TA="$(new_task "alpha thing")"
@@ -284,6 +302,7 @@ check "every open task, every unread message, the pending approval come back in 
 check "an approval and a message created between the checks and the start are in the new state" \
   'ctx_of "$START" | grep -q "A4" && ctx_of "$START" | grep -q "$M4"'
 check "the rotation wrote its own live pid into the lock (t47 #8)" '_rotate_num() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; }; _rotate_num "$LOCKPID" && [ "$LOCKPID_ALIVE" = yes ]'
+check "a rotation that went through ends the run of refusals (no backoff file)" '[ ! -e "$RL/memory/lead-rotate-backoff" ]'
 check "the old transcript is kept, unchanged" '[ "$(sum "$(tr_of "$S0")")" = "$OLDSUM" ]'
 check "one lead_rotated event, ok, from the old id to the new one" \
   '[ "$(rotated_events)" = 1 ] && grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "$S0" && [ "$(record lead rotated_from)" = "$S0" ]'

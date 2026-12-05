@@ -660,6 +660,14 @@ _rotate_lead_at_stop() {
   fi
   # A conversation a rotation started that was never under the budget would start as full again.
   ! _rotate_guarded "$HOOK_RUN" "$session" || return 0
+  # Refused three times in a row: the next try waits (t47 #5). One read builtin, a date only then.
+  ! _rotate_lead_backing_off "$HOOK_RUN" || return 0
+  # A human at the pane refuses it anyway: asked here with one tmux read, not by a detached teamctl
+  # and a settle during which the inbox hooks and the wake waiter stay silent (t47 #5).
+  if declare -F tm_pane_in_use >/dev/null 2>&1 && tm_pane_in_use "$RL_PANE"; then
+    _rotate_lead_refusal_note "$HOOK_RUN" "the lead's pane is in use: ${TM_IN_USE_WHY:-a human is at it}"
+    return 0
+  fi
   # One rotation at a time: a second turn end while it runs starts nothing.
   _rotate_lock_take "$HOOK_RUN/rotate.lock" stop || return 0
   # The transcript as it is at this turn end: the inbox hooks run beside this one and may continue
@@ -796,12 +804,48 @@ lead_rotation_blockers() {
   return 1
 }
 
-# _rotate_lead_refused <run-dir> <reason> - counted with its reason; the next turn end tries again
-_rotate_lead_refused() {
+# _rotate_lead_refusal_note <run-dir> <reason> - counted with its reason, and in the run of refusals
+# in a row (memory/lead-rotate-backoff); prints nothing, so a Stop hook may call it
+_rotate_lead_refusal_note() {
   printf '%s %s\n' "$(now_iso)" "$2" >>"$1/memory/lead-rotate-refused" 2>/dev/null || true
   event_log lead-rotate-refused "$WOLFMUX_LEAD_ROLE" "$2" 2>/dev/null || true
   /bin/rm -f "$1/memory/rotate-fired" 2>/dev/null || true
+  _rotate_lead_backoff_bump "$1"
+}
+
+# _rotate_lead_refused <run-dir> <reason> - counted with its reason; the next turn end tries again,
+# after a wait once three came in a row
+_rotate_lead_refused() {
+  _rotate_lead_refusal_note "$1" "$2"
   say "not rotated: $2"
+}
+
+# memory/lead-rotate-backoff: "<refusals in a row> <epoch before which no turn end tries>". From the
+# third refusal in a row on, the wait is WOLFMUX_LEAD_ROTATE_BACKOFF seconds (60), doubled at each
+# further one, at most WOLFMUX_LEAD_ROTATE_BACKOFF_MAX (1800). A rotation that went through removes it.
+_rotate_lead_backoff_bump() {
+  local file="$1/memory/lead-rotate-backoff" n="" until="" wait base cap
+  if [ -r "$file" ]; then read -r n until <"$file" || true; fi
+  _rotate_num "$n" || n=0
+  n=$((n + 1)) wait=0
+  base="${WOLFMUX_LEAD_ROTATE_BACKOFF:-60}" cap="${WOLFMUX_LEAD_ROTATE_BACKOFF_MAX:-1800}"
+  _rotate_num "$base" || base=60
+  _rotate_num "$cap" || cap=1800
+  if [ "$n" -ge 3 ]; then
+    wait="$base" until=3
+    while [ "$until" -lt "$n" ] && [ "$wait" -lt "$cap" ]; do wait=$((wait * 2)) until=$((until + 1)); done
+    [ "$wait" -le "$cap" ] || wait="$cap"
+  fi
+  printf '%s %s\n' "$n" "$(($(now_epoch) + wait))" >"$file" 2>/dev/null || true
+}
+
+# _rotate_lead_backing_off <run-dir> - 0 while the wait after refusals in a row runs
+_rotate_lead_backing_off() {
+  local n="" until=""
+  [ -r "$1/memory/lead-rotate-backoff" ] || return 1
+  read -r n until <"$1/memory/lead-rotate-backoff" || true
+  _rotate_num "$n" && [ "$n" -ge 3 ] && _rotate_num "$until" || return 1
+  [ "$until" -gt "$(now_epoch)" ]
 }
 
 # _rotate_lead_event <result> <tokens> <from> <to> <why> - the lead_rotated event (schema 3, when the
@@ -903,7 +947,7 @@ _rotate_lead_body() {
   done
   _rotate_note_new "$dir" "$new"
   reg_set "$WOLFMUX_LEAD_ROLE" rotated_from "$session" rotated_at "$(now_iso)"
-  /bin/rm -f "$dir/memory/rotate-fired" 2>/dev/null || true
+  /bin/rm -f "$dir/memory/rotate-fired" "$dir/memory/lead-rotate-backoff" 2>/dev/null || true
   _rotate_lead_event ok "$tokens" "$session" "$new" ""
   say "rotated: the lead, from $session to $new at $tokens tokens (the old one: teamctl restart lead --resume $session)"
 }
