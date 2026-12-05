@@ -27,7 +27,8 @@ cmd_policy_preset() {
 # preset_apply <delivery|classic> — no identity check: the caller has made its own. Needs a loaded
 # team. All or nothing: every value is checked before the first one is written.
 preset_apply() {
-  local name="${1:-}" key delivery classic value plan="" skipped=""
+  local name="${1:-}" key delivery classic value plan="" skipped="" why rc
+  local -a puts=()
   case "$name" in
     delivery | classic) ;;
     *) die_usage "usage: teamctl policy preset <delivery|classic>" ;;
@@ -48,15 +49,24 @@ preset_apply() {
         continue
       fi
     fi
+    # what `teamctl policy <key> <value>` would refuse is refused here, before anything is written
+    if declare -F authority_policy_check >/dev/null 2>&1; then
+      rc=0
+      why="$( (authority_policy_check "$key" "$value") 2>&1)" || rc=$?
+      [ "$rc" -eq 0 ] || die "policy preset $name: '$key $value' is refused: ${why:-no reason given} Nothing was changed." "$rc"
+    fi
     plan="$plan$key $value
 "
+    puts[${#puts[@]}]="policy_${key//-/_}"
+    puts[${#puts[@]}]="$value"
   done <<EOF
 $PRESET_TABLE
 EOF
+  # one write: all keys or none
+  meta_put "${puts[@]}" || die "policy preset $name: meta.json could not be written (first key: ${puts[0]}). Nothing was changed."
   # fd 3: nothing called in the loop may eat the list from stdin
   while read -r key value <&3; do
     [ -n "$key" ] || continue
-    policy_set "$key" "$value"
     event_log policy "" "$key=$value"
     say "policy: $key = $value"
   done 3<<EOF
