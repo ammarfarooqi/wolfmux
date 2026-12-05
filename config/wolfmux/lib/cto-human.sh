@@ -68,6 +68,17 @@ _cto_h_granted_key() {
   return 1
 }
 
+# _cto_h_registry_fresh — the badge's cheap form of cto_registry_intact (lib/cto-registry.sh): no
+# process, only the shell's own file tests. 1 when registry.sum is missing, or when granted-keys
+# or projects.json was written after it (only _cto_registry_write writes the sum, and it writes
+# it last). Weaker than the checksum (a touch -r passes it); every grant decision outside the
+# badge uses the checksum.
+_cto_h_registry_fresh() {
+  local d="$WOLFMUX_DATA/cto"
+  [ -f "$d/registry.sum" ] || return 1
+  [ ! "$d/granted-keys" -nt "$d/registry.sum" ] && [ ! "$d/projects.json" -nt "$d/registry.sum" ]
+}
+
 # _cto_h_human — the human's name, normalised the way lib/inbox.sh and lib/store.sh do
 _cto_h_human() {
   local h="${WOLFMUX_HUMAN:-human}"
@@ -83,21 +94,34 @@ _cto_h_human() {
 # <sender> is the identity cmd_send writes; it is not trusted (any shell can set BEADS_ACTOR), the
 # proven caller decides. A caller that claims a role and fails the pane proof is not the human, so
 # it is refused too. Prints nothing.
+#
+# A registry that no longer matches its checksum (cto_registry_intact, lib/cto-registry.sh) fails
+# closed here too: emptying granted-keys by hand must not reopen the channel, so while it is broken
+# every agent outside the CTO team is refused (CTO_H_REFUSE_WHY=registry), whatever its project.
 cto_human_send_refused() {
   local root="${ROOT:-}"
+  CTO_H_REFUSE_WHY=""
   [ -n "$root" ] || return 1
   _cto_h_have cto_is_home cto_granted_root cto_lead_running cto_caller_in_cto_team caller_is_you || return 1
   _cto_h_exists || return 1
-  ! cto_is_home "$root" >/dev/null 2>&1 || return 1
-  cto_granted_root "$root" >/dev/null 2>&1 || return 1
   ! caller_is_you >/dev/null 2>&1 || return 1
   ! cto_caller_in_cto_team >/dev/null 2>&1 || return 1
+  if _cto_h_have cto_registry_intact && ! cto_registry_intact >/dev/null 2>&1; then
+    CTO_H_REFUSE_WHY=registry
+    return 0
+  fi
+  ! cto_is_home "$root" >/dev/null 2>&1 || return 1
+  cto_granted_root "$root" >/dev/null 2>&1 || return 1
   cto_lead_running >/dev/null 2>&1 || return 1
   return 0
 }
 
 # cto_human_refusal_text [<subject>] — the one line cmd_send dies with (exit 77) when refused
 cto_human_refusal_text() {
+  if [ "${CTO_H_REFUSE_WHY:-}" = registry ]; then
+    printf 'the CTO registry was changed outside teamctl, so no agent may message the human until the human checks it (teamctl cto grant --reseal). Send it to your lead instead.\n'
+    return 0
+  fi
   printf 'the CTO team is the only voice to the human in this project. Send it to the CTO instead: teamctl send cto "%s" "<body>"\n' "${1:-<subject>}"
 }
 
@@ -194,6 +218,7 @@ cto_inbox_state() {
   local root="${1:-}" key="${2:-}"
   [ -n "$root" ] || return 1
   [ -f "$WOLFMUX_DATA/cto/team.json" ] && [ -f "$WOLFMUX_DATA/cto/granted-keys" ] || return 1
+  _cto_h_registry_fresh || return 1
   if [ -z "$key" ]; then
     if [ -n "${PROJECT_KEY:-}" ] && [ "${ROOT:-}" = "$root" ]; then
       key="$PROJECT_KEY"

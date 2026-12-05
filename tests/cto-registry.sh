@@ -315,6 +315,51 @@ check "with release 4: applied to each team" '[ "$(grep -c "^delivery $WORK/code
 unset -f policy_preset_apply
 check "an unknown preset: 64" '(cto_cmd_grant "$WORK/code/pre2" --preset bogus); [ $? = 64 ]'
 
+echo "== 14. a registry changed by hand (security fix 1)"
+as_human
+KEYS="$(cto_granted_keys_file)"
+SUM="$(cto_registry_sum_file)"
+check "registry.sum exists after the grants, and the registry is intact" '[ -f "$SUM" ] && cto_registry_intact'
+check "doctor line: ok" 'cto_registry_doctor | grep -q "^cto registry: ok"'
+new_repo "$WORK/code/evil"
+check "before: evil is not granted" '! cto_granted_root "$WORK/code/evil"'
+/bin/cp "$KEYS" "$WORK/keys.bak"
+project_key "$WORK/code/evil" >>"$KEYS"
+check "printf key >> granted-keys: evil is NOT granted" '! cto_granted_root "$WORK/code/evil"'
+check "the edit closes access for every project (fail closed)" '! cto_granted_root "$WORK/code/shop fe" && ! cto_project_root shop-fe && ! cto_project_name "$WORK/code/shop fe" && [ -z "$(cto_projects_tsv)" ]'
+check "cto_registry_intact says why" '! cto_registry_intact && printf "%s\n" "$CTO_REGISTRY_PROBLEM" | grep -q "changed outside teamctl"'
+out="$(cto_cmd_projects 2>&1)"
+check "cto projects says so, with the reseal command" 'printf "%s\n" "$out" | grep -q "^warning: the CTO registry was changed outside teamctl.*teamctl cto grant --reseal"'
+check "cto projects --json: the warning on stderr, valid JSON on stdout" '[ "$(cto_cmd_projects --json 2>/dev/null)" = "[]" ] && cto_cmd_projects --json 2>&1 >/dev/null | grep -q "^warning: "'
+check "doctor line: BROKEN" '! cto_registry_doctor && cto_registry_doctor | grep -q "^cto registry: BROKEN: "'
+out="$( (cto_cmd_grant "$WORK/code/evil") 2>&1)"
+rc=$?
+check "a grant on a broken registry is refused (77) and launders nothing" '[ "$rc" = 77 ] && ! cto_registry_intact && printf "%s\n" "$out" | grep -q "reseal"'
+check "a revoke on a broken registry is refused (77)" '(cto_cmd_revoke shop-fe); [ $? = 77 ] && ! cto_registry_intact'
+check "the lock is released after the refusals" '[ ! -d "$(cto_dir)/.lock" ]'
+/bin/cp "$WORK/keys.bak" "$KEYS"
+check "the original granted-keys back: intact again" 'cto_registry_intact && cto_granted_root "$WORK/code/shop fe"'
+: >"$KEYS"
+check ": > granted-keys is a mismatch too (the human channel then fails closed, lib/cto-human.sh)" '! cto_registry_intact'
+/bin/cp "$WORK/keys.bak" "$KEYS"
+/bin/cp "$(cto_registry_file)" "$WORK/reg.bak"
+"$JQ_BIN" -c --arg r "$WORK/code/evil" '.projects[0].root = $r' "$WORK/reg.bak" >"$(cto_registry_file)"
+check "projects.json pointed at another repository: refused" '! cto_registry_intact && ! cto_project_root shop-fe'
+/bin/rm -f "$SUM"
+check "registry.sum deleted: a mismatch" '! cto_registry_intact && printf "%s\n" "$CTO_REGISTRY_PROBLEM" | grep -q "no checksum"'
+# an attacker that rewrites registry.sum to match passes the checksum, but not the key check:
+_cto_sum_text "$(cto_registry_file)" "$KEYS" >"$SUM"
+check "a consistent re-sum of a redirected entry: its key is not its root's, so no root" 'cto_registry_intact && ! cto_project_root shop-fe'
+check "...and the evil root itself is not granted" '! cto_granted_root "$WORK/code/evil"'
+/bin/rm -f "$SUM"
+out="$(cto_cmd_grant --reseal 2>&1)"
+check "reseal drops the edited entry, keeps the others" 'printf "%s\n" "$out" | grep -q "DROP: *shop-fe .*key is not the key of its folder" && printf "%s\n" "$out" | grep -q "keep: *shop-fe-2"'
+check "after the reseal: intact, shop-fe gone, the others granted" 'cto_registry_intact && ! cto_project_root shop-fe && cto_granted_root "$WORK/other/shop fe" && ! grep -qx "$(project_key "$WORK/code/evil")" "$KEYS"'
+check "reseal on an intact registry: nothing to do" 'cto_cmd_grant --reseal | grep -q "nothing to reseal"'
+check "reseal with a path: 64" '(cto_cmd_grant --reseal "$WORK/code/evil"); [ $? = 64 ]'
+check "reseal as an agent: 77" '(as_agent default lead; cto_cmd_grant --reseal); [ $? = 77 ]'
+check "grant works again after the reseal" 'cto_cmd_grant "$WORK/code/shop fe" >/dev/null && cto_project_root shop-fe >/dev/null && cto_registry_intact'
+
 echo
 echo "cto-registry: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
