@@ -256,12 +256,21 @@ _store_native_run() {
 # "Use the older form" is remembered twice: in shell variables (this shell and the subshells
 # it starts later), and in a flag file store.v<form>.<$$> (subshells of $(...) that run before
 # the parent learns it, since their variables die with them). A flag older than a minute is not
-# trusted: the PID may be another process's by now. So a store that stays locked costs one
-# upgrade try a minute, not one per call, even when the state folder cannot be written.
+# trusted: the PID may be another process's by now. When the state folder cannot be written,
+# the flag goes to a folder of this user under TMPDIR instead, named after the store file
+# (_store_flag_tmp). So a store that stays locked costs one upgrade try a minute, not one per
+# call, even when the state folder cannot be written.
 _STORE_PROBE="SELECT v3_since FROM meta WHERE 0;"
 _STORE_OLD_FORM="" _STORE_OLD_FORM_DB="" _STORE_OLD_FORM_AT=0
+_STORE_FLAG_DIR="${TMPDIR:-/tmp}"
+_STORE_FLAG_DIR="${_STORE_FLAG_DIR%/}/wolfmux-store.$UID"
+_store_flag_tmp() { # <form> <pid or *> — the fallback flag path of this store file (no fork)
+  local db
+  db="$PROJECT_STATE/store.db"
+  printf '%s' "$_STORE_FLAG_DIR/${db//\//%}.v$1.$2"
+}
 _store_native_old_form() { # sets _STORE_F to 1 or 2 when an older form is remembered, else ""
-  local f db
+  local f db p
   _STORE_F=""
   db="$(store_db)"
   if [ -n "$_STORE_OLD_FORM" ] && [ "$_STORE_OLD_FORM_DB" = "$db" ] && [ $((SECONDS - _STORE_OLD_FORM_AT)) -lt 60 ]; then
@@ -269,18 +278,27 @@ _store_native_old_form() { # sets _STORE_F to 1 or 2 when an older form is remem
     return 0
   fi
   for f in 1 2; do
-    [ -f "$PROJECT_STATE/store.v$f.$$" ] || continue
-    if [ -n "$(/usr/bin/find "$PROJECT_STATE/store.v$f.$$" -mmin -1 2>/dev/null)" ]; then
-      _STORE_F="$f"
-    else
-      /bin/rm -f "$PROJECT_STATE/store.v$f.$$" 2>/dev/null || true
-    fi
+    for p in "$PROJECT_STATE/store.v$f.$$" "$_STORE_FLAG_DIR/${db//\//%}.v$f.$$"; do
+      [ -f "$p" ] || continue
+      if [ -n "$(/usr/bin/find "$p" -mmin -1 2>/dev/null)" ]; then
+        _STORE_F="$f"
+      else
+        /bin/rm -f "$p" 2>/dev/null || true
+      fi
+    done
   done
   return 0
 }
 _store_native_remember_form() { # <1|2>
   _STORE_OLD_FORM="$1" _STORE_OLD_FORM_DB="$(store_db)" _STORE_OLD_FORM_AT=$SECONDS
-  : >"$PROJECT_STATE/store.v$1.$$" 2>/dev/null || true
+  { : >"$PROJECT_STATE/store.v$1.$$"; } 2>/dev/null && return 0
+  { /bin/mkdir -p -m 700 "$_STORE_FLAG_DIR" && : >"$(_store_flag_tmp "$1" $$)"; } 2>/dev/null || true
+}
+_store_native_forget_forms() { # [<pid>] — remove the fallback flags of this store (all, or one pid's)
+  local f
+  for f in "$_STORE_FLAG_DIR/"*; do
+    case "$f" in "$(_store_flag_tmp 1 "${1:-}")"* | "$(_store_flag_tmp 2 "${1:-}")"*) /bin/rm -f "$f" 2>/dev/null || true ;; esac
+  done
 }
 _store_native_run_old() { # <form> <script>
   case "$2" in
