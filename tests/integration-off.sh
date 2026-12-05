@@ -8,7 +8,7 @@
 # hook, a worker's SessionStart hook, tasks --all, show, mail.
 #
 # The old tree: $INTEGRATION_OLD_TREE (a folder with release/v1.28.0's files), else a git archive of
-# release/v1.28.0 from this repository. Neither available (a copy without .git): it says so, exits 0.
+# release/v1.28.0 from this repository. Neither available (a copy without .git): it prints SKIPPED, counts 1 skipped, exits 0.
 #
 #   tests/integration-off.sh
 set -u
@@ -39,7 +39,9 @@ if [ -n "${INTEGRATION_OLD_TREE:-}" ] && [ -x "$INTEGRATION_OLD_TREE/bin/teamctl
 elif git -C "$REPO" rev-parse --verify -q "$OLD_REF^{commit}" >/dev/null 2>&1; then
   git -C "$REPO" archive "$OLD_REF" | tar -xf - -C "$OLD" || exit 1
 else
-  echo "tests/integration-off.sh: no $OLD_REF here (set INTEGRATION_OLD_TREE); nothing compared."
+  echo "tests/integration-off.sh: no $OLD_REF here; nothing compared."
+  echo "SKIPPED: set INTEGRATION_OLD_TREE to a checkout of release/v1.28.0"
+  printf '\nintegration-off: 0 passed, 0 failed, 1 skipped\n'
   exit 0
 fi
 # the shims of this tree drive both versions the same way
@@ -114,5 +116,5 @@ fi
 check "no release 2-5 key was stored" '! grep -rqE "\"policy_(task_contract|review_gate|task_context|clocks|autonomy|stop_gate|memory_tidy)\"" "$WORK/new/data/state"'
 check "no notify-inproc marker (the notice stays its own Stop hook)" '[ -z "$(find "$WORK/new/data" -name notify-inproc 2>/dev/null)" ]'
 
-printf '\nintegration-off: %s passed, %s failed\n' "$passed" "$failed"
+printf '\nintegration-off: %s passed, %s failed, 0 skipped\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
