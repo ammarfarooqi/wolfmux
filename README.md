@@ -304,21 +304,52 @@ teamctl cto tidy --dry-run                 # what the daily memory tidy would mo
   **archive** (searched, never read whole). A daily tidy pass moves old lines down. Nothing is deleted.
   Turn the CTO's memory folder on with `teamctl memory enable cto` (you only).
 
+### Running the human-only commands
+
+1. Open Terminal or iTerm. Not a tmux pane, and not the terminal inside an editor such as VS Code.
+2. Run the command there, for example `teamctl cto grant ~/code/shop-fe`.
+3. When asked, type back the word shown on the screen.
+
+Not every command asks for a word. [What is not a hard lock](#what-is-not-a-hard-lock) lists which do.
+
 ## What is not a hard lock
 
 Agents run as the same macOS user as you. So these are guards against mistakes, not walls:
 
 - The human-only commands and the rule "a worker cannot accept its own task" are checked, so that
   a plain command or one environment variable is meant to be refused.
-- The stronger check (is this really your terminal, and a typed `yes`) is used for `autonomy` and
-  for the CTO commands only you may run. For the older human-only settings it starts once a CTO team
-  exists on the machine. Before that they work as in 1.28.0.
+- **The human proof** asks one thing: is this your own terminal? It is used for `teamctl cto start`,
+  `cto grant`, `cto grant --reseal`, `cto revoke` and `policy autonomy`. The other human-only
+  commands use it once a CTO exists or a delivery policy is on (see below).
+- **The confirmation** is a random word, new each time, shown on your terminal. You type it back.
+  `yes` does not work, and a pipe or a script cannot answer it. It is asked by the first
+  `cto start`, `cto grant` and `cto revoke`. Once a CTO exists, also by `policy human-pane-typing`,
+  `lead-wake`, `orphan-steward` and `lead-model`. `policy autonomy` checks the terminal but asks for
+  no word.
+- **Which terminals work:** Terminal, iTerm2, Ghostty, Alacritty. **Refused:** VS Code, Warp,
+  WezTerm, kitty, and any shell inside tmux or screen (your own too). The refusal says so and names
+  the command to run again from Terminal or iTerm, outside tmux.
+- **An agent's role** is proven from the record written when it was spawned (pane id, process id,
+  start time), not from a tmux option. An agent whose record is older than this must be restarted
+  once (`teamctl restart <role> --continue`).
+- **No role is not enough.** A delivery policy is `task-contract`, `review-gate`, `stop-gate` or
+  `clocks` turned on, or `autonomy proceed`. When any team of a project has one, or a CTO exists, a
+  caller with no agent role must pass the human proof for commands that change something. `send`
+  is one of them.
+- **Check commands** run under the macOS sandbox (`sandbox-exec`). They cannot write to the Wolfmux
+  install, its config or `~/.wolfmux` (the check's own worktree stays writable), and cannot reach
+  the tmux sockets. There is no opt-out. Where `sandbox-exec` is missing, the check runs without it
+  and says so. They can still read everything and write elsewhere as your user.
 - A hand change to the CTO registry that breaks its seal makes it fail closed (nothing is granted),
   and `teamctl doctor` and `teamctl cto projects` say so.
-- An agent that sets out to tamper on purpose is **not** stopped by the operating system. It could,
-  for example, open its own terminal window, edit the store or the installed files, or put a fake
-  program on the `PATH` the checks use. Checks run with the same rights as the agent.
-- Stopping that needs a separate macOS user for the agents. Wolfmux does not do that.
+
+Known limits. An agent that sets out to tamper on purpose is **not** stopped. For example:
+
+- it drives your Terminal app through automation (`osascript`);
+- it forges the CTO registry, its checksum and its log together;
+- it edits the installed library files, outside a check.
+
+A real wall needs a separate macOS user for the agents. Wolfmux does not do that.
 
 Not tried live: no real CTO team was started on the build machine, and the lead conversation swap
 was not run against a real lead. Both were tested with stand-ins.
