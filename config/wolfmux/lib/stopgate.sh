@@ -34,15 +34,32 @@ stopgate_hook() {
   [ "$1" = "Stop" ] || return 0
   [ "${WOLFMUX_STOP_GATE:-}" != "off" ] || return 0
   [ -n "${HOOK_RUN:-}" ] || return 0
-  [ -z "$(hook_input .agent_id)" ] || return 0
   # The team's state directory is the one its run directory is in (a named team's is
   # .../teams/<name>). Local: no tmux call for a team with the gate off, and the global
   # STATE_DIR of the caller is left as it was.
-  local mode STATE_DIR="${HOOK_RUN%/run/*}"
+  local mode meta="" STATE_DIR="${HOOK_RUN%/run/*}"
+  # Gate off: return before any process is started. Builtins only down to here. A configured
+  # default that turns the gate on (WOLFMUX_STOP_GATE) goes on to policy_get.
+  case "${WOLFMUX_STOP_GATE:-}" in
+    workers | all) ;;
+    *)
+      [ -r "$STATE_DIR/meta.json" ] || return 0
+      IFS= read -r -d '' meta <"$STATE_DIR/meta.json" || true
+      case "$meta" in
+        *'"policy_stop_gate": "off"'* | *'"policy_stop_gate": ""'*) return 0 ;;
+        *'"policy_stop_gate"'*) ;;
+        *) return 0 ;;
+      esac
+      ;;
+  esac
+  # a subagent's Stop is not the agent's; jq only when the input names one at all
+  case "${HOOK_INPUT:-}" in *'"agent_id"'*) [ -z "$(hook_input .agent_id)" ] || return 0 ;; esac
   mode="$(policy_get stop-gate 2>/dev/null || true)"
   case "$mode" in workers | all) ;; *) return 0 ;; esac
   [ "$(store_kind 2>/dev/null)" = "native" ] || return 0
   [ ! -e "$HOOK_RUN/memory/rotate-due" ] || return 0
+  # `teamctl rotate <worker>` by the lead waits for this turn to end; it sets no rotate-due.
+  [ ! -d "$HOOK_RUN/rotate.lock" ] || return 0
   ! _stopgate_waiting || return 0
   if [ "${HOOK_ROLE:-}" = "${WOLFMUX_LEAD_ROLE:-lead}" ]; then
     [ "$mode" = "all" ] || return 0
@@ -92,9 +109,10 @@ _stopgate_worker() {
   declare -F store_task_stop_block >/dev/null 2>&1 || return 0
   items="$(store_tasks_json "$me" in_progress 2>/dev/null)" || return 0
   rows="$(printf '%s' "$items" | "$JQ_BIN" -r 'if type == "array" then .[] | select(.status == "in_progress")
-    | [.id, (.stop_blocks // 0 | tostring), (.status_since // ""), (.title // "" | gsub("[\t\n\r]"; " "))] | join("\t") else empty end' 2>/dev/null)" || return 0
+    | [.id, (.stop_blocks // 0 | tostring), (.status_since // ""), (.title // "" | gsub("[\t\n\r]"; " "))] | join([31] | implode) else empty end' 2>/dev/null)" || return 0
   id=""
-  while IFS="$(printf '\t')" read -r id n since title; do
+  # \037, not a tab: read merges two tabs, and an empty field would shift the ones after it
+  while IFS=$'\037' read -r id n since title; do
     [ -n "$id" ] || continue
     valid_bead_id "$id" || { id=""; continue; }
     _stopgate_asked "$id" "$me" && { id=""; continue; }
@@ -136,9 +154,9 @@ _stopgate_lead() {
   items="$(store_tasks_json "" review,blocked 2>/dev/null)" || return 0
   rows="$(printf '%s' "$items" | "$JQ_BIN" -r --arg me "$me" 'if type == "array" then .[]
     | select((.created_by // "") == $me and (.status == "review" or .status == "blocked"))
-    | [.id, .status, (.status_since // "")] | join("\t") else empty end' 2>/dev/null)" || return 0
+    | [.id, .status, (.status_since // "")] | join([31] | implode) else empty end' 2>/dev/null)" || return 0
   [ -n "$rows" ] || return 0
-  while IFS="$(printf '\t')" read -r id status since; do
+  while IFS=$'\037' read -r id status since; do
     [ -n "$id" ] || continue
     valid_bead_id "$id" || continue
     _stopgate_asked "$id" "$me" && continue
@@ -156,7 +174,7 @@ _stopgate_lead() {
     fi
     [ "$count" -lt "$STOPGATE_LEAD_MAX" ] || continue
     count=$((count + 1))
-    named="$named$id	$status	$since	$n
+    named="$named$id"$'\037'"$status"$'\037'"$since"$'\037'"$n
 "
   done <<EOF
 $rows
@@ -164,10 +182,10 @@ EOF
   [ -n "$named" ] || return 0
   _stopgate_unwatched || return 0
   /bin/mkdir -p "$dir" 2>/dev/null || return 0
-  while IFS="$(printf '\t')" read -r id status since n; do
+  while IFS=$'\037' read -r id status since n; do
     [ -n "$id" ] || continue
     # written before speaking; a task whose count cannot be written is not named
-    printf '%s %s\n' "$since" "$((n + 1))" >"$dir/$id.tmp" 2>/dev/null && /bin/mv -f "$dir/$id.tmp" "$dir/$id" 2>/dev/null || continue
+    printf '%s %s\n' "${since:--}" "$((n + 1))" >"$dir/$id.tmp" 2>/dev/null && /bin/mv -f "$dir/$id.tmp" "$dir/$id" 2>/dev/null || continue
     if [ "$status" = "review" ]; then review="${review:+$review, }$id"; else blocked="${blocked:+$blocked, }$id"; fi
   done <<EOF
 $named
@@ -188,7 +206,7 @@ _stopgate_lead_count() {
   local at="" n=""
   [ -f "$1" ] && read -r at n <"$1" 2>/dev/null
   case "$n" in '' | *[!0-9]*) n=0 ;; esac
-  [ "$at" = "$2" ] || n=0
+  [ "$at" = "${2:--}" ] || n=0 # "-" stands for an empty status_since
   printf '%s\n' "$n"
 }
 
@@ -228,8 +246,9 @@ stopgate_policy_check() {
 
 # --- metrics ------------------------------------------------------------------------------------
 
-# stopgate_metrics_lines <since-iso> — two report lines from the stop_block events at or after
-# <since>; nothing at all when there is none, so an existing team's report does not change.
+# stopgate_metrics_lines <since-iso> — report lines from the stop_block events and the stop-cap
+# log lines at or after <since>; nothing at all when there is none, so an existing team's report
+# does not change.
 stopgate_metrics_lines() {
   local since="${1:-}" page last=0 all="[]" n
   declare -F store_events_json >/dev/null 2>&1 || return 0
@@ -242,13 +261,21 @@ stopgate_metrics_lines() {
     last="$(printf '%s' "$page" | "$JQ_BIN" -r '.[-1].rowid // empty')"
     case "$last" in '' | *[!0-9]*) break ;; esac
   done
-  printf '%s' "$all" | "$JQ_BIN" -r --arg since "$since" '
+  # a reached cap is the stop-cap event of _stopgate_cap (event log), not the third reminder
+  local caps=0 log="${STATE_DIR:-}/events.jsonl"
+  if [ -f "$log" ]; then
+    caps="$("$JQ_BIN" -Rn --arg since "$since" \
+      '[inputs | fromjson? | select(.type == "stop-cap" and (.ts // "") >= $since)] | length' "$log" 2>/dev/null)" || caps=0
+  fi
+  printf '%s' "$all" | "$JQ_BIN" -r --arg since "$since" --argjson caps "${caps:-0}" '
     map(select((.at // "") >= $since)) as $e
-    | if ($e | length) == 0 then empty else
-        ($e | map(.ref) | unique | length) as $t
-        | ($e | length) as $b
-        | (($b * 10 / $t | round) / 10 | tostring | if test("\\.") then . else . + ".0" end) as $x
-        | "  stop gate blocks per task: \($x) (\($b) blocks, \($t) tasks)",
-          "  stop gate caps reached: \($e | map(select((.detail.count? // 0) == 3)) | length)"
+    | if ($e | length) == 0 and $caps == 0 then empty else
+        (if ($e | length) == 0 then empty else
+           ($e | map(.ref) | unique | length) as $t
+           | ($e | length) as $b
+           | (($b * 10 / $t | round) / 10 | tostring | if test("\\.") then . else . + ".0" end) as $x
+           | "  stop gate blocks per task: \($x) (\($b) blocks, \($t) tasks)"
+         end),
+        "  stop gate caps reached: \($caps)"
       end' 2>/dev/null || true
 }
