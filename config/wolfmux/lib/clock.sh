@@ -321,12 +321,22 @@ clock_scan_project() {
   return 0
 }
 
+# _clock_mtime <path> - its modification time as an epoch, or nothing. Which stat this is gets
+# asked once: only GNU (and busybox) take -c, and there `-f %m` succeeds with junk.
+_clock_mtime() {
+  if [ -z "${_CLOCK_STAT:-}" ]; then
+    if stat -c %Y / >/dev/null 2>&1; then _CLOCK_STAT=gnu; else _CLOCK_STAT=bsd; fi
+  fi
+  if [ "$_CLOCK_STAT" = gnu ]; then stat -c %Y "$1" 2>/dev/null; else stat -f %m "$1" 2>/dev/null; fi
+}
+
 # clock_scan_due [<stamp name>] - 0 at most once per WOLFMUX_STALL_LOOK seconds per team and stamp
 clock_scan_due() {
   local stamp="$STATE_DIR/clock/${1:-.looked}" look="${WOLFMUX_STALL_LOOK:-60}" last
   case "$look" in "" | *[!0-9]*) look=60 ;; esac
   /bin/mkdir -p "$STATE_DIR/clock" 2>/dev/null || return 1
-  last="$(stat -f %m "$stamp" 2>/dev/null || stat -c %Y "$stamp" 2>/dev/null || printf 0)"
+  _clock_mtime / >/dev/null # outside the substitution below, so the flavour is kept
+  last="$(_clock_mtime "$stamp")" || last=0
   case "$last" in "" | *[!0-9]*) last=0 ;; esac
   [ $(($(now_epoch) - last)) -ge "$look" ] || return 1
   : >"$stamp" 2>/dev/null || return 1
