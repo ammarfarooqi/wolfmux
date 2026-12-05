@@ -160,6 +160,10 @@ write_registry() { # <name>=<root> ...
   done
   printf '%s\n' "$json" >"$WOLFMUX_DATA/cto/projects.json"
   printf '%s' "$keys" >"$WOLFMUX_DATA/cto/granted-keys"
+  # the checksum only _cto_registry_write keeps (lib/cto-registry.sh); a stubbed A has none
+  if type _cto_sum_text >/dev/null 2>&1; then
+    _cto_sum_text "$WOLFMUX_DATA/cto/projects.json" "$WOLFMUX_DATA/cto/granted-keys" >"$WOLFMUX_DATA/cto/registry.sum"
+  fi
 }
 : >"$WOLFMUX_DATA/cto/team.json"
 write_registry "p1=$P1" "pb=$PB"
