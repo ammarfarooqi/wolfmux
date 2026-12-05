@@ -25,10 +25,14 @@ Need something that is not here? Ask the lead. The lead forwards it to `store`. 
 4. **Every writer validates its input** before it writes (section 7 lists each check). A bad value is
    exit 2 and writes nothing.
 5. **One sqlite3 run per call** on a version 3 store, as on schema 2. Every multi-statement write is one
-   `BEGIN IMMEDIATE ... COMMIT`.
+   `BEGIN IMMEDIATE ... COMMIT`. A function that only reads (`task_contract_json`,
+   `task_children_json`, `task_checks_json`, `asks_json`, `clocks_due_json`, `clocks_json`,
+   `events_json`, `task_msg_since`) runs in a plain `BEGIN ... COMMIT`: it takes no write lock and does
+   not wait for a writer.
 6. **Order by `rowid`.** Event `at` has one-second resolution. Every reader of history orders by
    `event.rowid` (and `check_run.id`, `clock.id`), never by a time column.
 7. **Times** are ISO UTC strings like `2026-12-05T14:03:00Z` (`now_iso`). Empty string means "not set".
+   A time argument must be a real time (no second 60 or more, no hour 24, no 30 February): else exit 2.
    Minutes are whole numbers.
 
 ## 2. Exit codes (every new function)
@@ -43,6 +47,7 @@ Need something that is not here? Ask the lead. The lead forwards it to `store`. 
 | 5 | the task is in the wrong status for this |
 | 6 | accept refused: the task has checks and no passing `verify` run on the reported commit |
 | 7 | reopen refused: `rounds` has reached `rounds_max` |
+| 75 | `task_msg_since` only: the store could not be read now (7.6a) |
 | 78 | the project is on Beads |
 
 Errors go to stderr, one line. Normal output goes to stdout.
@@ -106,9 +111,12 @@ Statuses: `open`, `in_progress`, `blocked`, `review`, `closed`. The status trigg
 | `closed` | `open` | `task_status` | as today (`teamctl reopen` with `review-gate off`) |
 | `closed` | `in_progress` | `task_reopen` | new; with `review-gate on`; `rounds` + 1; same cap |
 
-Refused: `store_task_status` with `review` as the target (exit 2, as today for an unknown status), and
-`store_task_status` on a task that is in `review` (exit 5): leaving `review` is `task_reopen`,
-`task_accept` or `task_close` only. `task_claim` of a task in `review` claims nothing (as for `closed`).
+Refused: `store_task_status` with `review` as the target (exit 2; an unknown status stays exit 1, as
+today), and `store_task_status` on a task that is in `review` (exit 5): leaving `review` is
+`task_reopen`, `task_accept` or `task_close` only. `task_close` of a task in `review` by its own
+assignee (the actor argument) is refused with exit 4: a worker cannot close its way out of review. The
+lead's `teamctl close` (another actor) closes it as before. All three are checks in the functions, not
+triggers. `task_claim` of a task in `review` claims nothing (as for `closed`).
 With `review-gate off` no task ever enters `review`, so nothing here changes for such a team.
 
 Readers that list "open work" today (`store_inbox_json`, the statuses `open,in_progress,blocked`) keep
@@ -220,7 +228,8 @@ new optional argument). With the sixth argument the task and its contract are wr
 transaction. Prints `t<n>`. Exit 2 bad contract; 4 a contract given and creator = assignee (non-empty).
 
 **`store_task_contract_set <id> <actor> <contract-json>`** — sets only the keys present. Prints nothing.
-Exit 1, 2, 4 (actor is the assignee), 5 (status `review` or `closed`: reopen first).
+Exit 1, 2 (also for `{}`: no key, nothing to set), 4 (actor is the assignee), 5 (status `review` or
+`closed`: reopen first).
 
 `<contract-json>` keys, all optional, and their checks:
 
@@ -246,12 +255,12 @@ and may not be the task itself or one of its descendants (exit 2). `rounds` cann
 "contract_at":""}`. Exit 1.
 
 **`store_task_children_json <id>`** — tasks whose `parent` is `<id>` in this store, as the
-`store_tasks_json` array. Exit 1 bad id.
+`store_tasks_json` array. Exit 1 bad id or no such task.
 
 ### 7.2 Done, review, verify, accept
 
-**`store_task_review <id> <identity> <sha>`** — `in_progress` to `review`. `sha` is 7 to 40 hex
-characters (exit 2). Identity must be the assignee (exit 4). Exit 5 when not `in_progress`.
+**`store_task_review <id> <identity> <sha>`** — `in_progress` to `review`. `sha` is 7 to 64 hex
+characters (exit 2; 64 for a SHA-256 repository; the same for `check_record`). Identity must be the assignee (exit 4). Exit 5 when not `in_progress`.
 
 **`store_check_record <id> <actor> <kind> <sha> <passed> <results-json>`** — kind `done` or `verify`;
 passed `0` or `1`, and it must agree with `results` (1 exactly when every `exit` is 0; exit 2 when not);
@@ -262,12 +271,14 @@ passed `0` or `1`, and it must agree with `results` (1 exactly when every `exit`
 
 **`store_task_accept <id> <actor> [<override-reason>]`** — `review` to `closed`. Exit 4 actor is the
 assignee; 5 not in `review`; 6 when `checks` is not empty, no override is given, and no `verify` run
-with `passed`=1 exists for `sha` = `reported_sha`. An override reason is non-empty, at most 2000 bytes.
+with `passed`=1 exists for the reported commit. Two shas name the same commit when the shorter is a
+prefix of the longer (both are at least 7 characters), so `abcdef0123` matches a verify on the full sha. An override reason is non-empty, at most 2000 bytes.
 A task with no checks (evidence only, or no contract) needs no verify (design 5.2.7).
 
 **`store_task_reopen <id> <actor> <why>`** — `review` or `closed` to `in_progress`, `rounds` + 1. Prints
 the new `rounds`. Exit 2 empty why; 5 other statuses; 7 when `rounds` >= `rounds_max` (nothing changes).
-`reported_sha` is kept (the last report) until the next `task_review`.
+`reported_sha` is kept (the last report) until the next `task_review`. A reopen clears `accepted_*`,
+and from `closed` also `close_reason` and `failed`.
 
 **Cross-project senders (release 5).** `created_by` of a task and `sender` of a message hold any identity
 text, so a full address `<project>:<team>.<role>` fits without a new column. The store does not resolve
@@ -297,7 +308,8 @@ message, the ask row, and (propose tier) nothing else: the question clock is sta
 with `clock_set`. Prints `m<n>`. The message gets `task_id` from `<task-id>`.
 
 **`store_ask_answer <m-id> <identity> <reply-m-id>`** — marks it answered by that reply. Exit 3 not
-`open`; 4 identity is not the ask's recipient.
+`open`; 4 identity is not the ask's recipient; 2 the reply does not exist or is not a message from the
+ask's recipient to its asker.
 
 **`store_ask_default <m-id>`** — applies the default: only when `state`=`open`, tier `propose`, and
 `due_at` has passed. Sets `defaulted`, `defaulted_at`. Prints the default text. Exit 3 otherwise.
@@ -317,7 +329,8 @@ human-tier ask gets a reminder clock while its `due_at` stays empty); minutes 1 
 after stage 1. Deadlines are counted from `<started-at>` (ISO UTC, `YYYY-MM-DDTHH:MM:SSZ`, not in the
 future; exit 2 otherwise), default now; so a looker that starts late can count from `status_since`, the
 Stop time or `ask.due_at`. When a running clock of (kind, ref) exists: prints its id, exit 3, changes
-nothing. Else prints `c<n>`.
+nothing. Else prints `c<n>`. The ref is stored as `t<n>` / `m<n>` with the leading zeros dropped (`t05`
+is `t5`), the form the triggers and the unique index compare; `clock_stop` reads it the same way.
 
 **`store_clock_stop <kind> <ref> <why> [<c-id>]`** — stops the running one. With `<c-id>` it stops only
 that clock (a scanner then never stops a replacement clock started meanwhile). Exit 3 none running (or
@@ -333,7 +346,8 @@ stage. One transaction: claims the stage only when the clock is running, that st
 stages before it have fired, and its deadline has passed; writes one message from `wolfmux` to `<to>`
 (and one to `<also-to>` when given, same subject and body), linked to the clock's task (`msg.task_id`:
 the task of a `t<n>` clock, or the ask's task); writes `clock_fire` and one `clock_fire_sent` per
-message. For a `question` clock whose ask is `propose` tier and still `open`, the same transaction
+message. For a `question` clock whose ask is `propose` tier, still `open`, and whose `due_at` has
+passed (a clock that fires earlier only reminds), the same transaction
 applies the default (as `ask_default`: state `defaulted`, `defaulted_at`, event `ask_default`); a
 human-tier ask is only reminded. A message to the human also writes `msg_human`, as `msg_create` does.
 Prints the new message ids, one per line, for the caller's normal announce. Exit 2 bad input; 3 stale or
@@ -361,7 +375,9 @@ else a string). Limit 5000 rows; `since-rowid` pages.
 
 **`store_task_msg_since <t-id> <sender> <iso-time>`** — exit 0 when a message from `<sender>` with
 `msg.task_id` = that task has `created_at` >= `<iso-time>`; exit 1 when none (or no such task). Exit 2
-bad input. Prints nothing. Read only.
+bad input. Exit **75** when the store could not be read (busy, locked, not upgraded): unlike the other
+functions a store error is not 1 here, because the stop gate blocks on 1 and must fail open on 75.
+Prints nothing. Read only.
 
 ### 7.7 Unchanged functions
 

@@ -47,9 +47,59 @@ number.)
 
 ## Re-run it
 
-The suites at v1.27.0, with the check count each one holds at the release commit (v1.26.0 plus
-OpenRouter and the GPT-6.2 Astra/Sol model update). The 3 suites below that run without tmux or
-agents passed with 0 failures on the release commit, in a clean environment (all `WOLFMUX_*`,
+**The current release is v1.28.0** (measure). Its figures come first. Everything after the
+heading "Earlier releases" below is history.
+
+Every suite in `tests/` except the opt-in `credential-routing.sh` ran from a clean clone of
+commit `3e9c885` (with the final `lib/store.sh` and `lib/tokens.sh`), `BEADS_DIR` unset, in a
+worker's shell on 2026-12-05. After that run only `tests/measure.sh` and this page changed;
+`measure.sh` was run again at `c354e1b`.
+
+```bash
+tests/beads-hotpath.sh         # 17 passed, 0 failed
+tests/commands.sh              # 22 passed, 0 failed
+tests/context.sh               # 35 passed, 0 failed
+tests/dashboard.sh             # 136 passed, 0 failed
+tests/disk.sh                  # 175 passed, 0 failed
+tests/docs.sh                  # 36 passed, 0 failed
+tests/finish.sh                # 59 passed, 0 failed
+tests/human-inbox-keys.sh      # 73 passed, 0 failed
+tests/inbox.sh                 # 220 passed, 0 failed
+tests/lead-model.sh            # 48 passed, 0 failed
+tests/ledger.sh                # 147 passed, 0 failed
+tests/mail.sh                  # 62 passed, 0 failed
+tests/measure.sh               # 32 passed, 0 failed (new; at c354e1b)
+tests/memory-skeleton.sh       # 283 passed, 0 failed
+tests/memory.sh                # 129 passed, 1 failed (H2; the same on 2930f20: a worker's shell)
+tests/metrics.sh               # 67 passed, 0 failed
+tests/migration.sh             # 36 passed, 0 failed
+tests/models.sh                # 34 passed, 0 failed
+tests/native-callsites.sh      # 34 passed, 0 failed
+tests/nudge-typing.sh          # 62 passed, 0 failed
+tests/offload.sh               # 235 passed, 1 failed in that shell (the same on 2930f20); 236, 0 with
+                               #   WOLFMUX_OFFLOAD_SAFETY unset, which the worker's shell had on
+tests/permissions.sh           # 13 passed, 0 failed
+tests/prompts.sh               # 63 passed, 0 failed
+tests/providers.sh             # 162 passed, 0 failed, 6 skipped
+tests/recall.sh                # 73 passed, 0 failed
+tests/reclaim.sh               # 142 passed, 0 failed
+tests/restore.sh               # 41 passed, 0 failed
+tests/rotate.sh                # 76 passed, 0 failed
+tests/smoke.sh                 # 380 passed, 4 failed (the same 4 checks on 2930f20)
+tests/stall-wedged.sh          # exit 0 (prints no count)
+tests/store.sh                 # 156 passed, 0 failed
+tests/tasks.sh                 # 48 passed, 0 failed
+tests/tokens.sh                # 47 passed, 0 failed
+```
+
+The four smoke checks: "models: a Codex teammate in a team that is led by another model",
+"wolf: the splash draws the wolf, the wordmark and the team line", "teams: asking for another
+lead model while a team runs never hijacks that team", "teams: teamctl teams is the short list".
+
+### Earlier releases
+
+For v1.27.0 (v1.26.0 plus OpenRouter and the GPT-6.2 Astra/Sol model update), the 3 suites below
+that run without tmux or agents passed with 0 failures on that release commit, in a clean environment (all `WOLFMUX_*`,
 `TEAM_ROLE`, `BEADS_ACTOR`, `ANTHROPIC_BASE_URL` and similar variables unset, so an agent's own
 environment cannot leak into a suite).
 
