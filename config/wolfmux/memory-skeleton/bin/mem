@@ -58,7 +58,7 @@ INDEX_LINE_MAX = 120
 # pointers (~231) come to ~4,600 bytes and 50 lines, so a full tree fits 5,000 bytes without
 # the byte shrink (.meta/schema.md has the sum). The shrink is for lines of wide characters.
 INDEX_CAPS = (("rules", 14), ("people", 6), ("teams", 4), ("topics", 7))
-CARD_MAX = 2000
+CARD_MAX = 8000
 BOOT_MAX = 2000
 SUMMARY_MAX = 160
 NAME_MAX = 80
@@ -1051,7 +1051,7 @@ def recent_decisions(tree, when, count=3):
 def build_card(tree, when, width=70, max_crons=8):
     role = "(no rules/role.md yet)"
     if tree.has("rules/role.md"):
-        role = Entry(tree, "rules/role.md").summary or role
+        role = (split_header(tree.read("rules/role.md"))[0] or {}).get("summary") or role
     asks = open_asks(tree)
     crons, _ = load_state(tree, "crons")
     crons = [c for c in crons if isinstance(c, dict) and c.get("enabled", True) not in (False, "false", 0)]
@@ -1089,6 +1089,47 @@ def build_card(tree, when, width=70, max_crons=8):
         lines.append("shared folder: %s" % shared)
     lines.append("next: read core/boot.md")
     return "\n".join(lines) + "\n"
+
+
+class Proposed(Tree):
+    """The tree as it would be after a write: `changes` (rel -> bytes) over what is on disk."""
+
+    def __init__(self, tree, changes):
+        Tree.__init__(self, tree.root)
+        self.changes = changes
+
+    def has(self, rel):
+        return rel in self.changes or Tree.has(self, rel)
+
+    def read(self, rel):
+        return self.changes[rel] if rel in self.changes else Tree.read(self, rel)
+
+    def files(self, rel_dir):
+        added = [rel for rel in self.changes if rel.startswith(rel_dir + "/")]
+        return sorted(set(Tree.files(self, rel_dir) + added))
+
+
+def on_card(rel):
+    """True when build_card reads this file."""
+    return (rel in ("rules/role.md", ".meta/shared-folder", "state/open-asks.json", "state/crons.json",
+                    "state/machine.json") or rel.startswith("ledger/"))
+
+
+def check_card(tree, changes):
+    """Called by a writer BEFORE it writes. Refused when the card, with no limit applied, would
+    be over CARD_MAX bytes and longer than it is now: a folder already over can still shorten.
+    A card that cannot be built (a damaged state file) refuses nothing; mem check names it."""
+    if not any(on_card(rel) for rel in changes):
+        return
+    when = now()
+    try:
+        size = len(build_card(Proposed(tree, changes), when).encode("utf-8"))
+        if size <= CARD_MAX or size <= len(build_card(tree, when).encode("utf-8")):
+            return
+    except Refused:
+        return
+    raise Refused("the card would be %d bytes (limit %d); nothing was written; remove or shorten entries first"
+                  % (size, CARD_MAX))
 
 
 def card_text(tree, when):
@@ -1616,12 +1657,15 @@ def cmd_recall(tree, args):
 # --- add -----------------------------------------------------------------------------------
 
 def read_body(args):
+    if getattr(args, "stdin_body", None) is not None:
+        return args.stdin_body  # read once already
     if getattr(args, "body_file", None):
         with open(args.body_file, "rb") as handle:
             return handle.read()
     if sys.stdin is None or sys.stdin.isatty():
         return None
     data = sys.stdin.buffer.read()
+    args.stdin_body = data
     return data if data else None
 
 
@@ -1661,6 +1705,7 @@ def cmd_add(tree, args):
         fields = new_fields(args, name, region, keywords, summary, today, old.importance)
         rel = "%s/%s.md" % (region, name)
         tree.abs(rel)
+        check_card(tree, {rel: render_header(fields) + (body or b"")})
         print("%sSUPERSEDE %s replaces %s" % (dry, rel, old.rel))
         if args.dry_run:
             return 0
@@ -1689,10 +1734,11 @@ def cmd_add(tree, args):
     if target is None:
         rel = "%s/%s.md" % (region, name)
         tree.abs(rel)
+        data = render_header(new_fields(args, name, region, keywords, summary, today, None)) + (body or b"")
+        check_card(tree, {rel: data})
         print("%sADD %s" % (dry, rel))
         if not args.dry_run:
-            write_file(tree, rel, render_header(new_fields(args, name, region, keywords, summary, today, None)) + (body or b""),
-                       expect=MISSING)
+            write_file(tree, rel, data, expect=MISSING)
             quiet_check(tree)
         return 0
 
@@ -1725,9 +1771,11 @@ def cmd_add(tree, args):
         print("%sNOOP %s (nothing new; confirmed today already)" % (dry, target.rel))
         return 0
     fields["last_confirmed"] = today
+    data = rewrite_header(target.data, fields, new_body)
+    check_card(tree, {target.rel: data})
     print("%sUPDATE %s (%s%s)" % (dry, target.rel, why, "; only last_confirmed changes" if unchanged else ""))
     if not args.dry_run:
-        write_file(tree, target.rel, rewrite_header(target.data, fields, new_body), expect=target.data)
+        write_file(tree, target.rel, data, expect=target.data)
         quiet_check(tree)
     return 0
 
@@ -1751,7 +1799,9 @@ def cmd_set(tree, args):
     key = args.key
     if key == "shared-folder":
         path = os.path.abspath(os.path.expanduser(args.value))
-        write_file(tree, ".meta/shared-folder", (path + "\n").encode("utf-8"))
+        data = (path + "\n").encode("utf-8")
+        check_card(tree, {".meta/shared-folder": data})
+        write_file(tree, ".meta/shared-folder", data)
         print("shared-folder = %s" % path)
         return 0
     parts = key.split(".")
@@ -1788,6 +1838,9 @@ def cmd_set(tree, args):
         set_path(data, parts[1:], value, key)
         if name == "machine" and len(parts) > 2 and isinstance(data.get(parts[1]), dict):
             data[parts[1]]["set_at"] = stamp_now
+    # Disabling a cron is a removal, even when the next one that moves up has a longer line.
+    if not (name == "crons" and parts[2:] == ["enabled"] and value in (False, "false", 0)):
+        check_card(tree, {"state/%s.json" % name: dump_json(data)})
     save_state(tree, name, data, raw)
     print("%s = %s" % (key, json.dumps(value, ensure_ascii=False)))
     return 0
@@ -1807,6 +1860,14 @@ def set_path(target, path, value, key):
 # --- the ledger commands --------------------------------------------------------------------
 
 SOURCE = re.compile(r"^(chat|slack:\S+|bead:\S+)$")
+
+
+def give_back(args):
+    """A refused decide: its text came on stdin and would be lost, so print it back."""
+    quote = read_body(args)
+    if quote:
+        sys.stderr.write("mem: the text that came on stdin, so it is not lost:\n%s\n"
+                         % quote.decode("utf-8", "replace").rstrip("\n"))
 
 
 def cmd_decide(tree, args):
@@ -1840,6 +1901,8 @@ def cmd_decide(tree, args):
     fence = "`" * max([3] + [len(r) + 1 for r in runs])
     block = ("\n## %s\nslug: %s\nsource: %s\nbytes: %d\n%s\n" % (anchor, slug, args.source, len(quote), fence)).encode("utf-8")
     block += quote + (b"" if quote.endswith(b"\n") else b"\n") + (fence + "\n").encode("utf-8")
+    head = (LEDGER_HEADS["decisions"] % month).encode("utf-8")
+    check_card(tree, {rel: (tree.read_or_none(rel) or head) + block})
     ledger_append(tree, "decisions", month, block)
     ref = "decisions-%s#%s" % (month, anchor)
     print(ref)
@@ -1909,9 +1972,13 @@ def cmd_ask(tree, args):
                  "next_check": minute(parse_time(args.next_check)) if args.next_check else None,
                  "status": "open", "updated": minute(when)}
         asks.append(entry)
-        save_state(tree, "open-asks", asks, raw)
         line = "- %s | open | %s | who: %s | waiting on: %s | %s\n" % (
             minute(when), ident, entry["who"], entry["waiting_on"], one_line(entry["what"]))
+        rel = ledger_rel("asks", month_of(when))
+        # The card counts this month's ledger files, so the first ask of a month adds one.
+        check_card(tree, {"state/open-asks.json": dump_json(asks),
+                          rel: tree.read_or_none(rel) or line.encode("utf-8")})
+        save_state(tree, "open-asks", asks, raw)
     else:
         if item is None or item.get("status") != "open":
             raise Refused("no open ask %s" % ident)
@@ -3871,6 +3938,8 @@ def main(argv):
         return COMMANDS[args.command](tree, args)
     except Refused as error:
         sys.stderr.write("mem: %s\n" % error)
+        if args.command == "decide":
+            give_back(args)
         return error.code
 
 

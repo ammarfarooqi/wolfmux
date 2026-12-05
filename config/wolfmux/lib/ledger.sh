@@ -20,6 +20,7 @@ WOLFMUX_DECISION_MAX=300       # characters of one decision
 WOLFMUX_DECISIONS_MAX=30       # decisions kept
 WOLFMUX_LEDGER_TITLE=60        # characters of a task title on a ledger line
 WOLFMUX_LEDGER_DONE_HOURS=24   # done tasks of at least this many hours back are listed
+WOLFMUX_LEAD_STATE_MAX=4500    # characters of the state a rotated lead is given (lead_state_text)
 
 # --- reports ------------------------------------------------------------------------------
 
@@ -333,6 +334,28 @@ $out}"
   printf '%s\n' "$out"
 }
 
+# _ledger_done_rows <team-rows-json> <cutoff-epoch>: "<id> <who> report: <path>" (or "(no report)")
+# for each task closed since then, oldest first
+_ledger_done_rows() {
+  local rows="$1" cutoff="$2" rows_done
+  rows_done="$(printf '%s' "$rows" | "$JQ_BIN" -r --argjson cut "$cutoff" '
+    def epoch: (tostring | capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(?<z>Z|[+-][0-9]{2}:?[0-9]{2})?$")) as $c
+      | (($c.d + "Z") | fromdateiso8601)
+        - (if ($c.z // "Z") == "Z" then 0
+           else ($c.z | gsub(":"; "")) as $o
+             | (if $o[0:1] == "-" then -1 else 1 end) * (($o[1:3] | tonumber) * 3600 + ($o[3:5] | tonumber) * 60) end);
+    [.[] | select(.status == "closed") | . + {_at: ((.updated_at // "") | try epoch catch 0)} | select(._at >= $cut)]
+    | sort_by(._at) | .[] | "\(.id) \(.assignee // "-")"' 2>/dev/null)"
+  [ -n "$rows_done" ] || return 0
+  printf '%s\n' "$rows_done" | while IFS=' ' read -r id who; do
+    if [ -e "$(ledger_report_path "$id")" ]; then
+      printf '%s %s report: %s\n' "$id" "$who" "$(ledger_report_path "$id")"
+    else
+      printf '%s %s (no report)\n' "$id" "$who"
+    fi
+  done
+}
+
 # ledger_text <all-tasks-json>: the ledger of the loaded team (TEAM, STATE_DIR, PROJECT_STATE),
 # at most WOLFMUX_LEDGER_MAX characters. Empty when there is nothing in it at all.
 ledger_text() {
@@ -342,26 +365,9 @@ ledger_text() {
   open="$(printf '%s' "$rows" | "$JQ_BIN" -r --argjson w "$WOLFMUX_LEDGER_TITLE" '
     .[] | select(.status != "closed")
     | "\(.id) \(if ((.blocked_by // []) | length) > 0 then "waiting" else .status end) \(.assignee // "-") \((.title // "") | gsub("[\\n\\r\\t]"; " ") | if length > $w then .[0:$w] + "..." else . end)"' 2>/dev/null)"
-  done_rows="$(printf '%s' "$rows" | "$JQ_BIN" -r --argjson cut "$cutoff" '
-    def epoch: (tostring | capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(?<z>Z|[+-][0-9]{2}:?[0-9]{2})?$")) as $c
-      | (($c.d + "Z") | fromdateiso8601)
-        - (if ($c.z // "Z") == "Z" then 0
-           else ($c.z | gsub(":"; "")) as $o
-             | (if $o[0:1] == "-" then -1 else 1 end) * (($o[1:3] | tonumber) * 3600 + ($o[3:5] | tonumber) * 60) end);
-    [.[] | select(.status == "closed") | . + {_at: ((.updated_at // "") | try epoch catch 0)} | select(._at >= $cut)]
-    | sort_by(._at) | .[] | "\(.id) \(.assignee // "-")"' 2>/dev/null)"
+  done_rows="$(_ledger_done_rows "$rows" "$cutoff")"
   decisions="$(ledger_decisions_text)"
   [ -n "$open" ] || [ -n "$done_rows" ] || [ -n "$decisions" ] || return 0
-  # the report path of each done task, or "no report" (a task closed by `teamctl close`)
-  if [ -n "$done_rows" ]; then
-    done_rows="$(printf '%s\n' "$done_rows" | while IFS=' ' read -r id who; do
-      if [ -e "$(ledger_report_path "$id")" ]; then
-        printf '%s %s report: %s\n' "$id" "$who" "$(ledger_report_path "$id")"
-      else
-        printf '%s %s (no report)\n' "$id" "$who"
-      fi
-    done)"
-  fi
   head="[wolfmux ledger] team $TEAM, from the store at $(now_iso). Full detail: teamctl tasks, teamctl show <id> --report, teamctl decide --list."
   open_t="open and in progress:"
   done_t="done since $(/bin/date -u -r "$cutoff" +%Y-%m-%dT%H:%MZ 2>/dev/null):"
@@ -399,6 +405,140 @@ cmd_ledger() {
   rows="$(store_tasks_json "" "")" || die "could not read the store"
   text="$(ledger_text "$rows")"
   if [ -n "$text" ]; then say "$text"; else say "the ledger is empty: no open task, nothing done in the last ${WOLFMUX_LEDGER_DONE_HOURS}h, no decision"; fi
+}
+
+# --- the state of a rotated lead (release 1b) ------------------------------------------------
+
+# The marker lib/rotate.sh writes before it swaps the lead's conversation, and the one this
+# writes (the new conversation's session id) once that conversation has started.
+WOLFMUX_LEAD_SWAP_PENDING="memory/lead-swap.pending"
+WOLFMUX_LEAD_SWAP_STARTED="memory/lead-swap.started"
+
+# _lead_state_approvals: the team's pending approvals as a JSON array. A file that cannot be read
+# is listed too: its id must not be lost.
+_lead_state_approvals() {
+  local file id one out=""
+  for file in "$(approvals_dir)"/A*.json; do
+    [ -f "$file" ] || continue
+    id="${file##*/}"
+    id="${id%.json}"
+    # slurped: an empty file, or a half-written one, must fail and not just print nothing
+    one="$("$JQ_BIN" -cs --arg id "$id" 'if length == 1 and (.[0] | type) == "object" then .[0] else error("unreadable") end
+      | select(.status == "pending")
+      | {id: $id, h: "\($id) \(.role // "?") \(.tool // "?")", t: "", at: (.created_epoch // 0)}' "$file" 2>/dev/null)" ||
+      one="{\"id\":\"$id\",\"h\":\"$id (unreadable)\",\"t\":\"\",\"at\":0}"
+    out="$out$one
+"
+  done
+  printf '%s' "$out" | "$JQ_BIN" -cs 'sort_by([.at, (.id[1:] | tonumber? // 0)])'
+}
+
+# lead_state_text <team>: what a fresh lead conversation must know, at most
+# WOLFMUX_LEAD_STATE_MAX characters: pending approvals, unread messages, tasks in review, open
+# tasks, and what was done and decided. When it does not fit, the done part goes first, then the
+# titles and subjects, then everything but the ids; ids that still do not fit leave the newest
+# tasks listed (review before open) and "N more: teamctl tasks". Approval and message ids are
+# never left out, even if they alone are over the limit. Size never fails it. 1 only when the store cannot be read,
+# so the ids cannot be known: then there is no rotation.
+lead_state_text() {
+  local team="$1" identity tasks inbox approvals recent done_rows decisions cutoff
+  if [ "$team" != "${TEAM:-}" ] || [ -z "${STATE_DIR:-}" ]; then team_paths "$team"; fi
+  identity="$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
+  case "$(store_kind)" in
+    beads) tasks="$(_bd_bounded 5 store_tasks_json "" "")" || return 1 ;;
+    *) tasks="$(store_tasks_json "" "")" || return 1 ;;
+  esac
+  printf '%s' "$tasks" | "$JQ_BIN" -e 'type == "array"' >/dev/null 2>&1 || return 1
+  inbox="$(inbox_read "$identity" 5)" || return 1
+  tasks="$(_ledger_team_rows "$tasks")" || return 1
+  approvals="$(_lead_state_approvals)" || return 1
+  cutoff="$(_ledger_cutoff)"
+  done_rows="$(_ledger_done_rows "$tasks" "$cutoff" | _ledger_lines 800 "teamctl tasks --status closed" last)"
+  decisions="$(ledger_decisions_text | _ledger_lines 600 "teamctl decide --list" last)"
+  recent="done recently:
+${done_rows:-(none)}
+decisions (oldest first):
+${decisions:-(none)}"
+  # tasks and messages go in on stdin: together they can be larger than one argument may be
+  printf '%s\n%s\n' "$tasks" "$inbox" | "$JQ_BIN" -rs \
+    --argjson approvals "$approvals" --arg recent "$recent" --arg team "$team" \
+    --argjson max "$WOLFMUX_LEAD_STATE_MAX" --argjson w "$WOLFMUX_LEDGER_TITLE" '
+    def clean: (. // "") | tostring | gsub("[\u0000-\u001f\u007f]"; " ")
+      | if length > $w then .[0:$w] + "..." else . end;
+    def row($h): {id: .id, h: $h, t: (.title | clean), at: [(.created_at // "" | tostring), (.id | length), .id]};
+    .[0] as $tasks | .[1] as $inbox
+    | [ {name: "pending approvals", rows: $approvals},
+        {name: "unread messages", rows: [$inbox[] | select(.issue_type == "message")
+            | row("\(.id) from \(if (.created_by // "") == "" then "?" else .created_by end)")]},
+        {name: "tasks in review", rows: [$tasks[] | select(.status == "review")
+            | row("\(.id) \(.status) \(.assignee // "-")")]},
+        {name: "open tasks", rows: [$tasks[] | select(.status != "closed" and .status != "review")
+            | row("\(.id) \(if ((.blocked_by // []) | length) > 0 then "waiting" else .status end) \(.assignee // "-")")]} ] as $sections
+    | "[wolfmux lead state] team \($team): written by wolfmux when it replaced your conversation. Full detail: teamctl mail, teamctl tasks, teamctl approvals, teamctl ledger." as $head
+    | def full($titles; $tail):
+        [$head] + [$sections[] | "\(.name):", (if (.rows | length) == 0 then "(none)"
+          else (.rows[] | if $titles and .t != "" then "\(.h): \(.t)" else .h end) end)] + [$tail]
+        | join("\n");
+      def listed($keep):
+        [$head] + [$sections[] | "\(.name):", ([.rows[] | .id | select($keep[.])] | if length == 0 then "(none listed)" else join(" ") end)]
+        | join("\n");
+      "recently done and decisions left out: teamctl ledger" as $left
+    | full(true; $recent) as $a
+    | if ($a | length) <= $max then $a
+      else full(true; $left) as $b
+      | if ($b | length) <= $max then $b
+        else full(false; $left) as $c
+        | if ($c | length) <= $max then $c
+          else ([$sections[].rows | length] | add) as $total
+          # approvals and messages are always listed; only tasks are cut: review first, newest first
+          | [$sections[0, 1].rows[].id] as $must
+          | [$sections[2, 3].rows | sort_by(.at) | reverse | .[]] as $queue
+          | ($max - ($head | length) - ([$sections[] | (.name | length) + 18] | add) - 40
+             - ([$must[] | length + 1] | add // 0)) as $room
+          | (reduce $queue[] as $q ({used: 0, n: 0, keep: ([$must[] | {key: ., value: true}] | from_entries), full: false};
+              if .full or (.used + ($q.id | length) + 1) > $room then .full = true
+              else .used += ($q.id | length) + 1 | .n += 1 | .keep[$q.id] = true end)) as $fit
+          | ($total - ($must | length) - $fit.n) as $cut
+          | listed($fit.keep) + (if $cut > 0 then "\n\($cut) more: teamctl tasks" else "" end)
+          end
+        end
+      end'
+}
+
+# ledger_fresh_pending: in a SessionStart hook, 0 when this is the new conversation of a
+# rotated lead
+ledger_fresh_pending() {
+  [ "$HOOK_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "$HOOK_SOURCE" = "startup" ] && [ -e "$HOOK_RUN/$WOLFMUX_LEAD_SWAP_PENDING" ] &&
+    { ! type -t rotate_lead_pending_ours >/dev/null || rotate_lead_pending_ours; } # t47 #2: only the rotation's own conversation
+}
+
+# ledger_fresh_start: the whole SessionStart answer of a rotated lead, in this order: state,
+# checkpoint, unread mail with what is left of the hook's cap. No team notes. The state is built
+# before anything marks mail, and only what is shown in full is marked.
+ledger_fresh_start() {
+  local state identity="${BEADS_ACTOR:-$HOOK_ROLE}" inbox
+  local lost="[wolfmux lead state] wolfmux replaced your conversation, but the store did not answer, so the state is not shown. Read it now: teamctl mail, teamctl ledger, teamctl approvals."
+  hook_input .session_id >"$HOOK_RUN/$WOLFMUX_LEAD_SWAP_STARTED" 2>/dev/null || true
+  # no team, no state: the marker stays, so the next start tries again
+  if ! _ledger_hook_team; then
+    hook_context "$lost"
+    return 0
+  fi
+  /bin/rm -f "${HOOK_RUN:?}/${WOLFMUX_LEAD_SWAP_PENDING:?}" 2>/dev/null || true
+  _mail_hook_state_dir
+  # the state lists what was done since the OLD conversation began, so the new start is written after
+  state="$(lead_state_text "$TEAM")" || state=""
+  now_epoch >"$HOOK_RUN/ledger-began" 2>/dev/null || true
+  if [ -z "$state" ]; then
+    hook_context "$lost"
+  else
+    hook_context "$state"
+  fi
+  _memory_fresh_checkpoint
+  if [ -n "$state" ] && inbox="$(inbox_read "$identity" 5)"; then
+    mail_fresh_unread "$identity" "$inbox" $((WOLFMUX_HOOK_MAX_CHARS - ${#HOOK_CONTEXT} - 2))
+  fi
+  [ -z "$(/bin/ls -1 "$HOOK_RUN/mail/new" 2>/dev/null | /usr/bin/head -1)" ] || agent_attention "$HOOK_ROLE"
 }
 
 # --- the lead's SessionStart ----------------------------------------------------------------

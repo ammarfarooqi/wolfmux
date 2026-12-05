@@ -131,7 +131,7 @@ human backend t6 2026-03-10T11:00:00Z
 
 before="$(dump)"
 run
-check "fixture is a version 2 store" '[ "$(db "SELECT schema_version FROM meta;")" = 2 ]'
+check "fixture is a version 3 store" '[ "$(db "SELECT schema_version FROM meta;")" = 3 ]'
 check "exit 0" '[ "$RC" -eq 0 ]'
 check "database unchanged except task_tokens events" '[ "$(dump)" = "$before" ]'
 check "header prints measured since" 'has "measured since 2026-01-01"'
@@ -146,7 +146,7 @@ check "closed tasks with none" 'row "^  closed tasks with none: +60% \(3 of 5\),
 check "messages naming a task" 'has "4 of 5 messages to the human name a task; 1 do not"'
 check "later releases" 'row "^  verify failures: +not measured yet" && row "^  stop gate blocks: +not measured yet" && row "^  clock firings: +not measured yet" && row "^  review to accepted: +not measured yet" && row "^  ask answered: +not measured yet"'
 check "footnotes" 'has "cancelled" && has "without a task id is missed"'
-check "no token functions: not measured yet, twice" '[ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 2 ]'
+check "no token functions: not measured yet, and no rotations or card" '[ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 4 ]'
 
 run --team default
 check "--team default: closed" 'row "^  closed: +4 \(failed 1\)"'
@@ -196,11 +196,11 @@ unset -f tokens_prepare
 tokens_task_json() { :; }
 tokens_usage_lines() { :; }
 run
-check "token functions print nothing: not measured yet, twice" '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 2 ]'
+check "token functions print nothing: not measured yet, and no rotations or card" '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 4 ]'
 tokens_task_json() { echo junk; return 1; }
 tokens_usage_lines() { echo "half a line"; return 1; }
 run
-check "token functions fail: not measured yet, twice" '[ "$RC" -eq 0 ] && ! has "half a line" && [ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 2 ]'
+check "token functions fail: not measured yet, and no rotations or card" '[ "$RC" -eq 0 ] && ! has "half a line" && [ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 4 ]'
 unset -f tokens_task_json tokens_usage_lines
 
 echo "metrics: sqlite fails"
@@ -287,6 +287,99 @@ store_msg_create backend human s b "$id" >/dev/null
 store_task_close "$id" done "" lead force
 run
 check "real events are read" 'row "^  closed: +1 " && row "\(1 answered, 0 still waiting\)" && has "1 of 1 messages to the human name a task"'
+
+# --- release 1b task F -------------------------------------------------------------------------
+for module in memory tokens recall; do
+  # shellcheck source=/dev/null
+  . "$WOLFMUX_HOME/lib/$module.sh"
+done
+# schema 3 not merged yet: the contract's store_event_add, as a stub
+if ! declare -F store_event_add >/dev/null 2>&1; then
+  store_event_add() {
+    "$SQLITE_BIN" "$(store_db)" "INSERT INTO event(at,actor,kind,ref,detail) VALUES(strftime('%Y-%m-%dT%H:%M:%SZ','now'),'$2','$1','$3','$4');"
+  }
+fi
+rotate_at_stop() { ROTATE_CALLED=1; }
+
+echo "metrics: turn usage rows"
+new_native_repo turn
+export BEADS_ACTOR=backend
+HOOK_ROLE=backend HOOK_RUN="$PROJECT_STATE/run/backend" HOOK_TRANSCRIPT="$WORK/t/one.jsonl"
+/bin/mkdir -p "$HOOK_RUN/memory" "$PROJECT_STATE/agents" "$WORK/t/one/subagents"
+now="$(/bin/date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+row_line() { # <id> <model> <in> <out> <cache read> <cache write> [time]
+  printf '{"type":"assistant","timestamp":"%s","message":{"id":"%s","model":"%s","usage":{"input_tokens":%s,"output_tokens":%s,"cache_read_input_tokens":%s,"cache_creation_input_tokens":%s}}}\n' "${7:-$now}" "$@"
+}
+usage() { db "SELECT group_concat(x, ';') FROM (SELECT json_extract(detail,'\$.role')||' '||json_extract(detail,'\$.model')||' '||json_extract(detail,'\$.calls')||' '||json_extract(detail,'\$.input')||' '||json_extract(detail,'\$.output')||' '||json_extract(detail,'\$.cache_read')||' '||json_extract(detail,'\$.cache_write') AS x FROM event WHERE kind='turn_usage' AND rowid>$1 ORDER BY rowid);"; }
+last() { db "SELECT COALESCE(MAX(rowid),0) FROM event;"; }
+{ row_line m0 opus 9 9 9 9 2020-01-01T00:00:00.000Z; row_line m1 opus 1 1 1 1; row_line m1 opus 10 20 30 40; row_line m2 opus 1 2 3 4; } >"$HOOK_TRANSCRIPT"
+row_line s1 haiku 5 5 0 0 >"$WORK/t/one/subagents/agent-a.jsonl"
+r="$(last)"; ROTATE_CALLED=""; OUT="$( (set -euo pipefail; recall_hook Stop) 2>&1)"; RC=$?
+check "Stop records, says nothing, exit 0" '[ "$RC" -eq 0 ] && [ -z "$OUT" ]'
+check "first turn: each id once, by model, subagent counted, old history left out" '[ "$(usage $r)" = "worker haiku 1 5 5 0 0;worker opus 2 11 22 33 44" ]'
+check "actor is the identity" '[ "$(db "SELECT DISTINCT actor FROM event WHERE kind=\"turn_usage\";")" = backend ]'
+r="$(last)"; tokens_turn_record
+check "nothing new: no row" '[ -z "$(usage $r)" ]'
+{ row_line m2 opus 1 2 3 4; row_line m3 opus 2 2 2 2; printf '{"type":"assistant","timest'; } >>"$HOOK_TRANSCRIPT"
+r="$(last)"; tokens_turn_record
+check "second turn: only new ids, half line left" '[ "$(usage $r)" = "worker opus 1 2 2 2 2" ]'
+printf '\n' >>"$HOOK_TRANSCRIPT"; row_line m4 opus 3 3 3 3 >>"$HOOK_TRANSCRIPT"
+r="$(last)"; tokens_turn_record
+check "after a half line the next rows are read" '[ "$(usage $r)" = "worker opus 1 3 3 3 3" ]'
+HOOK_TRANSCRIPT="$WORK/t/two.jsonl"
+{ row_line old opus 7 7 7 7 2020-01-01T00:00:00.000Z; row_line n1 sonnet 4 4 4 4; } >"$HOOK_TRANSCRIPT"
+r="$(last)"; tokens_turn_record
+check "mark past a new conversation: its new rows only" '[ "$(usage $r)" = "worker sonnet 1 4 4 4 4" ]'
+printf '{"family":"codex"}\n' >"$PROJECT_STATE/agents/backend.json"
+row_line c1 gpt 4 4 4 4 >>"$HOOK_TRANSCRIPT"
+r="$(last)"; tokens_turn_record
+check "Codex records nothing" '[ -z "$(usage $r)" ]'
+/bin/rm -f "$PROJECT_STATE/agents/backend.json"
+HOOK_ROLE=lead; tokens_turn_record
+check "the lead's rows say lead" '[ "$(db "SELECT json_extract(detail,\"\$.role\") FROM event WHERE kind=\"turn_usage\" ORDER BY rowid DESC LIMIT 1;")" = lead ]'
+
+# a 20 MB transcript: the first look and a later one
+HOOK_ROLE=backend HOOK_TRANSCRIPT="$WORK/t/big.jsonl"
+pad="$(printf '%02000d' 0)"
+for i in 1 2 3 4 5 6 7 8 9 10; do printf '{"type":"user","pad":"%s"}\n' "$pad"; done >"$WORK/t/chunk"
+row_line big opus 1 1 1 1 >>"$WORK/t/chunk"
+for i in 1 2 3 4 5 6 7 8 9 10; do /bin/cat "$WORK/t/chunk"; done >"$WORK/t/ten"
+for i in 1 2 3 4 5 6 7 8 9 10; do /bin/cat "$WORK/t/ten"; done >"$WORK/t/hundred"
+for i in 1 2 3 4 5 6 7 8 9 10; do /bin/cat "$WORK/t/hundred"; done >"$HOOK_TRANSCRIPT"
+t0=$SECONDS; tokens_turn_record; took=$((SECONDS - t0))
+printf '  (20 MB transcript, %s bytes: first look about %ss)\n' "$(/usr/bin/wc -c <"$HOOK_TRANSCRIPT" | /usr/bin/tr -d ' ')" "$took"
+check "20 MB transcript: first look stays short" '[ "$took" -le 2 ]'
+
+echo "metrics: rotations and card size"
+new_native_repo rot
+db "UPDATE meta SET measured_since='2026-01-01T00:00:00Z';"
+run
+check "no rotations: not measured yet" 'has "Lead rotations (Claude only)" && printf "%s\n" "$OUT" | /usr/bin/grep -A1 "^Lead rotations" | /usr/bin/grep -q "not measured yet"'
+check "no team memory: card not measured yet" 'printf "%s\n" "$OUT" | /usr/bin/grep -A1 "^Team memory card (Claude only)" | /usr/bin/grep -q "not measured yet"'
+check "token use says Claude only" 'has "Token use, all work (Claude only)"'
+rot() { # <at> <actor> <result>
+  db "INSERT INTO event(at,actor,kind,ref,detail) VALUES('$1','$2','lead_rotated','lead','{\"result\":\"$3\"}');"
+}
+rot 2026-03-02T10:00:00Z lead ok; rot 2026-03-03T10:00:00Z lead ok; rot 2026-03-04T10:00:00Z lead failed; rot 2026-03-10T10:00:00Z review.lead ok
+rot 2025-03-10T10:00:00Z lead ok
+ref() { printf '{"ts":"%s","role":"lead","type":"lead-rotate-refused","detail":"%s"}\n' "$1" "$2"; }
+/bin/mkdir -p "$PROJECT_STATE/teams/review"
+{ ref 2026-03-02T10:00:00Z "a permission request is pending (2; teamctl approvals)"
+  ref 2026-03-02T11:00:00Z "a permission request is pending (1; teamctl approvals)"
+  ref 2025-03-02T11:00:00Z "too old"; echo 'garbage'; } >"$PROJECT_STATE/events.jsonl"
+ref 2026-03-02T10:00:00Z "a human is at the pane" >"$PROJECT_STATE/teams/review/events.jsonl"
+run
+check "rotations per week, ok and failed apart" 'row "^  2026-W10 +2 +1$" && row "^  2026-W11 +1 +0$"'
+check "refused, by reason, counts joined" 'row "^ +2  a permission request is pending$" && row "^ +1  a human is at the pane$" && ! has "too old"'
+run --team review
+check "one team: its rotations and refusals only" '! has "2026-W10" && row "^  2026-W11 +1 +0$" && has "a human is at the pane" && ! has "permission request"'
+card="$(memory_dir_for default)/core"
+/bin/mkdir -p "$card"; printf 'SECRETCARD\n' >"$card/card.md"
+project_policy_put policy_team_memory default
+run
+check "card size in bytes, never the text" 'row "^  team default: 11 bytes$" && ! has SECRETCARD'
+run --team review
+check "card of another team is not shown" '! row "team default: 11"'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

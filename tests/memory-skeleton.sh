@@ -202,8 +202,8 @@ done
 CARD="$(MEM_NOW=2026-10-23T10:00Z "$T/bin/mem" boot)"
 check "boot prints the card and writes core/card.md with the same text" \
   '[ "$CARD" = "$(cat "$T/core/card.md")" ]'
-check "the card stays <= 2,000 bytes with 7 asks and 12 long crons" \
-  '[ "$(wc -c <"$T/core/card.md")" -le 2000 ]'
+check "the card stays <= 8,000 bytes with 7 asks and 12 long crons" \
+  '[ "$(wc -c <"$T/core/card.md")" -le 8000 ]'
 check "the card shows the 5 oldest open asks with who waits on whom, not the 2 newest" \
   'for i in 1 2 3 4 5; do printf "%s" "$CARD" | grep -q "ask-$i since 2026-10-0$i: person$i waits on owner$i" || exit 1; done && ! printf "%s" "$CARD" | grep -q "ask-6" && ! printf "%s" "$CARD" | grep -q "ask-7"'
 check "the card lists the crons to re-create and the machine lines" \
@@ -1601,6 +1601,94 @@ DRY="$(MEM_NOW=2026-10-23T09:00Z "$T/bin/mem" drain --dry-run)"
 check "ledger references: any case and whole names only; a name with . or _ still matches" \
   'printf "%s" "$DRY" | grep -q "^candidate topics/ref-longer.md (rule 4" && printf "%s" "$DRY" | grep -q "^candidate topics/ref_under.md (rule 4" && ! printf "%s" "$DRY" | grep -q -e "topics/ref-plain.md" -e "topics/ref.dot.md"'
 
+echo "== the card limit"
+# unshrunk <tree>: the bytes of the card with no limit applied.
+unshrunk() {
+  python3 -I -c 'import runpy, sys
+m = runpy.run_path(sys.argv[1] + "/bin/mem")
+print(len(m["build_card"](m["Tree"](sys.argv[1]), m["now"]()).encode("utf-8")))' "$1"
+}
+# word <char> <count>: that many of that character.
+word() { python3 -c 'import sys; sys.stdout.write(sys.argv[1] * int(sys.argv[2]))' "$1" "$2"; }
+export MEM_NOW=2026-10-23T09:00Z
+C="$WORK/limit"
+fresh "$C"
+"$C/bin/mem" set machine.k 1 >/dev/null
+BASE="$(unshrunk "$C")"
+# A new machine line "- <key>: line=1 (set <17 chars>)\n" costs its key and 35 bytes.
+FIT=$((8000 - BASE - 35))
+SUM="$(tree_sum "$C" .meta/lock)"
+OUT="$("$C/bin/mem" set "machine.$(word z $((FIT + 1)))" 1 2>&1)"; RC=$?
+check "a write that would make the card 8001 bytes is refused, naming the size and the limit, and changes no file" \
+  '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "8001 bytes" && printf "%s" "$OUT" | grep -q "limit 8000" && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'
+# Two bytes each: counted as characters this would pass.
+OUT="$("$C/bin/mem" set "machine.$(word é $((FIT / 2 + 1)))" 1 2>&1)"; RC=$?
+check "non-ASCII text is counted in bytes" \
+  '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'
+"$C/bin/mem" set "machine.$(word z "$FIT")" 1 >/dev/null 2>&1; RC=$?
+check "a card of exactly 8000 bytes is accepted and written whole" \
+  '[ "$RC" -eq 0 ] && [ "$(unshrunk "$C")" -eq 8000 ] && "$C/bin/mem" boot >/dev/null && [ "$(wc -c <"$C/core/card.md")" -eq 8000 ] && ! grep -q "card cut" "$C/core/card.md"'
+SUM="$(tree_sum "$C" .meta/lock)"
+OUT="$("$C/bin/mem" set shared-folder "$WORK/shared" 2>&1)"; RC=$?
+check "set shared-folder is refused when its line does not fit" \
+  '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'
+OUT="$("$C/bin/mem" ask open --id a1 --who sam --what "a question" --waiting-on owner 2>&1)"; RC=$?
+check "ask open is refused when over, with no state and no ledger line written" \
+  '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'
+OUT="$(printf "quote\n" | "$C/bin/mem" decide --time 2026-10-23T09:00Z --source chat --slug "$(word s 48)" 2>&1)"; RC=$?
+check "decide is refused when over, with no ledger block written" \
+  '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'
+OUT="$(printf 'Keep these words.\nSecond line.\n' | "$C/bin/mem" decide --time 2026-10-23T09:00Z --source chat --slug "$(word s 48)" 2>&1)"; RC=$?
+check "a refused decide prints the text back" \
+  '[ "$RC" -eq 1 ] && printf "%s\n" "$OUT" | grep -qx "Keep these words." && printf "%s\n" "$OUT" | grep -qx "Second line."'
+OUT="$(printf 'Words with a bad source.\n' | "$C/bin/mem" decide --time 2026-10-23T09:00Z --source email 2>&1)"; RC=$?
+check "decide refused for its options prints the text back too" \
+  '[ "$RC" -ne 0 ] && printf "%s\n" "$OUT" | grep -qx "Words with a bad source."'
+check "check_card builds no card for a file that is not part of it, and does for one that is" \
+  'python3 -I -B -c "
+import sys, importlib.machinery as m, importlib.util as u
+l = m.SourceFileLoader(\"mem\", sys.argv[1]); mod = u.module_from_spec(u.spec_from_loader(\"mem\", l)); l.exec_module(mod)
+calls = []; real = mod.build_card
+mod.build_card = lambda *a: calls.append(1) or real(*a)
+tree = mod.Tree(sys.argv[2])
+for rel in (\"topics/x.md\", \"people/x.md\", \"rules/other.md\", \"state/cursors.json\"):
+    mod.check_card(tree, {rel: b\"x\"})
+assert not calls, calls
+for rel, data in ((\"rules/role.md\", b\"x\"), (\".meta/shared-folder\", b\"/x\"), (\"ledger/asks-2026-10.md\", b\"x\"), (\"state/machine.json\", b\"{}\")):
+    del calls[:]
+    try:
+        mod.check_card(tree, {rel: data})
+    except mod.Refused:
+        pass  # this folder is at the limit: refused or not, the card was built
+    assert calls, rel
+" "$C/bin/mem" "$C"'
+OUT="$(echo "the owner" | "$C/bin/mem" add --region rules --name role --keywords role --summary "$(word r 150)" --authority shared:x 2>&1)"; RC=$?
+check "add of rules/role.md is refused when over, and no file is made" \
+  '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ ! -e "$C/rules/role.md" ] && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'
+OUT="$(echo body | "$C/bin/mem" add --region topics --name aside --keywords aside --summary "not on the card" 2>&1)"; RC=$?
+check "a write that is not on the card goes through at the limit" '[ "$RC" -eq 0 ] && [ -f "$C/topics/aside.md" ]'
+
+# A folder an earlier release let grow past the limit.
+O="$WORK/over"
+fresh "$O"
+"$O/bin/mem" ask open --id old-ask --who sam --what "an old question" --waiting-on owner >/dev/null
+python3 -I -c 'import json, sys
+lines = dict((c * 9000, {"line": "x" * 40, "set_at": "2026-10-23T09:00Z"}) for c in "k")
+lines["short"] = {"line": "y" * 40, "set_at": "2026-10-23T09:00Z"}
+open(sys.argv[1], "w").write(json.dumps(lines))' "$O/state/machine.json"
+check "the over folder is over, and boot still prints a card within 8000 bytes" \
+  '[ "$(unshrunk "$O")" -gt 8000 ] && "$O/bin/mem" boot >/dev/null && [ "$(wc -c <"$O/core/card.md")" -le 8000 ]'
+SUM="$(tree_sum "$O" .meta/lock)"
+OUT="$("$O/bin/mem" set machine.more 1 2>&1)"; RC=$?
+check "an over folder refuses a new line" '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ "$SUM" = "$(tree_sum "$O" .meta/lock)" ]'
+BEFORE="$(unshrunk "$O")"
+check "an over folder can shorten an entry" \
+  '"$O/bin/mem" set machine.short.line y && [ "$(unshrunk "$O")" -lt "$BEFORE" ]'
+check "an over folder takes a write that leaves the card as long" '"$O/bin/mem" set cursors.slack_dm 7'
+check "an over folder can close an ask and disable a cron" \
+  '"$O/bin/mem" ask close --id old-ask && "$O/bin/mem" set crons.gone.enabled false'
+unset MEM_NOW
+
 echo "== the lock, paths outside the root, status"
 T="$WORK/lock"
 fresh "$T"
@@ -1631,7 +1719,7 @@ check "an unknown command and a missing option exit 64" \
   '"$T/bin/mem" frobnicate >/dev/null 2>&1; [ $? -eq 64 ] && "$T/bin/mem" sent --to x >/dev/null 2>&1; [ $? -eq 64 ]'
 OUT="$("$T/bin/mem" status)"
 check "status shows sizes, counts per region, index vs cap, candidates, last backup and last check" \
-  'printf "%s" "$OUT" | grep -q "^size: [0-9]* bytes in [0-9]* files" && printf "%s" "$OUT" | grep -q "^live: rules 0, people 0, teams 0, topics 0" && printf "%s" "$OUT" | grep -q "^index: [0-9]* / 5000 bytes, [0-9]* / 80 lines; card: [0-9]* / 2000 bytes" && printf "%s" "$OUT" | grep -q "^drain candidates: rule 4 0" && printf "%s" "$OUT" | grep -q "^last backup: none" && printf "%s" "$OUT" | grep -q "^last check: 20"'
+  'printf "%s" "$OUT" | grep -q "^size: [0-9]* bytes in [0-9]* files" && printf "%s" "$OUT" | grep -q "^live: rules 0, people 0, teams 0, topics 0" && printf "%s" "$OUT" | grep -q "^index: [0-9]* / 5000 bytes, [0-9]* / 80 lines; card: [0-9]* / 8000 bytes" && printf "%s" "$OUT" | grep -q "^drain candidates: rule 4 0" && printf "%s" "$OUT" | grep -q "^last backup: none" && printf "%s" "$OUT" | grep -q "^last check: 20"'
 
 echo
 echo "result: $passed passed, $failed failed"

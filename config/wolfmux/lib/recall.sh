@@ -78,8 +78,8 @@ memory_store_task_note() { store_task_note "$1" "$2" "$3"; }
 # memory_store_lead_message <lead-identity> <sender-identity> <subject> <body> — a message to
 # the lead, announced (a no-op in Beads mode: its own hook already delivers).
 memory_store_lead_message() {
-  local lead="$1" sender="$2" subject="$3" body="$4" id
-  id="$(store_msg_create "$sender" "$lead" "$subject" "$body")" || return 1
+  local lead="$1" sender="$2" subject="$3" body="$4" id="${6:-}"
+  if [ -z "$id" ]; then id="$(store_msg_create "$sender" "$lead" "$subject" "$body" "${5:-}")" || return 1; fi
   mail_announce create "$(store_item_json "$id")" "$sender"
 }
 
@@ -92,9 +92,23 @@ recall_hook() {
       _recall_stall_look
       ;;
     PreCompact) _memory_precompact ;;
-    Stop) rotate_at_stop ;;
+    Stop)
+      _recall_turn_usage # before a rotation changes the conversation
+      rotate_at_stop
+      ;;
   esac
   return 0
+}
+
+# _recall_turn_usage - the turn's calls as turn_usage events (lib/tokens.sh, loaded here: the
+# hook's module list may not have it). Never changes the hook's answer.
+_recall_turn_usage() {
+  if ! declare -F tokens_turn_record >/dev/null 2>&1; then
+    [ -r "${WOLFMUX_HOME:-}/lib/tokens.sh" ] || return 0
+    # shellcheck source=/dev/null
+    . "$WOLFMUX_HOME/lib/tokens.sh" || return 0
+  fi
+  tokens_turn_record || true
 }
 
 # _recall_stall_look - the lead's tenth tool call is one of the three lookers of lib/stall.sh:
@@ -106,6 +120,9 @@ _recall_stall_look() {
   # A hook loads no project: the team's state directory is the one its run directory is in.
   [ -n "${STATE_DIR:-}" ] || STATE_DIR="$(_memory_state_dir)"
   [ -d "$STATE_DIR/agents" ] || return 0
+  if declare -F clock_recall_tick >/dev/null; then clock_recall_tick || true; fi
+  # release 5 (P8, t31): the CTO lead's daily memory tidy, for the CTO team only
+  case "$STATE_DIR" in */teams/cto) if type cto_tidy_due >/dev/null 2>&1 && cto_tidy_due; then (cto_tidy_run >/dev/null 2>&1 &) >/dev/null 2>&1; fi ;; esac
   stall_scan_due || return 0
   (stall_scan >/dev/null 2>&1 &) >/dev/null 2>&1
   return 0
@@ -124,6 +141,13 @@ _memory_session_start() {
     startup | clear) /bin/rm -f "$HOOK_RUN/memory/first" "$HOOK_RUN/memory/kept" "$HOOK_RUN/memory/unwarned" "$HOOK_RUN/memory/compactions" "$HOOK_RUN/memory/thrash-told" "$HOOK_RUN/memory/boundaries" "$HOOK_RUN/memory/rotate-fired" "$HOOK_RUN/memory/ctx" "$HOOK_RUN/memory/below-seen" "$HOOK_RUN/memory/rotate-declined" "$HOOK_RUN/memory/rotate-due" 2>/dev/null || true ;;
     compact) _memory_compacted || true ;;
   esac
+  # A rotated lead (release 1b): one function builds the whole answer, in its own order, and no
+  # other module adds to it (ROTATE_STARTED stops cmd_hook's module loop).
+  if ledger_fresh_pending; then
+    ledger_fresh_start
+    ROTATE_STARTED=1
+    return 0
+  fi
   # A rotation's hand-over comes first, before the notes and the mail briefing (ADR-0039)
   rotate_session_handover
   local body
@@ -152,6 +176,24 @@ _memory_session_checkpoint() {
   hook_context "[wolfmux memory] Where you left off (checkpoint of $(/bin/date -u -r "$mtime" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null), written by this role's previous or current conversation):
 
 $(/bin/cat "$file" 2>/dev/null | _hook_tail_cap "$WOLFMUX_CHECKPOINT_CHARS")"
+}
+
+# _memory_fresh_checkpoint - for a rotated lead: the first WOLFMUX_FRESH_CHECKPOINT_LINES lines
+# of the newest checkpoint (under its header), with its age, however old it is
+WOLFMUX_FRESH_CHECKPOINT_LINES=10
+WOLFMUX_FRESH_CHECKPOINT_CHARS=1200
+_memory_fresh_checkpoint() {
+  local file="$HOOK_RUN/memory/checkpoint.md" mtime mins text
+  [ -r "$file" ] || return 0
+  mtime="$(/usr/bin/stat -f %m "$file" 2>/dev/null || printf 0)"
+  [ "$mtime" -gt 0 ] || return 0
+  mins=$((($(now_epoch) - mtime) / 60))
+  text="$(/usr/bin/awk 'NR == 1 && /^# checkpoint / { head = 1 } head { if ($0 == "") head = 0; next } { print }' "$file" 2>/dev/null |
+    /usr/bin/head -n "$WOLFMUX_FRESH_CHECKPOINT_LINES" | _memory_quote_notes | _hook_cap "$WOLFMUX_FRESH_CHECKPOINT_CHARS")"
+  [ -n "$text" ] || return 0
+  hook_context "[wolfmux memory] Your last checkpoint, written $((mins / 60))h $((mins % 60))m ago (first lines; all of it: teamctl checkpoint --show $HOOK_ROLE):
+
+$text"
 }
 
 # --- the context watch (ADR-0038) --------------------------------------------------------------

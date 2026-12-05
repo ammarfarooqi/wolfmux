@@ -4,6 +4,20 @@
 # Model-neutral on purpose: a lead is "whatever launcher the model table names",
 # and workers neither know nor care whether the lead is Fable or Astra.
 
+# reg_bind_pane <role> <pane> — the record of the pane an agent runs in, as identity_in_own_pane
+# (lib/common.sh, t58 #1) proves it: pane_id, pane_pid (the pane's process, from the fixed tmux) and
+# pane_started (that process's start time, _identity_started), with state running. Called where a
+# pane gets a new process: start, spawn, restart (rotation restarts through cmd_restart). A pid
+# tmux does not give is recorded empty, and the agent's claim then fails closed until a restart.
+reg_bind_pane() {
+  local pid="" started=""
+  if [ -n "${WM_TMUX:-}" ]; then
+    pid="$("$WM_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$2" '#{pane_pid}' 2>/dev/null </dev/null || true)"
+  fi
+  case "$pid" in "" | *[!0-9]*) pid="" ;; *) started="$(_identity_started "$pid")" ;; esac
+  reg_set "$1" pane_id "$2" pane_pid "$pid" pane_started "$started" state running
+}
+
 WOLFMUX_NUDGE_DEBOUNCE="${WOLFMUX_NUDGE_DEBOUNCE:-3}"
 # Nothing is ever typed into a pane a human may be typing in: the notice waits.
 WOLFMUX_NUDGE_COLLISION_CHECK="${WOLFMUX_NUDGE_COLLISION_CHECK:-1}" # 0 brings back the old blind typing
@@ -234,6 +248,11 @@ new_record() {
 # founder's Beads name; exit status 1 means refused.
 start_permitted() {
   local role own exists allowed keep_team="$TEAM"
+  # release 5 (P11): the CTO team starts teams in a granted project by its own rules
+  if type cto_caller_in_cto_team >/dev/null 2>&1 && cto_caller_in_cto_team && ! cto_is_home "$ROOT"; then
+    cto_start_permitted
+    return $?
+  fi
   role="$(caller_role)"
   if [ -z "$role" ]; then
     printf 'operator\n'
@@ -431,6 +450,10 @@ cmd_start() {
   # start never guesses between teams: the one you name, else the first one.
   WOLFMUX_TEAM_ARG="${WOLFMUX_TEAM_ARG:-$WOLFMUX_DEFAULT_TEAM}"
   load_project
+  # release 5 (P10)
+  if type cto_team_reserved >/dev/null 2>&1 && cto_team_reserved "$ROOT" "$TEAM"; then
+    die "the team name 'cto' is reserved for the CTO team (teamctl cto start)" 64
+  fi
   # No model named: a team that has a lead comes back on that lead's recorded model, a new one on policy lead-model.
   if [ -z "$model" ]; then
     model="$(lead_default_model)"
@@ -548,7 +571,7 @@ cmd_start() {
     tmx kill-session -t "=$SESSION" 2>/dev/null || true
     for role in $(reg_list); do
       if [ "$(reg_field "$role" kind)" = "worker" ]; then
-        reg_set "$role" pane_id "" state stopped
+        reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
         stopped="$stopped $role"
       fi
     done
@@ -596,7 +619,7 @@ cmd_start() {
     reg_delete "$WOLFMUX_LEAD_ROLE"
     die "could not configure tmux session '$SESSION'; it was rolled back"
   fi
-  reg_set "$WOLFMUX_LEAD_ROLE" pane_id "$pane" state running
+  reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane"
   # founder: kept beside the records, because a plain `teamctl destroy` deletes the lead's (team_founder)
   meta_put root "$ROOT" session "$SESSION" lead_model "$model" team "$TEAM" founder "$(reg_field "$WOLFMUX_LEAD_ROLE" spawned_by)"
   lead_session_remember "$WOLFMUX_LEAD_ROLE"
@@ -608,6 +631,10 @@ cmd_start() {
   if [ -n "${FOUNDER_ACTING:-}${STEWARD_ACTING:-}" ]; then
     founder_announce restarted
   elif [ "$founder" != "operator" ]; then
+    # release 5 (P11b, t28): a team the CTO founds gets the delivery preset
+    if [ "$founder" = cto.lead ] && type cto_after_start >/dev/null 2>&1; then
+      cto_after_start || warn "the delivery preset was not applied to team '$TEAM'"
+    fi
     (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $founder started team '$TEAM' ($MODEL_LABEL). Open it: teamctl attach --team $TEAM" >/dev/null 2>&1) || true
   fi
 
@@ -821,7 +848,7 @@ cmd_spawn() {
     die "could not create a tmux pane for '$role' (window too small? attach and enlarge the terminal, then retry)."
   fi
   tm_tag "$pane" "$role" "$MODEL_LABEL"
-  reg_set "$role" pane_id "$pane" state running
+  reg_bind_pane "$role" "$pane"
   layout_apply
   if [ -n "$from_tree" ]; then
     event_log from-worktree "$role" "$from_tree handed its worktree over; branch $old_branch kept"
@@ -905,28 +932,81 @@ build_role_prompt() {
   if [ "$kind" = "lead" ] && [ "$(policy_get lead-teams)" = "on" ]; then
     printf -- '- You may found a further team and hand work over to it: write the handover as a message or task first, then `teamctl start <model> --team <new-name> --no-attach --handover <id>`. The human is told. You do not manage that team afterwards; its lead does. If that lead is not running (teamctl teams says orphaned) you may restart it (teamctl restart lead --team <new-name> --continue), stop, remove or destroy the team (teamctl destroy --team <new-name> --purge); the human is told each time.\n'
   fi
-  printf -- '- Your permission mode: %s\n\n' "$(reg_field "$role" permissions)"
+  printf -- '- Your permission mode: %s\n' "$(reg_field "$role" permissions)"
+  if [ -n "$(reader_model_for "$role")" ]; then
+    printf -- '- Reading to find (search, files, logs, diffs): use a helper and ask for file and line numbers; do not read whole files or whole diffs yourself. Judge on the lines it returns.\n'
+  fi
+  printf '\n'
   printf 'The %s section of the protocol below is binding for you.\n\n---\n\n' "$(printf '%s' "$kind" | tr '[:lower:]' '[:upper:]')"
   if [ -r "$WOLFMUX_HOME/TEAM_PROTOCOL.md" ]; then
     # Every teamctl verb in the protocol takes a bare role name within your own team, or
     # <team>.<role> for another team's: no example needs rewriting for a named team. Only
     # the half that is not yours (<!-- lead-only -->...<!-- /lead-only -->, or the worker
     # equivalent) is dropped, by its markers; the other side's markers are stripped too.
+    # Release 5 (P12): <!-- cto-only --> blocks are kept for the CTO team in its home only.
+    local cto_a='/<!-- cto-only -->/,/<!-- \/cto-only -->/d' cto_b='/<!-- cto-only -->/,/<!-- \/cto-only -->/d'
+    if [ "$TEAM" = cto ] && type cto_is_home >/dev/null 2>&1 && cto_is_home "$ROOT"; then
+      cto_a='/<!-- cto-only -->/d' cto_b='/<!-- \/cto-only -->/d'
+    fi
     if [ "$kind" = "worker" ]; then
       sed -e '/<!-- lead-only -->/,/<!-- \/lead-only -->/d' \
-        -e '/<!-- worker-only -->/d' -e '/<!-- \/worker-only -->/d' "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
+        -e '/<!-- worker-only -->/d' -e '/<!-- \/worker-only -->/d' -e "$cto_a" -e "$cto_b" "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
     else
       sed -e '/<!-- worker-only -->/,/<!-- \/worker-only -->/d' \
-        -e '/<!-- lead-only -->/d' -e '/<!-- \/lead-only -->/d' "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
+        -e '/<!-- lead-only -->/d' -e '/<!-- \/lead-only -->/d' -e "$cto_a" -e "$cto_b" "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
     fi
   else
     printf 'Team protocol file is missing: %s/TEAM_PROTOCOL.md\n' "$WOLFMUX_HOME"
+  fi
+  # Releases 2 to 4: a sentence for each policy that is on; nothing at all with every one off.
+  _role_policy_protocol "$kind"
+  if declare -F authority_protocol >/dev/null; then authority_protocol "$kind"; fi
+  # Release 5: the lead of a project granted to a running machine's CTO reports up to it
+  if [ "$kind" = "lead" ] && [ "$TEAM" != cto ] && type cto_exists cto_granted_root >/dev/null 2>&1 && cto_exists && cto_granted_root "$ROOT"; then
+    printf '\n\n## Managed by the CTO\n\nYour team is managed by the CTO. Report up to `cto`, not to the human. A task from `cto` is your contract: split it into tasks for your workers with `--parent <id>`, merge, then run `teamctl done` on the CTO'"'"'s task from your main checkout.\n'
   fi
   # The lead of the memory team, and nobody else: its folder, the rules and its card (lib/memory.sh)
   if [ "$kind" = "lead" ] && memdir="$(memory_lead_dir "$role")"; then
     printf '\n\n'
     memory_prompt_block "$memdir"
   fi
+}
+
+# _role_policy_protocol <worker|lead> — the protocol sentences of releases 2 (task-contract,
+# review-gate) and 4 (stop-gate); release 3 (lib/authority.sh) is called next to it, each only while its
+# policy is on. Prints nothing when they are all off, so the prompt is as it was.
+_role_policy_protocol() {
+  local kind="$1" text="" gate
+  if declare -F contract_on >/dev/null && contract_on; then
+    if [ "$kind" = "lead" ]; then
+      text="$text- Write the contract before you assign: --done, and --check or --evidence. A brief names the task id and does not retell the contract. Security, money and auth tasks start on Opus; others start on the cheapest model that fits.
+"
+    else
+      text="$text- Your task has a contract (teamctl show <id>). You cannot change it. Ask the lead if it is wrong.
+"
+    fi
+  fi
+  if declare -F review_on >/dev/null && review_on; then
+    if [ "$kind" = "lead" ]; then
+      text="$text- A reported task waits in review. Run teamctl verify <id>, merge the work, then teamctl accept <id>. Send it back with teamctl reopen <id> \"<why>\". Use accept --override only with a reason you would show the human.
+"
+    else
+      text="$text- teamctl done runs the task's checks and refuses while one fails. Keep going until they pass. blocked is for a named missing thing, not for doubt.
+"
+    fi
+  fi
+  if declare -F stopgate_hook >/dev/null; then
+    gate="$(policy_get stop-gate 2>/dev/null)"
+    if [ "$kind" = "worker" ] && { [ "$gate" = "workers" ] || [ "$gate" = "all" ]; }; then
+      text="$text- Stop gate is on: do not end your turn while your task is in progress. End it with \`teamctl done\`, \`teamctl blocked \"<why>\"\` or \`teamctl ask\`.
+"
+    elif [ "$kind" = "lead" ] && [ "$gate" = "all" ]; then
+      text="$text- Stop gate is on for you: before you end a turn, handle tasks in review and unanswered blocked reports.
+"
+    fi
+  fi
+  if [ -n "$text" ]; then printf '\n\n## This team'"'"'s policies\n\n%s' "$text"; fi
+  return 0
 }
 
 # kickoff_text <role> <beads-identity> <provider> <family> — a Claude Code family agent's
@@ -975,6 +1055,42 @@ cmd_prompt() {
   build_role_prompt "$1"
 }
 
+# --- reader-model (lib/policy.sh) --------------------------------------------------------
+# The model an agent's in-process helpers run on. Checked on 2026-12-05 against a localhost mock
+# endpoint (no model calls), Claude Code 2.1.337 and codex-cli 0.174.0:
+#   Claude  CLAUDE_CODE_SUBAGENT_MODEL in the settings env reaches a subagent and beats the same
+#           variable inherited from the launcher. The built-in Explore ignores it, so an Explore
+#           definition passed with --agents replaces it. A model Claude names on the call, or one
+#           in another agent definition, still wins: the variable is only a default.
+#   Codex   -c agents.default_subagent_model="<id>" is the model of a spawn_agent that names none.
+#           An id Codex does not know makes every such spawn fail, so only this one is passed.
+# The policy holds a Claude model; for a Codex agent any value but off means this one.
+WOLFMUX_CODEX_READER_MODEL="gpt-6-luna"
+
+# reader_model_for <role> — the model to pass at this agent's start; prints nothing when the
+# policy is off, or the agent is on a third-party provider.
+reader_model_for() {
+  local model
+  model="$(policy_get reader-model)"
+  [ "$model" != "off" ] || return 0
+  if wolfmux_provider_of_model "$(reg_field "$1" model)" >/dev/null; then return 0; fi
+  if [ "$(reg_field "$1" family)" = "codex" ]; then
+    printf '%s\n' "$WOLFMUX_CODEX_READER_MODEL"
+  else
+    printf '%s\n' "${model#claude:}"
+  fi
+}
+
+# reader_explore_json <model> — replaces Claude Code's built-in Explore, with read tools only.
+# Bash stays: it is how this Claude Code searches; the worktree guard still checks it.
+reader_explore_json() {
+  "$JQ_BIN" -cn --arg model "$1" '{Explore: {
+    description: "Fast read-only helper for finding things: search the code, read files, logs and diffs. Use it for any reading to find something.",
+    prompt: "You find things and report them. Change nothing: no edits, no writes, no commands that change files or state. Answer with file paths and line numbers and only the lines that matter, never whole files or whole diffs.",
+    tools: ["Read", "Grep", "Glob", "Bash"],
+    model: $model}}'
+}
+
 # write_agent_settings <role> — Claude Code settings for one Claude-based agent; prints
 # the file path. Workers never run Claude Code's own agent-teams feature: with it on,
 # any subagent a session names becomes a teammate whose "team lead" — and permission
@@ -995,7 +1111,7 @@ cmd_prompt() {
 # how it notices its agent has gone. The timeout is WOLFMUX_WAKE_TIMEOUT (a hook killed at its
 # timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms).
 write_agent_settings() {
-  local role="$1" path="$STATE_DIR/settings/$1.json" kind notify_command="" guard_command="" memdir="" compact="" offload_command=""
+  local role="$1" path="$STATE_DIR/settings/$1.json" kind notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
   /bin/mkdir -p "$STATE_DIR/settings"
   kind="$(reg_field "$role" kind)"
   if [ "$kind" = "worker" ]; then
@@ -1004,8 +1120,17 @@ write_agent_settings() {
   fi
   if [ "$kind" = "lead" ]; then memdir="$(memory_lead_dir "$role" || true)"; fi
   if notify_wanted "$kind"; then notify_command="\"$TEAMCTL_SELF\" _notify"; fi
+  # release 4 (t40 #10): with the stop gate on, the turn hook sends the notice itself, since only
+  # it knows whether the gate turned this Stop back. Gate off: the separate _notify entry, as before.
+  if [ -n "$notify_command" ] && declare -F stopgate_hook >/dev/null && [ "${WOLFMUX_STOP_GATE:-}" != off ] &&
+    [ "$(policy_get stop-gate 2>/dev/null || true)" != off ] && mkdir -p "$STATE_DIR/run/$role" 2>/dev/null; then
+    notify_command="" && : >"$STATE_DIR/run/$role/notify-inproc"
+  elif [ -e "$STATE_DIR/run/$role/notify-inproc" ]; then
+    rm -f "$STATE_DIR/run/$role/notify-inproc"
+  fi
   if [ "$kind" = "worker" ] && [ "$(policy_get worker-isolation)" = "on" ]; then guard_command="\"$TEAMCTL_SELF\" _guard"; fi
   if offload_wanted; then offload_command="\"$TEAMCTL_SELF\" _offload-pre"; fi
+  reader="$(reader_model_for "$role")"
   # Workers only: agent teams off, so a worker can never become a second manager.
   # Workers, unless the policy says otherwise: the worktree guard (lib/guard.sh), for every tool (Monitor
   #   runs shell text too, and a tool the guard does not know has its strings checked).
@@ -1042,13 +1167,14 @@ write_agent_settings() {
     --arg browser_allow "$(policy_get browser-writes)" \
     --arg hook_command "\"$TEAMCTL_SELF\" _hook" --argjson hook_timeout "$WOLFMUX_HOOK_TIMEOUT" \
     --arg offload_command "$offload_command" --arg backstop "$WOLFMUX_OFFLOAD_BACKSTOP" \
-    --argjson context "$(agent_context_settings "$kind")" --arg compact "$compact" '
+    --argjson context "$(agent_context_settings "$kind")" --arg compact "$compact" --arg reader "$reader" '
     {type: "command", command: $inbox_wake, asyncRewake: true, timeout: $wake_timeout,
      rewakeSummary: "wolfmux: team notice"} as $wake
     | def turn($ev): {hooks: [{type: "command", command: ($hook_command + " " + $ev), timeout: $hook_timeout}]};
     (if $kind == "worker" then {env: {CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "0"}, teammateMode: "in-process"} else {} end)
     * $context
     * (if $compact != "" then {env: {CLAUDE_CODE_AUTO_COMPACT_WINDOW: $compact}} else {} end)
+    * (if $reader != "" then {env: {CLAUDE_CODE_SUBAGENT_MODEL: $reader}} else {} end)
     * {env: {ECC_DISABLED_HOOKS: $silence, CLAUDE_CODE_DISABLE_AGENT_VIEW: "1"}, disableAgentView: true}
     * {hooks: {
          Stop: (
@@ -1081,7 +1207,7 @@ write_agent_settings() {
 }
 
 cmd_run_agent() {
-  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir
+  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir reader
   [ -n "$root" ] && [ -n "$role" ] || die_usage "internal use: _run-agent <root> <role> [--continue]"
   if [ "${3:-}" = "--continue" ]; then resume=1; fi
   export WOLFMUX_ROOT="$root"
@@ -1163,6 +1289,8 @@ $prompt
         args+=(-c "notify=[\"$TEAMCTL_SELF\",\"_notify\",\"--codex\"]")
       fi
       if [ "$permissions" = "skip" ]; then args+=(--dangerously-bypass-approvals-and-sandbox); fi
+      reader="$(reader_model_for "$role")"
+      if [ -n "$reader" ]; then args+=(-c "agents.default_subagent_model=\"$reader\""); fi
       if [ "$resume" -eq 1 ]; then
         args+=(resume --last)
       elif [ "$(reg_field "$role" kickoff)" = "1" ]; then
@@ -1173,6 +1301,8 @@ $prompt
       # The same marks as on the pane border, inside Claude Code's own frame: wolf = manager, dog = teammate.
       if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then name="$WOLFMUX_LEAD_MARK team/$role"; else name="$WOLFMUX_WORKER_MARK team/$role"; fi
       args=(--append-system-prompt "$prompt" --name "$name")
+      reader="$(reader_model_for "$role")"
+      if [ -n "$reader" ]; then args+=(--agents "$(reader_explore_json "$reader")"); fi
       # lean: nothing from ~/.claude (settings, plugins, rules). The project's own instructions
       # and the per-agent settings file above still load; so does the login.
       if [ "$(reg_field "$role" kind)" = "worker" ] && [ "$(policy_get worker-context)" = "lean" ]; then
@@ -1286,7 +1416,7 @@ cmd_stop() {
     tmx kill-pane -t "$pane" 2>/dev/null || true
     layout_apply
   fi
-  reg_set "$role" pane_id "" state stopped
+  reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
   # A stopped lane keeps its worktree for as long as the role is on the books, which is where
   # the disk went (issue #11). Until v1.17.0 only the build CACHES went here and node_modules
   # stayed, so that `teamctl restart` would be the cheap thing it looks like — and the result
@@ -1359,7 +1489,7 @@ restart_without_session() {
   cmd_start "${start_args[@]}"
 }
 
-# restart_undone <role> <its id before> <the team's kept id before> <message>: no pane came of a restart, so
+# restart_undone <role> <its id before> <the team's kept id before> <message> [<pane>]: no pane came of a restart, so
 # the conversation it had is the one on record again (for the lead, in the team's meta too), and it ends.
 restart_undone() {
   # A restart --model had already recorded the new model: the record it had is put back whole.
@@ -1369,6 +1499,14 @@ restart_undone() {
   fi
   reg_set "$1" session_id "$2"
   if [ "$1" = "$WOLFMUX_LEAD_ROLE" ]; then meta_put lead_session "$3"; fi
+  # t58 #1: a respawn that failed may still have put a new process into the pane (respawn-pane -k
+  # ends the old one first), and the record put back above names the old pid: bind the pane to
+  # whatever it runs now, so the agent there is not refused until its next restart. Only when the
+  # pane still answers with a pid; a pane that is gone keeps the record as it was.
+  if [ -n "${5:-}" ] && [ -n "${WM_TMUX:-}" ] &&
+    "$WM_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$5" '#{pane_pid}' 2>/dev/null </dev/null | grep -q '^[0-9][0-9]*$'; then
+    reg_bind_pane "$1" "$5"
+  fi
   die "$4"
 }
 
@@ -1430,6 +1568,12 @@ cmd_restart() {
   model="${new_model:-$(reg_field "$role" model)}"
   models_refresh "$model" # fable/opus/sonnet/haiku: a restart is how an agent moves to a newer model
   lock_acquire
+  # t47 #2: a rotation's own restart stops here if a human restarted the lead first (no-op unless
+  # the rotation set ROTATE_LEAD_EXPECT)
+  if [ -n "${ROTATE_LEAD_EXPECT:-}" ] && type -t rotate_lead_restart_guard >/dev/null; then
+    local rot_why
+    if ! rot_why="$(rotate_lead_restart_guard)"; then lock_release; die "not restarted for the rotation: $rot_why"; fi
+  fi
   # restart --model: that model is recorded first, as what this agent starts on from now on (the restore lane's
   # restore-on-limit uses it). It is put back if no pane comes of the restart (restart_undone).
   if [ -n "$new_model" ] && [ "$new_model" != "$(reg_field "$role" model)" ]; then
@@ -1462,17 +1606,21 @@ cmd_restart() {
     fi
   fi
   lead_session_remember "$role"
+  # t47 #2: the rotation's pending marker is bound to the conversation this restart starts
+  if [ -n "${ROTATE_LEAD_TOKEN:-}" ] && type -t rotate_lead_pending_bind >/dev/null; then
+    rotate_lead_pending_bind "$(reg_field "$role" session_id)" || true
+  fi
 
   if [ "$resume" -eq 1 ]; then agent_command "$role" --continue; else agent_command "$role"; fi
   pane="$(tm_pane_for_role "$SESSION" "$role")"
   if [ -n "$pane" ]; then
-    tm_respawn "$pane" "$workdir" "${AGENT_CMD[@]}" || restart_undone "$role" "$was_session" "$was_kept" "respawn failed for pane $pane"
+    tm_respawn "$pane" "$workdir" "${AGENT_CMD[@]}" || restart_undone "$role" "$was_session" "$was_kept" "respawn failed for pane $pane" "$pane"
   else
     target="$(tm_split_target "$SESSION")" || restart_undone "$role" "$was_session" "$was_kept" "no pane to split in session $SESSION"
     pane="$(tm_split "$target" "$workdir" "${AGENT_CMD[@]}")" || restart_undone "$role" "$was_session" "$was_kept" "could not create a tmux pane for '$role'"
   fi
   tm_tag "$pane" "$role" "$(reg_field "$role" label)"
-  reg_set "$role" pane_id "$pane" state running
+  reg_bind_pane "$role" "$pane"
   layout_apply
   if [ "$resume" -eq 1 ]; then
     conversation="$(reg_field "$role" session_id)"
@@ -2114,7 +2262,7 @@ cmd_destroy() {
     say "no running tmux session for this project."
   fi
   for role in $(reg_list); do
-    reg_set "$role" pane_id "" state stopped
+    reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
   done
   if [ "$remove_worktrees" -eq 1 ]; then
     for role in $(reg_list); do

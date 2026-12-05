@@ -874,7 +874,13 @@ _inbox_badge_text() {
   PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
   PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
   team_paths "$team"
-  total="$(human_inbox_count)"
+  # release 5 (P5, t29): in a project the CTO speaks for, the badge counts the CTO home's inbox
+  local s
+  if type cto_inbox_state >/dev/null 2>&1 && s="$(cto_inbox_state "$root" "$PROJECT_KEY")"; then
+    total="$(PROJECT_STATE="$s" human_inbox_count)"
+  else
+    total="$(human_inbox_count)"
+  fi
   case "$total" in "" | *[!0-9]*) total=0 ;; esac
   if _inbox_approval_pending; then approval=1; fi
   if [ "$total" -gt 0 ] && [ "$approval" -eq 1 ]; then
@@ -1018,6 +1024,13 @@ $tail"
 # arrives as a prompt too. v1.22.1: under human-pane-typing idle as well, not only off
 # (_inbox_stop_watched says why); under idle the waiter also types them once the pane is
 # quiet, and the next prompt hands over whatever is still undelivered.
+# _inbox_lead_rotating - 0 while the lead's rotation (lib/rotate.sh, release 1b) holds a live
+# run/<lead>/rotate.lock: the stop hook and the wake waiter give the old conversation nothing then.
+_inbox_lead_rotating() {
+  [ "${INBOX_ROLE:-}" = "$WOLFMUX_LEAD_ROLE" ] && [ -d "$STATE_DIR/run/$WOLFMUX_LEAD_ROLE/rotate.lock" ] || return 1
+  ! rotate_lock_stale "$STATE_DIR/run/$WOLFMUX_LEAD_ROLE/rotate.lock"
+}
+
 cmd_inbox_stop() {
   local notices stamp last
   /bin/cat >/dev/null 2>&1 || true # the hook's JSON on stdin; nothing here needs it
@@ -1029,6 +1042,8 @@ cmd_inbox_stop() {
   if [ -e "${WOLFMUX_RUN_DIR:-/nonexistent}/memory/rotate-due" ]; then
     rotate_lock_stale "$WOLFMUX_RUN_DIR/rotate.lock" || return 0
   fi
+  # The lead's rotation (release 1b) holds its rotate.lock: nothing goes to the old conversation.
+  _inbox_lead_rotating && return 0
   [ "$(inbox_count_undelivered "$INBOX_ROLE")" != "0" ] || return 0
   stamp="$(inbox_dir)/.stop.$INBOX_ROLE"
   last="$(/bin/cat "$stamp" 2>/dev/null || printf '0')"
@@ -1213,9 +1228,11 @@ cmd_inbox_wake() {
     if [ "$stall_left" -le 0 ] && declare -F stall_scan >/dev/null 2>&1; then
       case "${WOLFMUX_STALL_LOOK:-60}" in "" | *[!0-9]*) stall_left=60 ;; *) stall_left="${WOLFMUX_STALL_LOOK:-60}" ;; esac
       stall_scan >/dev/null 2>&1 || true
+      if declare -F clock_tick >/dev/null; then clock_tick wake >/dev/null 2>&1 || true; fi
     fi
     count="$(inbox_count_undelivered "$INBOX_ROLE")"
     case "$count" in "" | *[!0-9]* | 0) continue ;; esac
+    _inbox_lead_rotating && continue # the lead's rotation runs: the new conversation gets them
     if [ "$(policy_get lead-wake 2>/dev/null || true)" = "off" ]; then
       inbox_wake_write "$INBOX_ROLE" off "$(now_epoch)" - || true
       event_log inbox-wake-off "$INBOX_ROLE" "policy lead-wake turned off; $count notice(s) wait for the next turn end or prompt" 2>/dev/null || true
@@ -1578,6 +1595,8 @@ cmd_human_inbox() {
   fi
   require_tools
   load_project any
+  # release 5 (P6, t29): the popup of a project the CTO speaks for opens the CTO home's inbox
+  if type cto_inbox_enter >/dev/null 2>&1; then cto_inbox_enter "$ROOT" "$PROJECT_KEY" || true; fi
   if [ "$print" -eq 1 ]; then
     human_inbox_reconcile || warn "could not refresh from Beads; this is the list as last seen"
     (
