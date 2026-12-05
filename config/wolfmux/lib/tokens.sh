@@ -83,33 +83,54 @@ _tokens_out() { # <reason> <from> <to>
   "$JQ_BIN" -cn --arg r "$1" --arg f "$2" --arg t "$3" '{unmeasured: $r, from: $f, to: $t}'
 }
 
-# tokens_task_json <t-id> — the task_tokens detail JSON of one task. Always returns 0.
+# a native store already at schema 2: this library never creates or upgrades one
+_tokens_store_ok() {
+  [ "$(store_kind)" = native ] && [ -f "$(store_db)" ] && [ "$(_store_native_version "$(store_db)")" = 2 ]
+}
+
+# tokens_prepare — optional: read every task's periods once, for the tokens_task_json calls that
+# follow in this shell. Without it each call reads them itself. Always returns 0.
+_TOKENS_PERIODS=""
+tokens_prepare() {
+  _TOKENS_PERIODS="$(
+    set +e +u
+    set +o pipefail
+    _tokens_store_ok && _tokens_periods 2>/dev/null
+  )" || _TOKENS_PERIODS=""
+  return 0
+}
+
+# tokens_task_json <t-id> — the task_tokens detail JSON of one task. When something cannot be
+# read: prints nothing and returns non-zero.
 tokens_task_json() {
   (
     set +e +u
     set +o pipefail
-    _tokens_task "$1" 2>/dev/null || _tokens_out "could not be read" "" ""
+    out="$(_tokens_task "$1" 2>/dev/null)" && [ -n "$out" ] || exit 1
+    printf '%s\n' "$out"
   )
-  return 0
 }
 
 _tokens_task() {
-  local id="$1" num cached status mine reason from to assignee team role
-  num="$(_store_native_num t "$id")" || { _tokens_out "not a task id" "" ""; return 0; }
-  if [ "$(store_kind)" != native ] || [ ! -f "$(store_db)" ]; then
-    _tokens_out "not a native store" "" ""
-    return 0
-  fi
-  status="$(_sq "SELECT status FROM task WHERE id=$num;" '{}')"
-  [ -n "$status" ] || { _tokens_out "no such task" "" ""; return 0; }
+  local id="$1" num cached status current mine reason from to assignee team role periods
+  num="$(_store_native_num t "$id")" || return 1
+  _tokens_store_ok || return 1
+  status="$(_sq "SELECT status || '|' || assignee FROM task WHERE id=$num;" '{}')" || return 1
+  [ -n "$status" ] || return 1
+  current="${status#*|}"
+  status="${status%%|*}"
   if [ "$status" = closed ]; then
-    # a cached sum holds until the task's status changes again
+    # a cached sum holds until the task's status or assignee changes again
     cached="$(_sq "SELECT detail FROM event WHERE kind='task_tokens' AND ref='t$num'
-      AND rowid > COALESCE((SELECT MAX(rowid) FROM event WHERE kind='status' AND ref='t$num'), 0)
+      AND actor = (SELECT assignee FROM task WHERE id=$num)
+      AND rowid >COALESCE((SELECT MAX(rowid) FROM event WHERE kind='status' AND ref='t$num'), 0)
       ORDER BY rowid DESC LIMIT 1;" '{}')"
     [ -z "$cached" ] || { printf '%s\n' "$cached"; return 0; }
   fi
-  mine="$(_tokens_periods | "$JQ_BIN" -c --arg id "t$num" '
+  periods="$_TOKENS_PERIODS"
+  # a task the prepared list does not know yet is read again
+  case "$periods" in *"\"ref\":\"t$num\""*) ;; *) periods="$(_tokens_periods)" || return 1 ;; esac
+  mine="$(printf '%s' "$periods" | "$JQ_BIN" -c --arg id "t$num" --arg current "$current" '
     . as $all | [.[] | select(.ref == $id)] as $m
     | {periods: $m,
        from: ($m[0].s // ""), to: ($m[-1].e // ""),
@@ -117,7 +138,7 @@ _tokens_task() {
        reason: (
          if ($m | length) == 0 then "never in progress"
          elif any($m[]; .s == "") then "in progress before measuring started"
-         elif ([$m[].a] | unique | length) > 1 then "the assignee changed"
+         elif any($m[]; .a != $current) then "assignee changed"
          elif any($m[]; . as $p | any($all[]; .ref != $id and .a == $p.a and .s < $p.e and $p.s < .e)) then "overlap"
          else "" end)}')" || return 1
   reason="$(printf '%s' "$mine" | "$JQ_BIN" -r .reason)"
@@ -131,9 +152,12 @@ _tokens_task() {
   esac
   case "$team$role" in '' | *[!A-Za-z0-9_-]*) _tokens_out "no agent record for the assignee" "$from" "$to"; return 0 ;; esac
 
-  local out
+  local out newest="" settled
   out="$(_tokens_measure "$team" "$role" "$mine")" || return 1
-  if [ "$status" = closed ] && printf '%s' "$out" | "$JQ_BIN" -e 'has("input")' >/dev/null; then
+  case "$out" in *$'\n'*) newest="${out#*$'\n'}" out="${out%%$'\n'*}" ;; esac
+  # cached only once the transcripts have had a minute to finish being written
+  settled="$(date -u -r "$(($(date +%s) - 60))" +%Y-%m-%dT%H:%M:%SZ)"
+  if [ "$status" = closed ] && [ -n "$newest" ] && [[ "$newest" < "$settled" ]]; then
     _sqx "INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'at', j->>'a', 'task_tokens', j->>'ref', j->>'d' FROM p;" \
       "$("$JQ_BIN" -cn --arg at "$(now_iso)" --arg a "$assignee" --arg ref "t$num" --arg d "$out" '{at:$at,a:$a,ref:$ref,d:$d}')" >/dev/null 2>&1
   fi
@@ -184,7 +208,9 @@ _tokens_measure() {
       return 0
     fi
     printf '%s\n' "$f" >>"$tmp/files"
-    [ ! -d "${f%.jsonl}" ] || find "${f%.jsonl}" -type f -name '*.jsonl' >>"$tmp/files" 2>/dev/null
+    if [ -d "${f%.jsonl}" ]; then
+      find -L "${f%.jsonl}" -type f -name '*.jsonl' >>"$tmp/files" 2>/dev/null || return 1
+    fi
     _tokens_bounds "$f" >>"$tmp/bounds"
     missing="$(printf '%s\n' "$periods" | _tokens_uncovered "$tmp/bounds" "$_TOKENS_END_SLACK")"
     [ -z "$missing" ] || { _tokens_out "the current conversation of $role does not cover the span" "$from" "$to"; return 0; }
@@ -193,22 +219,18 @@ _tokens_measure() {
     [ "$team" = "$WOLFMUX_DEFAULT_TEAM" ] || slug="$slug-teams-$(_tokens_slug "$team")"
     {
       [ -z "$workdir" ] || { dir="$(transcripts_dir "$workdir" 2>/dev/null)" || dir="$base/$(_tokens_slug "$workdir")"; printf '%s\n' "$dir"; }
-      for dir in "$base/$slug-$role"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]; do
+      for dir in "$base/$slug-$(_tokens_slug "$role")"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]; do
         printf '%s\n' "$dir"
       done
     } | awk '!seen[$0]++' >"$tmp/dirs"
     while IFS= read -r dir; do
       [ -d "$dir" ] || continue
-      if [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
-        _tokens_out "transcript folder not readable" "$from" "$to"
-        return 0
-      fi
-      list="$(find "$dir" -type f -name '*.jsonl' 2>/dev/null)"
+      list="$(find -L "$dir" -type f -name '*.jsonl' 2>/dev/null)" || return 1
       : >"$tmp/one"
       while IFS= read -r f; do
         [ -n "$f" ] || continue
         _tokens_changed_since "$f" "$since" || continue
-        [ -r "$f" ] || { _tokens_out "transcript not readable" "$from" "$to"; return 0; }
+        [ -r "$f" ] || return 1
         printf '%s\n' "$f" >>"$tmp/files"
         _tokens_bounds "$f" >>"$tmp/one"
       done <<EOF
@@ -220,21 +242,23 @@ EOF
     [ -s "$tmp/files" ] || { _tokens_out "no transcript of $role from the span" "$from" "$to"; return 0; }
     missing="$(printf '%s\n' "$periods" | _tokens_uncovered "$tmp/bounds" "")"
     [ -z "$missing" ] || { _tokens_out "no transcript of $role from the start of the span" "$from" "$to"; return 0; }
+    missing="$(printf '%s\n' "$periods" | _tokens_uncovered "$tmp/bounds" "$_TOKENS_END_SLACK")"
+    [ -z "$missing" ] || { _tokens_out "no transcript of $role to the end of the span" "$from" "$to"; return 0; }
   fi
 
   : >"$tmp/rows"
   while IFS= read -r f; do
-    [ -r "$f" ] || { _tokens_out "transcript not readable" "$from" "$to"; return 0; }
+    [ -r "$f" ] || return 1
     _tokens_changed_since "$f" "$since" || continue
     _tokens_rows "$f" >>"$tmp/rows"
   done <"$tmp/files"
   printf '%s\n' "$periods" >"$tmp/periods"
   sum="$(awk -F '\t' '
     FNR == NR { n++; s[n] = $1; e[n] = $2; next }
-    { for (i = 1; i <= n; i++) if ($2 >= s[i] && $2 <= e[i]) { k = ($1 == "") ? "row" FNR : $1; v[k] = $4 " " $5 " " $6 " " $7; break } }
+    { for (i = 1; i <= n; i++) if ($2 >= s[i] && $2 < e[i]) { k = ($1 == "") ? "row" FNR : $1; v[k] = $4 " " $5 " " $6 " " $7; if ($2 > newest) newest = $2; break } }
     END {
       for (k in v) { split(v[k], x, " "); in_ += x[1]; o += x[2]; r += x[3]; w += x[4]; c++ }
-      printf "%d %.0f %.0f %.0f %.0f\n", c, in_, o, r, w
+      printf "%d %.0f %.0f %.0f %.0f %s\n", c, in_, o, r, w, (newest == "" ? "-" : newest)
     }' "$tmp/periods" "$tmp/rows")" || return 1
   set -- $sum
   if [ "$1" = 0 ]; then
@@ -244,6 +268,7 @@ EOF
   else
     "$JQ_BIN" -cn --argjson i "$2" --argjson o "$3" --argjson r "$4" --argjson w "$5" --arg f "$from" --arg t "$to" \
       '{input: $i, output: $o, cache_read: $r, cache_write: $w, from: $f, to: $t}'
+    printf '%s\n' "$6" # second line: the newest row used, for the cache rule
   fi
 }
 
@@ -268,29 +293,30 @@ _tokens_uncovered() {
 }
 
 # tokens_usage_lines <since-iso> [<team>] — report lines for every agent of the project (all
-# teams without <team>). Always returns 0.
+# teams without <team>). When something cannot be read: prints nothing and returns non-zero.
 tokens_usage_lines() {
   (
     set +e +u
     set +o pipefail
     # captured first: a reader that closes the pipe early must not stop the temp folder's removal
-    out="$(_tokens_usage "$@" 2>/dev/null)" || out="token use could not be read"
+    out="$(_tokens_usage "$@" 2>/dev/null)" || exit 1
     printf '%s\n' "$out"
   )
-  return 0
 }
 
 # _tokens_add <role> <folder-or-file> — the usage rows of the files changed since $epoch
 _tokens_add() {
   local role="$1" f
   [ -e "$2" ] || return 0
-  find "$2" -type f -name '*.jsonl' 2>/dev/null | while IFS= read -r f; do
+  find -L "$2" -type f -name '*.jsonl' >"$tmp/found" 2>/dev/null || : >"$tmp/bad"
+  while IFS= read -r f; do
     # a file is read once, under the first role that claims it
     ! grep -qxF "$f" "$tmp/seen" || continue
     printf '%s\n' "$f" >>"$tmp/seen"
     _tokens_changed_since "$f" "$epoch" || continue
+    [ -r "$f" ] || : >"$tmp/bad"
     _tokens_rows "$f" | awk -v r="$role" '{ print r "\t" $0 }' >>"$tmp/rows"
-  done
+  done <"$tmp/found"
 }
 
 _tokens_usage() {
@@ -371,6 +397,7 @@ EOF
     dir="$(transcripts_dir "$ROOT" 2>/dev/null)" && _tokens_add other "$dir"
   fi
 
+  [ ! -e "$tmp/bad" ] || return 1
   printf 'estimate, read from Claude Code transcripts; in-process subagents are counted\n'
   awk -F '\t' -v since="$since" '
     $3 >= since && $4 != "<synthetic>" {

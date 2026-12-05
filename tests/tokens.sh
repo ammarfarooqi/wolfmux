@@ -124,12 +124,70 @@ check "an unmeasured result is not cached" '[ "$(cached "$t")" = 0 ]'
 row "$TDIR/s1.jsonl" 2026-01-03T09:00:00 b0 1 1 1 1
 row "$TDIR/s1.jsonl" 2026-01-03T10:30:00 b1 0 0 0 0
 OUT="$(tokens_task_json "$t")"
+check "a conversation that ended inside the span" 'get .unmeasured | grep -q "end of the span"'
+row "$TDIR/s1.jsonl" 2026-01-03T12:00:00 b2 0 0 0 0
+OUT="$(tokens_task_json "$t")"
 check "all zero usage" 'get .unmeasured | grep -q "zero"'
 /bin/chmod 000 "$TDIR"
 OUT="$(tokens_task_json "$t")"
 rc=$?
-check "unreadable folder: unmeasured, returns 0" '[ "$rc" = 0 ] && get .unmeasured | grep -q .'
+check "unreadable folder: nothing printed, non-zero" '[ "$rc" != 0 ] && [ -z "$OUT" ]'
+OUT="$(tokens_usage_lines 2026-01-01T00:00:00Z)"
+rc=$?
+check "unreadable folder: usage lines print nothing, non-zero" '[ "$rc" != 0 ] && [ -z "$OUT" ]'
 /bin/chmod 700 "$TDIR"
+
+echo "== edges, assignee, symlink, cache timing, shared periods"
+lane edge
+agent edge worker claude "$LANE"
+t="$(task edge)"
+period "$t" edge 2026-01-11T10:00:00Z 2026-01-11T11:00:00Z
+row "$TDIR/s1.jsonl" 2026-01-11T09:00:00 g0 9 9 9 9
+row "$TDIR/s1.jsonl" 2026-01-11T10:00:00 g1 1 1 1 1
+row "$TDIR/s1.jsonl" 2026-01-11T11:00:00 g2 9 9 9 9
+row "$WORK/elsewhere.jsonl" 2026-01-11T10:30:00 g3 2 2 2 2
+/bin/ln -s "$WORK/elsewhere.jsonl" "$TDIR/linked.jsonl"
+before="$("$SQLITE_BIN" "$(store_db)" .dump | grep -v -e task_tokens -e sqlite_sequence)"
+OUT="$(tokens_task_json "$t")"
+tokens_usage_lines 2026-01-01T00:00:00Z >/dev/null
+check "from counted, to not; a symlinked transcript counted" '[ "$(sums)" = "3 3 3 3" ]'
+check "nothing in the store changes but task_tokens events" \
+  '[ "$before" = "$("$SQLITE_BIN" "$(store_db)" .dump | grep -v -e task_tokens -e sqlite_sequence)" ]'
+sql "UPDATE task SET assignee='other' WHERE id=${t#t}; DELETE FROM event WHERE kind='task_tokens' AND ref='$t';"
+OUT="$(tokens_task_json "$t")"
+check "assignee changed since" '[ "$(get .unmeasured)" = "assignee changed" ]'
+
+lane fresh
+agent fresh worker claude "$LANE"
+t="$(task fresh)"
+now="$(date -u +%Y-%m-%dT%H:%M:%S)"
+ago="$(date -u -v-5M +%Y-%m-%dT%H:%M:%S)"
+ev "$t" open in_progress fresh "${ago}Z"
+ev "$t" in_progress closed fresh "$(date -u -v+1M +%Y-%m-%dT%H:%M:%SZ)"
+sql "UPDATE task SET status='closed' WHERE id=${t#t}; DELETE FROM event WHERE kind='status' AND ref='$t' AND detail->>'from'='';"
+sql "DELETE FROM event WHERE rowid=(SELECT MAX(rowid) FROM event WHERE ref='$t' AND detail->>'from'='open' AND detail->>'to'='closed');"
+row "$TDIR/s1.jsonl" 2026-01-01T09:00:00 f0 1 1 1 1
+row "$TDIR/s1.jsonl" "$now" f1 1 1 1 1
+OUT="$(tokens_task_json "$t")"
+check "a row younger than a minute: printed, not cached" '[ "$(get .input)" = 1 ] && [ "$(cached "$t")" = 0 ]'
+
+t="$(task prep)"
+period "$t" prep 2026-01-12T10:00:00Z 2026-01-12T11:00:00Z
+tokens_prepare
+u="$(task prep)"
+period "$u" prep 2026-01-12T10:30:00Z 2026-01-12T12:00:00Z
+OUT="$(tokens_task_json "$t")"
+check "prepared periods are reused" 'get .unmeasured | grep -qv overlap'
+_TOKENS_PERIODS=""
+OUT="$(tokens_task_json "$t")"
+check "without them they are read again" '[ "$(get .unmeasured)" = overlap ]'
+
+lane year
+agent year worker claude "$LANE"
+row "$TDIR/s1.jsonl" 2027-01-01T10:00:00 y1 1 1 1 1
+touch -t 202701011200 "$TDIR/s1.jsonl" # only files changed since <since> are read
+check "ISO week at the year boundary" 'tokens_usage_lines 2027-01-01T00:00:00Z | grep -q "2026-W53"'
+/bin/rm -rf "$TDIR"
 
 agent gamma worker codex "$LANE"
 t="$(task gamma)"
@@ -147,7 +205,7 @@ check "overlap" '[ "$(get .unmeasured)" = overlap ]'
 t="$(task delta)"
 OUT="$(tokens_task_json "$t")"
 check "never in progress" 'get .unmeasured | grep -q "never in progress"'
-check "an unknown task is unmeasured" 'OUT="$(tokens_task_json t999)" && get .unmeasured | grep -q .'
+check "an unknown task: nothing, non-zero" '! OUT="$(tokens_task_json t999)" && [ -z "$OUT" ]'
 
 t="$(task delta)"
 ev "$t" in_progress closed delta 2026-01-06T10:00:00Z
@@ -214,6 +272,8 @@ agent big worker claude "$LANE"
 t="$(task big)"
 period "$t" big 2026-01-10T10:00:00Z 2026-01-10T11:00:00Z
 row "$TDIR/s1.jsonl" 2026-01-10T09:00:00 z0 1 1 1 1
+row "$TDIR/s1.jsonl" 2026-01-10T12:00:00 z9 1 1 1 1
+# the long tail comes before the late row's place in time; the last line must still be late
 awk 'BEGIN {
   pad = "x"; for (i = 0; i < 11; i++) pad = pad pad
   for (n = 0; n < 24000; n++) {
@@ -221,6 +281,7 @@ awk 'BEGIN {
     if (n % 4 == 0) printf "{\"type\":\"assistant\",\"timestamp\":\"2026-01-10T10:10:00.000Z\",\"message\":{\"id\":\"z%d\",\"model\":\"m\",\"content\":\"%s\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_read_input_tokens\":1,\"cache_creation_input_tokens\":1}}}\n", n + 1, pad
   }
 }' >>"$TDIR/s1.jsonl"
+row "$TDIR/s1.jsonl" 2026-01-10T12:00:01 z10 1 1 1 1
 check "the fixture is at least 50 MB" '[ "$(stat -f %z "$TDIR/s1.jsonl")" -ge 50000000 ]'
 start=$SECONDS
 OUT="$(tokens_task_json "$t")"
