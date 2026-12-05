@@ -192,6 +192,41 @@ check "a refusal of the human proof says: run <command> from Terminal or iTerm, 
   '( . "$WOLFMUX_HOME/lib/operator.sh"; TEAMCTL_ARGS="close t5 -r x"; _op_ps_table() { return 1; }
      ! operator_is_human && case "$OPERATOR_WHY" in *"run '"'"'teamctl close t5 -r x'"'"' from Terminal or iTerm, outside tmux"*) ;; *) exit 1 ;; esac )'
 
+echo "== #6 a check runs under sandbox-exec: no write to the install or data, no tmux socket"
+# A copy of the library as WOLFMUX_HOME (the profile denies writing to it), TMPDIR inside WORK with
+# a listening unix socket at TMPDIR/tmux-<uid>/default, and a worktree inside the data folder.
+/bin/mkdir -p "$WORK/sb/home" "$WORK/sb/data/wt" "$WORK/sb/tmp/tmux-$(/usr/bin/id -u)"
+/bin/cp -R "$REPO/config/wolfmux/lib" "$WORK/sb/home/lib"
+SBSOCK="$WORK/sb/tmp/tmux-$(/usr/bin/id -u)/default"
+/usr/bin/perl -MIO::Socket::UNIX -e '$s=IO::Socket::UNIX->new(Type=>SOCK_STREAM(),Local=>$ARGV[0],Listen=>5) or die; $SIG{PIPE}="IGNORE"; alarm 120; while($c=$s->accept){close $c}' "$SBSOCK" &
+SBPID=$!
+disown "$SBPID" 2>/dev/null
+trap '/bin/kill $SBPID 2>/dev/null; /bin/rm -rf "$WORK"' EXIT
+i=0; while [ ! -S "$SBSOCK" ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+sbx() { # <dir> <check command> -- runs one check with checks_run; prints its exit, then its output
+  ( export WOLFMUX_HOME="$WORK/sb/home" WOLFMUX_DATA="$WORK/sb/data" TMPDIR="$WORK/sb/tmp"
+    unset TMUX_TMPDIR
+    . "$WOLFMUX_HOME/lib/provider-env.sh"; . "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/checks.sh"
+    [ -z "${SBX_NOSANDBOX:-}" ] || CHECKS_SANDBOX=/nonexistent/sandbox-exec
+    checks_run "$1" "$("$JQ_BIN" -cn '$ARGS.positional' --args "$2")" "$WORK/sb/r.json"
+    echo "RC=$?"; "$JQ_BIN" -r '.[0].tail' "$WORK/sb/r.json" )
+}
+check "CONTROL: the test socket answers outside a check" \
+  '/usr/bin/perl -MIO::Socket::UNIX -e "IO::Socket::UNIX->new(Type=>SOCK_STREAM(),Peer=>\$ARGV[0]) or exit 1" "$SBSOCK"'
+check "a check cannot write a file into WOLFMUX_HOME" \
+  'sbx "$WORK/sb/data/wt" "echo x >\"$WORK/sb/home/lib/planted.sh\"" | grep -q "^RC=1" && [ ! -e "$WORK/sb/home/lib/planted.sh" ]'
+check "a check cannot write into WOLFMUX_DATA" \
+  'sbx "$WORK/sb/data/wt" "echo x >\"$WORK/sb/data/planted\"" | grep -q "^RC=1" && [ ! -e "$WORK/sb/data/planted" ]'
+check "a check can write in its own folder, a worktree inside the data folder" \
+  'sbx "$WORK/sb/data/wt" "echo x >built && cat built" | grep -q "^RC=0" && [ -f "$WORK/sb/data/wt/built" ]'
+SBCONN="/usr/bin/perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Type=>SOCK_STREAM(),Peer=>\$ARGV[0]) or die qq(refused: \$!); print qq(CONNECTED)' '$SBSOCK'"
+check "CONTROL: the same command connects when it is not a check" \
+  '/bin/bash -c "$SBCONN" | grep -qx CONNECTED'
+check "a check cannot connect to a tmux socket under TMPDIR/tmux-<uid> (Operation not permitted)" \
+  'out="$(sbx "$WORK/sb/data/wt" "$SBCONN")"; printf %s "$out" | grep -q "^RC=1" && printf %s "$out" | grep -q "refused: Operation not permitted"'
+check "sandbox-exec missing: the check runs, and one line says so" \
+  'out="$(SBX_NOSANDBOX=1 sbx "$WORK/sb/data/wt" "echo ran" 2>&1)"; printf %s "$out" | grep -q "^RC=0" && [ "$(printf %s "$out" | grep -c "ran without the sandbox")" = 1 ]'
+
 echo
 echo "sec3: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
