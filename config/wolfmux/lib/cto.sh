@@ -114,10 +114,11 @@ _cto_teammate() { # <role> — recorded: continue it when not running. Not recor
     _cto_agent_running "$role" || _cto_tc restart "$role" --continue || return 1
   else
     /bin/rm -f "$mark" # a new agent has not been given it
-    _cto_tc spawn "$role" "$CTO_TEAMMATE_MODEL" || return 1
+    # Before the spawn: a start cut off after the agent is recorded must still owe it the task.
     : >"$mark.due"
+    _cto_tc spawn "$role" "$CTO_TEAMMATE_MODEL" || return 1
   fi
-  # Due is written by the spawn and removed by the task, so a task that failed is given at the
+  # Due is written before the spawn and removed by the task, so a task that failed is given at the
   # next start, and a teammate that has had it is never given it twice.
   [ -e "$mark.due" ] || return 0
   text="$(_cto_task_text "$role")"

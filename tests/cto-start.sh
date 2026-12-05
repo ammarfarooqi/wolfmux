@@ -79,6 +79,8 @@ case "$1" in
     [ "${STUB_FAIL_SPAWN:-}" != "$2" ] || exit 1
     mkdir -p "$state/agents"
     echo '{}' >"$state/agents/$2.json"
+    # recorded, then the start is cut off
+    [ "${STUB_CUT_SPAWN:-}" != "$2" ] || exit 1
     ;;
 esac
 exit 0
@@ -171,6 +173,15 @@ unset STUB_FAIL_SPAWN
 : >"$STUB_LOG"
 RUNNING="lead comms"
 check "an unfinished setup is finished even with the lead running" 'run start && [ "$(calls "^--team cto spawn checker sonnet|")" = 1 ] && [ "$(calls "^--team cto task checker ")" = 1 ] && [ "$(calls "task comms")" = 0 ] && [ "$(calls " start ")" = 0 ] && [ "$(calls "restart lead")" = 0 ]'
+
+fresh
+STUB_CUT_SPAWN=checker
+export STUB_CUT_SPAWN
+run start
+unset STUB_CUT_SPAWN
+: >"$STUB_LOG"
+RUNNING="lead comms checker"
+check "cut off after the agent was recorded: the next start still gives the task" 'run start && [ "$(calls " spawn ")" = 0 ] && [ "$(calls "^--team cto task checker ")" = 1 ]'
 
 echo "== two starts at once"
 fresh
