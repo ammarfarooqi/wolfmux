@@ -422,7 +422,9 @@ _lead_state_approvals() {
     [ -f "$file" ] || continue
     id="${file##*/}"
     id="${id%.json}"
-    one="$("$JQ_BIN" -c --arg id "$id" 'select(.status == "pending")
+    # slurped: an empty file, or a half-written one, must fail and not just print nothing
+    one="$("$JQ_BIN" -cs --arg id "$id" 'if length == 1 and (.[0] | type) == "object" then .[0] else error("unreadable") end
+      | select(.status == "pending")
       | {id: $id, h: "\($id) \(.role // "?") \(.tool // "?")", t: "", at: (.created_epoch // 0)}' "$file" 2>/dev/null)" ||
       one="{\"id\":\"$id\",\"h\":\"$id (unreadable)\",\"t\":\"\",\"at\":0}"
     out="$out$one
@@ -435,7 +437,8 @@ _lead_state_approvals() {
 # WOLFMUX_LEAD_STATE_MAX characters: pending approvals, unread messages, tasks in review, open
 # tasks, and what was done and decided. When it does not fit, the done part goes first, then the
 # titles and subjects, then everything but the ids; ids that still do not fit leave the newest
-# listed and "N more: teamctl tasks". Size never fails it. 1 only when the store cannot be read,
+# tasks listed (review before open) and "N more: teamctl tasks". Approval and message ids are
+# never left out, even if they alone are over the limit. Size never fails it. 1 only when the store cannot be read,
 # so the ids cannot be known: then there is no rotation.
 lead_state_text() {
   local team="$1" identity tasks inbox approvals recent done_rows decisions cutoff
@@ -487,14 +490,16 @@ ${decisions:-(none)}"
         else full(false; $left) as $c
         | if ($c | length) <= $max then $c
           else ([$sections[].rows | length] | add) as $total
-          # newest first, one of each section in turn, while the ids fit
-          | ([$sections | to_entries[] | .key as $s | .value.rows | sort_by(.at) | reverse | to_entries[]
-              | {id: .value.id, order: [.key, $s]}] | sort_by(.order)) as $queue
-          | ($max - ($head | length) - ([$sections[] | (.name | length) + 18] | add) - 40) as $room
-          | (reduce $queue[] as $q ({used: 0, n: 0, keep: {}, full: false};
+          # approvals and messages are always listed; only tasks are cut: review first, newest first
+          | [$sections[0, 1].rows[].id] as $must
+          | [$sections[2, 3].rows | sort_by(.at) | reverse | .[]] as $queue
+          | ($max - ($head | length) - ([$sections[] | (.name | length) + 18] | add) - 40
+             - ([$must[] | length + 1] | add // 0)) as $room
+          | (reduce $queue[] as $q ({used: 0, n: 0, keep: ([$must[] | {key: ., value: true}] | from_entries), full: false};
               if .full or (.used + ($q.id | length) + 1) > $room then .full = true
               else .used += ($q.id | length) + 1 | .n += 1 | .keep[$q.id] = true end)) as $fit
-          | listed($fit.keep) + (if $total > $fit.n then "\n\($total - $fit.n) more: teamctl tasks" else "" end)
+          | ($total - ($must | length) - $fit.n) as $cut
+          | listed($fit.keep) + (if $cut > 0 then "\n\($cut) more: teamctl tasks" else "" end)
           end
         end
       end'
@@ -511,15 +516,20 @@ ledger_fresh_pending() {
 # before anything marks mail, and only what is shown in full is marked.
 ledger_fresh_start() {
   local state identity="${BEADS_ACTOR:-$HOOK_ROLE}" inbox
-  /bin/rm -f "${HOOK_RUN:?}/${WOLFMUX_LEAD_SWAP_PENDING:?}" 2>/dev/null || true
+  local lost="[wolfmux lead state] wolfmux replaced your conversation, but the store did not answer, so the state is not shown. Read it now: teamctl mail, teamctl ledger, teamctl approvals."
   hook_input .session_id >"$HOOK_RUN/$WOLFMUX_LEAD_SWAP_STARTED" 2>/dev/null || true
-  _ledger_hook_team || return 0
+  # no team, no state: the marker stays, so the next start tries again
+  if ! _ledger_hook_team; then
+    hook_context "$lost"
+    return 0
+  fi
+  /bin/rm -f "${HOOK_RUN:?}/${WOLFMUX_LEAD_SWAP_PENDING:?}" 2>/dev/null || true
   _mail_hook_state_dir
   # the state lists what was done since the OLD conversation began, so the new start is written after
   state="$(lead_state_text "$TEAM")" || state=""
   now_epoch >"$HOOK_RUN/ledger-began" 2>/dev/null || true
   if [ -z "$state" ]; then
-    hook_context "[wolfmux lead state] wolfmux replaced your conversation, but the store did not answer, so the state is not shown. Read it now: teamctl mail, teamctl ledger, teamctl approvals."
+    hook_context "$lost"
   else
     hook_context "$state"
   fi
