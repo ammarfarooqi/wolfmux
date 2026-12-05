@@ -575,9 +575,18 @@ WOLFMUX_LEAD_SWAP_WAIT="${WOLFMUX_LEAD_SWAP_WAIT:-90}"        # seconds for the 
 
 # _rotate_lead_policy <state-dir> - RL_POLICY, RL_BUDGET, RL_FAMILY from the team's meta.json and the
 # lead's record, in one jq, no store: a Stop hook stays cheap. A value that is not valid is the default.
+# The policy comes first, read with the read builtin and matched in bash: with lead-rotation off (the
+# default) the lead's Stop starts no process here at all.
 _rotate_lead_policy() {
-  local files=() answer
+  local files=() answer meta="" re='"policy_lead_rotation"[[:space:]]*:[[:space:]]*"([^"]*)"'
   RL_POLICY="" RL_BUDGET="" RL_FAMILY=""
+  if [ -r "$1/meta.json" ]; then IFS= read -r -d '' meta <"$1/meta.json" || true; fi
+  if [[ $meta =~ $re ]]; then RL_POLICY="${BASH_REMATCH[1]}"; fi
+  [ -n "$RL_POLICY" ] || RL_POLICY="${WOLFMUX_LEAD_ROTATION:-off}"
+  if [ "$RL_POLICY" != "auto" ]; then
+    RL_POLICY="off"
+    return 0
+  fi
   [ ! -r "$1/meta.json" ] || files+=("$1/meta.json")
   [ ! -r "$1/agents/${WOLFMUX_LEAD_ROLE:-lead}.json" ] || files+=("$1/agents/${WOLFMUX_LEAD_ROLE:-lead}.json")
   answer="  "
