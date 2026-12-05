@@ -1,0 +1,135 @@
+#!/bin/bash
+# cto-off.sh — release 5, the "feature off" proof. With no $WOLFMUX_DATA/cto, an ordinary team
+# behaves as on release/v1.28.0: the same scenario runs on a copy of that release and on this tree,
+# each on a throwaway native store with its own tmux server, HOME and stub agents, and the outputs
+# (exit codes included) and the protocol text every agent was given must be equal.
+#
+# Scenario: start a team, spawn, task, tasks, send to the human from the lead, a worker and your
+# own terminal, status, the inbox badge, start of a second team named "review", --team review.
+#
+# The old tree: $CTO_OFF_OLD_TREE (a folder with that release's files), else a git archive of
+# $CTO_OFF_OLD_REF (default release/v1.28.0; release/v1.29.0 already holds release 5, so comparing
+# with it would prove nothing). Neither available: it prints SKIPPED, counts 1 skipped and exits 0.
+#
+#   tests/cto-off.sh
+set -u
+
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/wm-coff.XXXXXX")"
+WORK="$(cd "$WORK" && pwd -P)"
+OLD_REF="${CTO_OFF_OLD_REF:-release/v1.28.0}"
+cleanup() {
+  local s
+  for s in old new; do
+    tmux -L "wm-coff-$s-$$" kill-server >/dev/null 2>&1
+    /bin/rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/wm-coff-$s-$$"
+  done
+  if [ "${1:-}" = keep ]; then echo "kept: $WORK"; else /bin/rm -rf "$WORK"; fi
+}
+trap cleanup EXIT
+[ -z "${CTO_OFF_KEEP:-}" ] || trap "cleanup keep" EXIT
+
+if ! command -v tmux >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+  echo "tests/cto-off.sh needs tmux and jq; nothing to test here without them."
+  exit 0
+fi
+
+OLD="$WORK/old-tree"
+/bin/mkdir -p "$OLD"
+if [ -n "${CTO_OFF_OLD_TREE:-}" ] && [ -x "$CTO_OFF_OLD_TREE/bin/teamctl" ]; then
+  (cd "$CTO_OFF_OLD_TREE" && tar -cf - .) | tar -xf - -C "$OLD" || exit 1
+elif git -C "$REPO" rev-parse --verify -q "$OLD_REF^{commit}" >/dev/null 2>&1; then
+  git -C "$REPO" archive "$OLD_REF" | tar -xf - -C "$OLD" || exit 1
+else
+  echo "tests/cto-off.sh: no $OLD_REF here; nothing compared."
+  echo "SKIPPED: set CTO_OFF_OLD_TREE to a checkout of release/v1.28.0"
+  printf '\ncto-off: 0 passed, 0 failed, 1 skipped\n'
+  exit 0
+fi
+# the shims of this tree drive both versions the same way
+/bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$REPO/tests/in-pane-server" "$OLD/tests/" || exit 1
+
+# scenario <tree> <label> — prints the masked transcript of the scenario run with <tree>'s teamctl
+scenario() {
+  local tree="$1" label="$2" w="$WORK/$2"
+  /bin/mkdir -p "$w/project" "$w/home"
+  (
+    export HOME="$w/home"
+    export WOLFMUX_HOME="$tree/config/wolfmux" WOLFMUX_BIN_DIR="$tree/bin" WOLFMUX_DATA="$w/data"
+    export WOLFMUX_TMUX_SOCKET="wm-coff-$label-$$"
+    export WOLFMUX_LAUNCHER_ASTRA="$tree/tests/stub-agent" WOLFMUX_LAUNCHER_GLM53="$tree/tests/stub-agent"
+    export WOLFMUX_CLAUDE_PROJECTS="$w/claude-projects" WOLFMUX_CODEX_SESSIONS="$w/codex-sessions"
+    unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_IDENTITY WOLFMUX_NOTIFY WOLFMUX_SPLASH WOLFMUX_METERED TMUX TMUX_PANE
+    unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL WOLFMUX_EXTRA_SETTINGS
+    tc() { "$tree/bin/teamctl" "$@" 2>&1; echo "[exit $?]"; }
+    as() { local r="$1"; shift; BEADS_ACTOR="$r" TEAM_ROLE="$r" "$tree/tests/in-pane" "$@" 2>&1; echo "[exit $?]"; }
+    cd "$w/project" || exit 1
+    git init -q -b main && echo hello >README.md && git add -A &&
+      git -c user.name=t -c user.email=t@example.invalid commit -qm "initial commit"
+    "$tree/bin/teamctl" start astra --no-attach >/dev/null 2>&1
+    "$tree/bin/teamctl" spawn backend glm53 >/dev/null 2>&1
+    sleep 1
+    echo "== task (lead)"; as lead task backend "First task" -d "body text" -p 1
+    echo "== tasks"; tc tasks --all
+    echo "== send human from the lead"; as lead send human "a question" "which one?"
+    echo "== send human from a worker"; as backend send human "worker asks" "body"
+    echo "== send lead from the terminal"; tc send lead "hello" "from the terminal"
+    echo "== send to cto (no CTO: an unknown role, as before)"; as lead send cto "to the cto" "x"
+    echo "== status"; tc status
+    echo "== badge"; tc _inbox-badge badge-session "$w/project" default
+    echo "== start of a team named review"; tc --team review start astra --no-attach
+    sleep 1
+    echo "== status of review"; tc --team review status
+    echo "== tasks of review"; tc --team review tasks --all
+    echo "== mail (lead)"; as lead mail --peek
+    # the session context each agent is started with (kept out of this transcript)
+    "$tree/bin/teamctl" _prompt lead >"$w/lead.proto" 2>&1
+    "$tree/bin/teamctl" _prompt backend >"$w/backend.proto" 2>&1
+    "$tree/bin/teamctl" --team review _prompt lead >"$w/review-lead.proto" 2>&1
+    # once a second team exists the first one has to be named
+    "$tree/bin/teamctl" --team default _prompt lead >"$w/lead.proto" 2>&1
+    "$tree/bin/teamctl" --team default _prompt backend >"$w/backend.proto" 2>&1
+    echo "== no CTO files"; if [ -e "$WOLFMUX_DATA/cto" ]; then echo "cto directory exists"; else echo none; fi
+  ) | sed -E -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wm-coff-$label-$$|<socket>|g" \
+    -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?Z?/<ts>/g' \
+    -e 's/[0-9]{8}-[0-9]{6}/<ts>/g' -e 's/[0-9]+(s|m|h|d) ago/<ago>/g' \
+    -e 's/%[0-9]+/%<pane>/g' -e 's/[0-9a-f]{12}/<hash>/g' -e 's/project-[0-9a-f]{6}/project-<id>/g'
+  local f
+  for f in lead backend review-lead; do
+    printf '######## %s\n' "$f"
+    sed -E -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wm-coff-$label-$$|<socket>|g" \
+      -e 's/[0-9]{8}-[0-9]{6}/<ts>/g' -e 's/[0-9a-f]{12}/<hash>/g' -e 's/project-[0-9a-f]{6}/project-<id>/g' \
+      -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?Z?/<ts>/g' "$w/$f.proto"
+  done >"$w.proto"
+}
+
+passed=0
+failed=0
+check() {
+  if eval "$2" >/dev/null 2>&1; then
+    passed=$((passed + 1)); printf '  pass  %s\n' "$1"
+  else
+    failed=$((failed + 1)); printf '  FAIL  %s\n' "$1"
+  fi
+}
+
+echo "== the same scenario on $OLD_REF and on this tree, no CTO on the machine"
+scenario "$OLD" old >"$WORK/old.txt"
+scenario "$REPO" new >"$WORK/new.txt"
+check "the old tree ran (task, review team)" 'grep -q "^task t[0-9]" "$WORK/old.txt" && grep -A3 "== status of review" "$WORK/old.txt" | grep -q .'
+check "this tree ran (task, review team)" 'grep -q "^task t[0-9]" "$WORK/new.txt"'
+check "the human got a message in the scenario (badge shows a number)" 'sed -n "/^== badge/,/^\[exit/p" "$WORK/new.txt" | grep -q "[1-9]"'
+check "every output and exit code is the same" 'diff "$WORK/old.txt" "$WORK/new.txt"'
+check "lead and worker protocol text was found" '[ "$(grep -c "Wolfmux protocol" "$WORK/new.proto")" -ge 3 ]'
+check "protocol text is byte-identical" 'cmp "$WORK/old.proto" "$WORK/new.proto"'
+check "no CTO directory was created" '[ ! -e "$WORK/new/data/cto" ]'
+check "no CTO policy or state was stored" '! grep -rqE "policy_memory_tidy|policy_autonomy" "$WORK/new/data/state"'
+if [ "$failed" -gt 0 ]; then
+  echo "--- diff (old, new)"
+  diff "$WORK/old.txt" "$WORK/new.txt" | head -60
+  echo "--- protocol diff"
+  diff "$WORK/old.proto" "$WORK/new.proto" | head -40
+fi
+
+printf '\ncto-off: %s passed, %s failed, 0 skipped\n' "$passed" "$failed"
+[ "$failed" -eq 0 ]

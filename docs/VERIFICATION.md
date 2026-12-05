@@ -47,7 +47,168 @@ number.)
 
 ## Re-run it
 
-**The current release is v1.28.0** (measure). Its figures come first. Everything after the
+**v1.29.0 (the delivery loop and the CTO team).** Every suite in `tests/` except the opt-in
+`credential-routing.sh` ran from a clean clone of commit `99fcab0`, one at a time, with `/bin/bash`,
+a short `TMPDIR` and `BEADS_DIR` unset, in a worker's Wolfmux pane on 2026-12-05.
+
+| Suite (`tests/`) | Passed | Failed | Skipped |
+|------------------|-------:|-------:|--------:|
+| `ask.sh` | 59 | 0 | 0 |
+| `authority.sh` | 60 | 0 | 0 |
+| `beads-hotpath.sh` | 17 | 0 | 0 |
+| `budget.sh` | 36 | 0 | 0 |
+| `checks.sh` | 75 | 0 | 0 |
+| `clock-task.sh` | 44 | 0 | 0 |
+| `clock.sh` | 222 | 0 | 0 |
+| `commands.sh` | 22 | 0 | 0 |
+| `context.sh` | 35 | 0 | 0 |
+| `contract.sh` | 56 | 0 | 0 |
+| `cto-address.sh` | 137 | 0 | 0 |
+| `cto-e2e.sh` | 38 | 0 | 0 |
+| `cto-human.sh` | 79 | 0 | 0 |
+| `cto-ledger.sh` | 41 | 0 | 0 |
+| `cto-memory.sh` | 68 | 0 | 0 |
+| `cto-off.sh` (1) | 8 | 0 | 0 |
+| `cto-registry.sh` | 163 | 0 | 0 |
+| `cto-start.sh` | 70 | 0 | 0 |
+| `dashboard.sh` | 136 | 0 | 0 |
+| `disk.sh` | 175 | 0 | 0 |
+| `docs.sh` | 36 | 0 | 0 |
+| `finish.sh` | 59 | 0 | 0 |
+| `fresh.sh` | 28 | 0 | 0 |
+| `human-inbox-keys.sh` | 73 | 0 | 0 |
+| `inbox.sh` | 220 | 0 | 0 |
+| `integration-off.sh` (1) | 5 | 0 | 0 |
+| `integration-on.sh` | 24 | 0 | 0 |
+| `lead-model.sh` | 48 | 0 | 0 |
+| `lead-rotate.sh` | 61 | 0 | 0 |
+| `lead-state.sh` | 35 | 0 | 0 |
+| `ledger.sh` | 147 | 0 | 0 |
+| `mail.sh` | 62 | 0 | 0 |
+| `measure.sh` | 32 | 0 | 0 |
+| `memory-skeleton.sh` | 299 | 0 | 0 |
+| `memory.sh` | 129 | 1 | 0 |
+| `metrics.sh` | 85 | 0 | 0 |
+| `migration.sh` | 36 | 0 | 0 |
+| `models.sh` | 34 | 0 | 0 |
+| `native-callsites.sh` | 34 | 0 | 0 |
+| `nudge-typing.sh` | 62 | 0 | 0 |
+| `offload.sh` | 235 | 1 | 0 |
+| `operator.sh` | 94 | 0 | 0 |
+| `permissions.sh` | 13 | 0 | 0 |
+| `policy-1b.sh` | 52 | 0 | 0 |
+| `preset.sh` | 32 | 0 | 0 |
+| `prompts.sh` | 63 | 0 | 0 |
+| `providers.sh` | 162 | 0 | 6 |
+| `reader.sh` | 32 | 0 | 0 |
+| `recall.sh` | 73 | 0 | 0 |
+| `reclaim.sh` | 142 | 0 | 0 |
+| `restore.sh` | 41 | 0 | 0 |
+| `review-metrics.sh` | 22 | 0 | 0 |
+| `review.sh` | 78 | 0 | 0 |
+| `rotate.sh` | 78 | 0 | 0 |
+| `smoke.sh` | 380 | 4 | 0 |
+| `stall-wedged.sh` (2) | - | - | - |
+| `stopgate-hook.sh` (3) | 38 | 0 | 0 |
+| `stopgate.sh` | 96 | 0 | 0 |
+| `store.sh` | 313 | 0 | 0 |
+| `tasks.sh` | 48 | 0 | 0 |
+| `tokens.sh` | 47 | 0 | 0 |
+| **Total (60 suites with counts)** | **5089** | **6** | **6** |
+
+Not verified live: no real CTO team was started on the build machine.
+Not verified live: the lead conversation swap was not run against a real lead.
+Not verified live: the stop gate live check used stand-ins for the gate and inbox commands.
+
+1. Run with `CTO_OFF_OLD_TREE` / `INTEGRATION_OLD_TREE` pointing at a clone of `release/v1.28.0`.
+   A fresh clone of one branch has no local `release/v1.28.0`, so without these the two suites
+   compare nothing and still exit 0.
+2. Prints no counts. It exited 0: a task store read that sleeps 30 s was cut off after 5 s.
+3. Stubbed figure. As run from the agent pane it was 16 passed, 22 failed: the suite runs
+   `teamctl task` as the human, and 1.29.0 refuses that from a Wolfmux pane. The 38/0 run used a
+   throwaway copy of the clone with `operator_is_human` returning success. It was not run from the
+   human's own terminal.
+
+The 6 failures also happen on `release/v1.28.0`, same check names, same launch shape:
+
+- `memory.sh`: "H2: a worker runs its Bash tool in bash ... a lead keeps its own shell" (a worker's shell).
+- `offload.sh`: "safety net off (not in the settings): no answer, nothing read". With the pane's
+  `WOLFMUX_OFFLOAD_SAFETY` unset, 1.29.0 gives 236 passed, 0 failed.
+- `smoke.sh`: "models: a Codex teammate in a team that is led by another model"; "wolf: the splash
+  draws the wolf, the wordmark and the team line"; "teams: asking for another lead model while a team
+  runs never hijacks that team; it says how to start a second one"; "teams: teamctl teams is the short
+  list". Cause not looked into.
+
+The 6 skips in `providers.sh` are the closed-gate checks for moonshot, deepseek and openrouter.
+
+**Rerun after the third security round** (branch `ai/fixsec4-20261205-231017`, a worker's Wolfmux
+pane, 2026-12-06, `/bin/bash`, short `TMPDIR`, `BEADS_DIR` unset). The branch moved during the run,
+so each figure names its commit. Passed / failed.
+
+| Suite (`tests/`) | `e582544` | `389bfe1` | `db3e31a` |
+|------------------|----------:|----------:|----------:|
+| `sec3.sh` | 45/0 | 50/0 | |
+| `operator.sh` | 94/0 | 94/0 | |
+| `checks.sh` | 75/0 | 75/0 | |
+| `review.sh` | 78/0 | 78/0 | |
+| `contract.sh` | 56/0 | 56/0 | |
+| `cto-registry.sh` | 163/0 | 163/0 | |
+| `cto-human.sh` | 79/0 | 79/0 | |
+| `cto-address.sh` | 137/0 | 137/0 | |
+| `cto-start.sh` | 70/0 | 70/0 | |
+| `cto-e2e.sh` | 38/0 | 38/0 | |
+| `cto-off.sh` | 8/0 | 6/2 | 8/0 |
+| `integration-off.sh` | 5/0 | 4/1 | 5/0 |
+| `integration-on.sh` | 24/0 | 24/0 | |
+| `lead-rotate.sh` | 58/3 | 61/0 | |
+| `rotate.sh` | 78/0 | 78/0 | |
+| `stopgate.sh` | 96/0 | 96/0 | |
+| `stopgate-hook.sh`, as run | 16/22 | 16/22 | |
+| `stopgate-hook.sh`, stubbed (1) | 33/5 | 38/0 | |
+| `policy-1b.sh` | 52/0 | 52/0 | |
+| `authority.sh` | 60/0 | 60/0 | |
+| `preset.sh` | 32/0 | 32/0 | |
+| `tasks.sh` | 48/0 | 48/0 | |
+| `mail.sh` | 55/7 | 62/0 | |
+| `inbox.sh` | 220/0 | 220/0 | |
+| `restore.sh` | 41/0 | 41/0 | |
+| `commands.sh` | 20/2 | 22/0 | 22/0 |
+| `native-callsites.sh` | 34/0 | 34/0 | |
+| `store.sh` | 313/0 | 313/0 | |
+| `metrics.sh` | 85/0 | 85/0 | |
+| `tokens.sh` | 47/0 | 47/0 | |
+| `measure.sh` | 32/0 | 32/0 | |
+| `dashboard.sh` | 136/0 | 136/0 | |
+| `docs.sh` | 36/0 | 36/0 | 36/0 |
+| `smoke.sh` (2) | 368/16 | | 380/4 |
+
+1. Throwaway copy with `operator_is_human` returning success. Not run from a human terminal.
+2. Also 380/4 on `73bf880`. The 4 failures are the ones listed above for v1.29.0. The 12 others on
+   `e582544` came from `tests/in-pane` losing its input.
+
+Also on `389bfe1`: `beads-hotpath.sh` 17/0, `disk.sh` 175/0, `ledger.sh` 147/0, `lead-state.sh`
+35/0, `lead-model.sh` 48/0. `finish.sh` failed one check ("finish keeps the team when one lane
+holds an open PR") and hung in `tests/in-pane`, so it has no count there.
+
+**Final head: `release/v1.29.0` at `9c3346e`** (third security round merged), a clean clone, four
+groups of suites in parallel, a time limit on each suite, none reached it. Passed / failed:
+
+| Suites | Result |
+|--------|--------|
+| `smoke.sh` | 380/4 (the 4 listed above for v1.29.0) |
+| `finish.sh` | 59/0, the open-PR check passes |
+| `ledger.sh` | 147/0 |
+| `inbox.sh`, `store.sh` | 220/0, 313/0 |
+| `cto-registry.sh`, `cto-address.sh`, `cto-human.sh`, `cto-start.sh`, `cto-e2e.sh`, `cto-off.sh` | 163/0, 137/0, 79/0, 70/0, 38/0, 8/0 |
+| `operator.sh`, `stopgate.sh`, `metrics.sh`, `review.sh`, `rotate.sh`, `checks.sh` | 94/0, 96/0, 85/0, 78/0, 78/0, 75/0 |
+| `mail.sh`, `lead-rotate.sh`, `authority.sh`, `contract.sh`, `policy-1b.sh`, `sec3.sh` | 62/0, 61/0, 60/0, 56/0, 52/0, 50/0 |
+| `tasks.sh`, `tokens.sh`, `restore.sh`, `docs.sh`, `native-callsites.sh` | 48/0, 47/0, 41/0, 36/0, 34/0 |
+| `preset.sh`, `measure.sh`, `integration-on.sh`, `commands.sh`, `integration-off.sh` | 32/0, 32/0, 24/0, 22/0, 5/0 |
+| `stopgate-hook.sh`, stubbed as in (1) / as run from the agent pane | 38/0 / 16/22 |
+
+Not run on `9c3346e`: `dashboard.sh` and the other suites not in this table.
+
+**The release before this one is v1.28.0** (measure). Its figures come next. Everything after the
 heading "Earlier releases" below is history.
 
 Every suite in `tests/` except the opt-in `credential-routing.sh` ran from a clean clone of

@@ -430,3 +430,88 @@ EOF
     }' "$tmp/rows"
   [ -z "$codex" ] || printf 'Codex agents left out (no usable usage rows):%s\n' "$codex"
 }
+
+# --- one turn_usage event per model at each turn end (release 1b) ---------------------------
+# a conversation read for the first time is read from at most this far back
+_TOKENS_TURN_BYTES=8388608
+_TOKENS_TURN_HOURS=6
+
+# tokens_turn_record — Claude agents only; needs the hook's HOOK_ROLE, HOOK_RUN and
+# HOOK_TRANSCRIPT and the store's store_event_add. The calls since the last mark, from the
+# conversation and its in-process subagents, each message.id once. Says nothing, returns 0.
+tokens_turn_record() {
+  (
+    set +e +u
+    set +o pipefail
+    _tokens_turn
+  ) >/dev/null 2>&1 </dev/null
+  return 0
+}
+
+# The mark ($HOOK_RUN/memory/usage.mark): "cut<TAB><newest time counted>", then per file
+# "<bytes read><TAB><last id or -><TAB><path>". A file not in it (a new conversation or
+# subagent) is read for rows no older than "cut", so copied history is not counted again.
+_tokens_turn() {
+  local role="${HOOK_ROLE:-}" mark record tmp cut f size off last end part since line newcut
+  declare -F store_event_add >/dev/null 2>&1 || return 0
+  [ -n "$role" ] && [ -n "${HOOK_RUN:-}" ] && [ -f "${HOOK_TRANSCRIPT:-}" ] || return 0
+  record="${HOOK_RUN%/run/*}/agents/$role.json"
+  if [ -r "$record" ] && [ "$("$JQ_BIN" -r '.family // ""' "$record")" = codex ]; then return 0; fi
+  mark="$HOOK_RUN/memory/usage.mark"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-turn.XXXXXX")" || return 0
+  # shellcheck disable=SC2064
+  trap "/bin/rm -rf '$tmp'" EXIT
+  cut=""
+  [ ! -r "$mark" ] || cut="$(awk -F '\t' '$1 == "cut" { print $2; exit }' "$mark")"
+  [ -n "$cut" ] || cut="$(date -u -r "$(($(date +%s) - _TOKENS_TURN_HOURS * 3600))" +%Y-%m-%dT%H:%M:%SZ)"
+  : >"$tmp/rows"
+  : >"$tmp/mark"
+  for f in "$HOOK_TRANSCRIPT" "${HOOK_TRANSCRIPT%.jsonl}"/subagents/*.jsonl; do
+    [ -f "$f" ] || continue
+    size="$(($(/usr/bin/wc -c <"$f")))"
+    line=""
+    [ ! -r "$mark" ] || line="$(P="$f" awk -F '\t' '$3 == ENVIRON["P"] { print $1 " " $2; exit }' "$mark")"
+    off="${line%% *}" last="${line#* }" since=""
+    case "$off" in '' | *[!0-9]*) off="" ;; esac
+    if [ -z "$off" ] || [ "$size" -lt "$off" ]; then
+      off=0 last=- since="$cut"
+      [ "$size" -le "$_TOKENS_TURN_BYTES" ] || off=$((size - _TOKENS_TURN_BYTES))
+    fi
+    end="$size"
+    if [ "$size" -gt "$off" ]; then
+      tail -c "+$((off + 1))" "$f" | head -c "$((size - off))" >"$tmp/chunk"
+      # a half-written last line is left for the next turn
+      if [ -n "$(tail -c 1 "$tmp/chunk")" ]; then
+        part="$(($(tail -n 1 "$tmp/chunk" | /usr/bin/wc -c)))"
+        end=$((size - part))
+      fi
+      if [ "$end" -gt "$off" ]; then
+        head -c "$((end - off))" "$tmp/chunk" >"$tmp/whole"
+        _tokens_rows "$tmp/whole" >"$tmp/one"
+        awk -F '\t' -v since="$since" -v last="$last" \
+          '$1 != last && $2 >= since && $3 != "<synthetic>" && $4 + $5 + $6 + $7 > 0' "$tmp/one" >>"$tmp/rows"
+        part="$(awk -F '\t' '$1 != "" { id = $1 } END { print id }' "$tmp/one")"
+        [ -z "$part" ] || last="$part"
+      fi
+    fi
+    printf '%s\t%s\t%s\n' "$end" "${last:--}" "$f" >>"$tmp/mark"
+  done
+  newcut="$(awk -F '\t' -v c="$cut" '$2 > c { c = $2 } END { print c }' "$tmp/rows")"
+  awk -F '\t' '
+    { k = ($1 == "") ? "row" NR : $1; m[k] = $3; v[k] = $4 " " $5 " " $6 " " $7 }
+    END {
+      for (k in m) { M = m[k]; split(v[k], x, " "); c[M]++; i[M] += x[1]; o[M] += x[2]; r[M] += x[3]; w[M] += x[4] }
+      for (M in c) printf "%s\t%d\t%.0f\t%.0f\t%.0f\t%.0f\n", M, c[M], i[M], o[M], r[M], w[M]
+    }' "$tmp/rows" | LC_ALL=C sort >"$tmp/sums"
+  local kind=worker model calls in_ out_ read_ write_ detail added=0 failed=0
+  [ "$role" != "${WOLFMUX_LEAD_ROLE:-lead}" ] || kind=lead
+  while IFS=$'\t' read -r model calls in_ out_ read_ write_; do
+    detail="$("$JQ_BIN" -cn --arg role "$kind" --arg model "$model" --argjson c "$calls" --argjson i "$in_" \
+      --argjson o "$out_" --argjson r "$read_" --argjson w "$write_" \
+      '{role: $role, model: $model, calls: $c, input: $i, output: $o, cache_read: $r, cache_write: $w}')"
+    if store_event_add turn_usage "${BEADS_ACTOR:-$role}" "" "$detail"; then added=1; else failed=1; fi
+  done <"$tmp/sums"
+  # nothing could be written: keep the old mark, the next turn end tries again
+  [ "$added" = 1 ] || [ "$failed" = 0 ] || return 0
+  { printf 'cut\t%s\n' "$newcut"; /bin/cat "$tmp/mark"; } >"$mark.tmp" && /bin/mv -f "$mark.tmp" "$mark"
+}

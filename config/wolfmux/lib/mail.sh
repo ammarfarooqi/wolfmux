@@ -253,7 +253,7 @@ MAILBODY
 # as the agent's own instruction) then the bead's own text, quoted as it is, then one line on
 # what to do about it. Shared by every hook event and by `teamctl mail`.
 _mail_render_bead() {
-  local json="$1" id type from title prio status event desc heading hint body out blocked_by
+  local json="$1" id type from title prio status event desc heading hint body out blocked_by ask_hint
   id="$(printf '%s' "$json" | "$JQ_BIN" -r '.id // "?"' 2>/dev/null)"
   type="$(printf '%s' "$json" | "$JQ_BIN" -r '.issue_type // "task"' 2>/dev/null)"
   from="$(printf '%s' "$json" | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null)"
@@ -284,6 +284,12 @@ _mail_render_bead() {
     if [ -n "$from" ]; then
       heading="[wolfmux mail] MESSAGE $id from $from: $title"
       hint="Marked read. Reply: teamctl send $from \"Re: $title\" \"<text>\""
+      # release 3: a question shows how to answer it (lib/ask.sh); a builtin test first, no fork for other mail
+      case "$json" in
+        *'"ask":{'* | *'"ask": {'*)
+          if declare -F ask_render_footer >/dev/null && ask_hint="$(ask_render_footer "$json")"; then hint="$ask_hint"; fi
+          ;;
+      esac
     else
       # no sender recorded (a message written before v1.24.0 fixed the human's name): no "?"
       heading="[wolfmux mail] MESSAGE $id, sender not recorded: $title"
@@ -543,6 +549,39 @@ _mail_hook_session_start() {
   [ -z "$(/bin/ls -1 "$HOOK_RUN/mail/new" 2>/dev/null | /usr/bin/head -1)" ] || agent_attention "$HOOK_ROLE"
 }
 
+# mail_fresh_unread <identity> <inbox-json> <room> - for a rotated lead: unread messages, then
+# open tasks, with bodies, within <room> characters. An item goes in whole or not at all, and
+# only one that went in is marked; the rest stay unread and are counted in one line.
+mail_fresh_unread() {
+  local identity="$1" room="$3" json id type long block used=0 left=0 headed=0
+  local heading="[wolfmux mail] unread, $identity:"
+  room=$((room - ${#heading} - 160)) # 160: the line about what was left out
+  while IFS= read -r json; do
+    [ -n "$json" ] || continue
+    IFS=' ' read -r id type long <<EOF
+$(printf '%s' "$json" | "$JQ_BIN" -r --argjson max "$WOLFMUX_MAIL_BODY_MAX" \
+      '"\(.id // "-") \(.issue_type // "task") \(if ((.description // "") | length) > $max then 1 else 0 end)"' 2>/dev/null)
+EOF
+    block=""
+    [ "$long" != 0 ] || block="$(_mail_render_bead "$json" 2>/dev/null)"
+    if [ -z "$block" ] || [ $((used + ${#block} + 2)) -gt "$room" ]; then
+      left=$((left + 1))
+      continue
+    fi
+    [ "$headed" = 1 ] || hook_context "$heading"
+    headed=1
+    hook_context "$block"
+    used=$((used + ${#block} + 2))
+    valid_bead_id "$id" || continue
+    mail_item_shown "$HOOK_ROLE" "$identity" "$id"
+    # shown, but never spooled for this agent: read all the same (native only, as _mail_mark_shown)
+    if [ "$type" = message ] && [ "$(store_kind)" = native ]; then
+      store_msg_read "$identity" "$id" >/dev/null 2>&1 || true
+    fi
+  done < <(printf '%s' "$2" | "$JQ_BIN" -c 'sort_by(if .issue_type == "message" then 0 else 1 end) | .[]' 2>/dev/null)
+  [ "$left" -eq 0 ] || hook_context "[wolfmux mail] $left item(s) not shown in full here and still unread: teamctl mail"
+}
+
 # mail_hook <Event> — the contract is lib/hooks.sh's header.
 mail_hook() {
   case "$1" in
@@ -638,22 +677,50 @@ cmd_send() {
       body="$(/bin/cat "$bodyfile")"
     fi
   fi
-  [ -z "$re" ] || valid_bead_id "$re" || die_usage "invalid --re bead id '$re'"
+  # release 5 (t28): <store>:<id> threads a reply across projects, only once a CTO exists
+  [ -z "$re" ] || valid_bead_id "$re" || { type cto_exists >/dev/null 2>&1 && cto_exists && valid_bead_id "${re#*:}"; } ||
+    die_usage "invalid --re bead id '$re'"
   require_tools
   load_project
   store_backend_ready
+  local me_role="${TEAM_ROLE:-}" _o
   # A shell with no agent identity is the human's own terminal: its messages carry the human's
   # name, so the reader sees who wrote and can reply (never "from ?").
   self="${BEADS_ACTOR:-${TEAM_ROLE:-$WOLFMUX_HUMAN}}"
+  # release 5 (security fixes 3 and 4, t39 H4): once a CTO exists, the sender is the proven caller
+  # (its own pane, its own project) or the human at their own terminal; exit 77 otherwise.
+  # t58 #5: also while a delivery policy is on in ANY team of this project (_policy_human_proof_on,
+  # which says yes for a CTO too). Without it, `BEADS_ACTOR=human teamctl send lead "accept t5"`
+  # from an agent with no role sent as the human. A no-role caller that fails the proof never gets a
+  # sender name from BEADS_ACTOR: operator_send_guard refuses it (exit 77). operator.sh missing
+  # while the proof is on: refused too (fail closed).
+  if { type cto_exists >/dev/null 2>&1 && cto_exists; } || { type _policy_human_proof_on >/dev/null 2>&1 && _policy_human_proof_on; }; then
+    type operator_send_guard >/dev/null 2>&1 ||
+      die "lib/operator.sh is not loaded, so the sender cannot be proven; nothing was sent" 77
+    operator_send_guard
+    self="$OPERATOR_SENDER" me_role="${CALLER_ROLE:-}"
+  fi
+  if [ -n "$re" ] && declare -F ask_reply_guard >/dev/null; then ask_reply_guard "$re" "$self" "$all"; fi
   if [ "$all" -eq 1 ]; then
     for r in $(reg_list); do
-      [ "$r" != "${TEAM_ROLE:-}" ] || continue
+      [ "$r" != "$me_role" ] || continue
       id="$(_mail_send_one "$TEAM" "$r" "$subject" "$body" "$re" "$self")" || die "could not create a message for '$r'"
       ids="$ids $id"
     done
     say "${ids# }"
   else
+    # release 5 (P7, t28): an address in another project goes through the CTO's routing
+    if type cto_route_target >/dev/null 2>&1 && cto_route_target "$target"; then
+      _o="$(cto_send_remote "$target" "$self" "$subject" "$body" "$re")" || exit $?
+      say "$_o"
+      return 0
+    fi
+    case "$re" in *:*) die_usage "invalid --re bead id '$re' (a <store>:<id> reply goes across projects only)" ;; esac
     _mail_send_target "$target"
+    # release 5 (P7, t29): where the CTO team is the voice to the human, others send to the CTO
+    if [ "$MAIL_SEND_ROLE" = "$WOLFMUX_HUMAN" ] && type cto_human_send_refused >/dev/null 2>&1 && cto_human_send_refused "$self"; then
+      die "$(cto_human_refusal_text "$subject")" 77
+    fi
     id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self")" || die "could not create the message"
     say "$id"
   fi

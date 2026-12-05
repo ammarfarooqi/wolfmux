@@ -55,6 +55,16 @@
 #                                           turn at or past its rotate threshold, or thrashes, gets a
 #                                           fresh conversation with a hand-over (lib/rotate.sh,
 #                                           ADR-0039). ask: the lead is sent the command. off: told only.
+#   lead-rotation       off | auto          DEFAULT off. auto: a Claude lead whose context is over
+#                                           context-budget at a turn end gets a fresh conversation
+#                                           (lib/rotate.sh). Claude only.
+#   context-budget      <whole number>      DEFAULT 150000, at least 60000. The context size, in tokens,
+#                                           past which lead-rotation auto swaps the lead's
+#                                           conversation. Claude only.
+#   reader-model        off | <model>       DEFAULT off. The cheaper Claude model (haiku, sonnet, opus,
+#                                           fable, claude:<id>) an agent's reading helpers run on.
+#                                           Codex agents get gpt-6-luna when it is set to any model;
+#                                           not applied to third-party providers.
 #   branch-template     <template>          how this team names its workers' branches, with the
 #                                           placeholders {team} {role} {ts} {ticket}. Empty = the
 #                                           built-in shape (lib/worktree.sh). The only key whose
@@ -105,7 +115,7 @@
 # Precedence: `teamctl start` flags / `teamctl policy` (stored in this project's
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
-POLICY_KEYS="lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation"
+POLICY_KEYS="lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy"
 
 policy_default() {
   case "$1" in
@@ -123,6 +133,16 @@ policy_default() {
     worker-context) printf '%s\n' "${WOLFMUX_WORKER_CONTEXT:-trim}" ;;
     worker-rotation) printf '%s\n' "${WOLFMUX_WORKER_ROTATION:-auto}" ;;
     lead-context) printf '%s\n' "${WOLFMUX_LEAD_CONTEXT:-full}" ;;
+    lead-rotation) printf '%s\n' "${WOLFMUX_LEAD_ROTATION:-off}" ;;
+    context-budget) printf '%s\n' "${WOLFMUX_CONTEXT_BUDGET:-150000}" ;;
+    reader-model) printf '%s\n' "${WOLFMUX_READER_MODEL:-off}" ;;
+    task-contract) printf '%s\n' "${WOLFMUX_TASK_CONTRACT:-off}" ;;
+    review-gate) printf '%s\n' "${WOLFMUX_REVIEW_GATE:-off}" ;;
+    task-context) printf '%s\n' "${WOLFMUX_TASK_CONTEXT:-keep}" ;;
+    clocks) printf 'off\n' ;;   # no setting: only teamctl policy (lib/authority.sh)
+    autonomy) printf 'ask\n' ;; # no setting, and only the human sets it
+    stop-gate) printf '%s\n' "${WOLFMUX_STOP_GATE:-off}" ;;
+    memory-tidy) printf '%s\n' "${WOLFMUX_MEMORY_TIDY:-off}" ;;
     context-exclude) printf '%s\n' "${WOLFMUX_CONTEXT_EXCLUDE:-}" ;;
     branch-template) printf '%s\n' "${WOLFMUX_BRANCH_TEMPLATE:-}" ;;
     human-pane-typing) printf '%s\n' "${WOLFMUX_HUMAN_PANE_TYPING:-off}" ;;
@@ -177,6 +197,15 @@ policy_valid() { # <key> <value>
     context_exclude_valid "$2"
     return
   fi
+  # off, or a Claude model of your own plan: the third-party keys and Codex are not offered.
+  if [ "$1" = "reader-model" ]; then
+    case "$2" in
+      off | haiku | sonnet | opus | fable) return 0 ;;
+      claude:*) valid_model_id "${2#claude:}" ;;
+      *) return 1 ;;
+    esac
+    return
+  fi
   case "$1:$2" in
     lead-permissions:skip | lead-permissions:ask) return 0 ;;
     worker-permissions:skip | worker-permissions:lead | worker-permissions:ask) return 0 ;;
@@ -203,6 +232,17 @@ policy_valid() { # <key> <value>
     worker-context:full | worker-context:trim | worker-context:lean) return 0 ;;
     worker-rotation:off | worker-rotation:ask | worker-rotation:auto) return 0 ;;
     lead-context:full | lead-context:trim) return 0 ;;
+    lead-rotation:off | lead-rotation:auto) return 0 ;;
+    task-contract:off | task-contract:warn | task-contract:require) return 0 ;;
+    review-gate:off | review-gate:on | task-context:keep | task-context:fresh) return 0 ;;
+    clocks:off | clocks:on | autonomy:ask | autonomy:proceed) return 0 ;;
+    stop-gate:off | stop-gate:workers | stop-gate:all | memory-tidy:off | memory-tidy:daily) return 0 ;;
+    # At least 60000, so that a fresh conversation fits. No leading zero, as disk-min-gb; at most
+    # 8 digits, so that shell arithmetic can always compare it.
+    context-budget:*)
+      case "$2" in "" | *[!${_WM_DIGITS}]* | 0*) return 1 ;; esac
+      [ "${#2}" -le 8 ] && [ "$2" -ge 60000 ]
+      ;;
     *) return 1 ;;
   esac
 }
@@ -216,6 +256,15 @@ policy_choices() {
     worker-context) printf 'full|trim|lean\n' ;;
     worker-rotation) printf 'off|ask|auto\n' ;;
     lead-context) printf 'full|trim\n' ;;
+    lead-rotation) printf 'off|auto\n' ;;
+    task-contract) printf 'off|warn|require\n' ;;
+    review-gate | clocks) printf 'off|on\n' ;;
+    task-context) printf 'keep|fresh\n' ;;
+    autonomy) printf 'ask|proceed\n' ;;
+    stop-gate) printf 'off|workers|all\n' ;;
+    memory-tidy) printf 'off|daily\n' ;;
+    context-budget) printf 'a whole number of tokens, at least 60000, no leading zero\n' ;;
+    reader-model) printf 'off, or a Claude model (haiku, sonnet, opus, fable, claude:<model-id>)\n' ;;
     context-exclude) printf "one or more globs of instruction files ('**/rules/pack/zh/**'), or the word none\n" ;;
     disk-guard) printf 'refuse|warn|off\n' ;;
     human-pane-typing) printf 'off|idle\n' ;;
@@ -307,6 +356,14 @@ policy_get() {
   elif [ "$key" = "lead-model" ]; then
     # A model nobody can start a lead on (a typo in the config file) is the built-in default, not a refused start.
     printf 'opus\n'
+  elif [ "$key" = "lead-rotation" ] || [ "$key" = "reader-model" ]; then
+    printf 'off\n' # unreadable never swaps a conversation or changes a model
+  elif [ "$key" = "task-contract" ] || [ "$key" = "review-gate" ] || [ "$key" = "clocks" ] || [ "$key" = "stop-gate" ] || [ "$key" = "memory-tidy" ]; then
+    printf 'off\n' # releases 2 to 5: unreadable is the classic behaviour
+  elif [ "$key" = "task-context" ]; then
+    printf 'keep\n'
+  elif [ "$key" = "context-budget" ]; then
+    printf '150000\n'
   elif [ "$key" = "restore-on-limit" ]; then
     # Unreadable means restore changes no lead's model: it reports, as by default.
     printf 'report\n'
@@ -347,6 +404,12 @@ a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXC
     return 0
   fi
   policy_valid "$1" "$2" || die_usage "$1 must be one of: $(policy_choices "$1")"
+  # release 3: autonomy is the human's alone, and clocks on needs the native store
+  if declare -F authority_policy_check >/dev/null; then
+    authority_policy_check "$1" "$2"
+  elif [ "$1" = autonomy ] || [ "$1" = clocks ]; then
+    die "teamctl policy $1 is unavailable" 78
+  fi
   if [ "$1" = "orphan-steward" ] || [ "$1" = "lead-model" ] || [ "$1" = "team-memory" ]; then
     project_policy_put "policy_${1//-/_}" "$2"
     return 0
@@ -406,7 +469,14 @@ caller_resolve() {
   # The pane is that agent's, and this process runs in it. It must also be its team's session in
   # this project, as the records name it (not checked before a project is loaded: restore_who).
   if [ -n "${PROJECT_STATE:-}" ]; then
-    session="$(team_paths "$CALLER_TEAM" && session_name_for_project 2>/dev/null)" || session=""
+    # release 5 (P3, t39 H7): the CTO team's session counts only in its home or a granted project
+    # (a CTO caller outside them is not here; no CTO on the machine: the classic check)
+    if [ "$CALLER_TEAM" = cto ] && type cto_caller_session cto_exists >/dev/null 2>&1 && cto_exists; then
+      session="$(cto_caller_session)" || session=""
+      [ -n "$session" ] || CALLER_NOT_HERE="the CTO team acts only in its home or a granted project"
+    else
+      session="$(team_paths "$CALLER_TEAM" && session_name_for_project 2>/dev/null)" || session=""
+    fi
     if [ -n "$session" ] && [ "$session" != "$IDENTITY_SESSION" ]; then
       CALLER_NOT_HERE="pane $TMUX_PANE is in session $IDENTITY_SESSION, not the team's session $session"
     fi
@@ -437,13 +507,111 @@ caller_require_proven() {
 # view that only wants to word a line for you or for an agent asks caller_is_you instead.
 is_operator() {
   caller_require_proven
-  [ -z "$CALLER_ROLE" ]
+  [ -z "$CALLER_ROLE" ] || return 1
+  caller_no_role_proven
+}
+
+# _policy_human_proof_on — 0 when a caller with no agent role must also prove it is the human
+# (t53 #10): the loaded team has turned on a delivery-loop policy (task-contract, review-gate,
+# stop-gate, clocks, autonomy proceed), or a CTO exists on this machine. Otherwise "no role is the
+# human", as on 1.28.0: existing scripts and tests send as the human with no role.
+#
+# t58 #4: ANY team of the loaded project counts, not only the loaded one. `--team` takes any name,
+# so reading the loaded team alone let `teamctl close t5 -r x --team zz` (a team with nothing on)
+# skip the proof that team default asks for. The other teams' stored values are read in one jq
+# call over every meta.json; a stored value that is not plainly off counts as on (fail closed).
+_policy_human_proof_on() {
+  case "$(policy_get task-contract 2>/dev/null)" in "" | off) ;; *) return 0 ;; esac
+  [ "$(policy_get review-gate 2>/dev/null)" != on ] || return 0
+  case "$(policy_get stop-gate 2>/dev/null)" in "" | off) ;; *) return 0 ;; esac
+  [ "$(policy_get clocks 2>/dev/null)" != on ] || return 0
+  [ "$(policy_get autonomy 2>/dev/null)" != proceed ] || return 0
+  _policy_any_team_loop_on && return 0
+  type cto_exists >/dev/null 2>&1 && cto_exists
+}
+
+# _policy_any_team_loop_on — 0 when a meta.json of any team of the loaded project stores a delivery
+# policy that is on. No project loaded, or no meta.json: 1 (the loaded team's answer stands). A
+# meta.json jq cannot read counts as on: it may be a team's policy someone broke on purpose.
+_policy_any_team_loop_on() {
+  local metas=() f jq="${WM_JQ:-}"
+  [ -n "${PROJECT_STATE:-}" ] || return 1
+  for f in "$PROJECT_STATE/meta.json" "$PROJECT_STATE"/teams/*/meta.json; do
+    [ -f "$f" ] && metas+=("$f")
+  done
+  [ "${#metas[@]}" -gt 0 ] || return 1
+  [ -n "$jq" ] || return 0
+  "$jq" -n -e '[inputs] | any(.[];
+      ((.policy_task_contract // "off") | tostring | . != "" and . != "off")
+      or ((.policy_review_gate // "off") | tostring | . == "on")
+      or ((.policy_stop_gate // "off") | tostring | . != "" and . != "off")
+      or ((.policy_clocks // "off") | tostring | . == "on")
+      or ((.policy_autonomy // "ask") | tostring | . == "proceed"))' "${metas[@]}" >/dev/null 2>&1 && return 0
+  # exit 1: every team is off. Anything else (a file jq cannot parse): on
+  "$jq" -n '[inputs] | length' "${metas[@]}" >/dev/null 2>&1 && return 1
+  return 0
+}
+
+# caller_no_role_proven — for a caller with no agent role: 0 when it may act as the human. With
+# _policy_human_proof_on, only when operator_is_human agrees (the process tree: a worker that
+# deletes TEAM_ROLE and TMUX_PANE still runs under its pane and its agent CLI); OPERATOR_WHY says
+# why not. Without lib/operator.sh loaded it fails closed. Same user, not a sandbox: this stops one
+# command or one variable, not a process that rewrites wolfmux's own files.
+caller_no_role_proven() {
+  _policy_human_proof_on || return 0
+  if ! type operator_is_human >/dev/null 2>&1; then
+    OPERATOR_WHY="lib/operator.sh is not loaded, so the human cannot be told apart"
+    return 1
+  fi
+  operator_is_human >/dev/null 2>&1
+}
+
+# _policy_no_role_refuse <command> — dies (77) when the caller has no agent role and fails
+# caller_no_role_proven; says nothing otherwise
+_policy_no_role_refuse() {
+  caller_resolve
+  [ -z "$CALLER_ROLE" ] || return 0
+  caller_no_role_proven && return 0
+  die "'teamctl $1' claims no agent role, which means the human, but this process does not look like the human's: ${OPERATOR_WHY:-unknown}. The human runs it from their own terminal window; an agent asks its lead." 77
+}
+
+# _policy_refuse_in_check <command> — dies (77) inside a check run (t53 #1, #13): WOLFMUX_IN_CHECK,
+# or a parent process that carries the check runner's marker (operator_in_check_run), which a
+# check cannot drop with env -u
+_policy_refuse_in_check() {
+  [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set)" 77
+  if type operator_in_check_run >/dev/null 2>&1 && operator_in_check_run; then
+    # t58 #7: ps could not be read, or this process not followed up its parents. That is not "a
+    # check run", so it gets its own message; and with no delivery policy on in the project and no
+    # CTO (checks are part of the delivery loop) it is no reason to refuse at all, as on 1.28.0.
+    if [ "${OPERATOR_CHECK_WHY:-runner}" != runner ]; then
+      _policy_human_proof_on || return 0
+      die "$(operator_check_unsure_text "$1")" 77
+    fi
+    die "'teamctl $1' does not run inside a check run (one of its parent processes is the check runner)" 77
+  fi
+  return 0
 }
 
 # caller_is_you — 0 when nobody claims an agent's identity: for wording, never for permission
 caller_is_you() {
   caller_resolve
   [ -z "$CALLER_ROLE" ]
+}
+
+# _policy_operator_checks <what was typed> — 0 when the release 5 operator checks apply: to the cto
+# commands and the new human-only key autonomy always (no v1.28 team sets it), to everything else
+# only while a CTO exists on this machine (a file test).
+_policy_operator_checks() {
+  case "$1" in "cto "* | "policy autonomy") return 0 ;; esac
+  type cto_exists >/dev/null 2>&1 && cto_exists
+}
+
+# _policy_operator_confirm <what was typed> — t39 H3: with the checks on, a yes typed on the terminal.
+_policy_operator_confirm() {
+  _policy_operator_checks "$1" || return 0
+  type operator_confirm >/dev/null 2>&1 || return 0
+  operator_confirm "teamctl $1" || die "'teamctl $1' was not confirmed; nothing was changed" 77
 }
 
 # require_operator <what was typed> <what it would reach> <what to run instead> — the same
@@ -453,6 +621,14 @@ caller_is_you() {
 # something any lead can grant, so pointing a refused agent at its lead would send it to ask
 # the one person who cannot say yes. The owner runs it, from a terminal of their own.
 require_operator() {
+  # t48, t53 #13: a check run never acts as the owner (its environment, or its parent processes)
+  _policy_refuse_in_check "$1"
+  _policy_no_role_refuse "$1"
+  # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
+  # CTO exists on this machine (and always for the cto commands): without one, as in v1.28.
+  if type operator_is_human >/dev/null 2>&1 && _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! operator_is_human; then
+    die "'teamctl $1' is the human's alone, from their own terminal window, and this does not look like one: $OPERATOR_WHY" 77
+  fi
   is_operator && return 0
   die "'teamctl $1' reaches $2, so it is the machine owner's alone to run, from their own terminal. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")', and a lead has no standing outside its own team — no lead can grant this one, so there is nobody to ask for it. What is yours: $3" 77
 }
@@ -462,7 +638,7 @@ is_manager() {
   local role team
   caller_require_proven
   role="$(caller_role)"
-  [ -n "$role" ] || return 0
+  [ -n "$role" ] || { caller_no_role_proven; return; }
   [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 1
   team="$(caller_team)"
   [ "${team:-$WOLFMUX_DEFAULT_TEAM}" = "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]
@@ -605,6 +781,9 @@ founder_announce() {
 
 require_manager() { # <command name> [<role>]
   local hint=""
+  # t48, t53 #13: a check run never manages (its environment, or its parent processes)
+  _policy_refuse_in_check "$1"
+  _policy_no_role_refuse "$1"
   is_manager && return 0
   case " $FOUNDER_COMMANDS " in
     *" $1 "*)
@@ -618,6 +797,8 @@ require_manager() { # <command name> [<role>]
       fi
       ;;
   esac
+  # release 5 (P4): the CTO team manages the teams of a granted project
+  if type cto_may_manage >/dev/null 2>&1 && cto_may_manage "$1" "${2:-}"; then return 0; fi
   if steward_command "$1" "${2:-}" && is_steward; then
     if ! team_lead_running; then
       steward_begin "$1" "${2:-}"
@@ -904,10 +1085,17 @@ cmd_policy() {
     value="$*"
   fi
   require_tools
+  # release 4: preset is an action, not a key (lib/preset.sh)
+  if [ "$key" = "preset" ] && declare -F cmd_policy_preset >/dev/null; then
+    load_project
+    cmd_policy_preset "$value"
+    return
+  fi
   # orphan-steward and lead-model are the project's, not a team's: they are set without naming a team.
   if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ]; then load_project any; else load_project; fi
   if [ -z "$key" ]; then
     say "policy for $(short_path "$ROOT")"
+    if declare -F authority_policy_text >/dev/null; then authority_policy_text; fi
     say "  lead-permissions    $(policy_get lead-permissions)    (skip|ask)"
     say "  worker-permissions  $(policy_get worker-permissions)    (skip|lead|ask)   lead = you decide them: teamctl approvals"
     say "  browser-writes      $(policy_get browser-writes)      (ask|allow)       allow writes a Chrome-write ALLOW rule into every agent's settings"
@@ -931,6 +1119,16 @@ cmd_policy() {
     say "  auto-reclaim        $(policy_get auto-reclaim)      (on|off)          take a parked lane off the books once its task is closed and its work is all in main (protect one: teamctl keep <role>)"
     say "  output-offload      $(policy_get output-offload)      (on|off)          a long Bash output goes to a log; the agent sees head, tail, failure lines and the path"
     say "  worker-rotation     $(policy_get worker-rotation)    (off|ask|auto)    a worker near its limit gets a fresh conversation with a hand-over at its turn end (ask: you get the command)"
+    say "  lead-rotation       $(policy_get lead-rotation)       (off|auto)        Claude only: a lead over context-budget gets a fresh conversation at its turn end"
+    say "  context-budget      $(policy_get context-budget)    (number, tokens)  Claude only: the context size lead-rotation auto swaps at (at least 60000)"
+    say "  reader-model        $(policy_get reader-model)       (off|<model>)     Claude only: the cheaper model reading helpers run on. Codex agents get"
+    say "                      gpt-6-luna when it is set to any model; not applied to third-party providers."
+    say "  task-contract       $(policy_get task-contract)       (off|warn|require) a task needs a contract (--done, --check or --evidence). Native store only"
+    say "  review-gate         $(policy_get review-gate)       (off|on)          done runs the task's checks and moves it to review: teamctl verify, accept, reopen"
+    say "  task-context        $(policy_get task-context)      (keep|fresh)      Claude workers: a new conversation for each new task they claim"
+    say "  stop-gate           $(policy_get stop-gate)       (off|workers|all) Claude only: a turn does not end while its task has no done, blocked or ask (3 times per task)"
+    say "  memory-tidy         $(policy_get memory-tidy)       (off|daily)       the CTO team's daily tidy pass of its memory (teamctl cto tidy)"
+    say "  preset              teamctl policy preset delivery|classic   set the delivery keys at once, or back to classic"
     template="$(policy_get branch-template)"
     if [ -n "$template" ]; then
       say "  branch-template     $template     how this team names its workers' branches"
@@ -965,18 +1163,21 @@ cmd_policy() {
   if [ "$key" = "human-pane-typing" ]; then
     require_operator "policy human-pane-typing" "the human's own screen (may a notice be typed into a pane they are watching)" \
       "nothing to change: your notices reach you through your own Stop and UserPromptSubmit hooks. If that is not enough, tell the human"
+    _policy_operator_confirm "policy human-pane-typing"
   fi
   # Whether an idle lead takes a turn by itself is the human's call too: each wake is a model
   # request, and the lead it wakes may be the one asking.
   if [ "$key" = "lead-wake" ]; then
     require_operator "policy lead-wake" "this team's lead (may it take a turn by itself for a notice while it is idle)" \
       "nothing to change: your notices reach you through your own hooks. If that is not enough, tell the human"
+    _policy_operator_confirm "policy lead-wake"
   fi
   # Who may bring back the teams the human founded is the human's call, and the steward's own lead is the
   # last one who should decide that it is the steward.
   if [ "$key" = "orphan-steward" ]; then
     require_operator "policy orphan-steward" "every team the human founded in this project (which team's lead may restart or stop them)" \
       "nothing to set: if a team the human founded needs bringing back, tell the human"
+    _policy_operator_confirm "policy orphan-steward"
     policy_valid "$key" "$value" || die_usage "orphan-steward must be $(policy_choices "$key")"
     if [ "$value" != "off" ]; then
       teams="$(team_list | tr '\n' ' ')" # in a variable: no pipe for a grep -q to close under pipefail
@@ -1002,6 +1203,7 @@ cmd_policy() {
   if [ "$key" = "lead-model" ]; then
     require_operator "policy lead-model" "every team of this project (the model each new lead starts on)" \
       "teamctl model lead <model> changes your own team's lead, at its next restart (or --now)"
+    _policy_operator_confirm "policy lead-model"
     if [ "$value" != "default" ]; then
       policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"
     fi
@@ -1011,6 +1213,14 @@ cmd_policy() {
     return 0
   fi
   require_manager policy
+  # releases 2 and 4: these need the native store
+  if [ "$(store_kind)" != native ]; then
+    case "$key:$value" in
+      task-contract:warn | task-contract:require | review-gate:on | stop-gate:workers | stop-gate:all)
+        die "teamctl policy $key $value needs the native store, and this project is on Beads. Move it first: teamctl store native" 78 ;;
+    esac
+  fi
+  if [ "$key" = "stop-gate" ] && declare -F stopgate_policy_check >/dev/null; then stopgate_policy_check "$value"; fi
   ensure_state_dirs
   policy_set "$key" "$value"
   event_log policy "" "$key=$value"
@@ -1024,6 +1234,12 @@ cmd_policy() {
   fi
   case "$key" in
     worker-spawn) ;;
+    lead-rotation | context-budget) say "read at the lead's next turn end" ;;
+    task-contract | review-gate) say "read at the next command" ;;
+    task-context) say "read at a worker's next claim" ;;
+    clocks) say "read at the next clock check" ;;
+    stop-gate) say "read at every turn end" ;;
+    memory-tidy) say "read at the next tidy check" ;;
     *) say "applies to agents started or restarted from now on (teamctl restart <role>)" ;;
   esac
   SESSION="$(session_name_for_project)"
