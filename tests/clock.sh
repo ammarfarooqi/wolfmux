@@ -123,6 +123,10 @@ ask_clock_candidates_json() { _touched ask_candidates; if [ -f "$STATE_DIR/asks.
 clock_task_remind_allowed() { [ ! -e "$DB/no-remind" ]; }
 
 # --- helpers --------------------------------------------------------------------
+clocks() { # on|off: the team's meta, and what the policy_get stand-in reads
+  printf '{\n  "policy_clocks": "%s"\n}\n' "$1" >"$STATE_DIR/meta.json"
+  echo "$1" >"$STATE_DIR/clocks"
+}
 N=0
 fresh() { # a new world, team default with clocks on
   N=$((N + 1))
@@ -134,7 +138,7 @@ fresh() { # a new world, team default with clocks on
   team_paths() { TEAM="$1" STATE_DIR="$WORK_STATE/$1"; mkdir -p "$STATE_DIR"; }
   team_paths default
   PROJECT_STATE="$STATE_DIR"
-  echo on >"$STATE_DIR/clocks"
+  clocks on
   FAKE_NOW=$T0 FAKE_KIND=native
 }
 cand() { # file kind ref owner up remind escalate [started]
@@ -150,7 +154,7 @@ scan() { clock_scan >"$DB/out" 2>&1; eq "scan returns 0" "$?" 0; eq "scan prints
 fresh
 clock_enabled; eq "enabled: on + native" "$?" 0
 FAKE_KIND=beads; clock_enabled; eq "enabled: beads" "$?" 1
-FAKE_KIND=native; echo off >"$STATE_DIR/clocks"; clock_enabled; eq "enabled: off" "$?" 1
+FAKE_KIND=native; clocks off; clock_enabled; eq "enabled: off" "$?" 1
 eq "minutes review" "$(clock_minutes review "")" "30 60"
 eq "minutes blocked" "$(clock_minutes blocked "")" "20 40"
 eq "minutes quiet" "$(clock_minutes quiet "")" "20 40"
@@ -214,7 +218,7 @@ eq "other team: still running" "$(_db_get '[.clocks[] | select(.stopped_at == ""
 
 # off: no reads, no writes
 fresh
-echo off >"$STATE_DIR/clocks"
+clocks off
 cand tasks blocked t1 w lead 20 40
 at 13:00:00; scan; clock_tick view; clock_tick wake
 eq "off: no store or producer calls" "$(cat "$DB/calls")" ""
@@ -355,7 +359,7 @@ clock_dashboard_tick >"$DB/out"
 eq "dashboard: active" "$CLOCK_DASHBOARD_ACTIVE" 1
 eq "dashboard: sent" "$(msgs)" 1
 eq "dashboard: paths kept, silent" "$TEAM $STATE_DIR$(cat "$DB/out")" "$before"
-echo off >"$STATE_DIR/clocks"; clock_dashboard_tick
+clocks off; clock_dashboard_tick
 eq "dashboard: nobody opted in" "$CLOCK_DASHBOARD_ACTIVE" 0
 
 # a clock of any kind stops when its cause ends
@@ -376,6 +380,21 @@ eq "over: tasks read stops task clocks only" "$(running)" t3,t4,m5,m6
 echo '[]' >"$STATE_DIR/asks.json"; scan
 eq "over: asks read stops this team's question" "$(running)" t3,t4,m6
 
+# clocks off: no policy fork, and no look at other projects
+fresh
+cto_clock_peers() { echo peers >>"$DB/peers"; }
+policy_get() { echo "$1" >>"$DB/policy"; cat "$STATE_DIR/$1" 2>/dev/null || echo off; }
+clocks off; clock_tick view; clock_tick wake
+eq "off: no peers" "$(cat "$DB/peers" 2>/dev/null)" ""
+eq "off in meta: no policy read" "$(cat "$DB/policy" 2>/dev/null)" ""
+printf '{"policy_clocks":"","x":"on"}\n' >"$STATE_DIR/meta.json"; clock_enabled; eq "empty value is the default: off" "$?" 1
+rm "$STATE_DIR/meta.json"; clock_enabled; eq "no meta: off" "$?" 1
+eq "no meta: no policy read" "$(cat "$DB/policy" 2>/dev/null)" ""
+echo on >"$STATE_DIR/clocks"; WOLFMUX_CLOCKS=on clock_enabled; eq "configured default on" "$?" 0
+printf '{"policy_clocks":"on"}\n' >"$STATE_DIR/meta.json"; clock_enabled; eq "compact meta on" "$?" 0
+unset -f cto_clock_peers
+policy_get() { if [ -f "$STATE_DIR/$1" ]; then cat "$STATE_DIR/$1"; else echo off; fi; }
+
 # recall tick
 fresh
 WOLFMUX_HOOK_EVERY=10 WOLFMUX_STALL_LOOK=0
@@ -384,9 +403,9 @@ HOOK_ROLE=lead HOOK_RUN="$STATE_DIR/run/lead"; mkdir -p "$HOOK_RUN"
 recall() { printf '%s\n' "$1" >"$HOOK_RUN/calls"; clock_recall_tick; wait; local n=0; while [ "$n" -lt "${2:-0}" ] && [ ! -s "$DB/ticks" ]; do sleep 0.05; n=$((n + 1)); done; }
 recall 9; recall 0; recall 11
 HOOK_ROLE=backend; recall 10; HOOK_ROLE=lead
-echo off >"$STATE_DIR/clocks"; recall 10
+clocks off; recall 10
 eq "recall: no tick" "$(cat "$DB/ticks" 2>/dev/null)" ""
-echo on >"$STATE_DIR/clocks"; recall 20 100
+clocks on; recall 20 100
 eq "recall: tenth call" "$(cat "$DB/ticks" 2>/dev/null)" "tool default"
 
 echo "passed $PASS, failed $FAIL"

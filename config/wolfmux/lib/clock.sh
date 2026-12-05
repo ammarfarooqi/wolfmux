@@ -11,9 +11,29 @@
 #
 # A team that has not set `clocks on` (or is on Beads) costs one policy read: no store call.
 
+# _clock_maybe_on <meta file> - builtins only: 1 when the stored value (or, with none stored, the
+# configured default) cannot be `on`, so a team with clocks off costs no fork
+_clock_maybe_on() {
+  local line value="" key='"policy_clocks":'
+  if [ -f "$1" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        *"$key"*)
+          value="${line#*"$key"}"
+          value="${value#*\"}"
+          value="${value%%\"*}"
+          break
+          ;;
+      esac
+    done <"$1"
+  fi
+  [ "${value:-${WOLFMUX_CLOCKS:-}}" = on ]
+}
+
 # clock_enabled - 0 only for a loaded native team with `clocks on`
 clock_enabled() {
   [ -n "${STATE_DIR:-}" ] || return 1
+  _clock_maybe_on "$STATE_DIR/meta.json" || return 1
   [ "$(policy_get clocks 2>/dev/null)" = on ] || return 1
   [ "$(store_kind 2>/dev/null)" = native ]
 }
@@ -295,7 +315,7 @@ clock_tick() {
   fi
   clock_scan >/dev/null 2>&1 || true
   # release 5: the CTO team looks at its granted projects (it guards its own re-entry)
-  if declare -F cto_clock_peers >/dev/null 2>&1; then cto_clock_peers >/dev/null 2>&1 || true; fi
+  if declare -F cto_clock_peers >/dev/null 2>&1 && clock_enabled; then cto_clock_peers >/dev/null 2>&1 || true; fi
   return 0
 }
 
