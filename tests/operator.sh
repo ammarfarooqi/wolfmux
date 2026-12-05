@@ -319,6 +319,17 @@ if [ -n "${TMUX:-}" ] || [ -n "${WOLFMUX_RUN_DIR:-}" ]; then
     'out="$(WOLFMUX_HOME="$WORK/evil" "$WORK/inst/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used" && ! printf %s "$out" | grep -q PWNED'
   check "... and HOME" \
     'out="$(HOME="$WORK" WOLFMUX_HOME= "$WORK/inst/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used"'
+  # The install layout: <home>/bin/teamctl loads <home>/.config/wolfmux, the library beside it.
+  /bin/mkdir -p "$WORK/h/bin" "$WORK/h/.config/wolfmux" "$WORK/l/bin"
+  /bin/cp "$REPO/bin/teamctl" "$WORK/h/bin/teamctl"
+  /bin/cp -R "$REPO/config/wolfmux/lib" "$WORK/h/.config/wolfmux/lib"
+  /bin/ln -s "$WORK/inst/teamctl" "$WORK/l/bin/teamctl"
+  check "an installed <home>/bin/teamctl uses <home>/.config/wolfmux, not WOLFMUX_HOME" \
+    'out="$(WOLFMUX_HOME="$WORK/evil" "$WORK/h/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used.*Using $(cd "$WORK/h" && pwd -P)/.config/wolfmux\.$" && printf %s "$out" | grep -q "^teamctl " && ! printf %s "$out" | grep -q PWNED'
+  check "... with no WOLFMUX_HOME and HOME that home, it runs without a word" \
+    'out="$(HOME="$WORK/h" WOLFMUX_HOME= "$WORK/h/bin/teamctl" version 2>&1)" && ! printf %s "$out" | grep -q "is not used"'
+  check "a link named <x>/bin/teamctl does not move the library to <x>/.config/wolfmux" \
+    '/bin/mkdir -p "$WORK/l/.config/wolfmux" && /bin/cp -R "$WORK/evil/lib" "$WORK/l/.config/wolfmux/lib" && out="$(HOME="$WORK/l" WOLFMUX_HOME= "$WORK/l/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used" && ! printf %s "$out" | grep -q PWNED'
 fi
 
 echo
