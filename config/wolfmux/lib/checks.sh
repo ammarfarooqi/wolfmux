@@ -18,12 +18,14 @@
 #       first line also says how many did not run ("1 of 5 passed, 3 not run").
 #
 # The environment of a check is not the caller's: it is built from nothing, with PATH set to
-# CHECKS_PATH (the system default and Homebrew), SHELL=/bin/bash, WOLFMUX_IN_CHECK=1, and only
+# CHECKS_PATH (/usr/bin:/bin:/usr/sbin:/sbin only), SHELL=/bin/bash, WOLFMUX_IN_CHECK=1, and only
 # HOME, USER, LOGNAME, LANG, LC_ALL, LC_CTYPE and TMPDIR taken over. So BASH_ENV, ENV, SHELLOPTS,
 # BASHOPTS, CDPATH, every GIT_*, TMUX* and WOLFMUX_* variable, the agent identity variables and
 # interpreter hooks (PERL5OPT, NODE_OPTIONS, ...) never reach a check. CHECKS_PATH is set here
-# and not read from the environment; a project that needs more on PATH says so in the check
-# itself, which the lead writes in the contract: "PATH=node_modules/.bin:$PATH npm test".
+# and not read from the environment. The task contract has no PATH field: a project that needs
+# more on PATH (Homebrew, node_modules/.bin) names the folders in the check itself, which the lead
+# writes in the contract: "PATH=/opt/homebrew/bin:$PATH npm test". Only the folders a check names
+# are searched, and only for that check.
 # teamctl verify and accept refuse to run when WOLFMUX_IN_CHECK is set (lib/review.sh), and, since
 # a check can drop that variable, also when one of their parent processes is this runner's perl
 # helper, which carries CHECKS_MARK in its argv (operator_in_check_run, lib/operator.sh).
@@ -47,7 +49,9 @@
 CHECKS_TAIL_LINES=40
 CHECKS_MAX_BYTES=64000 # the store refuses a results text over 65536 bytes
 CHECKS_MAX=50          # the store takes 1 to 50 results
-CHECKS_PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# The system folders only (root-owned, not writable by the user): /opt/homebrew/bin and
+# /usr/local/bin are the user's, so a planted `npm` shim there would run in every verify (t53 fix 5).
+CHECKS_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 CHECKS_ENV_KEEP="HOME USER LOGNAME LANG LC_ALL LC_CTYPE TMPDIR"
 
 # The marker the perl helper carries in its argv, for as long as the check runs: teamctl's manager
