@@ -260,7 +260,21 @@ stop_at w1 95 "$AUTO"
 check "a Stop takes over a lock older than 600 s with no by file (the directory's mtime)" \
   'poll "[ \"\$(record w1 session_id)\" != \"$AUTO\" ]" && poll "[ ! -e \"$R1/rotate.lock\" ]"'
 
-echo "== A3 finding 1: at the crossing the agent is told to end its turn when a rotation follows =="
+echo "== t53 #7: a stale lock is taken over by an atomic rename, never removed under another taker =="
+lock_lib() { # <commands>: in a shell with lib/rotate.sh, on the lock $WORK/t53lock/rotate.lock
+  (for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    WOLFMUX_ROTATE_LOCK_STALE=600 L="$WORK/t53lock/rotate.lock"
+    /bin/rm -rf "$WORK/t53lock"; /bin/mkdir -p "$L"; printf 'stop %s old.1\n' "$(($(date +%s) - 700))" >"$L/by"
+    eval "$1")
+}
+check "a stale lock is taken over: the new token is written, no renamed copy is left" \
+  'lock_lib "_rotate_lock_take \"\$L\" A && grep -q \" \$ROTATE_LOCK_TOKEN\$\" \"\$L/by\" && [ -z \"\$(ls -d \"\$L\".stale.* 2>/dev/null)\" ]"'
+check "two takers judged it stale; the other replaced it first: this one loses and the other keeps its lock" \
+  'lock_lib "eval \"real_\$(declare -f rotate_lock_stale)\"
+    rotate_lock_stale() { real_rotate_lock_stale \"\$1\" || return 1; /bin/rm -rf \"\$1\"; /bin/mkdir \"\$1\"; printf \"other %s tok.B\n\" \"\$(date +%s)\" >\"\$1/by\"; }
+    ! _rotate_lock_take \"\$L\" A && grep -q \" tok.B\$\" \"\$L/by\" && [ -z \"\$(ls -d \"\$L\".stale.* 2>/dev/null)\" ]"'
+
+echo "== A3 finding 1:at the crossing the agent is told to end its turn when a rotation follows =="
 AUTO="$(record w1 session_id)"
 /bin/rm -f "$R1/memory/warned" "$R1/memory/rotate-fired" "$R1/memory/below-seen"
 usage_line 84000 >"$TR" # 50%: seen under the threshold, so the loop guard does not hold it back
