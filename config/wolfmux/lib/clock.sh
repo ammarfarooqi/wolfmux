@@ -11,9 +11,29 @@
 #
 # A team that has not set `clocks on` (or is on Beads) costs one policy read: no store call.
 
+# _clock_maybe_on <meta file> - builtins only: 1 when the stored value (or, with none stored, the
+# configured default) cannot be `on`, so a team with clocks off costs no fork
+_clock_maybe_on() {
+  local line value="" key='"policy_clocks":'
+  if [ -f "$1" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        *"$key"*)
+          value="${line#*"$key"}"
+          value="${value#*\"}"
+          value="${value%%\"*}"
+          break
+          ;;
+      esac
+    done <"$1"
+  fi
+  [ "${value:-${WOLFMUX_CLOCKS:-}}" = on ]
+}
+
 # clock_enabled - 0 only for a loaded native team with `clocks on`
 clock_enabled() {
   [ -n "${STATE_DIR:-}" ] || return 1
+  _clock_maybe_on "$STATE_DIR/meta.json" || return 1
   [ "$(policy_get clocks 2>/dev/null)" = on ] || return 1
   [ "$(store_kind 2>/dev/null)" = native ]
 }
@@ -74,7 +94,25 @@ _clock_find() {
     'any(.[]; .kind == $k and .ref == $r and .owner == $o and .started_at == $s)' >/dev/null 2>&1
 }
 
-# _clock_start <candidates> <running> <tasks-read> - stop what is over, start what is new
+# _clock_ours <kind> <ref> <owner> - 0 when the running clock is this team's. A quiet or handoff
+# clock's owner is the one who holds the task; a review, blocked or question owner may be in another
+# team, so the item says whose it is (the task's holder; the question's asker, unless the human).
+_clock_ours() {
+  local who="$3" item
+  case "$1" in
+    quiet | handoff) ;;
+    *)
+      item="$(store_item_json "$2" 2>/dev/null </dev/null)" || return 1
+      who="$(printf '%s' "$item" | "$JQ_BIN" -r --arg k "$1" --arg h "${WOLFMUX_HUMAN:-human}" '
+        if $k == "question" and (.created_by // "") != $h then .created_by // "" else .assignee // "" end' 2>/dev/null)"
+      ;;
+  esac
+  case "$who" in "" | *:*) return 1 ;; esac
+  identity_split "$who"
+  [ "$ID_TEAM" = "$TEAM" ]
+}
+
+# _clock_start <candidates> <running> <tasks-read> <asks-read> - stop what is over, start what is new
 _clock_start() {
   local plan op kind ref owner up started remind escalate id
   plan="$("$JQ_BIN" -rn --argjson c "$1" --argjson run "$2" '
@@ -85,16 +123,15 @@ _clock_start() {
         elif $r.owner != $x.owner or $r.started_at != $x.started_at then ["replace", $r.id, $x.kind, $x.ref]
         else empty end
       | . + [$x.owner, ($x.up // ""), $x.started_at, ($x.remind | tostring), ($x.escalate // "" | tostring)] | row),
-    ($run[] | . as $r | select(.kind == "quiet" and ([$c[] | select(.kind == "quiet" and .ref == $r.ref)] | length) == 0)
+    ($run[] | . as $r | select(([$c[] | select(.kind == $r.kind and .ref == $r.ref)] | length) == 0)
       | ["over", .id, .kind, .ref, .owner, "", "", "", ""] | row)' 2>/dev/null)" || return 0
   while IFS=$'\037' read -r op id kind ref owner up started remind escalate; do
     case "$op" in
       over)
-        # Only this team's quiet episodes, and only when the task producer really answered.
-        [ "$3" = 1 ] || continue
-        identity_split "$owner"
-        [ "$ID_TEAM" = "$TEAM" ] || continue
-        store_clock_stop "$kind" "$ref" "quiet episode over" "$id" >/dev/null 2>&1 || true
+        # Only this team's clocks, and only when the producer of that kind really answered.
+        if [ "$kind" = question ]; then [ "$4" = 1 ] || continue; else [ "$3" = 1 ] || continue; fi
+        _clock_ours "$kind" "$ref" "$owner" || continue
+        store_clock_stop "$kind" "$ref" "$kind wait over" "$id" >/dev/null 2>&1 || true
         ;;
       start | replace)
         _clock_int "$remind" || continue
@@ -127,6 +164,21 @@ _clock_announce() { # <message ids, one per line>
     # The message is already stored: announce it only (never a second store write).
     mail_announce create "$item" wolfmux >/dev/null 2>&1 || true
   done
+}
+
+# clock_remote_once <key> <command...> - the dedupe of a relayed notice: a key already seen is
+# dropped (0, nothing run). The key is marked BEFORE the send and unmarked when the send reports a
+# failure, so a crash after the send cannot send it again. The price: a crash between the mark and
+# the send loses that one notice (at most once).
+clock_remote_once() {
+  local dir="$STATE_DIR/clock/sent" key="$1" rc=0
+  shift
+  /bin/mkdir -p "$dir" 2>/dev/null || return 1
+  [ ! -e "$dir/$key" ] || return 0
+  (set -o noclobber && : >"$dir/$key") 2>/dev/null || return 1
+  "$@" || rc=$?
+  [ "$rc" -eq 0 ] || /bin/rm -f "$dir/$key"
+  return "$rc"
 }
 
 # clock_dispatch <c-id> <stage> <kind> <ref> <owner> <up> <started-at> <due> - one due stage
@@ -186,11 +238,16 @@ Reminded first: $owner
 See it: teamctl show $ref"
   fi
 
-  if [ "$route" = up ] || _clock_qualified "$to"; then
+  # Never a question: a relay only fires the stage, and a propose question's default is applied by
+  # store_clock_dispatch below.
+  if [ "$kind" != question ] && { [ "$route" = up ] || _clock_qualified "$to"; }; then
     rc=2
     if declare -F clock_remote_notice >/dev/null 2>&1; then
       rc=0
-      clock_remote_notice "$cid" "$stage" "${route:-$to}" "$subject" "$body" "$ref" >/dev/null 2>&1 || rc=$?
+      # `started` is in the key so that a store that numbers its clocks anew cannot hit an old one.
+      clock_remote_once "$cid-$stage-${started//[!0-9]/}" clock_remote_notice "$cid" "$stage" "${route:-$to}" \
+        "$subject" "$body
+Key: clock $cid stage $stage" "$ref" >/dev/null 2>&1 || rc=$?
     fi
     case "$rc" in
       0)
@@ -210,15 +267,20 @@ See it: teamctl show $ref"
 # clock_scan - one look over the loaded team. Prints nothing, always returns 0.
 clock_scan() {
   clock_enabled || return 0
-  local tasks asks tasks_read=1 candidates running due rows
-  local cid stage kind ref owner up started when match fresh
+  _clock_look
+}
+
+# _clock_look - the look itself, for a caller that has just checked clock_enabled
+_clock_look() {
+  local tasks asks tasks_read=1 asks_read=1 candidates running due rows
+  local cid stage kind ref owner up started when match fresh=""
   local SESSION="${SESSION:-}" # the producers ask tmux about this team's panes
   if declare -F session_name_for_project >/dev/null 2>&1; then SESSION="$(session_name_for_project 2>/dev/null)"; fi
   running="$(store_clocks_json 2>/dev/null)" || return 0
   tasks="$(_clock_candidates clock_task_candidates_json)" || { tasks='[]' tasks_read=0; }
-  asks="$(_clock_candidates ask_clock_candidates_json)" || asks='[]'
+  asks="$(_clock_candidates ask_clock_candidates_json)" || { asks='[]' asks_read=0; }
   candidates="$("$JQ_BIN" -cn --argjson a "$tasks" --argjson b "$asks" '$a + $b' 2>/dev/null)" || return 0
-  _clock_start "$candidates" "$running" "$tasks_read"
+  _clock_start "$candidates" "$running" "$tasks_read" "$asks_read"
 
   due="$(store_clocks_due_json 2>/dev/null)" || return 0
   # Only this team's: a due row is sent when its episode is one of the candidates.
@@ -230,8 +292,9 @@ clock_scan() {
   while IFS=$'\037' read -r cid stage kind ref owner up started when <&3; do
     [ -n "$cid" ] || continue
     if [ "$kind" = quiet ]; then
-      # A turn may have started since the candidates were read.
-      fresh="$(_clock_candidates clock_task_candidates_json)" || continue
+      # A turn may have started since the candidates were read: read once more, for all quiet rows.
+      if [ -z "$fresh" ]; then fresh="$(_clock_candidates clock_task_candidates_json)" || fresh=failed; fi
+      [ "$fresh" != failed ] || continue
       _clock_find "$fresh" "$kind" "$ref" "$owner" "$started" || continue
       if [ "$stage" = 1 ] && declare -F clock_task_remind_allowed >/dev/null 2>&1 &&
         ! clock_task_remind_allowed "$kind" "$ref" "$owner" >/dev/null 2>&1; then
@@ -258,12 +321,22 @@ clock_scan_project() {
   return 0
 }
 
-# clock_scan_due - 0 at most once per WOLFMUX_STALL_LOOK seconds per team, with its own stamp
+# _clock_mtime <path> - its modification time as an epoch, or nothing. Which stat this is gets
+# asked once: only GNU (and busybox) take -c, and there `-f %m` succeeds with junk.
+_clock_mtime() {
+  if [ -z "${_CLOCK_STAT:-}" ]; then
+    if stat -c %Y / >/dev/null 2>&1; then _CLOCK_STAT=gnu; else _CLOCK_STAT=bsd; fi
+  fi
+  if [ "$_CLOCK_STAT" = gnu ]; then stat -c %Y "$1" 2>/dev/null; else stat -f %m "$1" 2>/dev/null; fi
+}
+
+# clock_scan_due [<stamp name>] - 0 at most once per WOLFMUX_STALL_LOOK seconds per team and stamp
 clock_scan_due() {
-  local stamp="$STATE_DIR/clock/.looked" look="${WOLFMUX_STALL_LOOK:-60}" last
+  local stamp="$STATE_DIR/clock/${1:-.looked}" look="${WOLFMUX_STALL_LOOK:-60}" last
   case "$look" in "" | *[!0-9]*) look=60 ;; esac
   /bin/mkdir -p "$STATE_DIR/clock" 2>/dev/null || return 1
-  last="$(stat -f %m "$stamp" 2>/dev/null || stat -c %Y "$stamp" 2>/dev/null || printf 0)"
+  _clock_mtime / >/dev/null # outside the substitution below, so the flavour is kept
+  last="$(_clock_mtime "$stamp")" || last=0
   case "$last" in "" | *[!0-9]*) last=0 ;; esac
   [ $(($(now_epoch) - last)) -ge "$look" ] || return 1
   : >"$stamp" 2>/dev/null || return 1
@@ -278,12 +351,23 @@ clock_tick() {
   fi
   clock_scan >/dev/null 2>&1 || true
   # release 5: the CTO team looks at its granted projects (it guards its own re-entry)
-  if declare -F cto_clock_peers >/dev/null 2>&1; then cto_clock_peers >/dev/null 2>&1 || true; fi
+  if declare -F cto_clock_peers >/dev/null 2>&1 && clock_enabled; then cto_clock_peers >/dev/null 2>&1 || true; fi
   return 0
 }
 
+# _clock_any_on - 0 when some team of the loaded project may have clocks on (builtins only)
+_clock_any_on() {
+  local meta
+  [ "${WOLFMUX_CLOCKS:-}" != on ] || return 0
+  for meta in "$PROJECT_STATE/meta.json" "$PROJECT_STATE"/teams/*/meta.json; do
+    ! _clock_maybe_on "$meta" || return 0
+  done
+  return 1
+}
+
 # clock_dashboard_tick - the project's teams, for the dashboard. Sets CLOCK_DASHBOARD_ACTIVE=1 when
-# at least one native team opted in (the dashboard then does not call itself read-only).
+# at least one native team opted in (the dashboard then does not call itself read-only). The
+# dashboard renders often, so a team is scanned once per WOLFMUX_STALL_LOOK (stamp .dashboard).
 clock_dashboard_tick() {
   local active
   CLOCK_DASHBOARD_ACTIVE=0
@@ -294,13 +378,15 @@ clock_dashboard_tick() {
       PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
       PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
     fi
+    _clock_any_on || exit 0
     [ "$(store_kind)" = native ] || exit 0
     for team in $(team_list); do
       (
         team_paths "$team"
         clock_enabled || exit 0
         printf '1\n'
-        clock_scan >/dev/null 2>&1
+        clock_scan_due .dashboard || exit 0
+        _clock_look >/dev/null 2>&1
       )
     done
   )" 2>/dev/null || true
