@@ -1222,6 +1222,7 @@ cmd_inbox_wake() {
     if [ "$stall_left" -le 0 ] && declare -F stall_scan >/dev/null 2>&1; then
       case "${WOLFMUX_STALL_LOOK:-60}" in "" | *[!0-9]*) stall_left=60 ;; *) stall_left="${WOLFMUX_STALL_LOOK:-60}" ;; esac
       stall_scan >/dev/null 2>&1 || true
+      if declare -F clock_tick >/dev/null; then clock_tick wake >/dev/null 2>&1 || true; fi
     fi
     count="$(inbox_count_undelivered "$INBOX_ROLE")"
     case "$count" in "" | *[!0-9]* | 0) continue ;; esac

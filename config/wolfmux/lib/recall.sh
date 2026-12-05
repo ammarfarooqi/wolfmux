@@ -78,8 +78,8 @@ memory_store_task_note() { store_task_note "$1" "$2" "$3"; }
 # memory_store_lead_message <lead-identity> <sender-identity> <subject> <body> — a message to
 # the lead, announced (a no-op in Beads mode: its own hook already delivers).
 memory_store_lead_message() {
-  local lead="$1" sender="$2" subject="$3" body="$4" id
-  id="$(store_msg_create "$sender" "$lead" "$subject" "$body")" || return 1
+  local lead="$1" sender="$2" subject="$3" body="$4" id="${6:-}"
+  if [ -z "$id" ]; then id="$(store_msg_create "$sender" "$lead" "$subject" "$body" "${5:-}")" || return 1; fi
   mail_announce create "$(store_item_json "$id")" "$sender"
 }
 
@@ -120,6 +120,7 @@ _recall_stall_look() {
   # A hook loads no project: the team's state directory is the one its run directory is in.
   [ -n "${STATE_DIR:-}" ] || STATE_DIR="$(_memory_state_dir)"
   [ -d "$STATE_DIR/agents" ] || return 0
+  if declare -F clock_recall_tick >/dev/null; then clock_recall_tick || true; fi
   stall_scan_due || return 0
   (stall_scan >/dev/null 2>&1 &) >/dev/null 2>&1
   return 0

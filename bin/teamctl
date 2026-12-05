@@ -56,7 +56,7 @@ if [ "${1:-}" = "_offload-pre" ]; then
 fi
 TEAMCTL_SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload tokens metrics contract checks review budget fresh review-metrics; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload tokens metrics contract checks review budget fresh review-metrics clock clock-task ask authority; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -193,6 +193,13 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       a private memory folder; teamctl memory below. Yours alone to turn on: 77)
                                                       restore-on-limit report|<model> (default report: name a model to restart
                                                       a restored lead on it when its transcript reports a usage limit)
+                                                      task-contract off|warn|require · review-gate off|on · task-context
+                                                      off|on (contracts, the review step, a task's fresh claim; default off)
+                                                      clocks off|on (native wait clocks and ask; default off)
+                                                      autonomy ask|proceed (human only; default ask)
+                                                      stop-gate off|workers|all (a turn does not end without done, blocked
+                                                      or ask; default off) · memory-tidy off|daily (default off)
+                                                      teamctl policy preset <name> sets several of these at once
     teamctl approvals [--all]                         workers' permission requests (worker-permissions=lead)
   Team memory  one team's lead keeps a private memory folder, ~/.wolfmux/memory/<project>/<team>/ (default: none)
     teamctl memory [status]                           anyone: which team has it, the folder's sizes, the MEMORY.md index against
@@ -330,6 +337,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
         call (a Codex agent still gets the typed notice). Backend: native sqlite (default
         for a new project) or Beads, kept for a team already on it; teamctl store shows which.
     teamctl send <role>|<team>.<role>|human|--all "<subject>" ["<body>"] [--body-file <file>|-] [--re <bead-id>]
+    teamctl ask <to> "<question>" --default "<fallback>" --within <minutes> [--task <id>]
+                                                      clocks on: a question with a timed default; prints its message id
+    teamctl ask <to> "<question>" [--task <id>]       clocks on: a human-tier question, a reminder and no default
     teamctl mail [<role>] [--peek] [--json]           unread mail + open tasks; marks messages
                                                       read for you, unless --peek
   Tasks
@@ -416,6 +426,7 @@ main() {
   fi
   command="${1:-help}"
   [ "$#" -gt 0 ] && shift
+  if [ "$command" = ask ] && ! declare -F cmd_ask >/dev/null; then die "teamctl ask is unavailable" 78; fi
   case "$command" in
     start) cmd_start "$@" ;;
     spawn) cmd_spawn "$@" ;;
@@ -476,6 +487,7 @@ main() {
     _deliver) cmd_deliver "$@" ;;
     store) cmd_store "$@" ;;
     send) cmd_send "$@" ;;
+    ask) cmd_ask "$@" ;;
     mail) cmd_mail "$@" ;;
     checkpoint) cmd_checkpoint "$@" ;;
     rotate) cmd_rotate "$@" ;;
