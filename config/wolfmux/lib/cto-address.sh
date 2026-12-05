@@ -30,6 +30,7 @@ _cto_on() {
 _cto_valid_project() {
   case "$1" in
     "" | .* | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._-]*) return 1 ;;
+    cto) return 1 ;; # reserved: the CTO team's own name (security fix 10)
   esac
   [ "${#1}" -le 64 ]
 }
@@ -101,6 +102,9 @@ cto_enter() {
   _cto_on || return 1
   _cto_valid_project "${1:-}" || return 1
   root="$(cto_project_root "$1")" || return 1
+  # the real path (security fix 10), so ROOT and PROJECT_KEY are the ones the project's own
+  # commands compute
+  root="$(cd -P "$root" 2>/dev/null && pwd -P)" || return 1
   ! cto_is_home "$root" || return 1
   _cto_enter_root "$root" "${2:-}"
 }
@@ -403,10 +407,15 @@ cto_after_start() {
 
 # cto_caller_session — hook P3 in caller_resolve: the CTO team's session, when the caller claims
 # team cto; empty (1) otherwise. Reads CALLER_TEAM as caller_resolve has set it so far.
+# Only where the CTO may be (security fix 8): the loaded ROOT is the CTO home or a granted
+# project. In any other repository a claim of team cto proves nothing, and the pane is checked
+# against that project's own sessions as for anyone else.
 cto_caller_session() {
   local s
   _cto_on || return 1
   [ "${CALLER_TEAM:-}" = cto ] || return 1
+  [ -n "${ROOT:-}" ] || return 1
+  cto_is_home "$ROOT" || cto_granted_root "$ROOT" || return 1
   type cto_session >/dev/null 2>&1 || return 1
   s="$(cto_session 2>/dev/null)" || return 1
   [ -n "$s" ] || return 1

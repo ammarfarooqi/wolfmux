@@ -145,6 +145,12 @@ stub_registry
 stub_cto
 stub_address
 STUB_LEAD_RUNNING=1 STUB_IN_CTO=0
+# lib/operator.sh (security fixes 2 and 3): the process tree, and the caller's own project from its
+# pane's session. Stubbed: STUB_HUMAN=0 is an agent that unset its identity; STUB_OWN_ROOT is the
+# root its pane proves (empty: no proven pane, the loaded ROOT counts).
+STUB_HUMAN=1 STUB_OWN_ROOT=""
+operator_is_human() { OPERATOR_WHY="stubbed tree"; [ "$STUB_HUMAN" = 1 ]; }
+operator_caller_root() { [ -n "$STUB_OWN_ROOT" ] && printf '%s\n' "$STUB_OWN_ROOT"; }
 check "send_refused is 1 (no team.json)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
 check "inbox_state is 1 and prints nothing" '[ -z "$(cto_inbox_state "$P1")" ] && ! cto_inbox_state "$P1"'
 check "escalate is 2" 'cto_escalate fe.lead "s" "b"; [ $? -eq 2 ]'
@@ -160,6 +166,7 @@ i=0
 : >"$WOLFMUX_DATA/cto/granted-keys"
 while [ "$i" -lt 49 ]; do printf 'filler%02d-abcdef\n' "$i" >>"$WOLFMUX_DATA/cto/granted-keys"; i=$((i + 1)); done
 project_key "$P1" >>"$WOLFMUX_DATA/cto/granted-keys"
+: >"$WOLFMUX_DATA/cto/registry.sum" # written last, as _cto_registry_write does (the badge's freshness test)
 printf 'p1\t%s\t%s\t2026-12-05T17:00:00Z\n' "$P1" "$(project_key "$P1")" >"$WORK/projects.tsv"
 HOME_STATE="$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")"
 
@@ -182,6 +189,43 @@ in_project "$P2"
 check "project not granted: allowed (1)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
 in_project "$HOME_DIR"
 check "in the CTO home: allowed (1)" 'cto_human_send_refused cto.lead; [ $? -eq 1 ]'
+echo "D4a. the caller's own project and the human's own terminal (security fixes 2, 3)"
+in_project "$P2"
+as fe lead
+STUB_OWN_ROOT="$P1"
+check "WOLFMUX_ROOT=<ungranted p2> from a pane of granted p1: refused (0)" 'cto_human_send_refused fe.lead'
+STUB_OWN_ROOT="$P2"
+in_project "$P1"
+check "a pane of ungranted p2 with ROOT=p1: allowed, its own project counts (1)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
+STUB_OWN_ROOT=""
+as "" ""
+STUB_HUMAN=0
+check "env -u TEAM_ROLE -u TMUX_PANE in granted p1 (not the human's tree): refused (0)" 'cto_human_send_refused human'
+in_project "$P2"
+check "...and with WOLFMUX_ROOT=<ungranted p2>: refused too (0)" 'cto_human_send_refused human'
+check "the refusal text says it is not the human's terminal" 'cto_human_send_refused human; cto_human_refusal_text x | /usr/bin/grep -q "human.s own terminal window"'
+STUB_HUMAN=1
+check "the human's own terminal in p2: allowed (1)" 'cto_human_send_refused human; [ $? -eq 1 ]'
+as fe lead
+
+echo "D4b. a registry changed by hand fails closed (security fix 1)"
+cto_registry_intact() { return 1; }
+in_project "$P2"
+as fe lead
+check "registry broken: an ungranted project's agent is refused too (0)" 'cto_human_send_refused fe.lead'
+check "registry broken: the refusal says why and names the reseal" 'cto_human_send_refused fe.lead; cto_human_refusal_text x | /usr/bin/grep -q "changed outside teamctl.*teamctl cto grant --reseal"'
+as "" ""
+check "registry broken: the human is still allowed (1)" 'cto_human_send_refused human; [ $? -eq 1 ]'
+as cto comms
+check "registry broken: the CTO team is still allowed (1)" 'STUB_IN_CTO=1 cto_human_send_refused cto.comms; [ $? -eq 1 ]'
+unset -f cto_registry_intact
+as fe lead
+check "registry intact again: the ungranted project is allowed (1)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
+check "the badge: granted-keys written after registry.sum reads as not granted" 'sleep 1; touch "$WOLFMUX_DATA/cto/granted-keys"; ! cto_inbox_state "$P1"'
+check "the badge: registry.sum missing reads as not granted" '/bin/mv "$WOLFMUX_DATA/cto/registry.sum" "$WORK/sum.bak"; ! cto_inbox_state "$P1"; rc=$?; /bin/mv "$WORK/sum.bak" "$WOLFMUX_DATA/cto/registry.sum"; [ $rc = 0 ]'
+: >"$WOLFMUX_DATA/cto/registry.sum"
+check "the badge: a fresh registry.sum reads as granted again" 'cto_inbox_state "$P1" | /usr/bin/grep -qx "$HOME_STATE"'
+in_project "$HOME_DIR"
 check "the checks wrote nothing into the home store" '[ "$(home_count)" = 0 ]'
 
 echo "D5. escalation route"
@@ -216,9 +260,12 @@ in_project "$P1"
 check "granted p1: prints the home's PROJECT_STATE" '[ "$(cto_inbox_state "$P1")" = "$HOME_STATE" ]'
 check "with the key given: the same" '[ "$(cto_inbox_state "$P1" "$(project_key "$P1")")" = "$HOME_STATE" ]'
 check "from another directory (badge): the same" '[ "$(cd / && unset ROOT PROJECT_KEY; cto_inbox_state "$P1")" = "$HOME_STATE" ]'
+/bin/ln -s "$P1" "$WORK/p1-link"
+check "a symlinked spelling of p1: the same (fix 10)" '[ "$(cd / && unset ROOT PROJECT_KEY; cto_inbox_state "$WORK/p1-link")" = "$HOME_STATE" ]'
 check "p2 (not granted): 1" '! cto_inbox_state "$P2" && [ -z "$(cto_inbox_state "$P2")" ]'
 check "the home itself: 1" '! cto_inbox_state "$HOME_DIR"'
 check "a team.json with spaces and another key order still reads" 'cp "$WOLFMUX_DATA/cto/team.json" "$WORK/tj"; printf "{ \"key\" : \"%s\" ,\n \"root\": \"x\" }\n" "$(project_key "$HOME_DIR")" >"$WOLFMUX_DATA/cto/team.json"; r="$(cto_inbox_state "$P1")"; cp "$WORK/tj" "$WOLFMUX_DATA/cto/team.json"; [ "$r" = "$HOME_STATE" ]'
+check "a team.json whose key names another project (p2) is refused (fix 10)" 'cp "$WOLFMUX_DATA/cto/team.json" "$WORK/tj"; printf "{\"key\":\"%s\"}\n" "$(project_key "$P2")" >"$WOLFMUX_DATA/cto/team.json"; r="$(cto_inbox_state "$P1")"; rc=$?; cp "$WORK/tj" "$WOLFMUX_DATA/cto/team.json"; [ "$rc" -eq 1 ] && [ -z "$r" ]'
 check "a team.json without a usable key: 1" 'cp "$WOLFMUX_DATA/cto/team.json" "$WORK/tj"; echo "{\"key\":\"../x\"}" >"$WOLFMUX_DATA/cto/team.json"; cto_inbox_state "$P1"; r=$?; cp "$WORK/tj" "$WOLFMUX_DATA/cto/team.json"; [ "$r" -eq 1 ]'
 check "cto_inbox_enter switches ROOT, PROJECT_STATE and WOLFMUX_ROOT to the home" '( cto_inbox_enter "$P1" && [ "$PROJECT_STATE" = "$HOME_STATE" ] && [ "$ROOT" = "$HOME_DIR" ] && [ "$WOLFMUX_ROOT" = "$HOME_DIR" ] )'
 check "cto_inbox_enter for p2 changes nothing" '( cto_inbox_enter "$P2"; [ $? -eq 1 ] && [ "$ROOT" = "$P1" ] && [ -z "${WOLFMUX_ROOT:-}" ] )'
@@ -240,7 +287,10 @@ clock_remote_notice c7 due up "t3 is due" "body" t3 >/dev/null
 rc2=$?
 check "two calls, same clock and stage: both 0, one message" '[ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$(home_count)" = $((n + 1)) ]'
 check "the stamp is named <project-key>-<clock>-<stage>" '[ -f "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-c7-due" ]'
-check "another stage sends again" 'clock_remote_notice c7 overdue up "late" "b" t3 >/dev/null && [ "$(home_count)" = $((n + 2)) ]'
+check "the relayed notice names the proven caller (fix 10)" 'home_msgs | tail -1 | /usr/bin/grep -q "^p1:fe.lead|"'
+check "BEADS_ACTOR does not sign it, an unproven claim signs as wolfmux (fix 10)" 'BEADS_ACTOR=cto.lead STUB_NOT_HERE="not its pane" CALLER_RESOLVED="" clock_remote_notice c11 due up "spoof" "b" t3 >/dev/null && home_msgs | tail -1 | /usr/bin/grep -q "^p1:wolfmux|.*|spoof$"'
+CALLER_RESOLVED=""
+check "another stage sends again" 'clock_remote_notice c7 overdue up "late" "b" t3 >/dev/null && [ "$(home_count)" = $((n + 3)) ]'
 : >"$WORK/remote.log"
 STUB_SEND_FAIL=1
 check "a failed remote send: non-zero, no stamp" '! clock_remote_notice c8 due p9:fe.lead "s" "b" t4 && [ ! -e "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-c8-due" ]'
