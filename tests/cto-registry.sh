@@ -226,6 +226,11 @@ echo "== 11. request"
 new_repo "$WORK/code/billing"
 : >"$MSGLOG"
 as_agent cto lead
+echo beads >"$WOLFMUX_DATA/state/$(project_key "$(cto_home)")/store"
+out="$( (cto_cmd_request "$WORK/code/billing" "why") 2>&1)"
+check "a Beads home: the refusal line, nothing filed" 'printf "%s\n" "$out" | grep -q "uses Beads; the CTO reaches native stores only (teamctl store native moves it)" && [ ! -s "$MSGLOG" ] && [ "$(reg ".requests | length")" = 0 ]'
+# the home's state has a meta.json (section 8), so it names its store as `cto start` does
+echo native >"$WOLFMUX_DATA/state/$(project_key "$(cto_home)")/store"
 out="$(cto_cmd_request "$WORK/code/billing" "the checkout bug spans fe and billing" 2>&1)"
 rc=$?
 check "request as cto.lead: exit 0" '[ "$rc" = 0 ]'
@@ -277,6 +282,7 @@ check "the lock is released" '[ ! -d "$(cto_dir)/.lock" ]'
 check "a stale lock is broken" '/bin/mkdir "$(cto_dir)/.lock" && echo 1 >"$(cto_dir)/.lock/ts" && cto_registry_lock && cto_registry_unlock'
 
 echo "== 13. projects"
+echo native >"$WOLFMUX_DATA/state/$key/store"
 out="$(cto_cmd_projects 2>&1)"
 check "a header with the columns" 'printf "%s\n" "$out" | head -1 | grep -q "NAME.*ROOT.*GRANTED.*TEAMS.*STORE"'
 check "one row per project" '[ "$(printf "%s\n" "$out" | sed 1d | wc -l | tr -d " ")" = "$(nproj)" ]'
