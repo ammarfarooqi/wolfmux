@@ -77,17 +77,34 @@ _cto_tc() {
 
 _cto_recorded() { [ -f "$(_cto_state_dir)/agents/$1.json" ]; } # <role>
 
+# _cto_git_holds_commits <.git> — a ref or a pack, read as plain files: the repository may be broken
+_cto_git_holds_commits() {
+  [ -f "$1/packed-refs" ] ||
+    [ -n "$(/usr/bin/find "$1/refs" "$1/objects/pack" -type f 2>/dev/null)" ]
+}
+
 _cto_home_ensure() {
-  local home
+  local home dotgit
   home="$(cto_home)"
+  dotgit="$home/.git"
   /bin/mkdir -p "$home" || die "cannot create $home"
-  [ -e "$home/.git" ] || "$GIT_BIN" -C "$home" init -q || die "git init failed in $home"
+  # --git-dir names this .git only, so a repository above the home is never taken for it.
+  if ! "$GIT_BIN" --git-dir="$dotgit" rev-parse --git-dir >/dev/null 2>&1; then
+    # an interrupted `git init` leaves a .git that git refuses
+    if [ -e "$dotgit" ]; then
+      ! _cto_git_holds_commits "$dotgit" || die "$dotgit is broken but holds commits; repair it by hand"
+      /bin/rm -rf "$dotgit" || die "cannot remove the broken $dotgit"
+    fi
+    "$GIT_BIN" -C "$home" init -q || die "git init failed in $home"
+  fi
   "$GIT_BIN" -C "$home" rev-parse -q --verify HEAD >/dev/null 2>&1 && return 0
   printf 'Home of the Wolfmux CTO team. Do not put code here.\n' >"$home/README.md"
-  # The author is given on the command: your git config is not touched.
+  # This is the tool's own private repository: your signing and hooks do not apply to it. The
+  # author is given on the command, so your git config is not touched.
   "$GIT_BIN" -C "$home" add README.md &&
     "$GIT_BIN" -C "$home" -c user.name=wolfmux -c user.email=wolfmux@localhost \
-      commit -q -m "Home of the Wolfmux CTO team" || die "could not make the first commit in $home"
+      -c commit.gpgsign=false -c core.hooksPath=/dev/null \
+      commit -q --no-verify -m "Home of the Wolfmux CTO team" || die "could not make the first commit in $home"
 }
 
 _cto_model_default() { # what `teamctl start` with no model would start the home's lead on
