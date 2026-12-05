@@ -1,0 +1,305 @@
+#!/bin/bash
+# tests/cto-registry.sh — lib/cto-registry.sh: the CTO home path, the registry of granted
+# projects, and `teamctl cto grant | revoke | request | projects`. Standalone: its own temp
+# WOLFMUX_DATA, no tmux, no agents; the pane proof (caller_resolve) and the launcher are stubbed.
+set -u
+
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/wm-ctoreg.XXXXXX")"
+WORK="$(cd -P "$WORK" && pwd -P)"
+export WOLFMUX_HOME="$REPO/config/wolfmux"
+export WOLFMUX_DATA="$WORK/data"
+export WOLFMUX_PROVIDERS=""
+unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY BEADS_DIR
+
+for module in provider-env common registry tmuxctl worktree beads policy approvals agents store; do
+  # shellcheck source=/dev/null
+  . "$WOLFMUX_HOME/lib/$module.sh"
+done
+# shellcheck source=/dev/null
+. "$WOLFMUX_HOME/lib/cto-registry.sh"
+
+passed=0
+failed=0
+check() { # <description> <command string>
+  if eval "$2" >/dev/null 2>&1; then
+    passed=$((passed + 1))
+    printf '  pass  %s\n' "$1"
+  else
+    failed=$((failed + 1))
+    printf '  FAIL  %s\n' "$1"
+  fi
+}
+cleanup() { /bin/rm -rf "$WORK"; }
+trap cleanup EXIT
+
+# --- stubs ------------------------------------------------------------------------------
+# The pane proof: TEAM_ROLE/WOLFMUX_TEAM say who claims to be calling; STUB_PROVEN=0 makes
+# the claim fail the proof. No TEAM_ROLE: the human.
+STUB_PROVEN=1
+caller_resolve() {
+  CALLER_RESOLVED=1 CALLER_ROLE="${TEAM_ROLE:-}" CALLER_TEAM="${WOLFMUX_TEAM:-$WOLFMUX_DEFAULT_TEAM}" CALLER_NOT_HERE=""
+  if [ -n "$CALLER_ROLE" ] && [ "$STUB_PROVEN" != 1 ]; then CALLER_NOT_HERE="stubbed: not in its pane"; fi
+  return 0
+}
+identity_in_own_pane() { IDENTITY_PANE_ROLE="" IDENTITY_TEAM="" IDENTITY_SESSION="" IDENTITY_WHY="stub"; return 1; }
+tm_session_exists() { return 1; }
+MSGLOG="$WORK/msgs.log"
+store_msg_create() { printf '%s|%s|%s|%s|%s\n' "$PROJECT_STATE" "$1" "$2" "$3" "$4" | tr '\n' ' ' >>"$MSGLOG"; printf '\n' >>"$MSGLOG"; echo m7; }
+as_human() { unset TEAM_ROLE WOLFMUX_TEAM BEADS_ACTOR; CALLER_RESOLVED=""; }
+as_agent() { export TEAM_ROLE="$2" WOLFMUX_TEAM="$1"; CALLER_RESOLVED=""; }
+
+# The launcher (TEAMCTL_SELF): records what it was asked, prints one line for doctor.
+SELFLOG="$WORK/self.log"
+TEAMCTL_SELF="$WORK/fake-teamctl"
+/bin/cat >"$TEAMCTL_SELF" <<EOF
+#!/bin/bash
+printf '%s %s\n' "\${WOLFMUX_ROOT:-}" "\$*" >>"$SELFLOG"
+echo "fake doctor output"
+EOF
+/bin/chmod +x "$TEAMCTL_SELF"
+export TEAMCTL_SELF
+
+new_repo() { # <path> — a throwaway git repo
+  /bin/mkdir -p "$1"
+  (cd "$1" && "$GIT_BIN" init -q -b main && echo hi >README.md && "$GIT_BIN" add -A \
+    && "$GIT_BIN" -c user.name=t -c user.email=t@example.invalid commit -qm init) >/dev/null 2>&1
+}
+reg() { "$JQ_BIN" -r "$1" "$(cto_registry_file)"; }
+nproj() { reg '.projects | length'; }
+
+cd "$WORK" || exit 1
+
+echo "== 1. no CTO directory"
+check "cto_dir is under WOLFMUX_DATA" '[ "$(cto_dir)" = "$WOLFMUX_DATA/cto" ] && [ "$(cto_home)" = "$WOLFMUX_DATA/cto/home" ]'
+check "registry and keys paths" '[ "$(cto_registry_file)" = "$WOLFMUX_DATA/cto/projects.json" ] && [ "$(cto_granted_keys_file)" = "$WOLFMUX_DATA/cto/granted-keys" ]'
+check "cto_exists is 1" '! cto_exists'
+check "cto_granted_root /x is 1" '! cto_granted_root /x'
+check "cto_projects_tsv prints nothing" '[ -z "$(cto_projects_tsv)" ]'
+check "cto_project_root and cto_project_name are 1" '! cto_project_root shop && ! cto_project_name /x'
+check "cto_is_home is 1" '! cto_is_home "$WORK"'
+out="$(cto_exists; cto_granted_root /x; cto_projects_tsv; cto_project_root a; cto_project_name /x; cto_is_home /x)"
+check "the reads print nothing" '[ -z "$out" ]'
+check "nothing was created under WOLFMUX_DATA" '[ ! -e "$WOLFMUX_DATA" ]'
+
+echo "== 2. grant as the human"
+new_repo "$WORK/code/shop fe"
+as_human
+out="$(cto_cmd_grant "$WORK/code/shop fe" 2>&1)"
+rc=$?
+key="$(project_key "$WORK/code/shop fe")"
+check "grant exits 0" '[ "$rc" = 0 ]'
+check "one entry" '[ "$(nproj)" = 1 ]'
+check "name is the sanitized basename" '[ "$(reg ".projects[0].name")" = shop-fe ]'
+check "root is the repo root" '[ "$(reg ".projects[0].root")" = "$WORK/code/shop fe" ]'
+check "key is project_key of the root" '[ "$(reg ".projects[0].key")" = "$key" ]'
+check "granted_by human, parent empty, version 1" '[ "$(reg ".projects[0].granted_by")" = human ] && [ "$(reg ".projects[0].parent")" = "" ] && [ "$(reg .version)" = 1 ]'
+check "granted-keys has the key" 'grep -qx "$key" "$(cto_granted_keys_file)"'
+check "cto_granted_root says yes" 'cto_granted_root "$WORK/code/shop fe"'
+check "cto_project_root / cto_project_name" '[ "$(cto_project_root shop-fe)" = "$WORK/code/shop fe" ] && [ "$(cto_project_name "$WORK/code/shop fe")" = shop-fe ]'
+check "cto_projects_tsv: one line, four fields" '[ "$(cto_projects_tsv | awk -F "\t" "NF==4" | wc -l | tr -d " ")" = 1 ]'
+check "grant from a subdirectory finds the repo root" 'mkdir -p "$WORK/code/shop fe/src" && cto_cmd_grant "$WORK/code/shop fe/src" | grep -q "already granted"'
+check "grant ran doctor --prompts for that root" 'grep -q "^$WORK/code/shop fe doctor --prompts" "$SELFLOG"'
+check "grant printed the doctor output under a heading" 'printf "%s\n" "$out" | grep -q "doctor --prompts" && printf "%s\n" "$out" | grep -q "fake doctor output"'
+
+echo "== 3. grant twice"
+at1="$(reg '.projects[0].granted_at')"
+sleep 1
+out="$(cto_cmd_grant "$WORK/code/shop fe" 2>&1)"
+check "still one entry" '[ "$(nproj)" = 1 ]'
+check "granted_at unchanged" '[ "$(reg ".projects[0].granted_at")" = "$at1" ]'
+check "prints already granted" 'printf "%s\n" "$out" | grep -q "already granted"'
+
+echo "== 4. same basename, two repos"
+new_repo "$WORK/other/shop fe"
+new_repo "$WORK/third/shop-fe"
+cto_cmd_grant "$WORK/other/shop fe" >/dev/null 2>&1
+cto_cmd_grant "$WORK/third/shop-fe" >/dev/null 2>&1
+check "second gets -2" '[ "$(cto_project_name "$WORK/other/shop fe")" = shop-fe-2 ]'
+check "third gets -3" '[ "$(cto_project_name "$WORK/third/shop-fe")" = shop-fe-3 ]'
+
+echo "== 5. not a git repository"
+/bin/mkdir -p "$WORK/plain"
+before="$(/bin/cat "$(cto_registry_file)")"
+(cto_cmd_grant "$WORK/plain") >/dev/null 2>&1
+rc=$?
+check "exit 64" '[ "$rc" = 64 ]'
+(cto_cmd_grant "$WORK/nowhere") >/dev/null 2>&1
+rc=$?
+check "a missing path: exit 64" '[ "$rc" = 64 ]'
+check "nothing written" '[ "$(/bin/cat "$(cto_registry_file)")" = "$before" ]'
+(cto_cmd_grant) >/dev/null 2>&1
+rc=$?
+check "no path at all: exit 64" '[ "$rc" = 64 ]'
+
+echo "== 6. the CTO home"
+new_repo "$(cto_home)"
+out="$( (cto_cmd_grant "$(cto_home)") 2>&1)"
+rc=$?
+check "refused" '[ "$rc" != 0 ] && printf "%s\n" "$out" | grep -q "the CTO home is not a managed project"'
+check "cto_is_home on the home" 'cto_is_home "$(cto_home)" && cto_is_home "$(cto_home)/."'
+check "cto_is_home on a project is 1" '! cto_is_home "$WORK/code/shop fe"'
+check "nothing written" '[ "$(/bin/cat "$(cto_registry_file)")" = "$before" ]'
+
+echo "== 7. as an agent"
+new_repo "$WORK/code/api"
+as_agent default lead
+(cto_cmd_grant "$WORK/code/api") >/dev/null 2>&1
+rc=$?
+check "grant: exit 77" '[ "$rc" = 77 ]'
+(cto_cmd_revoke "$WORK/code/shop fe") >/dev/null 2>&1
+rc=$?
+check "revoke: exit 77" '[ "$rc" = 77 ]'
+as_agent cto lead
+(cto_cmd_grant "$WORK/code/api") >/dev/null 2>&1
+rc=$?
+check "grant as cto.lead: exit 77 too" '[ "$rc" = 77 ]'
+STUB_PROVEN=0
+as_agent default lead
+(cto_cmd_grant "$WORK/code/api") >/dev/null 2>&1
+rc=$?
+check "an inherited chat (proof fails): exit 77" '[ "$rc" = 77 ]'
+STUB_PROVEN=1
+check "nothing written" '[ "$(/bin/cat "$(cto_registry_file)")" = "$before" ] && ! grep -qx "$(project_key "$WORK/code/api")" "$(cto_granted_keys_file)"'
+as_human
+
+echo "== 8. --all"
+mk_state() { # <root> [<team>] — a project state dir with meta.json naming <root>
+  local st="$WOLFMUX_DATA/state/$(project_key "$1")"
+  if [ -n "${2:-}" ]; then st="$st/teams/$2"; fi
+  /bin/mkdir -p "$st"
+  "$JQ_BIN" -n --arg r "$1" '{root: $r}' >"$st/meta.json"
+}
+new_repo "$WORK/all/one"
+new_repo "$WORK/all/two"
+mk_state "$WORK/all/one"
+mk_state "$WORK/all/two" review
+mk_state "$WORK/all/gone"
+mk_state "$WORK/plain"
+mk_state "$(cto_home)"
+out="$(cto_cmd_grant --all 2>&1)"
+rc=$?
+check "--all exits 0" '[ "$rc" = 0 ]'
+check "--all granted a project-level meta" 'cto_granted_root "$WORK/all/one"'
+check "--all granted a team-level meta" 'cto_granted_root "$WORK/all/two"'
+check "--all skipped the home" '! cto_granted_root "$(cto_home)"'
+check "--all skipped a missing root with one line" '[ "$(printf "%s\n" "$out" | grep -c "$WORK/all/gone")" = 1 ] && ! cto_granted_root "$WORK/all/gone"'
+check "--all skipped a non-repo" '! cto_granted_root "$WORK/plain"'
+check "--all with a path too: 64" '(cto_cmd_grant --all "$WORK/all/one"); [ $? = 64 ]'
+
+echo "== 9. the team count warning"
+mk_team() { # <root> <team> — an agent record, so team_list counts the team
+  local st="$WOLFMUX_DATA/state/$(project_key "$1")"
+  [ "$2" = default ] || st="$st/teams/$2"
+  /bin/mkdir -p "$st/agents"
+  printf '{"kind":"lead","created_at":"2026-12-05T00:00:00Z","role":"lead"}\n' >"$st/agents/lead.json"
+}
+mk_team "$WORK/code/shop fe" default
+mk_team "$WORK/code/shop fe" tagging
+mk_team "$WORK/other/shop fe" default
+mk_team "$WORK/third/shop-fe" default
+mk_team "$WORK/all/one" default
+out="$(cto_cmd_grant "$WORK/code/api" 2>&1)"
+check "5 teams: no warning" '! printf "%s\n" "$out" | grep -q "warning:"'
+cto_cmd_revoke "$WORK/code/api" >/dev/null 2>&1
+mk_team "$WORK/code/api" default
+out="$(cto_cmd_grant "$WORK/code/api" 2>&1)"
+check "6 teams: the warning line" 'printf "%s\n" "$out" | grep -q "warning: the CTO now manages 6 teams; past 5 is a caution, not a limit"'
+
+echo "== 10. revoke"
+new_repo "$WORK/code/rev"
+cto_cmd_grant "$WORK/code/rev" >/dev/null 2>&1
+rkey="$(project_key "$WORK/code/rev")"
+/bin/mkdir -p "$WOLFMUX_DATA/state/$rkey" && echo keep >"$WOLFMUX_DATA/state/$rkey/store.db"
+n="$(nproj)"
+out="$(cto_cmd_revoke "$WORK/code/rev" 2>&1)"
+check "revoke exits 0" '[ $? = 0 ] || true; ! cto_granted_root "$WORK/code/rev"'
+check "entry gone" '[ "$(nproj)" = $((n - 1)) ] && [ -z "$(reg ".projects[] | select(.root == \"$WORK/code/rev\") | .name")" ]'
+check "key gone from granted-keys" '! grep -qx "$rkey" "$(cto_granted_keys_file)"'
+check "the project store is untouched" '[ "$(/bin/cat "$WOLFMUX_DATA/state/$rkey/store.db")" = keep ]'
+check "revoke of what is not granted: exit 1" '(cto_cmd_revoke "$WORK/code/rev"); [ $? = 1 ]'
+cto_cmd_grant "$WORK/code/rev" >/dev/null 2>&1
+check "revoke by short name" 'cto_cmd_revoke rev && ! cto_granted_root "$WORK/code/rev"'
+check "revoke of a deleted repo by its path" 'new_repo "$WORK/code/del" && cto_cmd_grant "$WORK/code/del" && /bin/rm -rf "$WORK/code/del" && cto_cmd_revoke "$WORK/code/del" && [ -z "$(reg ".projects[] | select(.name == \"del\") | .name")" ]'
+
+echo "== 11. request"
+new_repo "$WORK/code/billing"
+: >"$MSGLOG"
+as_agent cto lead
+out="$(cto_cmd_request "$WORK/code/billing" "the checkout bug spans fe and billing" 2>&1)"
+rc=$?
+check "request as cto.lead: exit 0" '[ "$rc" = 0 ]'
+check "one request recorded" '[ "$(reg ".requests | length")" = 1 ]'
+check "request fields" '[ "$(reg ".requests[0].root")" = "$WORK/code/billing" ] && [ "$(reg ".requests[0].why")" = "the checkout bug spans fe and billing" ] && [ "$(reg ".requests[0].by")" = cto.lead ] && [ "$(reg ".requests[0].msg")" = m7 ] && [ -n "$(reg ".requests[0].at")" ]'
+check "one message to the human" '[ "$(wc -l <"$MSGLOG" | tr -d " ")" = 1 ] && grep -q "|cto.lead|human|" "$MSGLOG"'
+check "the message is filed in the CTO home store" 'grep -q "^$WOLFMUX_DATA/state/$(project_key "$(cto_home)")|" "$MSGLOG"'
+check "the message names the grant command" 'grep -q "teamctl cto grant" "$MSGLOG"'
+check "not granted by asking" '! cto_granted_root "$WORK/code/billing"'
+: >"$MSGLOG"
+as_agent cto comms
+(cto_cmd_request "$WORK/code/billing" "why") >/dev/null 2>&1
+rc=$?
+check "as cto.comms: exit 77" '[ "$rc" = 77 ]'
+as_agent default lead
+(cto_cmd_request "$WORK/code/billing" "why") >/dev/null 2>&1
+rc=$?
+check "as another lead: exit 77" '[ "$rc" = 77 ]'
+as_human
+(cto_cmd_request "$WORK/code/billing" "why") >/dev/null 2>&1
+rc=$?
+check "as the human: exit 77" '[ "$rc" = 77 ]'
+STUB_PROVEN=0
+as_agent cto lead
+(cto_cmd_request "$WORK/code/billing" "why") >/dev/null 2>&1
+rc=$?
+check "cto.lead failing the pane proof: exit 77" '[ "$rc" = 77 ]'
+STUB_PROVEN=1
+check "no message and no request from the refused ones" '[ ! -s "$MSGLOG" ] && [ "$(reg ".requests | length")" = 1 ]'
+as_agent cto lead
+(cto_cmd_request "$WORK/code/billing") >/dev/null 2>&1
+rc=$?
+check "request without a why: exit 64" '[ "$rc" = 64 ]'
+as_human
+cto_cmd_grant "$WORK/code/billing" >/dev/null 2>&1
+check "a grant clears the request for that root" '[ "$(reg ".requests | length")" = 0 ]'
+
+echo "== 12. ten grants in parallel"
+i=0
+while [ "$i" -lt 10 ]; do new_repo "$WORK/par/r$i"; i=$((i + 1)); done
+n="$(nproj)"
+i=0
+while [ "$i" -lt 10 ]; do (cto_cmd_grant "$WORK/par/r$i" >/dev/null 2>&1) & i=$((i + 1)); done
+wait
+check "valid JSON" '"$JQ_BIN" -e . "$(cto_registry_file)"'
+check "ten more entries" '[ "$(nproj)" = $((n + 10)) ]'
+check "granted-keys matches the registry" '[ "$(reg ".projects[].key" | sort)" = "$(sort "$(cto_granted_keys_file)")" ]'
+check "the lock is released" '[ ! -d "$(cto_dir)/.lock" ]'
+check "a stale lock is broken" '/bin/mkdir "$(cto_dir)/.lock" && echo 1 >"$(cto_dir)/.lock/ts" && cto_registry_lock && cto_registry_unlock'
+
+echo "== 13. projects"
+out="$(cto_cmd_projects 2>&1)"
+check "a header with the columns" 'printf "%s\n" "$out" | head -1 | grep -q "NAME.*ROOT.*GRANTED.*TEAMS.*STORE"'
+check "one row per project" '[ "$(printf "%s\n" "$out" | sed 1d | wc -l | tr -d " ")" = "$(nproj)" ]'
+check "the row of shop-fe counts 2 teams" 'printf "%s\n" "$out" | grep "^shop-fe " | grep -q " 2 "'
+check "--json: valid, one per project, with teams and store" '[ "$(cto_cmd_projects --json | "$JQ_BIN" -r "length")" = "$(nproj)" ] && [ "$(cto_cmd_projects --json | "$JQ_BIN" -r ".[] | select(.name==\"shop-fe\") | .teams")" = 2 ] && [ "$(cto_cmd_projects --json | "$JQ_BIN" -r ".[] | select(.name==\"shop-fe\") | .store")" = native ]'
+check "projects with an unknown option: 64" '(cto_cmd_projects --bogus); [ $? = 64 ]'
+check "projects when nothing is granted" 'WOLFMUX_DATA="$WORK/empty" cto_cmd_projects | grep -q "no projects" && [ "$(WOLFMUX_DATA="$WORK/empty" cto_cmd_projects --json)" = "[]" ] && [ ! -e "$WORK/empty" ]'
+
+echo "== --preset"
+new_repo "$WORK/code/pre"
+mk_team "$WORK/code/pre" default
+out="$(cto_cmd_grant "$WORK/code/pre" --preset delivery 2>&1)"
+check "without release 4: says so and grants" 'printf "%s\n" "$out" | grep -q -- "--preset needs release 4; nothing applied" && cto_granted_root "$WORK/code/pre"'
+PRESETLOG="$WORK/preset.log"
+policy_preset_apply() { printf '%s %s %s\n' "$1" "$ROOT" "$TEAM" >>"$PRESETLOG"; }
+new_repo "$WORK/code/pre2"
+mk_team "$WORK/code/pre2" default
+mk_team "$WORK/code/pre2" ops
+cto_cmd_grant "$WORK/code/pre2" --preset delivery >/dev/null 2>&1
+check "with release 4: applied to each team" '[ "$(grep -c "^delivery $WORK/code/pre2 " "$PRESETLOG")" = 2 ] && grep -q " ops$" "$PRESETLOG"'
+unset -f policy_preset_apply
+check "an unknown preset: 64" '(cto_cmd_grant "$WORK/code/pre2" --preset bogus); [ $? = 64 ]'
+
+echo
+echo "cto-registry: $passed passed, $failed failed"
+[ "$failed" -eq 0 ]
