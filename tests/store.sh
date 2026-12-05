@@ -538,17 +538,18 @@ c_tid="$(store_task_create lead "" 2 "Count" "x")"
 c_mid="$(store_msg_create lead bob "Count" "x")"
 printf '#!/bin/bash\necho run >>"%s"\nexec /usr/bin/sqlite3 "$@"\n' "$WORK/sqlite-runs" >"$WORK/sqlite-count"
 /bin/chmod +x "$WORK/sqlite-count"
-count_runs() { # eight store calls through $(...), as callers make them; prints the sqlite3 runs
-  local SQLITE_BIN="$WORK/sqlite-count" x
+count_runs() { # in a NEW process (nothing remembered yet): eight store calls through $(...),
+  # as callers make them; prints the sqlite3 runs
   : >"$WORK/sqlite-runs"
-  x="$(store_item_json "$c_tid")"; x="$(store_item_json "$c_tid")"; x="$(store_item_json "$c_mid")"
-  x="$(store_task_create lead "" 2 "Count more" "x")"
-  x="$(store_msg_create lead bob "Count more" "x")"
-  x="$(store_task_claim "$c_tid" bob)"
-  x="$(store_inbox_json bob)" # two runs: tasks, then messages
+  fresh_call 'SQLITE_BIN="'"$WORK/sqlite-count"'"; c_tid='"$c_tid"'; c_mid='"$c_mid"'
+    x="$(store_item_json "$c_tid")"; x="$(store_item_json "$c_tid")"; x="$(store_item_json "$c_mid")"
+    x="$(store_task_create lead "" 2 "Count more" "x")"
+    x="$(store_msg_create lead bob "Count more" "x")"
+    x="$(store_task_claim "$c_tid" bob)"
+    x="$(store_inbox_json bob)"' # two runs: tasks, then messages
   wc -l <"$WORK/sqlite-runs" | tr -d ' '
 }
-check "eight store calls through \$(...) on a version 2 store: 8 sqlite3 runs, as on the base commit" \
+check "eight store calls through \$(...) in a new process on a version 2 store: 8 sqlite3 runs, as on the base commit" \
   '[ "$(count_runs)" = 8 ]'
 
 echo "== native: a version 1 file next to a stale marker (point 2)"
