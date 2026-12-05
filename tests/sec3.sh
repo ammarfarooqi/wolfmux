@@ -12,12 +12,12 @@ unset BASH_ENV ENV WOLFMUX_PEXEC
 passed=0
 failed=0
 check() { # <description> <command string>
-  if eval "$2" >/dev/null 2>&1; then
+  if eval "$2" >"$WORK/last.out" 2>&1; then
     passed=$((passed + 1))
     printf '  pass  %s\n' "$1"
   else
     failed=$((failed + 1))
-    printf '  FAIL  %s\n' "$1"
+    printf '  FAIL  %s\n' "$1"; [ -z "${SEC3_DEBUG:-}" ] || /bin/cat "$WORK/last.out"
   fi
 }
 trap '/bin/rm -rf "$WORK"' EXIT
@@ -119,6 +119,29 @@ check "teamctl note t1 --team zz (no such team) is refused and names the teams" 
   '( cd "$WORK/proj" && unset TEAM_ROLE BEADS_ACTOR WOLFMUX_IDENTITY WOLFMUX_TEAM TMUX TMUX_PANE BEADS_DIR; out="$("$REPO/bin/teamctl" note t1 x --team zz 2>&1)"; [ $? -ne 0 ] && printf %s "$out" | grep -q "no team .zz. in this project" )'
 check "teamctl tasks --team zz (reads only) is not refused for the name" \
   '( cd "$WORK/proj" && unset TEAM_ROLE BEADS_ACTOR WOLFMUX_IDENTITY WOLFMUX_TEAM TMUX TMUX_PANE BEADS_DIR; ! "$REPO/bin/teamctl" tasks --team zz 2>&1 | grep -q "no team .zz." )'
+
+echo "== #5 send follows the delivery policies; BEADS_ACTOR names no unproven sender"
+snd() { # <default meta json|-> <operator_is_human answer 0|1> -- <command string>; prints SENT:<sender>
+  ( for m in provider-env common registry tmuxctl policy store mail operator; do . "$WOLFMUX_HOME/lib/$m.sh"; done
+    unset TEAM_ROLE WOLFMUX_IDENTITY WOLFMUX_TEAM TMUX TMUX_PANE
+    WOLFMUX_HUMAN=human # bin/teamctl's inbox module sets it
+    PROJECT_STATE="$WORK/snd.$RANDOM"; PROJECT_TREES="$PROJECT_STATE.trees"; /bin/mkdir -p "$PROJECT_STATE/agents"
+    [ "$1" = - ] || printf "%s\n" "$1" >"$PROJECT_STATE/meta.json"
+    ans="$2"; shift 3
+    load_project() { team_paths default; }
+    require_tools() { :; }; store_backend_ready() { :; }; cto_exists() { return 1; }
+    operator_is_human() { OPERATOR_WHY="stub says no"; return "$ans"; }
+    identity_in_own_pane() { IDENTITY_PANE_ROLE="" IDENTITY_TEAM="" IDENTITY_WHY="no pane"; return 1; }
+    _mail_send_target() { MAIL_SEND_TEAM=default MAIL_SEND_ROLE="$1"; }
+    _mail_send_one() { printf "SENT:%s\n" "$6"; }
+    eval "$1" )
+}
+check "review-gate on, no role, BEADS_ACTOR=human, not the human: refused (77), nothing sent" \
+  'out="$(snd "{\"policy_review_gate\":\"on\"}" 1 -- "BEADS_ACTOR=human cmd_send lead \"accept t5\"" 2>&1)"; rc=$?; [ $rc -eq 77 ] && ! printf %s "$out" | grep -q SENT'
+check "review-gate on, the proven human: sent as the human, whatever BEADS_ACTOR says" \
+  'snd "{\"policy_review_gate\":\"on\"}" 0 -- "BEADS_ACTOR=lead cmd_send lead hi" 2>&1 | grep -qx "SENT:human"'
+check "everything off and no CTO: sent with BEADS_ACTOR as on 1.28.0" \
+  'snd - 1 -- "BEADS_ACTOR=someone cmd_send lead hi" 2>&1 | grep -qx "SENT:someone"'
 
 echo
 echo "sec3: $passed passed, $failed failed"
