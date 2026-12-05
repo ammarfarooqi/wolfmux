@@ -874,7 +874,13 @@ _inbox_badge_text() {
   PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
   PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
   team_paths "$team"
-  total="$(human_inbox_count)"
+  # release 5 (P5, t29): in a project the CTO speaks for, the badge counts the CTO home's inbox
+  local s
+  if type cto_inbox_state >/dev/null 2>&1 && s="$(cto_inbox_state "$root" "$PROJECT_KEY")"; then
+    total="$(PROJECT_STATE="$s" human_inbox_count)"
+  else
+    total="$(human_inbox_count)"
+  fi
   case "$total" in "" | *[!0-9]*) total=0 ;; esac
   if _inbox_approval_pending; then approval=1; fi
   if [ "$total" -gt 0 ] && [ "$approval" -eq 1 ]; then
@@ -1222,6 +1228,7 @@ cmd_inbox_wake() {
     if [ "$stall_left" -le 0 ] && declare -F stall_scan >/dev/null 2>&1; then
       case "${WOLFMUX_STALL_LOOK:-60}" in "" | *[!0-9]*) stall_left=60 ;; *) stall_left="${WOLFMUX_STALL_LOOK:-60}" ;; esac
       stall_scan >/dev/null 2>&1 || true
+      if declare -F clock_tick >/dev/null; then clock_tick wake >/dev/null 2>&1 || true; fi
     fi
     count="$(inbox_count_undelivered "$INBOX_ROLE")"
     case "$count" in "" | *[!0-9]* | 0) continue ;; esac
@@ -1588,6 +1595,8 @@ cmd_human_inbox() {
   fi
   require_tools
   load_project any
+  # release 5 (P6, t29): the popup of a project the CTO speaks for opens the CTO home's inbox
+  if type cto_inbox_enter >/dev/null 2>&1; then cto_inbox_enter "$ROOT" "$PROJECT_KEY" || true; fi
   if [ "$print" -eq 1 ]; then
     human_inbox_reconcile || warn "could not refresh from Beads; this is the list as last seen"
     (

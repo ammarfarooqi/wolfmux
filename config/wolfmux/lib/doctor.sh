@@ -769,6 +769,8 @@ cmd_doctor() {
     _note "metered providers ($(printf '%s' "$metered" | sed 's/^ //; s/ /, /g')): a prepaid balance is spent per token. Keep WOLFMUX_METERED off unless you mean it, and load only what you can lose."
   fi
   _note "minimax: the key decides the billing; a pay-as-you-go key on the Token Plan URL is metered. Use the plan's Subscription Key."
+  # release 5 (t39 H6): a CTO registry that does not match its checksum; silent without a CTO
+  if type cto_registry_doctor >/dev/null 2>&1; then cto_registry_doctor || DOC_FAIL=$((DOC_FAIL + 1)); fi
   printf '\n'
   if [ "$DOC_FAIL" -gt 0 ] || [ "$DOC_WARN" -gt 0 ]; then
     printf '%sresult: %d failure(s), %d warning(s)%s\n' "$_C_BLD" "$DOC_FAIL" "$DOC_WARN" "$_C_OFF"
