@@ -28,9 +28,17 @@ _fresh_write() {
   { printf '%s\n' "$2" >"$1.tmp" && /bin/mv -f "$1.tmp" "$1"; } 2>/dev/null || /bin/rm -f "$1.tmp" 2>/dev/null || true
 }
 
+# _fresh_others <role> <id> - the role's other tasks in progress, "t1, t3"; fails when unreadable
+_fresh_others() {
+  local items
+  items="$(store_tasks_json "$(team_identity "${TEAM:-${WOLFMUX_DEFAULT_TEAM:-default}}" "$1")" in_progress 2>/dev/null)" || return 1
+  printf '%s' "${items:-[]}" | "$JQ_BIN" -r --arg id "$2" \
+    '[.[] | select(.status == "in_progress" and .id != $id) | .id] | join(", ")' 2>/dev/null
+}
+
 # fresh_after_claim <role> <id> - always returns 0
 fresh_after_claim() {
-  local role="${1:-}" id="${2:-}" session file out last old_session="" old_task="" mark="" extra="" rotate=0 keep=""
+  local role="${1:-}" id="${2:-}" session file out last old_session="" old_task="" mark="" extra="" rotate=0 keep="" others=""
   fresh_on || return 0
   [ -n "$role" ] && [ -n "$id" ] || return 0
   [ "$role" != "${WOLFMUX_LEAD_ROLE:-lead}" ] || return 0
@@ -49,12 +57,21 @@ fresh_after_claim() {
     return 0
   fi
   out="${file%/*}/fresh-rotate.out"
-  if (cmd_rotate "$role" --reason "new task $id") >"$out" 2>&1 </dev/null; then
+  # The hand-over continues the first task in progress, and cmd_rotate takes no task: with an
+  # older one still open the new conversation could continue that one instead of $id.
+  others="$(_fresh_others "$role" "$id")" || others="?"
+  if [ -z "$others" ] && (cmd_rotate "$role" --reason "new task $id") >"$out" 2>&1 </dev/null; then
     _fresh_write "$file" "$session $id rotated"
     printf '%s\n' "End your turn now: a fresh conversation takes $id."
   else
-    last="$(/usr/bin/awk 'NF { l = $0 } END { print l }' "$out" 2>/dev/null)"
-    last="${last%.}"
+    case "$others" in
+      "")
+        last="$(/usr/bin/awk 'NF { l = $0 } END { print l }' "$out" 2>/dev/null)"
+        last="${last%.}"
+        ;;
+      "?") last="your tasks could not be read" ;;
+      *) last="$others is still in progress under your name" ;;
+    esac
     # A rotation asked earlier in this same session may still be pending: keep its mark.
     [ "$mark" != "rotated" ] || [ "$old_session" != "$session" ] || keep=" rotated"
     _fresh_write "$file" "$session $id$keep"
