@@ -58,7 +58,11 @@ idn() { # <records: role:pid:started ...> -- <command string>
       IFS=: read -r r p s <<EOF
 $1
 EOF
-      printf "{\"role\":\"%s\",\"pane_id\":\"%%5\",\"pane_pid\":\"%s\",\"pane_started\":\"%s\"}\n" "$r" "$p" "$s" >"$d/agents/$r.json"
+      if [ "$p" = @old ]; then # a record written before pane records: no pane_pid, no pane_started
+        printf "{\"role\":\"%s\",\"pane_id\":\"%%5\"}\n" "$r" >"$d/agents/$r.json"
+      else
+        printf "{\"role\":\"%s\",\"pane_id\":\"%%5\",\"pane_pid\":\"%s\",\"pane_started\":\"%s\"}\n" "$r" "$p" "$s" >"$d/agents/$r.json"
+      fi
       shift
     done
     shift
@@ -86,12 +90,27 @@ check "two records naming one pane: refused" \
   'idn "w1:4242:$ST" "lead:4242:$ST" -- "! identity_in_own_pane \"\""'
 check "a record from before pane records (no pid): refused, with the restart to run" \
   'idn "w1::" -- "! identity_in_own_pane w1 && case \"\$IDENTITY_WHY\" in *\"restart w1 --continue\"*) ;; *) exit 1 ;; esac"'
+check "upgrade: a record with no pane_pid/pane_started key is proven, bound once, one event pane_bound_on_upgrade" \
+  'idn "w1:@old" -- "identity_in_own_pane w1 && [ \"\$(\$WM_JQ -r .pane_pid \$d/agents/w1.json)\" = 4242 ] && [ \"\$(\$WM_JQ -r .pane_started \$d/agents/w1.json)\" = \"$ST\" ] &&
+     identity_in_own_pane w1 && [ \"\$(grep -c pane_bound_on_upgrade \$d/events.jsonl)\" = 1 ]"'
+check "upgrade: no bind when this process is not in the pane (refused, record untouched)" \
+  'idn "w1:@old" -- "_identity_ps_table() { /bin/ps -axo pid=,ppid=; }; ! identity_in_own_pane w1 && [ \"\$(\$WM_JQ -r .pane_pid \$d/agents/w1.json)\" = null ] && [ ! -e \$d/events.jsonl ]"'
+check "upgrade: no bind when the pane is asked for as another role (lead)" \
+  'idn "w1:@old" -- "! identity_in_own_pane lead && [ \"\$(\$WM_JQ -r .pane_pid \$d/agents/w1.json)\" = null ]"'
+check "upgrade: a record that HAS the keys (empty pid) is never rebound" \
+  'idn "w1::" -- "! identity_in_own_pane w1; [ \"\$(\$WM_JQ -r .pane_pid \$d/agents/w1.json)\" = \"\" ] && [ ! -e \$d/events.jsonl ]"'
 check "reg_bind_pane writes pane_id, the pane's pid and that process's start time" \
   '( . "$WOLFMUX_HOME/lib/provider-env.sh"; . "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/registry.sh"; . "$WOLFMUX_HOME/lib/tmuxctl.sh"; . "$WOLFMUX_HOME/lib/agents.sh"
      STATE_DIR="$WORK/bind"; /bin/mkdir -p "$STATE_DIR/agents"; printf "{\"role\":\"w1\"}\n" >"$STATE_DIR/agents/w1.json"
      printf "#!/bin/sh\necho %s\n" "$$" >"$WORK/faketmux"; /bin/chmod +x "$WORK/faketmux"; WM_TMUX="$WORK/faketmux"
      reg_bind_pane w1 %9 && [ "$(reg_field w1 pane_id)" = %9 ] && [ "$(reg_field w1 pane_pid)" = "$$" ] &&
        [ "$(reg_field w1 pane_started)" = "$(_identity_started $$)" ] && [ -n "$(reg_field w1 pane_started)" ] )'
+check "restart_undone after a failed respawn binds the pane to the process it runs now (not the old pid)" \
+  '( . "$WOLFMUX_HOME/lib/provider-env.sh"; . "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/registry.sh"; . "$WOLFMUX_HOME/lib/tmuxctl.sh"; . "$WOLFMUX_HOME/lib/agents.sh"
+     STATE_DIR="$WORK/undo"; /bin/mkdir -p "$STATE_DIR/agents"; printf "{\"role\":\"w1\",\"pane_id\":\"%%9\",\"pane_pid\":\"1\",\"pane_started\":\"old\"}\n" >"$STATE_DIR/agents/w1.json"
+     printf "#!/bin/sh\necho %s\n" "$$" >"$WORK/faketmux2"; /bin/chmod +x "$WORK/faketmux2"; WM_TMUX="$WORK/faketmux2"; RESTART_PREV_RECORD=""
+     ( restart_undone w1 sid kept "respawn failed for pane %9" %9 ) >/dev/null 2>&1
+     [ "$(reg_field w1 pane_pid)" = "$$" ] && [ "$(reg_field w1 pane_started)" = "$(_identity_started $$)" ] )'
 
 echo "== #4 a delivery policy of ANY team asks the proof; an unknown --team is refused"
 pol() { # <default meta json|-> <team a meta json|-> <loaded team> -- <command string>
