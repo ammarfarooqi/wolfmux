@@ -33,85 +33,133 @@ cleanup() { /bin/rm -rf "$WORK"; }
 trap cleanup EXIT
 
 ME=$$
-TERMINAL="1 0 /sbin/launchd
-500 1 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
-600 500 login -pf someone
-700 600 -zsh"
-TMUXSRV="1 0 /sbin/launchd
-400 1 /opt/homebrew/bin/tmux -L wolfmux new-session -d
-410 400 -zsh"
+# The table form of _op_ps_table: <pid> <ppid> <uid> <tty> <ucomm> <args...>. ucomm is the
+# kernel's name of the executable; uid 0 is root.
+TERMINAL="1 0 0 ?? launchd /sbin/launchd
+500 1 501 ?? Terminal /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+600 500 0 ttys001 login login -pf someone
+700 600 501 ttys001 zsh -zsh"
+TMUXSRV="1 0 0 ?? launchd /sbin/launchd
+400 1 501 ?? tmux /opt/homebrew/bin/tmux -L wolfmux new-session -d
+410 400 501 ttys005 zsh -zsh"
+SSH="1 0 0 ?? launchd launchd
+60 1 0 ?? sshd /usr/sbin/sshd -D
+61 60 0 ?? sshd-session sshd-session: me [priv]
+62 61 501 ?? sshd-session sshd-session: me@ttys003
+63 62 501 ttys003 bash -bash"
 
-walk() { # <table> <self> [<panes>] — the exit code of _op_walk
+walk() { # <table> <self> [<panes>] [<pane ttys>] [<ssh loop 0|1>] — the exit code of _op_walk
   local rc=0
-  printf '%s\n' "$1" | OP_PANES="${3:-}" _op_walk "$2" || rc=$?
+  printf '%s\n' "$1" | OP_PANES="${3:-}" OP_PANE_TTYS="${4:-}" OP_SSH_LOOP="${5:-0}" _op_walk "$2" || rc=$?
   printf '%s\n' "$rc"
 }
 
 echo "== 1. the walk"
 check "Terminal > login > zsh > teamctl: human (0)" '[ "$(walk "$TERMINAL
-900 700 /bin/bash /usr/local/bin/teamctl cto grant ." 900)" = 0 ]'
-check "iTerm2 and sshd are anchors too" '[ "$(walk "1 0 launchd
-50 1 /Applications/iTerm.app/Contents/MacOS/iTerm2
-51 50 -zsh
-52 51 bash teamctl" 52)" = 0 ] && [ "$(walk "1 0 launchd
-60 1 /usr/sbin/sshd -D
-61 60 sshd-session: me
-62 61 -bash
-63 62 bash teamctl" 63)" = 0 ]'
+900 700 501 ttys001 bash /bin/bash /usr/local/bin/teamctl cto grant ." 900)" = 0 ]'
+check "iTerm2 (through login) and sshd are anchors too" '[ "$(walk "1 0 0 ?? launchd launchd
+50 1 501 ?? iTerm2 /Applications/iTerm.app/Contents/MacOS/iTerm2
+51 50 0 ttys002 login /usr/bin/login -fpl me
+52 51 501 ttys002 zsh -zsh
+53 52 501 ttys002 bash bash teamctl" 53)" = 0 ] && [ "$(walk "$SSH
+64 63 501 ttys003 bash bash teamctl" 64)" = 0 ]'
 check "a Wolfmux pane pid among the parents: 1" '[ "$(walk "$TMUXSRV
-900 410 bash teamctl" 900 "410")" = 1 ]'
+900 410 501 ttys005 bash bash teamctl" 900 "410")" = 1 ]'
 check "a pane pid wins even below an anchor" '[ "$(walk "$TERMINAL
-900 700 bash teamctl" 900 "300
+900 700 501 ttys001 bash bash teamctl" 900 "300
 700")" = 1 ]'
 check "claude among the parents: 2" '[ "$(walk "$TERMINAL
-800 700 /Users/x/.local/bin/claude --settings {}
-850 800 /bin/bash -c teamctl
-900 850 bash teamctl" 900)" = 2 ]'
+800 700 501 ttys001 claude /Users/x/.local/bin/claude --settings {}
+850 800 501 ttys001 bash /bin/bash -c teamctl
+900 850 501 ttys001 bash bash teamctl" 900)" = 2 ]'
 check "node running claude, and codex: 2" '[ "$(walk "$TERMINAL
-800 700 node /usr/local/bin/claude
-900 800 bash teamctl" 900)" = 2 ] && [ "$(walk "$TERMINAL
-800 700 /opt/homebrew/bin/codex exec
-900 800 bash teamctl" 900)" = 2 ]'
+800 700 501 ttys001 node node /usr/local/bin/claude
+900 800 501 ttys001 bash bash teamctl" 900)" = 2 ] && [ "$(walk "$TERMINAL
+800 700 501 ttys001 codex /opt/homebrew/bin/codex exec
+900 800 501 ttys001 bash bash teamctl" 900)" = 2 ]'
 check "the npm package path of claude-code: 2" '[ "$(walk "$TERMINAL
-800 700 node /x/lib/node_modules/@anthropic-ai/claude-code/cli.js
-900 800 bash teamctl" 900)" = 2 ]'
-check "detached with (cmd &): parent launchd, no anchor: 4" '[ "$(walk "1 0 /sbin/launchd
-900 1 bash teamctl" 900)" = 4 ]'
-check "a plain (non-Wolfmux) tmux server is no anchor: 4" '[ "$(walk "1 0 launchd
-400 1 tmux -L mine new -d
-410 400 -zsh
-900 410 bash teamctl" 900)" = 4 ]'
-check "script(1) gives a tty but no anchor: 4" '[ "$(walk "1 0 launchd
-300 1 script -q /dev/null bash teamctl
-900 300 bash teamctl" 900)" = 4 ]'
+800 700 501 ttys001 node node /x/lib/node_modules/@anthropic-ai/claude-code/cli.js
+900 800 501 ttys001 bash bash teamctl" 900)" = 2 ]'
+check "detached with (cmd &): parent launchd, no anchor: 4" '[ "$(walk "1 0 0 ?? launchd /sbin/launchd
+900 1 501 ?? bash bash teamctl" 900)" = 4 ]'
+check "a plain (non-Wolfmux) tmux server is no anchor: 4" '[ "$(walk "1 0 0 ?? launchd launchd
+400 1 501 ?? tmux tmux -L mine new -d
+410 400 501 ttys007 zsh -zsh
+900 410 501 ttys007 bash bash teamctl" 900)" = 4 ]'
+check "script(1) gives a tty but no anchor: 4" '[ "$(walk "1 0 0 ?? launchd launchd
+300 1 501 ?? script script -q /dev/null bash teamctl
+900 300 501 ttys009 bash bash teamctl" 900)" = 4 ]'
 check "the caller is not in the table: 3" '[ "$(walk "$TERMINAL" 900)" = 3 ]'
-check "a parent loop: 3" '[ "$(walk "1 0 launchd
-901 902 bash
-902 901 bash" 901)" = 3 ]'
+check "a parent loop: 3" '[ "$(walk "1 0 0 ?? launchd launchd
+901 902 501 ?? bash bash
+902 901 501 ?? bash bash" 901)" = 3 ]'
 check "a garbage table: 3" '[ "$(walk "pid ppid args
 x y z" 900)" = 3 ]'
 
+echo "== 1b. the anchor is root's login or sshd, by the kernel's name (t53 fix 2)"
+check "exec -a login (argv login, a user process): no anchor: 4" '[ "$(walk "1 0 0 ?? launchd launchd
+300 1 501 ?? script script -q /dev/null bash -c x
+310 300 501 ttys009 bash login -c teamctl
+900 310 501 ttys009 bash bash teamctl cto grant /x" 900)" = 4 ]'
+check "exec -a /usr/bin/login of a root setuid program: its kernel name is not login: 4" '[ "$(walk "1 0 0 ?? launchd launchd
+300 1 501 ?? script script -q /dev/null
+310 300 0 ttys009 su /usr/bin/login
+900 310 501 ttys009 bash bash teamctl" 900)" = 4 ]'
+check "a user-owned process the kernel calls login: no anchor: 4" '[ "$(walk "1 0 0 ?? launchd launchd
+310 1 501 ttys009 login /tmp/x/login
+900 310 501 ttys009 bash bash teamctl" 900)" = 4 ]'
+check "Terminal itself is no longer an anchor (only its login is): 4" '[ "$(walk "1 0 0 ?? launchd launchd
+500 1 501 ?? Terminal /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+700 500 501 ttys001 zsh -zsh
+900 700 501 ttys001 bash bash teamctl" 900)" = 4 ]'
+check "script(1) under a real Terminal: a new terminal, not the login's: 6" '[ "$(walk "$TERMINAL
+800 700 501 ttys001 script script -q /dev/null bash -c teamctl
+900 800 501 ttys012 bash bash teamctl cto grant /x" 900)" = 6 ]'
+check "script(1) under ssh: 6" '[ "$(walk "$SSH
+800 63 501 ttys003 script script -q /dev/null
+900 800 501 ttys012 bash bash teamctl" 900)" = 6 ]'
+check "no controlling terminal under a real login: 6" '[ "$(walk "$TERMINAL
+900 700 501 ?? bash bash teamctl" 900)" = 6 ]'
+check "the terminal of the login is a Wolfmux pane terminal: 6" '[ "$(walk "$TERMINAL
+900 700 501 ttys001 bash bash teamctl" 900 "" "ttys001")" = 6 ]'
+check "ssh to this machine itself is open: an sshd anchor does not count: 5" '[ "$(walk "$SSH
+64 63 501 ttys003 bash bash teamctl" 64 "" "" 1)" = 5 ]'
+check "a loopback ssh does not touch a Terminal login: 0" '[ "$(walk "$TERMINAL
+900 700 501 ttys001 bash bash teamctl" 900 "" "" 1)" = 0 ]'
+check "netstat: ssh to 127.0.0.1 is a loopback" 'printf "%s\n" "tcp4  0 0  127.0.0.1.22  127.0.0.1.50123  ESTABLISHED" "tcp4  0 0  127.0.0.1.50123  127.0.0.1.22  ESTABLISHED" | _op_ssh_loopback_in'
+check "netstat: ssh to the LAN address of this machine is a loopback" 'printf "%s\n" "tcp4  0 0  192.168.1.5.22  192.168.1.5.50123  ESTABLISHED" "tcp4  0 0  192.168.1.5.50123  192.168.1.5.22  ESTABLISHED" | _op_ssh_loopback_in'
+check "netstat: ssh from another machine is not" '! printf "%s\n" "tcp4  0 0  192.168.1.5.22  192.168.1.9.50123  ESTABLISHED" "tcp4  0 0  192.168.1.5.443  17.1.1.1.443  ESTABLISHED" | _op_ssh_loopback_in'
+check "the real ps table has the six fields, and this shell is in it" '_op_ps_table | /usr/bin/awk -v me=$$ '"'"'$1 == me && $3 ~ /^[0-9]+$/ && NF >= 6 { f = 1 } END { exit !f }'"'"''
+check "the real ps table: ucomm is the kernel name, not argv[0]" '( exec -a login /bin/sleep 3 ) & p=$!; /bin/sleep 0.3; _op_ps_table | /usr/bin/awk -v p=$p '"'"'$1 == p && $5 == "sleep" && $6 == "login" { f = 1 } END { exit !f }'"'"'; r=$?; kill $p 2>/dev/null; wait $p 2>/dev/null; [ $r = 0 ]'
+
 echo "== 2. operator_is_human ignores the environment"
 _op_pane_pids() { printf '%s\n' "${STUB_PANES:-}"; }
+_op_pane_ttys() { printf '%s\n' "${STUB_PANE_TTYS:-}"; }
+_op_ssh_loopback() { [ "${STUB_SSH_LOOP:-0}" = 1 ]; }
 _op_ps_table() { printf '%s\n' "$STUB_TABLE"; }
 STUB_TABLE="$TMUXSRV
-$ME 410 bash teamctl"
+$ME 410 501 ttys005 bash bash teamctl"
 STUB_PANES=410
 check "in an agent pane: not human" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "Wolfmux pane"'
 check "TEAM_ROLE and TMUX_PANE unset change nothing (the env -u bypass)" '(unset TEAM_ROLE TMUX_PANE TMUX BEADS_ACTOR WOLFMUX_TEAM; ! operator_is_human)'
 check "a TMUX_TMPDIR or WOLFMUX_TMUX_SOCKET of the agent's choosing changes nothing here" '(TMUX_TMPDIR=/nowhere WOLFMUX_TMUX_SOCKET=bogus; ! operator_is_human)'
 STUB_TABLE="$TERMINAL
-$ME 700 bash teamctl"
+$ME 700 501 ttys001 bash bash teamctl"
 STUB_PANES=""
 check "in a Terminal window: human" 'operator_is_human'
 check "TEAM_ROLE set in a Terminal window changes nothing either way" '(TEAM_ROLE=lead TMUX_PANE=%3; operator_is_human)'
 check "BASH_ENV set: not human (a script ran before this code)" '(BASH_ENV=/tmp/x; ! operator_is_human) && (BASH_ENV=/tmp/x; operator_is_human; printf "%s\n" "$OPERATOR_WHY") | grep -q BASH_ENV'
+check "the login's terminal is a pane's: not human, and says why" '(STUB_PANE_TTYS=ttys001; ! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "not the one its login owns")'
 STUB_TABLE="$TERMINAL
-800 700 /Users/x/.local/bin/claude
-$ME 800 bash teamctl"
+800 700 501 ttys001 claude /Users/x/.local/bin/claude
+$ME 800 501 ttys001 bash bash teamctl"
 check "under claude in a Terminal window: not human" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "agent CLI"'
-STUB_TABLE="1 0 launchd
-$ME 1 bash teamctl"
+STUB_TABLE="$SSH
+$ME 63 501 ttys003 bash bash teamctl"
+check "over ssh: human" 'operator_is_human'
+check "over ssh while ssh to this machine itself is open: not human, and says why" '(STUB_SSH_LOOP=1; ! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "ssh connection from this machine")'
+STUB_TABLE="1 0 0 ?? launchd launchd
+$ME 1 501 ?? bash bash teamctl"
 check "detached: not human, and says so" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "detached"'
 STUB_TABLE=""
 check "ps fails: not human" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "could not be read"'
@@ -119,21 +167,21 @@ check "ps fails: not human" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY
 echo "== 2b. operator_in_check_run (t53 fix 1)"
 cwalk() { local rc=0; printf '%s\n' "$1" | _op_check_walk "$2" || rc=$?; printf '%s\n' "$rc"; }
 LEADPANE="$TMUXSRV
-500 410 /bin/bash /x/teamctl verify t5
-510 500 /usr/bin/perl -e \\012use strict; WOLFMUX_CHECK_RUNNER 600 /tmp/out /bin/bash -c -- npm test
-520 510 /bin/bash -c -- npm test"
+500 410 501 ttys005 bash /bin/bash /x/teamctl verify t5
+510 500 501 ?? perl5.34 /usr/bin/perl -e \\012use strict; WOLFMUX_CHECK_RUNNER 600 /tmp/out /bin/bash -c -- npm test
+520 510 501 ?? bash /bin/bash -c -- npm test"
 check "a check below the runner's perl: 0" '[ "$(cwalk "$LEADPANE
-900 520 env TEAM_ROLE=lead teamctl accept t5" 900)" = 0 ]'
+900 520 501 ?? env env TEAM_ROLE=lead teamctl accept t5" 900)" = 0 ]'
 check "the lead's own command beside it: 1" '[ "$(cwalk "$LEADPANE
-900 410 bash teamctl accept t5" 900)" = 1 ]'
+900 410 501 ttys005 bash bash teamctl accept t5" 900)" = 1 ]'
 check "the marker in a non-perl argv (a note text) does not count" '[ "$(cwalk "$TMUXSRV
-900 410 bash teamctl note t5 WOLFMUX_CHECK_RUNNER" 900)" = 1 ]'
+900 410 501 ttys005 bash bash teamctl note t5 WOLFMUX_CHECK_RUNNER" 900)" = 1 ]'
 check "the caller missing from the table: not 1 (fail closed)" '[ "$(cwalk "$TMUXSRV" 900)" = 3 ]'
 STUB_TABLE="$LEADPANE
-$ME 520 bash teamctl accept"
+$ME 520 501 ?? bash bash teamctl accept"
 check "operator_in_check_run: 0 below the runner, whatever the environment" '(unset WOLFMUX_IN_CHECK; operator_in_check_run)'
 STUB_TABLE="$TERMINAL
-$ME 700 bash teamctl"
+$ME 700 501 ttys001 bash bash teamctl"
 check "operator_in_check_run: 1 in a Terminal window" '! operator_in_check_run'
 STUB_TABLE=""
 check "operator_in_check_run: ps fails: 0 (fail closed)" 'operator_in_check_run'
@@ -161,6 +209,8 @@ check "no terminal: says so on stderr" '(operator_confirm "cto grant x" 2>&1 >/d
 unset -f _op_tty
 . "$WOLFMUX_HOME/lib/operator.sh"
 _op_pane_pids() { printf '%s\n' "${STUB_PANES:-}"; }
+_op_pane_ttys() { printf '%s\n' "${STUB_PANE_TTYS:-}"; }
+_op_ssh_loopback() { [ "${STUB_SSH_LOOP:-0}" = 1 ]; }
 _op_ps_table() { printf '%s\n' "$STUB_TABLE"; }
 if ! (: </dev/tty) 2>/dev/null; then
   check "the real /dev/tty is absent here: yes on stdin is refused" '! (printf "yes\n" | operator_confirm x)'
@@ -170,14 +220,14 @@ echo "== 5. operator_require"
 TTYF="$WORK/tty"
 _op_tty() { printf '%s\n' "$TTYF"; }
 STUB_TABLE="$TERMINAL
-$ME 700 bash teamctl"
+$ME 700 501 ttys001 bash bash teamctl"
 printf 'yes\n' >"$TTYF"
 check "human and confirmed: passes" '(operator_require "cto grant x")'
 printf 'no\n' >"$TTYF"
 check "human, not confirmed: 77" '(operator_require "cto grant x"); [ $? = 77 ]'
 printf 'yes\n' >"$TTYF"
 STUB_TABLE="$TMUXSRV
-$ME 410 bash teamctl"
+$ME 410 501 ttys005 bash bash teamctl"
 STUB_PANES=410
 check "an agent pane, even with yes on a terminal: 77, and the reason" '(operator_require "cto grant x"); [ $? = 77 ] && (operator_require "cto grant x" 2>&1) | grep -q "human.s alone.*Wolfmux pane"'
 
@@ -188,12 +238,12 @@ caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE="${STUB_ROLE:-}" CALLER_TEAM="$
 caller_require_proven() { caller_resolve; [ -z "$CALLER_NOT_HERE" ] || die "claims but not in its pane: $CALLER_NOT_HERE" 77; }
 tm_session_root() { [ "$1" = team-fe ] && printf '/code/fe\n'; }
 STUB_TABLE="$TERMINAL
-$ME 700 bash teamctl"
+$ME 700 501 ttys001 bash bash teamctl"
 STUB_PANES=""
 check "the human's terminal, no claim: sender is the human" 'operator_send_guard && [ "$OPERATOR_SENDER" = human ]'
 check "WOLFMUX_HUMAN names the human" '(WOLFMUX_HUMAN=ammar; operator_send_guard && [ "$OPERATOR_SENDER" = ammar ])'
 STUB_TABLE="$TMUXSRV
-$ME 410 bash teamctl"
+$ME 410 501 ttys005 bash bash teamctl"
 STUB_PANES=410
 check "no claim from an agent pane (env -u TEAM_ROLE -u TMUX_PANE): 77" '(operator_send_guard); [ $? = 77 ]'
 check "...and it says why" '(operator_send_guard 2>&1) | grep -q "no agent identity is the human.s.*Wolfmux pane"'

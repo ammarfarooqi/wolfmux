@@ -393,12 +393,14 @@ unset -f operator_is_human
 . "$WOLFMUX_HOME/lib/operator.sh"
 operator_confirm() { [ "$STUB_YES" = 1 ]; }
 _op_pane_pids() { printf '410\n'; }
-_op_ps_table() { printf '1 0 launchd\n400 1 tmux -L wolfmux new -d\n410 400 /Users/x/.local/bin/claude\n%s 410 bash teamctl\n' "$$"; }
+_op_pane_ttys() { :; }
+_op_ssh_loopback() { return 1; }
+_op_ps_table() { printf '1 0 0 ?? launchd launchd\n400 1 501 ?? tmux tmux -L wolfmux new -d\n410 400 501 ttys005 claude /Users/x/.local/bin/claude\n%s 410 501 ttys005 bash bash teamctl\n' "$$"; }
 check "the real operator_is_human on an agent-pane table: grant refused" '(cto_cmd_grant "$WORK/code/api"); [ $? = 77 ]'
-_op_ps_table() { printf '1 0 launchd\n500 1 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n600 500 login -pf me\n700 600 -zsh\n%s 700 bash teamctl\n' "$$"; }
+_op_ps_table() { printf '1 0 0 ?? launchd launchd\n500 1 501 ?? Terminal /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n600 500 0 ttys001 login login -pf me\n700 600 501 ttys001 zsh -zsh\n%s 700 501 ttys001 bash bash teamctl\n' "$$"; }
 _op_pane_pids() { :; }
 check "the real operator_is_human on a Terminal table: grant works" 'cto_cmd_revoke sneak >/dev/null && cto_cmd_grant "$WORK/code/sneak" >/dev/null && cto_granted_root "$WORK/code/sneak"'
-unset -f _op_ps_table _op_pane_pids operator_confirm
+unset -f _op_ps_table _op_pane_pids _op_pane_ttys _op_ssh_loopback operator_confirm
 . "$WOLFMUX_HOME/lib/operator.sh"
 operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
 operator_confirm() { [ "$STUB_YES" = 1 ]; }
