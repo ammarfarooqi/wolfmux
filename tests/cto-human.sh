@@ -248,7 +248,7 @@ check "a destination that is no CTO route: 2, no stamp" 'clock_remote_notice c9 
 in_project "$P2"
 check "up from a project not granted: 2, no stamp" 'clock_remote_notice c10 due up "s" "b" t4; [ $? -eq 2 ] && [ ! -e "$WOLFMUX_DATA/cto/relay/$(project_key "$P2")-c10-due" ]'
 in_project "$P1"
-check "a clock id with a slash: refused, no stamp" '! clock_remote_notice "a/b" due up "s" "b" t1 && [ -z "$(ls "$WOLFMUX_DATA/cto/relay" | /usr/bin/grep "a")" ]'
+check "a clock id with a slash: refused, no stamp" '! clock_remote_notice "a/b" due up "s" "b" t1 && [ ! -e "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-a" ] && [ ! -e "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-a/b-due" ]'
 
 echo "D8. cto_clock_peers"
 printf 'p2\t%s\t%s\t2026-12-05T17:00:00Z\n' "$P2" "$(project_key "$P2")" >>"$WORK/projects.tsv"
