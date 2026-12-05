@@ -6,7 +6,7 @@
 #
 # The human's checks (lib/operator.sh) look at the process tree and /dev/tty, which a suite does
 # not have (and an agent running it must not pass). The run therefore uses a COPY of the tree in
-# the temp dir, whose three seam functions say "a login terminal, no panes, the word is yes".
+# the temp dir, whose seam functions say "a login terminal, no panes, the word is typed back".
 # The repository's own operator.sh is never touched; tests/operator.sh proves the real checks.
 #
 #   tests/cto-e2e.sh
@@ -31,13 +31,19 @@ fi
 TREE="$WORK/tree"
 /bin/mkdir -p "$TREE" "$WORK/home" "$WORK/p1" "$WORK/p2"
 (cd "$REPO" && tar -cf - bin config tests) | tar -xf - -C "$TREE" || exit 1
-printf 'yes\n' >"$WORK/tty"
+printf 'kqzvmx\n' >"$WORK/tty"
 cat >>"$TREE/config/wolfmux/lib/operator.sh" <<EOF
 
 # --- appended by tests/cto-e2e.sh to this COPY only ---
-_op_ps_table() { printf '%s 1 login\n1 0 launchd\n' "\$\$"; }
+# a root-owned /usr/bin/login on the caller's own terminal (t53 #2), no Wolfmux pane on it, no
+# loopback ssh; the one-time word is fixed and the "terminal" is a file that holds it (t53 #3)
+_op_ps_table() { printf '%s 51 %s ttys009 bash bash teamctl\n51 1 0 ttys009 login /usr/bin/login -fpl me\n1 0 0 ?? launchd launchd\n' "\$\$" "\$(id -u)"; }
 _op_pane_pids() { :; }
+_op_pane_ttys() { :; }
+_op_ssh_loopback() { return 1; }
 _op_tty() { printf '%s\n' "$WORK/tty"; }
+_op_stdin_is() { :; }
+_op_word() { printf 'kqzvmx'; }
 EOF
 
 export HOME="$WORK/home" WOLFMUX_DATA="$WORK/data"
