@@ -12,7 +12,7 @@ export WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_PROVIDERS=""
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN WOLFMUX_HUMAN WOLFMUX_IDENTITY TMUX TMUX_PANE WOLFMUX_NOTIFY BEADS_DIR
 
-modules="$(/usr/bin/sed -n 's/^for module in \(.*\); do$/\1/p' "$WOLFMUX_HOME/bin/teamctl" | /usr/bin/head -1)"
+modules="$(/usr/bin/sed -n 's/^for module in \(.*\); do$/\1/p' "$REPO/bin/teamctl" | /usr/bin/head -1)"
 [ -n "$modules" ] || { echo "no module list in bin/teamctl"; exit 1; }
 for module in $modules; do
   case "$module" in cto*) continue ;; esac
@@ -75,7 +75,8 @@ v3() {
       tier TEXT NOT NULL DEFAULT 'propose', state TEXT NOT NULL DEFAULT 'open');"
 }
 task() { # <n> <assignee> <status> <status_since> [title]
-  db "INSERT INTO task(id,title,status,assignee,created_at,updated_at,status_since) VALUES($1,'${5:-task $1}','$3','$2','2026-12-01T00:00:00Z','2026-12-01T00:00:00Z','$4');"
+  db "INSERT INTO task(id,title,status,assignee,created_at,updated_at) VALUES($1,'${5:-task $1}','$3','$2','2026-12-01T00:00:00Z','2026-12-01T00:00:00Z');
+      UPDATE task SET status_since='$4' WHERE id=$1;" # after: an insert trigger sets it
 }
 msg() { # <id> <sender> <recipient> <subject> <created_at> [status]
   db "INSERT INTO msg(id,sender,recipient,subject,status,created_at,updated_at) VALUES($1,'$2','$3','$4','${6:-open}','$5','$5');"
