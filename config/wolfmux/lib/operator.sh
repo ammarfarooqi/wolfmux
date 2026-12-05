@@ -12,23 +12,101 @@
 #   - any ancestor that is a pane process of the Wolfmux tmux server (the pane pids tmux reports
 #     on the Wolfmux sockets) means "an agent's pane": not human;
 #   - any ancestor that is an agent CLI (claude, codex) means "an agent": not human;
-#   - and the chain must pass a terminal anchor before it ends (login, sshd, or a terminal
-#     application such as Terminal or iTerm2). A process an agent detaches with `(cmd &)` or
-#     nohup is re-parented to launchd and has no anchor: not human.
+#   - and the chain must pass a terminal anchor before it ends. An anchor is a process owned by
+#     root (uid 0) whose real executable is login or sshd (sshd-session): ps's ucomm, the name the
+#     kernel keeps for the executable file, not argv[0], which `exec -a login` sets to anything.
+#     A user cannot start a root-owned process except through a setuid program, and login, su and
+#     sudo ask for a password. Terminal.app, iTerm2 and Ghostty all start the shell through
+#     /usr/bin/login; a terminal that does not (VS Code's) is not an anchor.
+#   - the caller's controlling terminal must be the anchor's (for sshd, whose processes have none,
+#     the terminal of the shell it started) and must not be a Wolfmux pane's. So `script` (or any
+#     program that makes a new pseudo-terminal and types into it) under a real Terminal window
+#     does not pass: its terminal is not the login's.
+#   - an sshd anchor does not count while an ssh connection from this machine to itself exists
+#     (`ssh localhost` from an agent would give it a real sshd anchor).
+#   - A process an agent detaches with `(cmd &)` or nohup is re-parented to launchd and has no
+#     anchor: not human.
 #   - Any error (ps fails, the caller is not in the table, a loop) answers 1: not human.
 #
-# Honest limits. The agents run as the same macOS user as the human, so this is not a hard fence.
-# An agent that sets out to pass can: open a Terminal window with a script (`open -a Terminal
-# x.command` gives it a real anchor; the window shows on the human's screen), run its own copy of
-# teamctl with these checks removed, or plant functions through BASH_ENV before this file loads.
+# Honest limits. The agents run as the same macOS user as the human, so this is not a sandbox and
+# not a hard fence. An agent that sets out to pass can: drive the human's Terminal with osascript
+# or `open -a Terminal x.command` (a real login anchor; the window shows on the human's screen),
+# run its own copy of teamctl with these checks removed, edit these library files, or plant
+# functions through BASH_ENV or exported BASH_FUNC_* before this file loads (bin/teamctl, Part 2).
 # What it can no longer do is pass with one plain command or one environment variable, and
-# operator_confirm adds a word that must be typed on the terminal itself.
+# operator_confirm adds a random word that must be typed on the terminal itself.
 #
-# Test seams are functions (_op_ps_table, _op_pane_pids, _op_tty), never environment variables:
-# an environment seam would be the bypass this file exists to close.
+# Test seams are functions (_op_ps_table, _op_pane_pids, _op_pane_ttys, _op_ssh_loopback,
+# _op_tty), never environment variables: an environment seam would be the bypass this file exists
+# to close.
 
-# _op_ps_table — "<pid> <ppid> <args...>" per process, the whole table in one call
-_op_ps_table() { /bin/ps -axo pid=,ppid=,args= 2>/dev/null; }
+# _op_ps_table — "<pid> <ppid> <uid> <tty> <ucomm> <args...>" per process. ucomm is the kernel's
+# name of the executable (spaces in it become _); "?" when the second ps call did not see the pid.
+# Two ps calls (ucomm can hold spaces, so it cannot share a line with args), joined in one awk.
+_op_ps_table() {
+  {
+    /bin/ps -axo pid=,ucomm= 2>/dev/null || return 1
+    printf -- '--wolfmux-ps-split--\n'
+    /bin/ps -axo pid=,ppid=,uid=,tty=,args= 2>/dev/null || return 1
+  } | /usr/bin/awk '
+    !split_seen && $0 == "--wolfmux-ps-split--" { split_seen = 1; next }
+    !split_seen {
+      l = $0; sub(/^ +/, "", l); p = l; sub(/ .*/, "", p); c = l
+      sub(/^[0-9]+ */, "", c); sub(/ +$/, "", c); gsub(/[ \t]/, "_", c)
+      if (p ~ /^[0-9]+$/ && c != "") uc[p] = c
+      next
+    }
+    match($0, /^ *[0-9]+ +[0-9]+ +-?[0-9]+ +[^ ]+ */) {
+      rest = substr($0, RSTART + RLENGTH)
+      u = ($1 in uc) ? uc[$1] : "?"
+      print $1, $2, $3, $4, u, rest
+      rows++
+    }
+    END { exit (rows > 0 ? 0 : 1) }'
+}
+
+# _op_pane_ttys — the terminals of every Wolfmux pane (ttysNNN, no /dev/), one per line
+_op_pane_ttys() {
+  local bin name
+  while IFS= read -r bin; do
+    [ -n "$bin" ] || continue
+    for name in wolfmux ai-team "${WOLFMUX_TMUX_SOCKET:-}" "${WOLFMUX_LEGACY_SOCKET:-}"; do
+      case "$name" in "" | *[!A-Za-z0-9._-]*) continue ;; esac
+      /usr/bin/env -u TMUX "$bin" -S "/private/tmp/tmux-$UID/$name" list-panes -a -F '#{pane_tty}' 2>/dev/null </dev/null
+      /usr/bin/env -u TMUX "$bin" -L "$name" list-panes -a -F '#{pane_tty}' 2>/dev/null </dev/null
+    done
+  done <<EOF | /usr/bin/sed 's#^/dev/##'
+$(_op_tmux_bins)
+EOF
+  return 0
+}
+
+# _op_ssh_loopback — 0 when an ssh connection from this machine to itself is open: a connection
+# to local port 22 whose other end is an address of this machine (127.x, ::1, or the LAN address
+# of any local socket). Also 0 when that cannot be told: fail closed, for the sshd anchor only.
+# netstat shows every user's sockets.
+_op_ssh_loopback() {
+  local out
+  out="$(/usr/sbin/netstat -an -p tcp 2>/dev/null)" || return 0
+  [ -n "$out" ] || return 0
+  printf '%s\n' "$out" | _op_ssh_loopback_in
+}
+
+# _op_ssh_loopback_in — netstat -an text on stdin; 0 when it shows an ssh connection to itself
+_op_ssh_loopback_in() {
+  /usr/bin/awk '
+    function host(a) { sub(/\.[0-9*]+$/, "", a); sub(/^::ffff:/, "", a); return a }
+    function port(a) { sub(/^.*\./, "", a); return a }
+    $1 ~ /^tcp/ && $NF == "ESTABLISHED" {
+      mine[host($4)] = 1
+      if (port($4) == "22") { n++; peer[n] = host($5) }
+    }
+    END {
+      for (i = 1; i <= n; i++)
+        if (peer[i] ~ /^127\./ || peer[i] == "::1" || (peer[i] in mine)) exit 0
+      exit 1
+    }'
+}
 
 # _op_tmux_bins — the tmux binaries to ask: fixed install places, and TMUX_BIN only as an extra
 # (a fake TMUX_BIN can add pane pids, never hide the real server's)
@@ -58,37 +136,54 @@ EOF
   return 0
 }
 
-# _op_walk <pid> — reads the ps table on stdin, OP_PANES holds the pane pids. Exit 0: a human
-# terminal; 1: a pane; 2: an agent CLI; 3: the chain is broken; 4: no terminal anchor. Sets
+# _op_walk <pid> — reads the ps table (_op_ps_table's form) on stdin; OP_PANES holds the pane
+# pids, OP_PANE_TTYS the pane terminals, OP_SSH_LOOP is 1 when an ssh connection to this machine
+# itself is open. Exit 0: a human terminal; 1: a pane; 2: an agent CLI; 3: the chain is broken;
+# 4: no terminal anchor; 5: the only anchor is sshd and ssh to this machine itself is open;
+# 6: the caller's terminal is not the anchor's (script(1), a pane's terminal, or none). Sets
 # nothing; the caller reads the exit code.
 _op_walk() {
-  /usr/bin/awk -v self="$1" -v panes=" $(printf '%s' "${OP_PANES:-}" | /usr/bin/tr '\n' ' ') " '
+  /usr/bin/awk -v self="$1" -v panes=" $(printf '%s' "${OP_PANES:-}" | /usr/bin/tr '\n' ' ') " \
+    -v panettys=" $(printf '%s' "${OP_PANE_TTYS:-}" | /usr/bin/tr '\n' ' ') " -v sshloop="${OP_SSH_LOOP:-1}" '
     function base(p) { sub(/^-/, "", p); n = split(p, parts, "/"); return parts[n] }
     {
       pid = $1; ppid = $2
       if (pid !~ /^[0-9]+$/ || ppid !~ /^[0-9]+$/) next
       parent[pid] = ppid
-      a0 = base($3); a1 = (NF >= 4) ? base($4) : ""
+      tty[pid] = $4
+      a0 = (NF >= 6) ? base($6) : ""; a1 = (NF >= 7) ? base($7) : ""
       line = $0
       agent[pid] = 0; anchor[pid] = 0
       if (a0 == "claude" || a0 == "codex" || a0 == "claude-code") agent[pid] = 1
       if ((a0 == "node" || a0 == "bun" || a0 == "deno") && (a1 == "claude" || a1 == "codex")) agent[pid] = 1
       if (line ~ /@anthropic-ai\/claude-code|@openai\/codex|\/\.local\/share\/claude\/versions\//) agent[pid] = 1
-      if (a0 == "login" || a0 == "sshd" || a0 == "sshd-session" || a0 == "Terminal" || a0 == "iTerm2" ||
-          a0 == "ghostty" || a0 == "alacritty" || a0 == "kitty" || a0 == "wezterm-gui" || a0 == "WezTerm" ||
-          a0 == "Hyper" || a0 == "Tabby") anchor[pid] = 1
+      # an anchor: root-owned, and the kernel name of its executable (never argv)
+      if ($3 == "0" && $5 == "login") anchor[pid] = 1
+      if ($3 == "0" && ($5 == "sshd" || $5 == "sshd-session")) anchor[pid] = 2
     }
+    function notty(t) { return (t == "" || t == "??" || t == "?" || t ~ /^-/) }
     END {
-      cur = self; anchored = 0
+      if (!(self in parent)) exit 3
+      me = tty[self]
+      cur = self; hit = 0
       for (hop = 0; hop <= 64; hop++) {
         if (!(cur in parent)) exit 3
         if (index(panes, " " cur " ")) exit 1
         if (agent[cur]) exit 2
-        if (anchor[cur]) anchored = 1
-        if (cur + 0 <= 1) exit (anchored ? 0 : 4)
+        chain[hop] = cur
+        if (anchor[cur] && !hit) { hit = cur; hithop = hop }
+        if (cur + 0 <= 1) break
         cur = parent[cur]
       }
-      exit 3
+      if (hop > 64) exit 3
+      if (!hit) exit 4
+      # the anchor terminal: the login'"'"'s own; sshd'"'"'s processes have none, so the first
+      # process below it on the chain that has one (the shell it started)
+      at = tty[hit]
+      for (i = hithop - 1; notty(at) && i >= 0; i--) at = tty[chain[i]]
+      if (notty(me) || notty(at) || me != at || index(panettys, " " me " ")) exit 6
+      if (anchor[hit] == 2 && sshloop + 0 != 0) exit 5
+      exit 0
     }'
 }
 
@@ -107,6 +202,9 @@ operator_is_human() {
     return 1
   fi
   OP_PANES="$(_op_pane_pids)"
+  OP_PANE_TTYS="$(_op_pane_ttys)"
+  OP_SSH_LOOP=0
+  _op_ssh_loopback && OP_SSH_LOOP=1
   rc=0
   printf '%s\n' "$table" | _op_walk "$$" || rc=$?
   case "$rc" in
@@ -114,6 +212,8 @@ operator_is_human() {
     1) OPERATOR_WHY="it runs inside a Wolfmux pane (an agent's pane)" ;;
     2) OPERATOR_WHY="it runs under an agent CLI (claude or codex)" ;;
     4) OPERATOR_WHY="no terminal window or ssh login is among its parents (a detached or background process)" ;;
+    5) OPERATOR_WHY="its only login is an ssh session while an ssh connection from this machine to itself is open" ;;
+    6) OPERATOR_WHY="its terminal is not the one its login owns (a program such as script made a new one, or it is a Wolfmux pane's)" ;;
     *) OPERATOR_WHY="its parent processes could not be followed" ;;
   esac
   return 1
@@ -138,7 +238,7 @@ _op_check_walk() {
       pid = $1; ppid = $2
       if (pid !~ /^[0-9]+$/ || ppid !~ /^[0-9]+$/) next
       parent[pid] = ppid
-      runner[pid] = (base($3) ~ /^perl[0-9.]*$/ && index(" " $0 " ", " " mark " ") > 0)
+      runner[pid] = ((base($6) ~ /^perl[0-9.]*$/ || $5 ~ /^perl[0-9.]*$/) && index(" " $0 " ", " " mark " ") > 0)
     }
     END {
       if (!(self in parent)) exit 3
