@@ -928,6 +928,7 @@ build_role_prompt() {
   fi
   # Releases 2 to 4: a sentence for each policy that is on; nothing at all with every one off.
   _role_policy_protocol "$kind"
+  if declare -F authority_protocol >/dev/null; then authority_protocol "$kind"; fi
   # The lead of the memory team, and nobody else: its folder, the rules and its card (lib/memory.sh)
   if [ "$kind" = "lead" ] && memdir="$(memory_lead_dir "$role")"; then
     printf '\n\n'
@@ -936,7 +937,7 @@ build_role_prompt() {
 }
 
 # _role_policy_protocol <worker|lead> — the protocol sentences of releases 2 (task-contract,
-# review-gate), 3 (clocks, autonomy: lib/authority.sh) and 4 (stop-gate), each only while its
+# review-gate) and 4 (stop-gate); release 3 (lib/authority.sh) is called next to it, each only while its
 # policy is on. Prints nothing when they are all off, so the prompt is as it was.
 _role_policy_protocol() {
   local kind="$1" text="" gate
@@ -969,7 +970,6 @@ _role_policy_protocol() {
     fi
   fi
   if [ -n "$text" ]; then printf '\n\n## This team'"'"'s policies\n\n%s' "$text"; fi
-  if declare -F authority_protocol >/dev/null; then authority_protocol "$kind"; fi
   return 0
 }
 
