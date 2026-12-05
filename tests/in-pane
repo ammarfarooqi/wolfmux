@@ -30,12 +30,21 @@ if [ -n "${TEAM_ROLE:-}" ] && [ -z "${TMUX_PANE:-}" ] && [ -n "${WOLFMUX_TMUX_SO
       target != "" { if ($3 == target && $6 != "1") { print; exit } next }
       $1 == role && $6 != "1" && ($2 == team || ($2 == "" && team == "default")) { print; exit }')"
   if [ -n "$line" ]; then
-    IFS='|' read -r _ _ pane _ socket _ <<EOF
+    IFS='|' read -r _ _ pane panepid socket _ <<EOF
 $line
 EOF
     fifo="/tmp/wm-inpane-$UID/$(printf '%s' "$socket$pane" | /usr/bin/shasum | /usr/bin/cut -c1-16)"
     n=0
-    while [ ! -p "$fifo" ] && [ "$n" -lt 60 ]; do sleep 0.05; n=$((n + 1)); done
+    # the server of the pane's current process (tests/in-pane-server writes <fifo>.owner): up to 3 s,
+    # then whatever server is there
+    while [ "$n" -lt 60 ]; do
+      if [ -p "$fifo" ]; then
+        owner="$(/bin/cat "$fifo.owner" 2>/dev/null || true)"
+        [ "$owner" != "$panepid" ] || break
+      fi
+      sleep 0.05
+      n=$((n + 1))
+    done
     if [ -p "$fifo" ]; then
       req="$(mktemp -d "/tmp/wm-inpane-$UID/req.XXXXXX")"
       {
@@ -65,7 +74,23 @@ EOF
         kill "$writer" "$feeder" 2>/dev/null
         /bin/rm -rf "$req"
       else
-        while [ ! -f "$req/rc" ]; do sleep 0.05; done
+        # Never wait forever: the request runs in its own session (tests/in-pane-server), so it
+        # outlives a stop of its own pane; still, once the pane's process is gone, 15 s more for
+        # an answer, and 300 s in all (IN_PANE_LIMIT), then a clear 125.
+        n=0 gone=0 limit=$((${IN_PANE_LIMIT:-300} * 20))
+        while [ ! -f "$req/rc" ]; do
+          sleep 0.05
+          n=$((n + 1))
+          if [ "$gone" = 0 ] && ! kill -0 "$panepid" 2>/dev/null; then gone=$n; fi
+          if [ "$n" -ge "$limit" ] || { [ "$gone" != 0 ] && [ $((n - gone)) -ge 300 ]; }; then
+            kill "$feeder" 2>/dev/null
+            /bin/cat "$req/out" 2>/dev/null
+            /bin/cat "$req/err" >&2 2>/dev/null
+            echo "tests/in-pane: no answer from pane $pane (its process ${panepid:-?} $([ "$gone" = 0 ] && echo 'still runs' || echo 'is gone')): gave up after $((n / 20)) s" >&2
+            /bin/rm -rf "$req"
+            exit 125
+          fi
+        done
         kill "$feeder" 2>/dev/null
         wait "$feeder" 2>/dev/null
         /bin/cat "$req/out"
