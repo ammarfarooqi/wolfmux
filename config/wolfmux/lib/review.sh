@@ -18,9 +18,28 @@ _review_actor() {
 
 # _review_refuse_in_check <verb> — dies (77) when this runs inside a check run: the checks of a
 # reported commit are the worker's code, and they run with the verifier's rights (lib/checks.sh).
+#   WOLFMUX_IN_CHECK is only environment, which a check drops with `env -u`, so the process tree
+# decides too (operator_in_check_run, lib/operator.sh: a parent is the check runner). operator.sh
+# is loaded here when teamctl has not loaded it: without it this would let a check through.
 _review_refuse_in_check() {
-  [ -z "${WOLFMUX_IN_CHECK:-}" ] && return 0
-  die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set): the code under test cannot $1 its own task. Nothing was done." 77
+  if [ -n "${WOLFMUX_IN_CHECK:-}" ]; then
+    die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set): the code under test cannot $1 its own task. Nothing was done." 77
+  fi
+  _review_load_operator
+  if operator_in_check_run; then
+    die "'teamctl $1' does not run inside a check run (one of its parent processes is the check runner): the code under test cannot $1 its own task. Nothing was done." 77
+  fi
+  return 0
+}
+
+# _review_load_operator — lib/operator.sh, unless its functions are here already (teamctl, or a
+# test's stubs); dies when it cannot be loaded: fail closed
+_review_load_operator() {
+  [ "$(type -t operator_in_check_run)" = function ] && return 0
+  # shellcheck source=/dev/null
+  [ -r "$WOLFMUX_HOME/lib/operator.sh" ] && . "$WOLFMUX_HOME/lib/operator.sh"
+  [ "$(type -t operator_in_check_run)" = function ] ||
+    die "cannot load $WOLFMUX_HOME/lib/operator.sh, which tells a check run from its reviewer; nothing was done" 77
 }
 
 # _review_agent_pane_pids — the pid of every agent's pane (a pane with @ai_role) on the Wolfmux
@@ -352,6 +371,7 @@ cmd_accept() {
 # cmd_reopen: the message is the assignee's notice.
 review_reopen() {
   local id="$1" why="$2" me="$3" rounds="${4:-}" rc=0 item assignee title n max
+  _review_refuse_in_check reopen
   if [ -n "$rounds" ]; then
     store_task_rounds_max_set "$id" "$me" "$rounds" "$why" || rc=$?
     case "$rc" in

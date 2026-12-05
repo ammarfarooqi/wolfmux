@@ -116,6 +116,29 @@ check "detached: not human, and says so" '! operator_is_human && printf "%s\n" "
 STUB_TABLE=""
 check "ps fails: not human" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "could not be read"'
 
+echo "== 2b. operator_in_check_run (t53 fix 1)"
+cwalk() { local rc=0; printf '%s\n' "$1" | _op_check_walk "$2" || rc=$?; printf '%s\n' "$rc"; }
+LEADPANE="$TMUXSRV
+500 410 /bin/bash /x/teamctl verify t5
+510 500 /usr/bin/perl -e \\012use strict; WOLFMUX_CHECK_RUNNER 600 /tmp/out /bin/bash -c -- npm test
+520 510 /bin/bash -c -- npm test"
+check "a check below the runner's perl: 0" '[ "$(cwalk "$LEADPANE
+900 520 env TEAM_ROLE=lead teamctl accept t5" 900)" = 0 ]'
+check "the lead's own command beside it: 1" '[ "$(cwalk "$LEADPANE
+900 410 bash teamctl accept t5" 900)" = 1 ]'
+check "the marker in a non-perl argv (a note text) does not count" '[ "$(cwalk "$TMUXSRV
+900 410 bash teamctl note t5 WOLFMUX_CHECK_RUNNER" 900)" = 1 ]'
+check "the caller missing from the table: not 1 (fail closed)" '[ "$(cwalk "$TMUXSRV" 900)" = 3 ]'
+STUB_TABLE="$LEADPANE
+$ME 520 bash teamctl accept"
+check "operator_in_check_run: 0 below the runner, whatever the environment" '(unset WOLFMUX_IN_CHECK; operator_in_check_run)'
+STUB_TABLE="$TERMINAL
+$ME 700 bash teamctl"
+check "operator_in_check_run: 1 in a Terminal window" '! operator_in_check_run'
+STUB_TABLE=""
+check "operator_in_check_run: ps fails: 0 (fail closed)" 'operator_in_check_run'
+check "operator_refuse_in_check dies 77 then" '(operator_refuse_in_check accept); [ $? = 77 ]'
+
 echo "== 3. the tmux binaries"
 check "a relative TMUX_BIN is not asked" '! (TMUX_BIN=tmux _op_tmux_bins | grep -qx tmux)'
 check "an absolute TMUX_BIN is asked as an extra" '(TMUX_BIN=/bin/sh; _op_tmux_bins | grep -qx /bin/sh)'
