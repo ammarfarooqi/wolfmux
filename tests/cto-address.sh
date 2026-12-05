@@ -380,6 +380,13 @@ echo "== 6c. cto_caller_session and cto_managed_targets"
 load_at "$P1" fe
 CALLER_TEAM=cto
 check "the CTO team: the CTO session" '[ "$(cto_caller_session)" = wolfmux-cto ]'
+load_at "$P2" fe
+CALLER_TEAM=cto
+check "the CTO team in p2 (not granted): empty (fix 8)" '[ -z "$(cto_caller_session)" ] && ! cto_caller_session'
+load_at "$HOME_DIR" cto
+CALLER_TEAM=cto
+check "the CTO team in its home: the CTO session" '[ "$(cto_caller_session)" = wolfmux-cto ]'
+load_at "$P1" fe
 CALLER_TEAM=fe
 check "another team: empty" '[ -z "$(cto_caller_session)" ]'
 check "managed targets: one line per granted project" '[ "$(cto_managed_targets)" = "p1	$P1
