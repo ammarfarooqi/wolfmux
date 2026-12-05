@@ -689,7 +689,14 @@ cmd_send() {
   self="${BEADS_ACTOR:-${TEAM_ROLE:-$WOLFMUX_HUMAN}}"
   # release 5 (security fixes 3 and 4, t39 H4): once a CTO exists, the sender is the proven caller
   # (its own pane, its own project) or the human at their own terminal; exit 77 otherwise.
-  if type operator_send_guard cto_exists >/dev/null 2>&1 && cto_exists; then
+  # t58 #5: also while a delivery policy is on in ANY team of this project (_policy_human_proof_on,
+  # which says yes for a CTO too). Without it, `BEADS_ACTOR=human teamctl send lead "accept t5"`
+  # from an agent with no role sent as the human. A no-role caller that fails the proof never gets a
+  # sender name from BEADS_ACTOR: operator_send_guard refuses it (exit 77). operator.sh missing
+  # while the proof is on: refused too (fail closed).
+  if { type cto_exists >/dev/null 2>&1 && cto_exists; } || { type _policy_human_proof_on >/dev/null 2>&1 && _policy_human_proof_on; }; then
+    type operator_send_guard >/dev/null 2>&1 ||
+      die "lib/operator.sh is not loaded, so the sender cannot be proven; nothing was sent" 77
     operator_send_guard
     self="$OPERATOR_SENDER" me_role="${CALLER_ROLE:-}"
   fi

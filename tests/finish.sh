@@ -165,6 +165,11 @@ lib_eval() {
         [ -r "$WOLFMUX_HOME/lib/$m.sh" ] || continue
         . "$WOLFMUX_HOME/lib/$m.sh"
       done
+      # in_pane_of: this shell counts as running below that pane'"'"'s process. A function the
+      # proof reads, overridden here (t58 #3: no environment variable grafts a process tree).
+      if [ -n "${FIN_PANE_PID:-}" ]; then
+        _identity_ps_table() { /bin/ps -axo pid=,ppid=; printf "%s %s\n" "$$" "$FIN_PANE_PID"; }
+      fi
       load_project any
       eval "$1"' _ "$1"
   )
@@ -220,7 +225,7 @@ in_pane_of() {
   IFS='|' read -r _ _ pane pid socket _ <<EOF
 $line
 EOF
-  export TMUX="$socket,0,0" TMUX_PANE="$pane" WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:$pid"
+  export TMUX="$socket,0,0" TMUX_PANE="$pane" FIN_PANE_PID="$pid"
 }
 LEDGER="$WOLFMUX_DATA/state/reclaimed.jsonl"
 end_of() { jq -r ".$2 // empty" "$(state_of "$1")/lead-end.json" 2>/dev/null; }
