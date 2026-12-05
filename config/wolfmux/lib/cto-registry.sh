@@ -145,9 +145,33 @@ cto_projects_tsv() {
 # `cto start` (lib/cto.sh) holds this lock for the whole start, which can pass 10 s.
 # Waits up to 30 s (CTO_LOCK_TRIES x 0.1 s), then answers 1. Only writers call it: it creates
 # the cto directory.
+#
+# Breaking is an atomic rename to a name of our own, so two breakers cannot both win, and the
+# renamed lock is deleted only when it is still the one judged stale (same pid and time); a lock
+# taken fresh in between is put back. Unlocking removes the lock only when its pid is this
+# process's ($$, which a subshell shares), so a command never removes a lock it does not hold.
+# A live pid written into .lock/pid by hand blocks every write; the human breaks it with
+# `teamctl cto revoke --force`.
 CTO_LOCK_STALE="${CTO_LOCK_STALE:-10}"
+
+# _cto_lock_break <guard> <holder seen> <ts seen> — 0 when this process removed that stale lock
+_cto_lock_break() {
+  local guard="$1" aside pid ts
+  aside="$guard.stale.$$.$RANDOM"
+  /bin/mv "$guard" "$aside" 2>/dev/null || return 1
+  pid="$(/bin/cat "$aside/pid" 2>/dev/null || true)"
+  ts="$(/bin/cat "$aside/ts" 2>/dev/null || true)"
+  if [ "$pid" = "$2" ] && [ "$ts" = "$3" ]; then
+    /bin/rm -rf "$aside" 2>/dev/null || true
+    return 0
+  fi
+  # a fresh lock was taken between the look and the rename: give it back
+  [ -e "$guard" ] || /bin/mv "$aside" "$guard" 2>/dev/null || true
+  return 1
+}
+
 cto_registry_lock() {
-  local guard="$WOLFMUX_DATA/cto/.lock" tries=0 started now holder max="${CTO_LOCK_TRIES:-300}"
+  local guard="$WOLFMUX_DATA/cto/.lock" tries=0 started now holder ts max="${CTO_LOCK_TRIES:-300}"
   /bin/mkdir -p "$WOLFMUX_DATA/cto" 2>/dev/null || return 1
   while [ "$tries" -lt "$max" ]; do
     if /bin/mkdir "$guard" 2>/dev/null; then
@@ -156,17 +180,20 @@ cto_registry_lock() {
       return 0
     fi
     holder="$(/bin/cat "$guard/pid" 2>/dev/null || true)"
+    ts="$(/bin/cat "$guard/ts" 2>/dev/null || true)"
     case "$holder" in *[!0-9]*) holder="" ;; esac
     if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-      /bin/rm -rf "$guard" 2>/dev/null || true
+      _cto_lock_break "$guard" "$holder" "$ts" || true
+      tries=$((tries + 1))
       continue
     fi
     now="$(date +%s)"
-    started="$(/bin/cat "$guard/ts" 2>/dev/null || true)"
+    started="$ts"
     case "$started" in "" | *[!0-9]*) started="$(/usr/bin/stat -f %m "$guard" 2>/dev/null || printf '%s' "$now")" ;; esac
     case "$started" in "" | *[!0-9]*) started="$now" ;; esac
     if [ -z "$holder" ] && [ $((now - started)) -gt "$CTO_LOCK_STALE" ]; then
-      /bin/rm -rf "$guard" 2>/dev/null || true
+      _cto_lock_break "$guard" "" "$ts" || true
+      tries=$((tries + 1))
       continue
     fi
     tries=$((tries + 1))
@@ -174,7 +201,28 @@ cto_registry_lock() {
   done
   return 1
 }
-cto_registry_unlock() { /bin/rm -rf "$WOLFMUX_DATA/cto/.lock" 2>/dev/null || true; }
+cto_registry_unlock() {
+  local guard="$WOLFMUX_DATA/cto/.lock"
+  [ "$(/bin/cat "$guard/pid" 2>/dev/null || true)" = "$$" ] || return 0
+  /bin/rm -rf "$guard" 2>/dev/null || true
+}
+
+# _cto_lock_force — teamctl cto revoke --force: remove the lock whoever holds it. Prints who did.
+_cto_lock_force() {
+  local guard="$WOLFMUX_DATA/cto/.lock" holder aside
+  if [ ! -d "$guard" ]; then
+    say "the CTO registry is not locked"
+    return 0
+  fi
+  holder="$(/bin/cat "$guard/pid" 2>/dev/null || true)"
+  aside="$guard.forced.$$.$RANDOM"
+  /bin/mv "$guard" "$aside" 2>/dev/null && /bin/rm -rf "$aside" 2>/dev/null
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+    say "broke the CTO registry lock held by the live process $holder ($(/bin/ps -o args= -p "$holder" 2>/dev/null | /usr/bin/cut -c1-80))"
+  else
+    say "broke the CTO registry lock (holder: ${holder:-none named})"
+  fi
+}
 
 # --- registry writes (the caller holds the lock) ------------------------------------------
 # _cto_registry_read — the registry as one line of JSON. 1 when it cannot be read, 2 when it is not
@@ -522,10 +570,23 @@ EOF
 }
 
 # teamctl cto revoke <path>|<name> — the entry and its key go; the project itself is untouched
+# teamctl cto revoke --force [<path>|<name>] — first break the registry lock, whoever holds it
 cto_cmd_revoke() {
-  [ "$#" -eq 1 ] && [ -n "$1" ] || die_usage "teamctl cto revoke <path>|<name>"
+  local force=0
+  if [ "${1:-}" = --force ]; then
+    force=1
+    shift
+  fi
+  if [ "$force" = 1 ] && [ "$#" -eq 0 ]; then
+    require_operator "cto revoke --force" "every project you grant" "ask your lead"
+    _cto_require_human "cto revoke --force (break the CTO registry lock)"
+    _cto_lock_force
+    return 0
+  fi
+  [ "$#" -eq 1 ] && [ -n "$1" ] || die_usage "teamctl cto revoke [--force] <path>|<name>"
   require_operator "cto revoke" "every project you grant" "teamctl cto request <path> \"<why>\" (CTO lead) or ask your lead"
   _cto_require_human "cto revoke $1"
+  [ "$force" = 0 ] || _cto_lock_force
   local arg="$1" root key json gone
   if [ -d "$arg" ] && root="$(repo_root_of "$arg")"; then
     :
