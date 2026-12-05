@@ -964,7 +964,8 @@ the question stays open. Answer with `teamctl send <role> "Answer" "..." --re <m
 | `human` | production, spending, credentials, deleting data, force-push, messages outside the teams | waits for a person |
 
 `teamctl policy autonomy proceed` lets agents make the reversible `act` choices without asking. Only
-you may set it: Wolfmux checks that the command comes from your own terminal and asks you to type `yes`.
+you may set it: Wolfmux checks that the command comes from your own terminal ([how](#running-the-human-only-commands)).
+It asks for no confirmation word.
 
 ### The stop gate
 
@@ -1006,7 +1007,7 @@ One team for the whole machine. You create it once; after that it is only resume
 
 | Command | Who | Does |
 |---|---|---|
-| `teamctl cto start [<model>]` | you | create the CTO team once (you type `yes`), or bring it back |
+| `teamctl cto start [<model>]` | you | create the CTO team once (you type back a word), or bring it back |
 | `teamctl cto grant <path>\|--all [--preset delivery]` | you | let the CTO act on a project |
 | `teamctl cto grant --reseal` | you | accept a registry that was changed by hand |
 | `teamctl cto revoke [--force] <path>\|<name>` | you | take a project back |
@@ -1018,24 +1019,35 @@ One team for the whole machine. You create it once; after that it is only resume
 | `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages |
 | `teamctl cto tidy [--dry-run]` | the CTO lead or you | run the memory tidy pass now |
 
-The human-only commands are checked against your own terminal, and ask for a typed `yes` where they
-change something. `policy autonomy` always does this. The older human-only settings
-(`human-pane-typing`, `lead-wake`, `orphan-steward`, `lead-model`) get the same stronger check only
-once a CTO exists on the machine; before that they work as in 1.28.0. Not tried live: no real CTO
-team was started on the build machine, and the lead conversation swap was not run against a real
-lead (both tested with stand-ins).
+### Running the human-only commands
 
-- The CTO's memory folder is turned on with `teamctl memory enable cto` (you only).
-- `<project>:<team>.<role>` addresses an agent in another project. `--project <name>` runs a command
-  there (CTO team only). Any agent of a granted project can `teamctl send cto "..."`. `--parent <t-id>`
-  links a task to the CTO's task.
-- While the CTO lead runs, `teamctl send human` from an agent of a granted project is refused and told
-  to send it to `cto`.
-- Memory has four layers: a card (always read), a ledger (read at each start), one page per project
-  (at most 6000 bytes) and an archive (searched, never read whole). Nothing is deleted.
+Open Terminal or iTerm, not a tmux pane, and run the command there. Where it asks, type back the
+random word it shows (not `yes`). The first `cto start`, `cto grant` and `cto revoke` ask. Once a CTO
+exists, so do `policy human-pane-typing`, `lead-wake`, `orphan-steward` and `lead-model`. `policy
+autonomy` checks the terminal but asks for no word.
 
-These guards stop mistakes, not an agent that tampers on purpose. See
-[what is not a hard lock](../README.md#what-is-not-a-hard-lock).
+### What is not a hard lock
+
+Agents run as your macOS user, so these are guards against mistakes, not walls.
+
+- **Terminals that work:** Terminal, iTerm2, Ghostty, Alacritty. **Refused:** VS Code, Warp, WezTerm,
+  kitty, and any shell inside tmux or screen (your own too). The refusal says so and names the command
+  to run again.
+- **When the terminal is checked:** always for `cto start`, `cto grant`, `cto revoke` and `policy
+  autonomy`. For the other human-only commands, once a CTO exists or a delivery policy is on.
+- **Agent roles** are proven from the record written at spawn (pane id, process id, start time), not
+  from a tmux option. An agent with an older record must be restarted once.
+- **No role:** when any team of a project has a delivery policy on (`task-contract`, `review-gate`,
+  `stop-gate`, `clocks`, or `autonomy proceed`), or a CTO exists, a caller with no agent role must pass
+  the human proof for commands that change something, including `send`.
+- **Check commands** run under `sandbox-exec`: no writing to the Wolfmux install, its config or
+  `~/.wolfmux` (their own worktree stays writable), and no tmux sockets. There is no opt-out. Where
+  `sandbox-exec` is missing, they run without it and say so.
+- **Known limits:** an agent that drives your Terminal app through automation (`osascript`); forging
+  the CTO registry, its checksum and its log together; editing the installed library files outside a
+  check. A real wall needs a separate macOS user for the agents.
+
+More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lock).
 
 ## teamctl
 
