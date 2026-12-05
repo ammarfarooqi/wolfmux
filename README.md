@@ -399,6 +399,46 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `teamctl approve <id>…\|--all` | allow them |
 | `teamctl deny <id> "<reason>"` | refuse one, with the reason the teammate is shown |
 
+**The delivery loop** (see [the delivery loop](#the-delivery-loop); off until turned on)
+
+| Command | Does |
+|---------|------|
+| `teamctl task <role> "<title>" … [--done-when <text>]… [--check <command>]… [--evidence <text>] [--authority act\|propose\|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>] [--parent <t-id>]` | assign work with a contract |
+| `teamctl contract <id> [the same options]` | a manager changes a contract; with no option it prints it |
+| `teamctl verify <id>` | run the checks on a clean copy of the reported commit (exit 0 pass, 1 fail, 2 could not run) |
+| `teamctl accept <id> [--override "<reason>"]` | close a reviewed task |
+| `teamctl reopen <id> "<why>" [--rounds <n>]` | send it back and count a round |
+| `teamctl ask <role>\|<team>.<role> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]` | a question that does not stop the work |
+| `teamctl policy preset delivery\|classic` | turn the delivery loop on or off for this team |
+
+**The CTO team** (see [the CTO team](#the-cto-team))
+
+| Command | Does |
+|---------|------|
+| `teamctl cto start [<model>]` | create the CTO team once, or bring it back (you only) |
+| `teamctl cto grant <path>\|--all [--preset delivery]` · `teamctl cto grant --reseal` | let the CTO act on a project; `--reseal` accepts a registry that was changed by hand (you only) |
+| `teamctl cto revoke [--force] <path>\|<name>` | take a project back (you only) |
+| `teamctl cto request <path> "<why>"` | the CTO lead asks you for a project |
+| `teamctl cto projects [--json]` · `teamctl cto ledger` | granted projects; one line per team |
+| `teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]` | the digest for you; `--send` files it |
+| `teamctl cto page <name> [--set <file>]` · `teamctl cto page [<name>] --find <words>` | a project's memory page |
+| `teamctl cto tidy [--dry-run]` | run the memory tidy pass now |
+
+**New policy keys** (the lead of the team or you set them, unless said)
+
+| Key | Values (default first) | Does |
+|-----|------------------------|------|
+| `task-contract` | `off`, `warn`, `require` | whether a task needs a contract |
+| `review-gate` | `off`, `on` | `done` goes to review, not closed |
+| `task-context` | `keep`, `fresh` | a new worker conversation for each new task |
+| `clocks` | `off`, `on` | reminders, escalations and `teamctl ask`; needs the native store |
+| `autonomy` | `ask`, `proceed` | **you only**, from your own terminal |
+| `stop-gate` | `off`, `workers`, `all` | do not end a turn that still owes work |
+| `lead-rotation` | `off`, `auto` | a full Claude lead gets a fresh conversation |
+| `context-budget` | `150000` (at least 60000) | the size, in tokens, that `lead-rotation auto` swaps at |
+| `reader-model` | `off`, a Claude model (`haiku`, `sonnet`, `opus`, `fable`, `claude:<id>`) | cheaper model for reading helpers |
+| `memory-tidy` | `off`, `daily` | the daily memory tidy pass (the CTO team sets `daily`) |
+
 **Disk**
 
 A lane worktree is cheap to make and expensive to keep: on one project here each one
