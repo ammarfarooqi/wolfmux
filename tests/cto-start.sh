@@ -198,22 +198,15 @@ run grant /x
 rc=$?
 check "a subcommand not built yet: exit 69" '[ "$rc" = 69 ] && grep -q "teamctl cto grant is not built yet" "$WORK/out"'
 check "ledger not built yet: exit 69" 'run ledger; [ $? = 69 ]'
-cto_cmd_grant() { echo "granted $*"; }
-check "a built subcommand is called with its arguments" 'run grant /x --preset delivery && grep -qx "granted /x --preset delivery" "$WORK/out"'
-unset -f cto_cmd_grant
-cto_ledger_text() { echo LEDGER; }
-cto_digest_text() { echo "TEXT $*"; }
-cto_digest_send() { echo SENT; }
-cto_page_show() { echo "SHOW $1"; }
-cto_page_write() { echo "WRITE $1 $2"; }
-cto_tidy_run() { echo "TIDY $*"; }
-check "ledger" 'run ledger && grep -qx LEDGER "$WORK/out"'
-check "digest" 'run digest --since 2026-12-01T00:00:00Z && grep -qx "TEXT --since 2026-12-01T00:00:00Z" "$WORK/out"'
-check "digest --send" 'run digest --send && grep -qx SENT "$WORK/out"'
-check "page <name>" 'run page shop && grep -qx "SHOW shop" "$WORK/out"'
-check "page <name> --set <file>" 'run page shop --set /f && grep -qx "WRITE shop /f" "$WORK/out"'
-check "tidy --dry-run" 'run tidy --dry-run && grep -qx "TIDY --dry-run" "$WORK/out"'
-unset -f cto_ledger_text cto_digest_text cto_digest_send cto_page_show cto_page_write cto_tidy_run
+for s in grant revoke request projects ledger digest page tidy; do
+  eval "cto_cmd_$s() { echo \"$s \$*\"; }"
+done
+reached=0
+for s in grant revoke request projects ledger digest page tidy; do
+  run "$s" a b && grep -qx "$s a b" "$WORK/out" && reached=$((reached + 1))
+done
+check "every subcommand reaches its cto_cmd_<name>" '[ "$reached" = 8 ]'
+for s in grant revoke request projects ledger digest page tidy; do unset -f "cto_cmd_$s"; done
 
 echo "== an agent may not start it"
 fresh
