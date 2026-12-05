@@ -69,7 +69,7 @@ mode="\$(/bin/cat "$WORK/stub-mode" 2>/dev/null || echo ok)"
 echo "LEADSTUB pid=\$\$ sid=\${sid:-none} resumed=\${resumed:-none} mode=\$mode" >>"$WORK/stub.log"
 case "\$mode" in
   exit) exit 3 ;;
-  silent | resumed) exec /bin/cat ;;
+  silent | resumed) . "$REPO/tests/in-pane-server"; exec /bin/cat ;;
   delay) sleep 3 ;;
   slow) sleep 12 ;;
 esac
@@ -79,6 +79,8 @@ if [ -n "\$sid" ]; then
   printf '{"source":"startup","session_id":"%s","transcript_path":"%s"}' "\$sid" "\$t" |
     "$REPO/bin/teamctl" _hook SessionStart >"$WORK/start-\$sid.json" 2>&1
 fi
+# the request server of tests/in-pane, so a check's TEAM_ROLE=lead teamctl runs in this pane
+. "$REPO/tests/in-pane-server"
 exec /bin/cat
 EOF
 /bin/chmod 755 "$WORK/lead-stub"
