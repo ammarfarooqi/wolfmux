@@ -324,9 +324,324 @@ if [ "$HAVE_BD" -eq 1 ]; then
     '[ "$(mrow "M waiting" | "$JQ_BIN" -r ".blocked_by[0]")" = "$(mrow "M blocker" | "$JQ_BIN" -r .id)" ]'
   check "migrate: both unread messages arrived" \
     '[ "$(store_inbox_json backend | "$JQ_BIN" "[.[]|select(.title==\"M msg one\")]|length")" = 1 ] && [ "$(store_inbox_json qa | "$JQ_BIN" "[.[]|select(.title==\"M msg two\")]|length")" = 1 ]'
+  m_blocker_new="$(mrow "M blocker" | "$JQ_BIN" -r .id)"
+  mig_last_to() { "$SQLITE_BIN" "$(store_db)" "SELECT detail->>'to' FROM event WHERE kind='status' AND ref='$1' ORDER BY rowid DESC LIMIT 1;"; }
+  check "migrate (bd): the in_progress task has a status event to in_progress and a status_since" \
+    '[ "$(mig_last_to "$m_blocker_new")" = in_progress ] && [ -n "$(mrow "M blocker" | "$JQ_BIN" -r .status_since)" ]'
 else
   skip "migrate: bd is not installed"
 fi
+
+# ============================================================================
+# schema 2: status events, status_since, task id on messages, the human event
+# ============================================================================
+# The version 1 schema, copied from commit 2930f20 (lib/store.sh:205-255). It is literal on
+# purpose: the library's own schema text will change, this fixture must not.
+V1_SQL="
+PRAGMA journal_mode=WAL;
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS meta(schema_version INTEGER NOT NULL);
+INSERT INTO meta(schema_version) SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM meta);
+CREATE TABLE IF NOT EXISTS task(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  priority INTEGER NOT NULL DEFAULT 2,
+  assignee TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  close_reason TEXT NOT NULL DEFAULT '',
+  failed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS task_dep(
+  task_id INTEGER NOT NULL REFERENCES task(id),
+  blocker_id INTEGER NOT NULL REFERENCES task(id),
+  PRIMARY KEY(task_id, blocker_id)
+);
+CREATE TABLE IF NOT EXISTS msg(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sender TEXT NOT NULL DEFAULT '',
+  recipient TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  reply_to INTEGER REFERENCES msg(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memory(
+  key TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS event(
+  at TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS migrated(
+  old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL, kind TEXT NOT NULL, migrated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_assignee_status ON task(assignee, status);
+CREATE INDEX IF NOT EXISTS idx_msg_recipient_status ON msg(recipient, status);
+COMMIT;
+"
+# A filled version 1 store: tasks in all four statuses (one failed, one with notes and
+# unicode), two dependencies, read and unread messages with a reply, two memories, version 1
+# events, one migrated row. Written with plain sqlite3, never through the library.
+V1_FILL_SQL="
+INSERT INTO task(id,title,description,status,priority,assignee,created_by,created_at,updated_at,notes,close_reason,failed) VALUES
+ (1,'open one','d1','open',2,'','lead','2026-11-01T10:00:00Z','2026-11-01T10:00:00Z','','',0),
+ (2,'in progress','d2','in_progress',1,'bob','lead','2026-11-01T10:00:00Z','2026-11-02T09:00:00Z','','',0),
+ (3,'blocked ünïcødé 🎉','d3 ✓','blocked',2,'bob','lead','2026-11-01T10:00:00Z','2026-11-03T10:00:00Z','bob 2026-11-03T09:30:00Z: waiting'||char(10)||'bob 2026-11-03T10:00:00Z: still ⏳','',0),
+ (4,'closed ok','d4','closed',2,'carol','lead','2026-11-01T10:00:00Z','2026-11-04T09:00:00Z','','done',0),
+ (5,'closed failed','d5','closed',3,'carol','lead','2026-11-01T10:00:00Z','2026-11-05T09:00:00Z','','broke',1);
+INSERT INTO task_dep(task_id,blocker_id) VALUES (3,2),(1,4);
+INSERT INTO msg(id,sender,recipient,subject,body,status,reply_to,created_at,updated_at) VALUES
+ (1,'lead','bob','s1','b1','closed',NULL,'2026-11-02T08:00:00Z','2026-11-02T08:05:00Z'),
+ (2,'bob','lead','re s1','b2 ✓','open',1,'2026-11-02T08:10:00Z','2026-11-02T08:10:00Z'),
+ (3,'lead','human','q','b3','open',NULL,'2026-11-02T08:20:00Z','2026-11-02T08:20:00Z');
+INSERT INTO memory(key,text,author,updated_at) VALUES
+ ('k1','text one','lead','2026-11-01T10:00:00Z'),('k2','text 🎉','bob','2026-11-01T11:00:00Z');
+INSERT INTO event(at,actor,kind,ref,detail) VALUES
+ ('2026-11-01T10:00:00Z','lead','task_create','t1',''),
+ ('2026-11-01T10:00:00Z','lead','task_create','t2',''),
+ ('2026-11-02T09:00:00Z','bob','task_claim','t2',''),
+ ('2026-11-02T08:00:00Z','bob','task_claim','t3',''),
+ ('2026-11-03T09:00:00Z','','task_status','t3','blocked'),
+ ('2026-11-03T10:00:00Z','bob','task_note','t3',''),
+ ('2026-11-04T09:00:00Z','carol','task_close','t4','done'),
+ ('2026-11-05T09:00:00Z','carol','task_close','t5','broke'),
+ ('2026-11-02T08:00:00Z','lead','msg_create','m1',''),
+ ('2026-11-02T08:05:00Z','bob','msg_read','m1','');
+INSERT INTO migrated(old_id,new_id,kind,migrated_at) VALUES ('fx-abc','t2','task','2026-11-01T10:00:00Z');
+"
+V1_COLS_task="id,title,description,status,priority,assignee,created_by,created_at,updated_at,notes,close_reason,failed"
+V1_COLS_task_dep="task_id,blocker_id"
+V1_COLS_msg="id,sender,recipient,subject,body,status,reply_to,created_at,updated_at"
+V1_COLS_memory="key,text,author,updated_at"
+V1_COLS_event="at,actor,kind,ref,detail"
+V1_COLS_migrated="old_id,new_id,kind,migrated_at"
+
+dbq() { "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" "$1"; }
+status_trail() { # <tid> — from>to of every status event of the task, in rowid order
+  dbq "SELECT (detail->>'from')||'>'||(detail->>'to') FROM event WHERE kind='status' AND ref='$1' ORDER BY rowid;" | tr '\n' ' '
+}
+n_status() { dbq "SELECT COUNT(*) FROM event WHERE kind='status' AND ref='$1';"; }
+n_status_full() { # status events that carry at, from, to and assignee, all as text
+  dbq "SELECT COUNT(*) FROM event WHERE kind='status' AND ref='$1' AND at<>'' AND json_type(detail,'\$.from')='text' AND json_type(detail,'\$.to')='text' AND json_type(detail,'\$.assignee')='text';"
+}
+last_status_at() { dbq "SELECT at FROM event WHERE kind='status' AND ref='$1' ORDER BY rowid DESC LIMIT 1;"; }
+last_status_assignee() { dbq "SELECT detail->>'assignee' FROM event WHERE kind='status' AND ref='$1' ORDER BY rowid DESC LIMIT 1;"; }
+db_since() { dbq "SELECT status_since FROM task WHERE id=${1#t};"; }
+item_field() { store_item_json "$1" | "$JQ_BIN" -r ".$2"; }
+n_human() { dbq "SELECT COUNT(*) FROM event WHERE kind='msg_human';"; }
+last_human() { dbq "SELECT ref||' '||detail||' '||actor FROM event WHERE kind='msg_human' ORDER BY rowid DESC LIMIT 1;"; }
+v1_fixture() { # <path> [fill] — a version 1 file built with V1_SQL only
+  /bin/rm -f "$1" "$1-wal" "$1-shm"
+  printf '%s\n' "$V1_SQL" | "$SQLITE_BIN" "$1" >/dev/null
+  [ "${2:-}" != fill ] || printf '%s\n' "$V1_FILL_SQL" | "$SQLITE_BIN" "$1" >/dev/null
+  "$SQLITE_BIN" "$1" 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null
+}
+place_v1() { # <fixture> — put a copy of it in this project as its store.db
+  /bin/mkdir -p "$PROJECT_STATE"
+  /bin/rm -f "$(store_db)" "$(store_db)-wal" "$(store_db)-shm"
+  /bin/cp "$1" "$(store_db)"
+  store_set_kind native
+}
+
+echo "== native: schema 2, a new store"
+new_native_repo schema2
+check "a new store is version 2" '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
+check "a new store has a measured_since" '[ -n "$(dbq "SELECT measured_since FROM meta;")" ]'
+
+echo "== native: status events"
+s_tid="$(store_task_create lead "" 2 "Trail" "x")"
+store_task_claim "$s_tid" bob
+store_task_status "$s_tid" blocked
+store_task_status "$s_tid" open
+store_task_claim "$s_tid" bob
+store_task_close "$s_tid" done "" bob
+check "create, claim, blocked, open, claim, close: six status events, in rowid order" \
+  '[ "$(status_trail "$s_tid")" = ">open open>in_progress in_progress>blocked blocked>open open>in_progress in_progress>closed " ]'
+check "each status event has at, from, to and assignee" '[ "$(n_status_full "$s_tid")" = 6 ]'
+check "the last status event names the assignee" '[ "$(last_status_assignee "$s_tid")" = bob ]'
+check "status_since is the at of the last status event" \
+  '[ -n "$(db_since "$s_tid")" ] && [ "$(db_since "$s_tid")" = "$(last_status_at "$s_tid")" ]'
+check "the task item carries status_since" '[ "$(item_field "$s_tid" status_since)" = "$(last_status_at "$s_tid")" ]'
+
+echo "== native: no status event without a status change"
+q_tid="$(store_task_create lead "" 2 "Quiet" "x")"
+store_task_claim "$q_tid" bob
+dbq "UPDATE task SET status_since='2000-01-01T00:00:00Z' WHERE id=${q_tid#t};"
+store_task_claim "$q_tid" bob
+store_task_note "$q_tid" bob "a note"
+check "claiming a task you hold and adding a note: no status event, status_since stays" \
+  '[ "$(n_status "$q_tid")" = 2 ] && [ "$(db_since "$q_tid")" = 2000-01-01T00:00:00Z ]'
+store_task_close "$q_tid" done "" bob
+dbq "UPDATE task SET status_since='2000-01-01T00:00:00Z' WHERE id=${q_tid#t};"
+store_task_close "$q_tid" again "" bob
+check "closing a closed task: no status event, status_since stays" \
+  '[ "$(n_status "$q_tid")" = 3 ] && [ "$(db_since "$q_tid")" = 2000-01-01T00:00:00Z ]'
+
+echo "== native: messages carry a task id"
+tm1="$(store_msg_create bob lead "report" "about it" "$s_tid")"
+check "a message replying to t<n> has task_id t<n>" '[ "$(item_field "$tm1" task_id)" = "$s_tid" ]'
+tm2="$(store_msg_create lead bob "re report" "ok" "$tm1")"
+check "a reply to that message has the same task_id" '[ "$(item_field "$tm2" task_id)" = "$s_tid" ]'
+check "the reply still threads under the message" '[ "$(item_field "$tm2" reply_to)" = "$tm1" ]'
+tm3="$(store_msg_create bob lead "about nothing" "x" t99999)"
+check "a reply to a task that does not exist: sent, task_id empty" \
+  'valid_bead_id "$tm3" && [ "$(item_field "$tm3" task_id)" = "" ]'
+tm4="$(store_msg_create bob lead "plain" "x")"
+check "a message with no reply_to: task_id empty" '[ "$(item_field "$tm4" task_id)" = "" ]'
+check "every native item has the new keys (inbox: tasks status_since, messages task_id)" \
+  'store_inbox_json lead | "$JQ_BIN" -e "length > 0 and all(.[]; if .issue_type==\"task\" then has(\"status_since\") else has(\"task_id\") end)"'
+check "thread_json items carry task_id" 'store_thread_json "$tm1" | "$JQ_BIN" -e "all(.[]; .task_id==\"$s_tid\")"'
+
+echo "== native: messages to the human"
+h0="$(n_human)"
+hm1="$(store_msg_create lead human "a question" "x" "$s_tid")"
+check "a message to human adds one msg_human event: ref, task id, sender" \
+  '[ "$(n_human)" = $((h0 + 1)) ] && [ "$(last_human)" = "$hm1 $s_tid lead" ]'
+store_msg_create lead lead "to myself" "x" >/dev/null
+check "a message to lead adds none" '[ "$(n_human)" = $((h0 + 1)) ]'
+hm2="$(WOLFMUX_HUMAN=boss store_msg_create lead boss "for the boss" "x")"
+check "WOLFMUX_HUMAN=boss: a message to boss adds one, with an empty task id" \
+  '[ "$(n_human)" = $((h0 + 2)) ] && [ "$(last_human)" = "$hm2  lead" ]'
+WOLFMUX_HUMAN=boss store_msg_create lead human "not the human now" "x" >/dev/null
+check "WOLFMUX_HUMAN=boss: a message to human adds none" '[ "$(n_human)" = $((h0 + 2)) ]'
+
+echo "== native: upgrade of a half-made file (point 1)"
+new_repo half-made
+/bin/mkdir -p "$PROJECT_STATE"
+store_set_kind native
+: >"$(store_db)"
+check "an empty store.db: the upgrade check returns 0 and remembers nothing" \
+  '_store_native_upgrade && [ "${_STORE_V2_DB:-}" != "$(store_db)" ]'
+"$SQLITE_BIN" "$(store_db)" 'CREATE TABLE meta(schema_version INTEGER NOT NULL);'
+check "meta without a row: returns 0 and remembers nothing" \
+  '_store_native_upgrade && [ "${_STORE_V2_DB:-}" != "$(store_db)" ]'
+store_native_ensure
+check "store_native_ensure on that file afterwards: version 2, usable" \
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && valid_bead_id "$(store_task_create a b 2 t b)"'
+
+echo "== native: a version 1 file next to a stale marker (point 2)"
+V1_EMPTY="$WORK/v1-empty.db"
+v1_fixture "$V1_EMPTY"
+"$SQLITE_BIN" "$V1_EMPTY" "INSERT INTO task(title,created_at,updated_at) VALUES('one','2026-11-01T10:00:00Z','2026-11-01T10:00:00Z');"
+new_native_repo stale-marker
+store_task_create a b 2 t b >/dev/null
+place_v1 "$V1_EMPTY"
+: >"$(store_db).v2"
+unset _STORE_V2_DB # a new process
+check "a stale marker file does not stop the upgrade: reads work, version 2" \
+  '[ "$(store_tasks_json "" "" | "$JQ_BIN" -r ".[0].title")" = one ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
+
+echo "== native: a version 2 store is skipped without a write (point 5)"
+new_native_repo v2-skip
+dbq 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null
+skip_ms0="$(dbq "SELECT measured_since FROM meta;")"
+skip_sum0="$(/sbin/md5 -q "$(store_db)")"
+/bin/sleep 1
+unset _STORE_V2_DB
+_store_native_upgrade
+check "a version 2 store: the upgrade check changes no byte and no measured_since" \
+  '[ "$(/sbin/md5 -q "$(store_db)")" = "$skip_sum0" ] && [ "$(dbq "SELECT measured_since FROM meta;")" = "$skip_ms0" ] && [ "${_STORE_V2_DB:-}" = "$(store_db)" ]'
+
+echo "== native: several processes upgrade one version 1 file at once (points 5 and 7)"
+upgrade_race() { # <n>
+  new_repo "upgrade-race-$1"
+  place_v1 "$V1_EMPTY"
+  local i=1 pids="" err="$WORK/upgrade-race-$1.err"
+  : >"$err"
+  while [ "$i" -le "$1" ]; do
+    ( unset _STORE_V2_DB
+      _store_native_upgrade 2>>"$err" || echo "upgrade failed" >>"$err"
+      [ "$(store_tasks_json "" "" 2>>"$err" | "$JQ_BIN" length)" = 1 ] || echo "read failed" >>"$err" ) &
+    pids="$pids $!"
+    i=$((i + 1))
+  done
+  wait $pids
+  check "$1 processes upgrading at once: no error, version 2, one set of triggers" \
+    '[ ! -s "$err" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM sqlite_master WHERE type='"'"'trigger'"'"';")" = 2 ] && [ "$(dbq "PRAGMA integrity_check;")" = ok ]'
+}
+upgrade_race 2
+upgrade_race 5
+
+echo "== native: migration of a filled version 1 store loses nothing (point 6)"
+V1_OLD="$WORK/old.db"
+v1_fixture "$V1_OLD" fill
+old_sum="$(/sbin/md5 -q "$V1_OLD")"
+new_repo v1-migrate
+place_v1 "$V1_OLD"
+V1_TABLES="task task_dep msg memory event migrated"
+dump_v1() { # <dir> — every table, version 1 columns named one by one, by rowid; and counts
+  local t cols
+  /bin/mkdir -p "$1"
+  for t in $V1_TABLES; do
+    eval "cols=\$V1_COLS_$t"
+    "$SQLITE_BIN" -cmd '.mode quote' "$(store_db)" "SELECT $cols FROM $t ORDER BY rowid;" >"$1/$t"
+  done
+  for t in $V1_TABLES meta; do printf '%s %s\n' "$t" "$(dbq "SELECT COUNT(*) FROM $t;")"; done >"$1/counts"
+}
+dump_v1 "$WORK/dump-before"
+unset _STORE_V2_DB
+mig_read="$(store_tasks_json "" "")"
+dump_v1 "$WORK/dump-after"
+check "the lazy path upgraded it: version 2 after one ordinary read" \
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && [ "$(printf %s "$mig_read" | "$JQ_BIN" length)" = 5 ]'
+for t in $V1_TABLES; do
+  check "upgrade: $t identical in its version 1 columns" \
+    '[ -s "$WORK/dump-before/$t" ] && cmp -s "$WORK/dump-before/$t" "$WORK/dump-after/$t"'
+done
+check "upgrade: row counts of every table equal" 'cmp -s "$WORK/dump-before/counts" "$WORK/dump-after/counts"'
+check "upgrade: integrity_check ok" '[ "$(dbq "PRAGMA integrity_check;")" = ok ]'
+check "upgrade: foreign_key_check prints nothing" '[ -z "$(dbq "PRAGMA foreign_key_check;")" ]'
+check "upgrade: status_since is the last version 1 status event, or created_at" \
+  '[ "$(dbq "SELECT group_concat(status_since, char(32)) FROM (SELECT status_since FROM task ORDER BY id);")" = "2026-11-01T10:00:00Z 2026-11-02T09:00:00Z 2026-11-03T09:00:00Z 2026-11-04T09:00:00Z 2026-11-05T09:00:00Z" ]'
+check "upgrade: no status events were invented for old tasks" '[ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'status'"'"';")" = 0 ]'
+check "upgrade: old messages read with an empty task_id" \
+  '[ "$(store_item_json m2 | "$JQ_BIN" -r "[.task_id,.reply_to]|join(\",\")")" = ",m1" ]'
+check "upgrade: a new task gets the next id" '[ "$(store_task_create lead "" 2 next x)" = t6 ]'
+check "upgrade: the original old.db is byte for byte unchanged" '[ "$(/sbin/md5 -q "$V1_OLD")" = "$old_sum" ]'
+# version 1.27.0's own statements, with their column lists, on the upgraded file
+dbq "INSERT INTO task(title,description,status,priority,assignee,created_by,created_at,updated_at) VALUES('from 1.27','x','open',2,'','lead','2026-12-01T10:00:00Z','2026-12-01T10:00:00Z');" >/dev/null
+old_tid="t$(dbq "SELECT MAX(id) FROM task;")"
+dbq "UPDATE task SET status='in_progress', assignee='bob', updated_at='2026-12-01T11:00:00Z' WHERE id=${old_tid#t};" >/dev/null
+dbq "INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at) VALUES('bob','lead','old send','x','open',NULL,'2026-12-01T11:00:00Z','2026-12-01T11:00:00Z');" >/dev/null
+check "1.27.0 inserts and updates still work: the triggers record them" \
+  '[ "$(status_trail "$old_tid")" = ">open open>in_progress " ] && [ "$(db_since "$old_tid")" = 2026-12-01T11:00:00Z ]'
+check "1.27.0 message insert still works: task_id empty" \
+  '[ "$(store_inbox_json lead | "$JQ_BIN" -r ".[] | select(.title==\"old send\") | .task_id")" = "" ]'
+
+echo "== native: Beads-to-native migration gets status events (point 4)"
+new_repo migrate-triggers
+store_set_kind beads
+mig_stub() { # stands in for bd: one in_progress task, one open task, nothing else
+  case "$1" in
+    list) if [ "$3" = task ]; then printf '[{"id":"fx-1","status":"in_progress"},{"id":"fx-2","status":"open"}]'; else printf '[]'; fi ;;
+    show)
+      case "$2" in
+        fx-1) printf '[{"id":"fx-1","title":"Was in progress","description":"d","assignee":"bob","priority":1,"created_by":"lead","status":"in_progress","notes":""}]' ;;
+        fx-2) printf '[{"id":"fx-2","title":"Was open","description":"d","assignee":"","priority":2,"created_by":"lead","status":"open","notes":""}]' ;;
+        *) return 1 ;;
+      esac ;;
+    dep) printf '[]' ;;
+    memories) printf '{}' ;;
+    *) return 1 ;;
+  esac
+}
+( _store_bd() { mig_stub "$@"; }; BD_BIN=/usr/bin/true; _store_cmd_migrate ) >/dev/null 2>&1
+mig_ip="$(store_tasks_json "" "" | "$JQ_BIN" -r '.[] | select(.title=="Was in progress") | .id')"
+mig_op="$(store_tasks_json "" "" | "$JQ_BIN" -r '.[] | select(.title=="Was open") | .id')"
+check "migrate: the in_progress task has status events open, then in_progress" \
+  '[ -n "$mig_ip" ] && [ "$(status_trail "$mig_ip")" = ">open open>in_progress " ]'
+check "migrate: its status_since is the at of that last event" \
+  '[ -n "$(db_since "$mig_ip")" ] && [ "$(db_since "$mig_ip")" = "$(last_status_at "$mig_ip")" ]'
+check "migrate: the open task has one status event" '[ -n "$mig_op" ] && [ "$(status_trail "$mig_op")" = ">open " ]'
 
 # ============================================================================
 # timing (information, not a check)
