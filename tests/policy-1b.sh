@@ -82,7 +82,7 @@ check "reader-model is off" '[ "$(value reader-model)" = off ]'
 check "nothing is stored until somebody sets it" \
   '[ "$(stored lead_rotation)$(stored context_budget)$(stored reader_model)" = unsetunsetunset ]'
 check "the listing says all three are Claude only" \
-  'for k in lead-rotation context-budget reader-model; do teamctl policy | grep -E "^  $k " | grep -q "Claude only" || exit 1; done'
+  'bad=0; for k in lead-rotation context-budget reader-model; do teamctl policy | grep -E "^  $k " | grep -q "Claude only" || bad=1; done; [ "$bad" = 0 ]'
 check "the listing says reader-model does nothing for Codex or third-party providers" \
   'teamctl policy | grep -A2 -E "^  reader-model " | tr "\n" " " | grep -q "Codex.*third-party"'
 
