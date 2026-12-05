@@ -267,7 +267,10 @@ _rotate_detach() {
 rotate_at_stop() {
   local percent="" rotate reason="" session lock
   [ -z "$(hook_input .agent_id)" ] || return 0
-  [ "$HOOK_ROLE" != "${WOLFMUX_LEAD_ROLE:-lead}" ] || return 0
+  if [ "$HOOK_ROLE" = "${WOLFMUX_LEAD_ROLE:-lead}" ]; then
+    _rotate_lead_at_stop
+    return 0
+  fi
   [ "${WOLFMUX_WORKER_ROTATION:-}" != "off" ] || return 0
   if [ -e "$HOOK_RUN/memory/rotate-due" ] && [ -d "$HOOK_RUN/rotate.lock" ]; then
     if ! rotate_lock_stale "$HOOK_RUN/rotate.lock"; then
@@ -437,6 +440,14 @@ cmd_rotate_auto() {
   require_role_arg "$role"
   require_tools
   load_project
+  if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then
+    # release 1b: the lead's own Stop under policy lead-rotation auto (_rotate_lead_at_stop)
+    _rotate_lead_gate "${4:-}"
+    dir="$(run_dir "$role")"
+    (_rotate_lead_body "$reason" "${3:-}") || _rotate_lead_refused "$dir" "the rotation ended early: $(/usr/bin/tail -n 1 "$dir/rotate.log" 2>/dev/null)"
+    _rotate_lock_release "$dir/rotate.lock" "${4:-}"
+    return 0
+  fi
   _rotate_internal_gate "$role" "${4:-}"
   dir="$(run_dir "$role")"
   # In a subshell: whatever ends it (a die, another module's EXIT trap), the lock goes after it.
@@ -546,4 +557,255 @@ old conversation: $old_fig ($old_session; teamctl restart $role --resume $old_se
 new conversation: $new_fig
 hand-over: $file" >/dev/null 2>&1 || true
   fi
+}
+
+# --- the lead (release 1b) ---------------------------------------------------------------------
+# Policy lead-rotation auto: a Claude lead whose context is over policy context-budget at a turn end
+# gets a fresh conversation in the same pane. No hand-over file: the new conversation's SessionStart
+# (lib/ledger.sh ledger_fresh_start) builds the state from the store itself, so whatever came in
+# between the checks here and its start is in it. Files under run/lead/:
+#   memory/lead-swap.pending   written before the restart; the new conversation's startup consumes it
+#   memory/lead-swap.started   that conversation's id, written by it: the sign that it started
+#   memory/lead-rotate-refused one line per refused rotation: "<time> <reason>" (answer 7: counted)
+#   memory/below-seen          the conversation was seen under the budget at a turn end (loop guard)
+# Every refusal or failure keeps the old conversation; nothing is deleted.
+
+WOLFMUX_LEAD_ROTATE_SETTLE="${WOLFMUX_LEAD_ROTATE_SETTLE:-2}" # seconds the turn must stay ended
+WOLFMUX_LEAD_SWAP_WAIT="${WOLFMUX_LEAD_SWAP_WAIT:-90}"        # seconds for the new conversation to start
+
+# _rotate_lead_policy <state-dir> - RL_POLICY, RL_BUDGET, RL_FAMILY from the team's meta.json and the
+# lead's record, in one jq, no store: a Stop hook stays cheap. A value that is not valid is the default.
+_rotate_lead_policy() {
+  local files=() answer
+  RL_POLICY="" RL_BUDGET="" RL_FAMILY=""
+  [ ! -r "$1/meta.json" ] || files+=("$1/meta.json")
+  [ ! -r "$1/agents/${WOLFMUX_LEAD_ROLE:-lead}.json" ] || files+=("$1/agents/${WOLFMUX_LEAD_ROLE:-lead}.json")
+  answer="  "
+  if [ "${#files[@]}" -gt 0 ]; then
+    answer="$("$JQ_BIN" -rn 'reduce inputs as $o ({}; if (input_filename | endswith("/meta.json"))
+      then .p = ($o.policy_lead_rotation // "") | .b = ($o.policy_context_budget // "" | tostring)
+      else .f = ($o.family // "") end) | "\(.p // "") \(.b // "") \(.f // "")"' "${files[@]}" 2>/dev/null)" || answer="  "
+  fi
+  # by position: read would drop an empty field
+  RL_POLICY="${answer%% *}" answer="${answer#* }"
+  RL_BUDGET="${answer%% *}" RL_FAMILY="${answer#* }"
+  [ -n "$RL_POLICY" ] || RL_POLICY="${WOLFMUX_LEAD_ROTATION:-off}"
+  [ "$RL_POLICY" = "auto" ] || RL_POLICY="off"
+  [ -n "$RL_BUDGET" ] || RL_BUDGET="${WOLFMUX_CONTEXT_BUDGET:-150000}"
+  case "$RL_BUDGET" in "" | 0* | *[!0-9]*) RL_BUDGET=150000 ;; esac
+  [ "$RL_BUDGET" -ge 60000 ] || RL_BUDGET=150000
+}
+
+# _rotate_lead_tokens - the context the lead's last answer saw: the hook's own transcript (its tail),
+# else the watch's last reading (memory/ctx). Nothing when neither is readable.
+_rotate_lead_tokens() {
+  if [ -n "${HOOK_TRANSCRIPT:-}" ] && [ -r "$HOOK_TRANSCRIPT" ] && declare -F models_transcript_tail >/dev/null 2>&1; then
+    models_transcript_tail "$HOOK_TRANSCRIPT"
+    if _rotate_num "${MT_TOKENS:-}"; then printf '%s\n' "$MT_TOKENS"; return 0; fi
+  fi
+  [ -r "$HOOK_RUN/memory/ctx" ] || return 0
+  "$JQ_BIN" -r '.used // empty' "$HOOK_RUN/memory/ctx" 2>/dev/null
+}
+
+# _rotate_lead_at_stop - Stop of the lead, from rotate_at_stop. Cheap checks only; the detached
+# process (teamctl _rotate-auto lead) asks everything else. Policy off: nothing at all.
+_rotate_lead_at_stop() {
+  local tokens session
+  _rotate_lead_policy "${HOOK_RUN%/run/*}"
+  [ "$RL_POLICY" = "auto" ] && [ "$RL_FAMILY" != "codex" ] || return 0
+  tokens="$(_rotate_lead_tokens)"
+  _rotate_num "$tokens" || return 0
+  session="$(hook_input .session_id)"
+  if [ "$tokens" -le "$RL_BUDGET" ]; then
+    : >"$HOOK_RUN/memory/below-seen" 2>/dev/null || true
+    return 0
+  fi
+  # A conversation a rotation started that was never under the budget would start as full again.
+  ! _rotate_guarded "$HOOK_RUN" "$session" || return 0
+  # One rotation at a time: a second turn end while it runs starts nothing.
+  _rotate_lock_take "$HOOK_RUN/rotate.lock" stop || return 0
+  _rotate_detach "$HOOK_RUN/rotate.log" "$TEAMCTL_SELF" _rotate-auto "$HOOK_ROLE" "$tokens" "$session" "$ROTATE_LOCK_TOKEN"
+  # This turn end hands nothing over: the turn must stay ended for the swap.
+  ROTATE_STARTED=1
+  return 0
+}
+
+# _rotate_lead_gate <token> - the entry of `teamctl _rotate-auto lead`: the caller is the lead itself
+# (the detached child of its own Stop hook) and the lead's rotate.lock holds <token>. Anyone else: 77.
+_rotate_lead_gate() {
+  local why="" lock
+  caller_resolve
+  lock="$(run_dir "$WOLFMUX_LEAD_ROLE")/rotate.lock"
+  if [ "${CALLER_ROLE:-}" != "$WOLFMUX_LEAD_ROLE" ]; then
+    why="it runs only as the lead itself, started by the lead's own turn end (you are ${CALLER_ROLE:-the operator})"
+  elif [ ! -d "$lock" ]; then
+    why="no rotation of the lead holds its rotate.lock"
+  elif [ -z "${1:-}" ] || [ "$(_rotate_lock_token "$lock")" != "$1" ]; then
+    why="the rotate.lock of the lead was not taken for this process"
+  fi
+  [ -n "$why" ] || return 0
+  die "teamctl _rotate-auto is internal and was not run: $why. The lead is rotated only by policy lead-rotation auto at its own turn end." 77
+}
+
+_rotate_pane_pid() { tmx display-message -p -t "$1" '#{pane_pid}' 2>/dev/null || true; }
+
+# lead_rotation_blockers <run-dir> <session> <since-epoch> - prints one reason and returns 0 when the
+# lead must not be rotated now; 1 (and nothing) when it may.
+lead_rotation_blockers() {
+  local dir="$1" session="$2" since="$3" state="" stamp pane count
+  count="$(approvals_pending_count 2>/dev/null)" || count=""
+  case "$count" in "" | *[!0-9]*) count=0 ;; esac
+  if [ "$count" -gt 0 ]; then
+    printf 'a permission request is pending (%s; teamctl approvals)\n' "$count"
+    return 0
+  fi
+  if [ -r "$dir/state" ]; then IFS= read -r state <"$dir/state" || true; fi
+  if [ "$state" != "idle" ]; then
+    printf 'the turn did not stay ended (state %s)\n' "${state:-unknown}"
+    return 0
+  fi
+  if [ -n "$session" ] && [ "$(reg_field "$WOLFMUX_LEAD_ROLE" session_id)" != "$session" ]; then
+    printf 'the conversation changed since the turn end\n'
+    return 0
+  fi
+  # The inbox hooks run beside this Stop: one that handed notices over continued the turn.
+  stamp="$(/bin/cat "$(inbox_dir)/.stop.$WOLFMUX_LEAD_ROLE" 2>/dev/null)" || stamp=""
+  if _rotate_num "$stamp" && [ "$stamp" -ge "$since" ]; then
+    printf 'the turn end handed notices over, so the turn went on\n'
+    return 0
+  fi
+  if inbox_wake_read "$WOLFMUX_LEAD_ROLE" && [ "$WAKE_TOKEN" = "busy" ] && _rotate_num "$WAKE_SINCE" && [ "$WAKE_SINCE" -ge "$since" ]; then
+    printf 'the wake waiter started a turn\n'
+    return 0
+  fi
+  pane="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_id)"
+  if tm_pane_in_use "$pane"; then
+    printf "the lead's pane is in use: %s\n" "${TM_IN_USE_WHY:-a human is at it}"
+    return 0
+  fi
+  # The same test that keeps a notice from being typed over a half-typed line (lib/tmuxctl.sh).
+  if tm_pane_human_busy "$pane" "${WOLFMUX_NUDGE_LEAD_IDLE:-300}"; then
+    printf "the lead's pane is busy: %s\n" "${TM_BUSY_REASON:-unknown}"
+    return 0
+  fi
+  if ! lead_state_text "$TEAM" >/dev/null 2>&1; then
+    printf 'the lead state could not be read from the store\n'
+    return 0
+  fi
+  return 1
+}
+
+# _rotate_lead_refused <run-dir> <reason> - counted with its reason; the next turn end tries again
+_rotate_lead_refused() {
+  printf '%s %s\n' "$(now_iso)" "$2" >>"$1/memory/lead-rotate-refused" 2>/dev/null || true
+  event_log lead-rotate-refused "$WOLFMUX_LEAD_ROLE" "$2" 2>/dev/null || true
+  /bin/rm -f "$1/memory/rotate-fired" 2>/dev/null || true
+  say "not rotated: $2"
+}
+
+# _rotate_lead_event <result> <tokens> <from> <to> <why> - the lead_rotated event (schema 3, when the
+# store has it) and one line in events.jsonl
+_rotate_lead_event() {
+  local detail
+  detail="$("$JQ_BIN" -cn --arg team "$TEAM" --argjson tokens "${2:-0}" --arg from "$3" --arg to "$4" \
+    --arg result "$1" --arg why "$5" '{team: $team, tokens: $tokens, from: $from, to: $to, result: $result, why: $why}' 2>/dev/null)" || detail=""
+  if [ -n "$detail" ] && declare -F store_event_add >/dev/null 2>&1; then
+    store_event_add lead_rotated "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" lead "$detail" >/dev/null 2>&1 || true
+  fi
+  event_log lead-rotated "$WOLFMUX_LEAD_ROLE" "$1 from ${3:-?} to ${4:-?} at ${2:-?} tokens${5:+: $5}" 2>/dev/null || true
+}
+
+# _rotate_lead_undo <run-dir> <old> <kept> <pane> <pid-before> <tokens> <new> <why> - a half-way failure:
+# the old ids on record again; when the pane no longer runs the old process, the lead is started again
+# on its old conversation (--resume). The markers go, the event says failed, the lead is told.
+_rotate_lead_undo() {
+  local dir="$1" old="$2" kept="$3" pane="$4" pid0="$5" err=""
+  /bin/rm -f "$dir/$WOLFMUX_LEAD_SWAP_PENDING" "$dir/$WOLFMUX_LEAD_SWAP_STARTED" 2>/dev/null || true
+  _rotate_unrotated "$dir/memory/rotated" "$old"
+  reg_set "$WOLFMUX_LEAD_ROLE" session_id "$old" 2>/dev/null || true
+  meta_put lead_session "$kept" 2>/dev/null || true
+  if [ "$(tm_pane_state "$pane")" != "running" ] || [ "$(_rotate_pane_pid "$pane")" != "$pid0" ]; then
+    if [ -n "$old" ]; then
+      err="$( (ROTATE_ACTING=1; cmd_restart "$WOLFMUX_LEAD_ROLE" --resume "$old" >/dev/null) 2>&1)" ||
+        err="the restart on the old conversation failed too: $(printf '%s\n' "$err" | /usr/bin/tail -n 1)"
+    fi
+  fi
+  _rotate_lead_event failed "$6" "$old" "$7" "$8"
+  memory_store_lead_message "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" "lead: rotation failed" \
+    "wolfmux tried to give you a fresh conversation (context over policy context-budget) and it failed: $8. Your old conversation ($old) goes on.${err:+ $err}
+log: $dir/rotate.log" >/dev/null 2>&1 || true
+  say "rotation of the lead failed: $8"
+}
+
+# _rotate_lead_body <tokens> <session> - the detached part, run in a subshell by cmd_rotate_auto
+_rotate_lead_body() {
+  local tokens="$1" session="$2" dir why kept pane pid0 new="" err waited=0 since who at token
+  dir="$(run_dir "$WOLFMUX_LEAD_ROLE")"
+  reg_exists "$WOLFMUX_LEAD_ROLE" || return 0
+  [ "$(reg_field "$WOLFMUX_LEAD_ROLE" family)" != "codex" ] || return 0
+  [ "$(policy_get lead-rotation)" = "auto" ] || return 0
+  since=""
+  if [ -r "$dir/rotate.lock/by" ]; then read -r who at token <"$dir/rotate.lock/by" || true; since="$at"; fi
+  _rotate_num "$since" || since="$(now_epoch)"
+  if ! _rotate_wait_idle "$dir" "$WOLFMUX_ROTATE_WAIT"; then
+    _rotate_lead_refused "$dir" "the turn did not end within ${WOLFMUX_ROTATE_WAIT}s"
+    return 0
+  fi
+  sleep "$WOLFMUX_LEAD_ROTATE_SETTLE"
+  if why="$(lead_rotation_blockers "$dir" "$session" "$since")"; then
+    _rotate_lead_refused "$dir" "$why"
+    return 0
+  fi
+  kept="$(meta_get lead_session 2>/dev/null || true)"
+  pane="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_id)"
+  pid0="$(_rotate_pane_pid "$pane")"
+  # What the new conversation reads is written before the restart: the restart ends the old one.
+  /bin/rm -f "$dir/$WOLFMUX_LEAD_SWAP_STARTED" 2>/dev/null || true
+  printf '%s %s\n' "$session" "$(now_epoch)" >"$dir/$WOLFMUX_LEAD_SWAP_PENDING"
+  printf '%s\n' "$session" >>"$dir/memory/rotated"
+  # The checks once more, just before the swap.
+  if why="$(lead_rotation_blockers "$dir" "$session" "$since")"; then
+    /bin/rm -f "$dir/$WOLFMUX_LEAD_SWAP_PENDING" 2>/dev/null || true
+    _rotate_unrotated "$dir/memory/rotated" "$session"
+    _rotate_lead_refused "$dir" "$why"
+    return 0
+  fi
+  if ! err="$( (ROTATE_ACTING=1; cmd_restart "$WOLFMUX_LEAD_ROLE" >/dev/null) 2>&1)"; then
+    err="$(printf '%s\n' "$err" | /usr/bin/sed -e 's/^teamctl: //' -e '/^[[:space:]]*$/d' | /usr/bin/tail -n 1)"
+    _rotate_lead_undo "$dir" "$session" "$kept" "$pane" "$pid0" "$tokens" "" "the restart failed (${err:-no message})"
+    return 0
+  fi
+  new="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id)"
+  pane="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_id)"
+  if [ -z "$new" ] || [ "$new" = "$session" ] || [ "$(_rotate_pane_pid "$pane")" = "$pid0" ]; then
+    _rotate_lead_undo "$dir" "$session" "$kept" "$pane" "$pid0" "$tokens" "$new" "the pane still runs the old process after the restart"
+    return 0
+  fi
+  while :; do
+    if [ "$(/bin/cat "$dir/$WOLFMUX_LEAD_SWAP_STARTED" 2>/dev/null)" = "$new" ]; then break; fi
+    if [ "$(tm_pane_state "$pane")" != "running" ]; then
+      _rotate_lead_undo "$dir" "$session" "$kept" "$pane" "$pid0" "$tokens" "$new" "the new conversation ended at its start"
+      return 0
+    fi
+    if [ "$waited" -ge "$((WOLFMUX_LEAD_SWAP_WAIT * 2))" ]; then
+      _rotate_lead_undo "$dir" "$session" "$kept" "$pane" "$pid0" "$tokens" "$new" "the new conversation did not report its start within ${WOLFMUX_LEAD_SWAP_WAIT}s"
+      return 0
+    fi
+    sleep 0.5
+    waited=$((waited + 1))
+  done
+  _rotate_note_new "$dir" "$new"
+  reg_set "$WOLFMUX_LEAD_ROLE" rotated_from "$session" rotated_at "$(now_iso)"
+  /bin/rm -f "$dir/memory/rotate-fired" 2>/dev/null || true
+  _rotate_lead_event ok "$tokens" "$session" "$new" ""
+  say "rotated: the lead, from $session to $new at $tokens tokens (the old one: teamctl restart lead --resume $session)"
+}
+
+# rotate_lead_status_line - for teamctl status: "conversation swapped at <time> ..." when the lead's
+# conversation was swapped by a rotation, else nothing. Reads the lead's record only.
+rotate_lead_status_line() {
+  local file="$STATE_DIR/agents/${WOLFMUX_LEAD_ROLE:-lead}.json" line
+  [ -r "$file" ] || return 0
+  line="$("$JQ_BIN" -r 'select((.rotated_at // "") != "") | "lead: conversation swapped at \(.rotated_at) (the old one: teamctl restart lead --resume \(.rotated_from // "?"))"' "$file" 2>/dev/null)" || line=""
+  [ -z "$line" ] || printf '%s\n' "$line"
 }
