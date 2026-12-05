@@ -443,6 +443,21 @@ named="$(printf '%s' "$OUT" | /usr/bin/grep -o 't[0-9][0-9]*' | /usr/bin/sort -u
 check "lead: names at most 5 tasks" '[ "$named" = 5 ]'
 check "lead: only named tasks have counters" '[ "$(/bin/ls "$HOOK_RUN/stopgate" | /usr/bin/wc -l | /usr/bin/tr -d " ")" = 5 ]'
 
+echo "lead gate: empty status_since"
+new_native_repo l3
+TEAM_STATE="$STATE_DIR"
+set_policy all
+as_role backend
+E1="$(mk_task backend "No since")"
+claim "$E1" backend
+db "UPDATE task SET status='review' WHERE id=${E1#t};"
+db "UPDATE task SET status_since='' WHERE id=${E1#t};"
+as_role lead
+stop; stop; stop
+check "empty since: third reminder still speaks" '[ -n "$SPOKE" ] && has "In review: $E1."'
+stop
+check "empty since: the cap of 3 applies" '[ -z "$OUT" ]'
+
 echo "metrics lines"
 new_native_repo m1
 OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
