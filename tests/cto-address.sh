@@ -403,6 +403,36 @@ out="$( (cto_project_arg "../x") 2>&1)"
 rc=$?
 check "a bad name: exit 64" '[ "$rc" -eq 64 ]'
 
+echo "== 7b. cto_enter / cto_leave, --parent, cto_after_start"
+load_at "$HOME_DIR" cto
+as_agent cto lead
+home_state="$PROJECT_STATE"
+check "cto_enter p1 fe" 'cto_enter p1 fe && [ "$ROOT" = "$P1" ] && [ "$TEAM" = fe ] && [ "$STATE_DIR" = "$WOLFMUX_DATA/state/$(project_key "$P1")/teams/fe" ]'
+cto_enter p1 fe >/dev/null 2>&1
+rc=$?
+check "a second cto_enter while switched: exit 3" '[ "$rc" -eq 3 ]'
+check "cto_leave: back to the home" 'cto_leave && [ "$PROJECT_STATE" = "$home_state" ] && [ "$TEAM" = cto ]'
+check "cto_leave again: 1" '! cto_leave'
+check "cto_enter of an unknown name: 1" '! cto_enter nope'
+check "cto_enter of a bad name: 1" '! cto_enter "../x"'
+cto_enter pb fe >/dev/null 2>&1
+rc=$?
+check "cto_enter of a Beads project: 78, and switched back" '[ "$rc" -eq 78 ] && [ "$PROJECT_STATE" = "$home_state" ]'
+out="$(cto_task_remote p1:fe.lead cto.lead 2 "Bad parent" "" "x9" 2>&1)"
+rc=$?
+check "--parent x9: exit 64" '[ "$rc" -eq 64 ]'
+out="$(cto_task_remote p1:fe.lead cto.lead 2 "With parent" "" "cto:t1")"
+rc=$?
+check "--parent cto:t1: written" '[ "$rc" -eq 0 ] && tasks_of "$P1" | grep -q "^cto|fe.lead|With parent$"'
+load_at "$P1" ops
+PRESET=""
+policy_preset_apply() { PRESET="$1"; }
+check "after a start of a team cto.lead founded: the delivery preset" 'cto_after_start && [ "$PRESET" = delivery ]'
+PRESET=""
+load_at "$P1" fe
+check "after a start of a team the human founded: nothing" '! cto_after_start && [ -z "$PRESET" ]'
+unset -f policy_preset_apply
+
 echo "== 8. no CTO"
 /bin/rm -f "$WOLFMUX_DATA/cto/team.json"
 load_at "$HOME_DIR" cto
@@ -421,6 +451,8 @@ check "start_permitted: 1, prints nothing" '[ -z "$(cto_start_permitted 2>&1)" ]
 CALLER_TEAM=cto
 check "caller_session: 1, prints nothing" '[ -z "$(cto_caller_session 2>&1)" ] && ! cto_caller_session'
 check "managed_targets: 1, prints nothing" '[ -z "$(cto_managed_targets 2>&1)" ] && ! cto_managed_targets'
+load_at "$P1" ops
+check "after_start: 1" '! cto_after_start'
 check "nothing was written" '[ "$(tree_sum)" = "$before" ]'
 
 echo
