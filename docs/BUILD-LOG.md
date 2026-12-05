@@ -2702,6 +2702,24 @@ the full smoke suite from a throwaway repository. Also in the same acquisition:
 Metered and gated behind `WOLFMUX_METERED=on`, like the other two metered providers. The
 forbidden-proxy language is removed from GOALS.md and ROADMAP.md.
 
+## 51. Measure first (v1.28.0)
+
+Release 1 of the delivery loop (design of 2026-12-04, ADR-0041). It records and reports. No
+agent behaves differently.
+
+- The native store moves to schema 2: triggers write one `status` event per task status
+  change; tasks get `status_since`, messages get `task_id`, a message to the human adds a
+  `msg_human` event.
+- `teamctl metrics [--since <date>] [--team <name>]` (`lib/metrics.sh`): closes per ISO week,
+  accepted and reopened, blocked-to-answered time, messages to the human, tokens.
+- `lib/tokens.sh` reads Claude Code transcripts, in-process subagents included, only when the
+  report is asked for. The numbers are an estimate.
+- `teamctl doctor --prompts` (`lib/prompts.sh`): prompt health of the instruction files.
+- `tests/measure.sh` runs the whole path with the real `teamctl` on a throwaway store.
+
+Found while writing that test: `teamctl claim` does not take a blocked task. That is how it
+was before; `teamctl done` closes a blocked task.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |
