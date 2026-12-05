@@ -24,6 +24,10 @@ for module in provider-env common registry tmuxctl worktree disk reclaim finish 
 done
 # shellcheck source=/dev/null
 . "$WOLFMUX_HOME/lib/cto.sh"
+# This suite plays the human. Once a CTO exists, a caller with no role must prove it is the human
+# (t53 #10, operator_is_human from lib/operator.sh, which is not loaded here); the suite may run
+# inside an agent's pane, so that proof is held at "human". Its refusals have their own checks.
+operator_is_human() { return 0; }
 
 passed=0
 failed=0

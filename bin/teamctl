@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -p
 # teamctl — tmux processes, models, git worktrees and lifecycle for a local
 # multi-model AI development team. Nothing else: tasks and messages live in
 # Beads (bd). No daemon, no network service, no API keys.
@@ -55,6 +55,50 @@ if [ "${1:-}" = "_offload-pre" ]; then
   exit 0
 fi
 TEAMCTL_SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+
+# t53 #11: the code teamctl loads. The installed teamctl (no checkout's config/wolfmux beside it)
+# loads the installed library, the .config/wolfmux beside its own bin folder (not $HOME),
+# whatever WOLFMUX_HOME or HOME say: else one variable would run an agent's own library as
+# teamctl, outside the guard. A WOLFMUX_HOME elsewhere is kept only when operator_is_human (from
+# the installed library) says the human typed it. A checkout's own bin/teamctl (development and the
+# test suites) keeps WOLFMUX_HOME as given: whoever runs a copy of the code controls that code anyway.
+# The hot paths above (_hook PostToolUse, _offload-pre) run before this, as an agent CLI's hooks,
+# with the CLI's environment, and load only offload.sh; they stay as fast as they were.
+# The shebang's -p keeps exported functions (BASH_FUNC_*), BASH_ENV and SHELLOPTS out of this
+# shell; a child bash that teamctl starts still sees them in its environment.
+if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
+  # install.sh puts teamctl in <home>/bin and its library in <home>/.config/wolfmux: the library
+  # is the one beside this file's real path (symlinks followed, so a link elsewhere does not move
+  # it). A teamctl outside that layout uses the home the password database names.
+  _wm_self="$TEAMCTL_SELF" _wm_n=0
+  while [ -L "$_wm_self" ] && [ "$_wm_n" -lt 16 ]; do
+    _wm_link="$(/usr/bin/readlink "$_wm_self")" || break
+    case "$_wm_link" in /*) _wm_self="$_wm_link" ;; *) _wm_self="${_wm_self%/*}/$_wm_link" ;; esac
+    _wm_self="$(cd "${_wm_self%/*}" 2>/dev/null && pwd -P)/${_wm_self##*/}"
+    _wm_n=$((_wm_n + 1))
+  done
+  case "$_wm_self" in
+    */bin/teamctl) _wm_pinned="${_wm_self%/bin/teamctl}/.config/wolfmux" ;;
+    *)
+      _wm_user="$(/usr/bin/id -un)"
+      case "$_wm_user" in "" | *[!A-Za-z0-9._-]*) echo "teamctl: cannot tell who runs it ($_wm_user)" >&2 && exit 1 ;; esac
+      eval "_wm_pinned=~$_wm_user/.config/wolfmux"
+      ;;
+  esac
+  # (WOLFMUX_HOME is set: line 47 defaulted it from $HOME)
+  if [ "$WOLFMUX_HOME" != "$_wm_pinned" ]; then
+    _wm_keep=0
+    if [ -r "$_wm_pinned/lib/operator.sh" ]; then
+      # shellcheck source=/dev/null
+      . "$_wm_pinned/lib/operator.sh" && operator_is_human >/dev/null 2>&1 && _wm_keep=1
+    fi
+    if [ "$_wm_keep" = 0 ]; then
+      echo "teamctl: WOLFMUX_HOME=$WOLFMUX_HOME (or HOME=$HOME) is not used: only the human, from their own terminal, points the installed teamctl at another library. Using $_wm_pinned." >&2
+      WOLFMUX_HOME="$_wm_pinned"
+    fi
+  fi
+  unset _wm_user _wm_pinned _wm_keep _wm_self _wm_link _wm_n
+fi
 
 for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then

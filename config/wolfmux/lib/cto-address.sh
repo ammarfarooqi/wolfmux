@@ -312,6 +312,11 @@ cto_project_arg() {
   _cto_on || return 1
   _cto_valid_project "$name" || die_usage "invalid project name '$name' (teamctl cto projects lists them)"
   caller_require_proven
+  # t53 #10: no role is the human only when the process tree agrees (a CTO exists here, so
+  # caller_no_role_proven always asks operator_is_human)
+  if caller_is_you && ! caller_no_role_proven; then
+    die "--project with no agent role is the human's, and this process does not look like the human's: ${OPERATOR_WHY:-unknown}" 77
+  fi
   if ! caller_is_you && ! cto_caller_in_cto_team; then
     die "only the CTO team reaches another project with --project; send it to cto: teamctl send cto \"<subject>\"" 77
   fi

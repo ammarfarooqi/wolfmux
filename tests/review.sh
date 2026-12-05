@@ -44,6 +44,12 @@ policy_get() {
 }
 # No tmux here: the caller is whoever TEAM_ROLE says, with no pane to prove it.
 caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE="${TEAM_ROLE:-}" CALLER_TEAM="$WOLFMUX_DEFAULT_TEAM" CALLER_NOT_HERE=""; }
+# lib/review.sh loads lib/operator.sh itself (t53 fix 1). This suite runs under an agent, so the
+# real operator_is_human would say "not human" everywhere: it stands for the process-tree test
+# review.sh falls back to (no agent pane among the parents, PANES= below).
+# shellcheck source=/dev/null
+. "$WOLFMUX_HOME/lib/operator.sh"
+operator_is_human() { ! _review_in_agent_tree; }
 ANNOUNCED="$WORK/announced"
 : >"$ANNOUNCED"
 mail_announce() { printf '%s %s %s\n' "$1" "$3" "$(printf '%s' "$2" | "$JQ_BIN" -c '{id,title,status,assignee,description}' 2>/dev/null)" >>"$ANNOUNCED"; }
@@ -151,7 +157,9 @@ if ! declare -F store_task_review >/dev/null; then
     if [ -z "${3:-}" ] && [ "$(_s_field "$1" '.checks | length')" -gt 0 ]; then
       store_task_checks_json "$1" | "$JQ_BIN" -e --arg s "$sha" 'any(.[]; .kind == "verify" and .sha == $s and .passed)' >/dev/null || return 6
     fi
-    store_native_task_close "$1" accepted "" "$2" || return 1
+    # The real accept closes in its own statement; the store's close refuses a task in review (t53 #8).
+    _sqx "UPDATE task SET status='closed', close_reason='accepted' WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p);" \
+      "$("$JQ_BIN" -cn --arg num "$(_store_native_num t "$1")" '{num:$num}')" >/dev/null || return 1
     _s_get "$1" extra "$_s_extra_default" | "$JQ_BIN" -c --arg a "$2" --arg o "${3:-}" '.accepted_by = $a | .accepted_at = "2026-12-05T00:00:00Z" | .accept_override = $o' | _s_put "$1" extra
   }
   store_task_reopen() { # <id> <actor> <why>
@@ -279,6 +287,10 @@ submit "$at" >/dev/null 2>&1
 out="$(as lead cmd_accept "$at" 2>&1)"
 rc=$?
 check "4. accept without a verify refuses and names teamctl verify" '[ $rc -ne 0 ] && printf %s "$out" | grep -q "teamctl verify $at" && [ "$(st "$at")" = review ]'
+out="$(as lead cmd_close "$at" -r "skip the review" 2>&1)"
+rc=$?
+check "t53 #8: the lead's close of a task in review: 77, says accept, accept --override or reopen, still review" \
+  '[ $rc -eq 77 ] && printf %s "$out" | grep -q "accept --override" && printf %s "$out" | grep -q "reopen it" && [ "$(st "$at")" = review ]'
 out="$(as lead cmd_accept "$tid" 2>&1)"
 rc=$?
 check "4. after a passing verify accept closes" '[ $rc -eq 0 ] && [ "$(st "$tid")" = closed ] && [ "$(fld "$tid" .accepted_by)" = lead ]'
@@ -408,7 +420,13 @@ check "13. verify refuses a caller that fails the pane proof (77)" '[ $rc -eq 77
 out="$( (store_check_record() { return 4; }; as lead cmd_verify "$vt") 2>&1)"
 rc=$?
 check "13. the store refusing the assignee's verify (4) has its own message" '[ $rc -eq 77 ] && printf %s "$out" | grep -q assignee'
+out="$( (cto_caller_in_cto_team() { IDENTITY_PANE_ROLE=checker IDENTITY_TEAM=cto; }; cto_granted_root() { return 1; }; as checker cmd_verify "$vt") 2>&1)"
+rc=$?
+check "t53 6. the CTO checker in a project not granted to the CTO: 77, nothing recorded" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 0 ] && printf %s "$out" | grep -q "granted"'
 out="$( (cto_caller_in_cto_team() { IDENTITY_PANE_ROLE=checker IDENTITY_TEAM=cto; }; as checker cmd_verify "$vt") 2>&1)"
+rc=$?
+check "t53 6. ...and with no registry code loaded at all: 77" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 0 ]'
+out="$( (cto_caller_in_cto_team() { IDENTITY_PANE_ROLE=checker IDENTITY_TEAM=cto; }; cto_granted_root() { [ "$1" = "$ROOT" ]; }; as checker cmd_verify "$vt") 2>&1)"
 rc=$?
 check "1. the checker of the CTO team may verify" '[ $rc -eq 0 ] && [ "$(verifies "$vt")" = 1 ]'
 
@@ -419,6 +437,22 @@ check "2. accept refuses inside a check run (77)" '[ $rc -eq 77 ] && [ "$(st "$v
 out="$(WOLFMUX_IN_CHECK=1 as lead cmd_verify "$vt" 2>&1)"
 rc=$?
 check "2. verify refuses inside a check run (77)" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 1 ]'
+
+echo "== t53: a check that drops WOLFMUX_IN_CHECK (fix 1)"
+if declare -F checks_run >/dev/null && [ "$CSTUB" = 0 ]; then
+  IC="$WORK/incheck.sh"
+  # what a check would run: forget the variable, then act as the reviewer
+  printf '%s\n' '#!/bin/bash' "export WOLFMUX_HOME='$WOLFMUX_HOME' WOLFMUX_DATA='$WORK/icdata'" \
+    'for m in provider-env common review; do . "$WOLFMUX_HOME/lib/$m.sh"; done' \
+    'for v in accept verify reopen; do (_review_refuse_in_check "$v") >/dev/null 2>&1; [ $? = 77 ] || exit 1; done; exit 0' >"$IC"
+  ICR="$WORK/incheck.json"
+  checks_run "$WORK" "$(printf '%s' "env -u WOLFMUX_IN_CHECK /bin/bash $IC" | "$JQ_BIN" -Rc '[.]')" "$ICR"
+  check "1. env -u WOLFMUX_IN_CHECK inside a check: accept, verify and reopen still refuse (77)" '[ $? = 0 ]'
+  check "1. outside a check run nothing is refused" '(unset WOLFMUX_IN_CHECK; _review_refuse_in_check accept)'
+  out="$( (review_on() { return 0; }; WOLFMUX_IN_CHECK=1 review_reopen "$vt" "x" lead) 2>&1)"
+  rc=$?
+  check "1. review_reopen refuses inside a check run (77)" '[ $rc -eq 77 ] && [ "$(st "$vt")" = review ]'
+fi
 
 echo "== t48: a caller with no claim (3)"
 PANES="$PPID"

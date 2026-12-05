@@ -507,7 +507,55 @@ caller_require_proven() {
 # view that only wants to word a line for you or for an agent asks caller_is_you instead.
 is_operator() {
   caller_require_proven
-  [ -z "$CALLER_ROLE" ]
+  [ -z "$CALLER_ROLE" ] || return 1
+  caller_no_role_proven
+}
+
+# _policy_human_proof_on — 0 when a caller with no agent role must also prove it is the human
+# (t53 #10): the loaded team has turned on a delivery-loop policy (task-contract, review-gate,
+# stop-gate, clocks, autonomy proceed), or a CTO exists on this machine. Otherwise "no role is the
+# human", as on 1.28.0: existing scripts and tests send as the human with no role.
+_policy_human_proof_on() {
+  case "$(policy_get task-contract 2>/dev/null)" in "" | off) ;; *) return 0 ;; esac
+  [ "$(policy_get review-gate 2>/dev/null)" != on ] || return 0
+  case "$(policy_get stop-gate 2>/dev/null)" in "" | off) ;; *) return 0 ;; esac
+  [ "$(policy_get clocks 2>/dev/null)" != on ] || return 0
+  [ "$(policy_get autonomy 2>/dev/null)" != proceed ] || return 0
+  type cto_exists >/dev/null 2>&1 && cto_exists
+}
+
+# caller_no_role_proven — for a caller with no agent role: 0 when it may act as the human. With
+# _policy_human_proof_on, only when operator_is_human agrees (the process tree: a worker that
+# deletes TEAM_ROLE and TMUX_PANE still runs under its pane and its agent CLI); OPERATOR_WHY says
+# why not. Without lib/operator.sh loaded it fails closed. Same user, not a sandbox: this stops one
+# command or one variable, not a process that rewrites wolfmux's own files.
+caller_no_role_proven() {
+  _policy_human_proof_on || return 0
+  if ! type operator_is_human >/dev/null 2>&1; then
+    OPERATOR_WHY="lib/operator.sh is not loaded, so the human cannot be told apart"
+    return 1
+  fi
+  operator_is_human >/dev/null 2>&1
+}
+
+# _policy_no_role_refuse <command> — dies (77) when the caller has no agent role and fails
+# caller_no_role_proven; says nothing otherwise
+_policy_no_role_refuse() {
+  caller_resolve
+  [ -z "$CALLER_ROLE" ] || return 0
+  caller_no_role_proven && return 0
+  die "'teamctl $1' claims no agent role, which means the human, but this process does not look like the human's: ${OPERATOR_WHY:-unknown}. The human runs it from their own terminal window; an agent asks its lead." 77
+}
+
+# _policy_refuse_in_check <command> — dies (77) inside a check run (t53 #1, #13): WOLFMUX_IN_CHECK,
+# or a parent process that carries the check runner's marker (operator_in_check_run), which a
+# check cannot drop with env -u
+_policy_refuse_in_check() {
+  [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set)" 77
+  if type operator_in_check_run >/dev/null 2>&1 && operator_in_check_run; then
+    die "'teamctl $1' does not run inside a check run (one of its parent processes is the check runner)" 77
+  fi
+  return 0
 }
 
 # caller_is_you — 0 when nobody claims an agent's identity: for wording, never for permission
@@ -538,8 +586,9 @@ _policy_operator_confirm() {
 # something any lead can grant, so pointing a refused agent at its lead would send it to ask
 # the one person who cannot say yes. The owner runs it, from a terminal of their own.
 require_operator() {
-  # t48: a check run (lib/checks.sh sets WOLFMUX_IN_CHECK) never acts as the owner
-  [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set)" 77
+  # t48, t53 #13: a check run never acts as the owner (its environment, or its parent processes)
+  _policy_refuse_in_check "$1"
+  _policy_no_role_refuse "$1"
   # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
   # CTO exists on this machine (and always for the cto commands): without one, as in v1.28.
   if type operator_is_human >/dev/null 2>&1 && _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! operator_is_human; then
@@ -554,7 +603,7 @@ is_manager() {
   local role team
   caller_require_proven
   role="$(caller_role)"
-  [ -n "$role" ] || return 0
+  [ -n "$role" ] || { caller_no_role_proven; return; }
   [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 1
   team="$(caller_team)"
   [ "${team:-$WOLFMUX_DEFAULT_TEAM}" = "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]
@@ -697,8 +746,9 @@ founder_announce() {
 
 require_manager() { # <command name> [<role>]
   local hint=""
-  # t48: a check run (lib/checks.sh sets WOLFMUX_IN_CHECK) never manages
-  [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set)" 77
+  # t48, t53 #13: a check run never manages (its environment, or its parent processes)
+  _policy_refuse_in_check "$1"
+  _policy_no_role_refuse "$1"
   is_manager && return 0
   case " $FOUNDER_COMMANDS " in
     *" $1 "*)

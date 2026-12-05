@@ -18,13 +18,17 @@
 #       first line also says how many did not run ("1 of 5 passed, 3 not run").
 #
 # The environment of a check is not the caller's: it is built from nothing, with PATH set to
-# CHECKS_PATH (the system default and Homebrew), SHELL=/bin/bash, WOLFMUX_IN_CHECK=1, and only
+# CHECKS_PATH (/usr/bin:/bin:/usr/sbin:/sbin only), SHELL=/bin/bash, WOLFMUX_IN_CHECK=1, and only
 # HOME, USER, LOGNAME, LANG, LC_ALL, LC_CTYPE and TMPDIR taken over. So BASH_ENV, ENV, SHELLOPTS,
 # BASHOPTS, CDPATH, every GIT_*, TMUX* and WOLFMUX_* variable, the agent identity variables and
 # interpreter hooks (PERL5OPT, NODE_OPTIONS, ...) never reach a check. CHECKS_PATH is set here
-# and not read from the environment; a project that needs more on PATH says so in the check
-# itself, which the lead writes in the contract: "PATH=node_modules/.bin:$PATH npm test".
-# teamctl verify and accept refuse to run when WOLFMUX_IN_CHECK is set (lib/review.sh).
+# and not read from the environment. The task contract has no PATH field: a project that needs
+# more on PATH (Homebrew, node_modules/.bin) names the folders in the check itself, which the lead
+# writes in the contract: "PATH=/opt/homebrew/bin:$PATH npm test". Only the folders a check names
+# are searched, and only for that check.
+# teamctl verify and accept refuse to run when WOLFMUX_IN_CHECK is set (lib/review.sh), and, since
+# a check can drop that variable, also when one of their parent processes is this runner's perl
+# helper, which carries CHECKS_MARK in its argv (operator_in_check_run, lib/operator.sh).
 #
 # The clean copy is `git clone --shared --no-checkout --template=` of the repository's common
 # directory, then a detached checkout with core.hooksPath=/dev/null, both with
@@ -45,15 +49,22 @@
 CHECKS_TAIL_LINES=40
 CHECKS_MAX_BYTES=64000 # the store refuses a results text over 65536 bytes
 CHECKS_MAX=50          # the store takes 1 to 50 results
-CHECKS_PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# The system folders only (root-owned, not writable by the user): /opt/homebrew/bin and
+# /usr/local/bin are the user's, so a planted `npm` shim there would run in every verify (t53 fix 5).
+CHECKS_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 CHECKS_ENV_KEEP="HOME USER LOGNAME LANG LC_ALL LC_CTYPE TMPDIR"
 
-# The process-group runner. Arguments: <timeout> <output file> <command...>
+# The marker the perl helper carries in its argv, for as long as the check runs: teamctl's manager
+# commands walk their parent processes with ps and refuse below it (operator_in_check_run in
+# lib/operator.sh). Fixed here, not taken from the environment; it must equal OPERATOR_CHECK_MARK.
+CHECKS_MARK=WOLFMUX_CHECK_RUNNER
+
+# The process-group runner. Arguments: <marker> <timeout> <output file> <command...>
 # Exit: the command's exit, 128+n for a signal, 124 for a timeout. When the runner itself gets
 # INT, TERM or HUP, it ends the group and dies of that signal, so the shell above sees it.
 CHECKS_PERL='
 use strict; use POSIX ();
-my ($t, $out, @cmd) = @ARGV;
+my ($mark, $t, $out, @cmd) = @ARGV; # $mark: OPERATOR_CHECK_MARK, read from ps (lib/operator.sh)
 my $pid = fork;
 defined $pid or exit 2;
 if ($pid == 0) {
@@ -146,7 +157,7 @@ _checks_run_body() {
   while [ "$i" -lt "$n" ]; do
     cmd="$("$JQ_BIN" -j --argjson i "$i" '.[$i]' "$scratch/checks.json")" || exit 2
     start=$SECONDS
-    /usr/bin/env -i "${envs[@]}" /usr/bin/perl -e "$CHECKS_PERL" "$timeout" "$scratch/out" /bin/bash -c -- "$cmd" </dev/null &
+    /usr/bin/env -i "${envs[@]}" /usr/bin/perl -e "$CHECKS_PERL" "$CHECKS_MARK" "$timeout" "$scratch/out" /bin/bash -c -- "$cmd" </dev/null &
     hp=$!
     wait "$hp"
     code=$?

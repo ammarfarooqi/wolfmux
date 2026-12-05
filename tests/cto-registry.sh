@@ -306,7 +306,7 @@ echo "== 13. projects"
 echo native >"$WOLFMUX_DATA/state/$key/store"
 out="$(cto_cmd_projects 2>&1)"
 check "a header with the columns" 'printf "%s\n" "$out" | head -1 | grep -q "NAME.*ROOT.*GRANTED.*TEAMS.*STORE"'
-check "one row per project" '[ "$(printf "%s\n" "$out" | sed 1d | wc -l | tr -d " ")" = "$(nproj)" ]'
+check "one row per project" '[ "$(printf "%s\n" "$out" | sed "/^last changes/,\$d" | sed 1d | wc -l | tr -d " ")" = "$(nproj)" ]'
 check "the row of shop-fe counts 2 teams" 'printf "%s\n" "$out" | grep "^shop-fe " | grep -q " 2 "'
 check "--json: valid, one per project, with teams and store" '[ "$(cto_cmd_projects --json | "$JQ_BIN" -r "length")" = "$(nproj)" ] && [ "$(cto_cmd_projects --json | "$JQ_BIN" -r ".[] | select(.name==\"shop-fe\") | .teams")" = 2 ] && [ "$(cto_cmd_projects --json | "$JQ_BIN" -r ".[] | select(.name==\"shop-fe\") | .store")" = native ]'
 check "projects with an unknown option: 64" '(cto_cmd_projects --bogus); [ $? = 64 ]'
@@ -370,6 +370,38 @@ check "after the reseal: intact, shop-fe gone, the others granted" 'cto_registry
 check "reseal on an intact registry: nothing to do" 'cto_cmd_grant --reseal | grep -q "nothing to reseal"'
 check "reseal with a path: 64" '(cto_cmd_grant --reseal "$WORK/code/evil"); [ $? = 64 ]'
 check "reseal as an agent: 77" '(as_agent default lead; cto_cmd_grant --reseal); [ $? = 77 ]'
+
+echo "== 14b. the change log (t53 fix 4)"
+LOG="$(cto_changes_file)"
+check "grant, revoke and reseal wrote the change log, by the human" '[ -f "$LOG" ] && awk -F"\t" "\$2 == \"grant\"" "$LOG" | grep -q . && awk -F"\t" "\$2 == \"revoke\"" "$LOG" | grep -q . && awk -F"\t" "\$2 == \"reseal\" && \$4 == \"human\"" "$LOG" | grep -q .'
+check "the log is the user's alone (0600)" '[ "$(/usr/bin/stat -f %Lp "$LOG")" = 600 ]'
+check "the registry is what the log explains" 'cto_registry_explained'
+LINES="$(wc -l <"$LOG" | tr -d " ")"
+out="$( (cto_cmd_grant "$WORK/code/evil") 2>&1)"
+check "a grant appends exactly one line, naming the root" '[ "$(wc -l <"$LOG" | tr -d " ")" = $((LINES + 1)) ] && tail -1 "$LOG" | grep -q "	grant	$(project_key "$WORK/code/evil")	human	$WORK/code/evil$"'
+check "a request does not write the log" 'n=$(wc -l <"$LOG"); (as_agent cto lead; cto_cmd_request "$WORK/code/api" "need it") >/dev/null 2>&1; [ "$(wc -l <"$LOG")" = "$n" ]'
+cto_cmd_revoke evil >/dev/null 2>&1
+check "a revoke appends one line" 'tail -1 "$LOG" | grep -q "	revoke	$(project_key "$WORK/code/evil")	"'
+# the one-line bypass of the plain checksum: add a key and recompute registry.sum
+/bin/cp "$KEYS" "$WORK/keys.bak2"
+/bin/cp "$(cto_registry_file)" "$WORK/reg.bak2"
+"$JQ_BIN" -c --arg r "$WORK/code/evil" --arg k "$(project_key "$WORK/code/evil")" \
+  '.projects += [{name: "evil", root: $r, key: $k, granted_by: "human", granted_at: "x", parent: ""}]' "$WORK/reg.bak2" >"$(cto_registry_file)"
+project_key "$WORK/code/evil" >>"$KEYS"
+_cto_sum_text "$(cto_registry_file)" "$KEYS" >"$SUM"
+check "a key added by hand and registry.sum recomputed: NOT granted (the log does not explain it)" '! cto_granted_root "$WORK/code/evil" && ! cto_granted_root "$WORK/code/shop fe"'
+check "...and it says which key the log does not explain" '! cto_registry_intact && printf "%s\n" "$CTO_REGISTRY_PROBLEM" | grep -q "differs from its change log.*never granted in the log: $(project_key "$WORK/code/evil")"'
+check "doctor: BROKEN, with the last log entries" 'cto_registry_doctor | grep -q "^cto registry: BROKEN: .*change log" && cto_registry_doctor | grep -q "revoke"'
+check "cto projects: the warning and the last changes" 'out="$(cto_cmd_projects 2>&1)"; printf "%s\n" "$out" | grep -q "^warning: .*change log" && printf "%s\n" "$out" | grep -q "^last changes"'
+/bin/cp "$WORK/keys.bak2" "$KEYS"
+/bin/cp "$WORK/reg.bak2" "$(cto_registry_file)"
+_cto_sum_text "$(cto_registry_file)" "$KEYS" >"$SUM"
+check "put back: intact again" 'cto_registry_intact'
+/bin/cp "$LOG" "$WORK/log.bak"
+/usr/bin/sed -i "" "/	revoke	$(project_key "$WORK/code/evil")	/d" "$LOG"
+check "a log line removed by hand: the registry differs from the log (in the log but not granted)" '! cto_registry_intact && printf "%s\n" "$CTO_REGISTRY_PROBLEM" | grep -q "in the log but not granted"'
+/bin/cp "$WORK/log.bak" "$LOG"
+check "the log back: intact" 'cto_registry_intact'
 check "grant works again after the reseal" 'cto_cmd_grant "$WORK/code/shop fe" >/dev/null && cto_project_root shop-fe >/dev/null && cto_registry_intact'
 
 echo "== 15. an agent that passes as the human (security fix 2)"
@@ -393,12 +425,14 @@ unset -f operator_is_human
 . "$WOLFMUX_HOME/lib/operator.sh"
 operator_confirm() { [ "$STUB_YES" = 1 ]; }
 _op_pane_pids() { printf '410\n'; }
-_op_ps_table() { printf '1 0 launchd\n400 1 tmux -L wolfmux new -d\n410 400 /Users/x/.local/bin/claude\n%s 410 bash teamctl\n' "$$"; }
+_op_pane_ttys() { :; }
+_op_ssh_loopback() { return 1; }
+_op_ps_table() { printf '1 0 0 ?? launchd launchd\n400 1 501 ?? tmux tmux -L wolfmux new -d\n410 400 501 ttys005 claude /Users/x/.local/bin/claude\n%s 410 501 ttys005 bash bash teamctl\n' "$$"; }
 check "the real operator_is_human on an agent-pane table: grant refused" '(cto_cmd_grant "$WORK/code/api"); [ $? = 77 ]'
-_op_ps_table() { printf '1 0 launchd\n500 1 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n600 500 login -pf me\n700 600 -zsh\n%s 700 bash teamctl\n' "$$"; }
+_op_ps_table() { printf '1 0 0 ?? launchd launchd\n500 1 501 ?? Terminal /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n600 500 0 ttys001 login login -pf me\n700 600 501 ttys001 zsh -zsh\n%s 700 501 ttys001 bash bash teamctl\n' "$$"; }
 _op_pane_pids() { :; }
 check "the real operator_is_human on a Terminal table: grant works" 'cto_cmd_revoke sneak >/dev/null && cto_cmd_grant "$WORK/code/sneak" >/dev/null && cto_granted_root "$WORK/code/sneak"'
-unset -f _op_ps_table _op_pane_pids operator_confirm
+unset -f _op_ps_table _op_pane_pids _op_pane_ttys _op_ssh_loopback operator_confirm
 . "$WOLFMUX_HOME/lib/operator.sh"
 operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
 operator_confirm() { [ "$STUB_YES" = 1 ]; }
@@ -483,6 +517,14 @@ new_repo "$WORK/code/linked"
 cto_cmd_grant "$WORK/code/linked" >/dev/null
 /bin/rm -rf "$WORK/code/linked/.git"
 check "revoke through a symlink to a folder that is no repository any more matches the real root" 'cto_cmd_revoke "$WORK/link-to-linked" >/dev/null && ! cto_granted_root "$WORK/code/linked"'
+
+echo "== t53 #12: the guard keeps agents out of the CTO folders"
+check "the CTO registry folder and the CTO team's state are private to the guard" \
+  '( . "$WOLFMUX_HOME/lib/guard.sh"; /bin/mkdir -p "$WORK/g12/data/cto" "$WORK/g12/data/state" "$WORK/g12/wt"
+     WOLFMUX_DATA="$WORK/g12/data" WOLFMUX_WORKTREE="$WORK/g12/wt"; guard_setup
+     guard_private "$WORK/g12/data/cto/registry"; [ "$GUARD_WHY" = cto ] || exit 1
+     guard_private "$WORK/g12/data/state/k/teams/cto/agents/lead.json"; [ "$GUARD_WHY" = trees ] || exit 1
+     guard_private "$WORK/g12/wt/x"; [ -z "$GUARD_WHY" ] )'
 
 echo
 echo "cto-registry: $passed passed, $failed failed"
