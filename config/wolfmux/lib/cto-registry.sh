@@ -64,22 +64,33 @@ cto_projects_tsv() {
   "$JQ_BIN" -r '.projects[]? | [.name, .root, .key, .granted_at] | @tsv' "$file" 2>/dev/null || true
 }
 
-# cto_registry_lock / cto_registry_unlock — a mkdir lock; one older than 10 s is stale and broken
-# (as _inbox_lock_dir does). Waits up to 30 s. Only writers call it: it creates the cto directory.
+# cto_registry_lock / cto_registry_unlock — a mkdir lock holding the holder's pid and time.
+# Broken when its holder is dead, or when it names no holder and is older than 10 s (the holder
+# died between mkdir and the pid write). A live holder is waited for however long it holds:
+# `cto start` (lib/cto.sh) holds this lock for the whole start, which can pass 10 s.
+# Waits up to 30 s (CTO_LOCK_TRIES x 0.1 s), then answers 1. Only writers call it: it creates
+# the cto directory.
 CTO_LOCK_STALE="${CTO_LOCK_STALE:-10}"
 cto_registry_lock() {
-  local guard="$WOLFMUX_DATA/cto/.lock" tries=0 started now
+  local guard="$WOLFMUX_DATA/cto/.lock" tries=0 started now holder max="${CTO_LOCK_TRIES:-300}"
   /bin/mkdir -p "$WOLFMUX_DATA/cto" 2>/dev/null || return 1
-  while [ "$tries" -lt 300 ]; do
+  while [ "$tries" -lt "$max" ]; do
     if /bin/mkdir "$guard" 2>/dev/null; then
+      printf '%s\n' "$$" >"$guard/pid" 2>/dev/null || true
       date +%s >"$guard/ts" 2>/dev/null || true
       return 0
+    fi
+    holder="$(/bin/cat "$guard/pid" 2>/dev/null || true)"
+    case "$holder" in *[!0-9]*) holder="" ;; esac
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+      /bin/rm -rf "$guard" 2>/dev/null || true
+      continue
     fi
     now="$(date +%s)"
     started="$(/bin/cat "$guard/ts" 2>/dev/null || true)"
     case "$started" in "" | *[!0-9]*) started="$(/usr/bin/stat -f %m "$guard" 2>/dev/null || printf '%s' "$now")" ;; esac
     case "$started" in "" | *[!0-9]*) started="$now" ;; esac
-    if [ $((now - started)) -gt "$CTO_LOCK_STALE" ]; then
+    if [ -z "$holder" ] && [ $((now - started)) -gt "$CTO_LOCK_STALE" ]; then
       /bin/rm -rf "$guard" 2>/dev/null || true
       continue
     fi
