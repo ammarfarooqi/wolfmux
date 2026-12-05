@@ -991,7 +991,7 @@ check "ask_answer: recipient only (4), then answered, then 3" \
 check "ask_withdraw: asker only (4), then withdrawn" \
   'q5="$(store_ask_create bob lead "Q5" propose d 30)" && [ "$(rc_of store_ask_withdraw "$q5" lead)" = 4 ] && store_ask_withdraw "$q5" bob && [ "$(tf "$q5" ask.state)" = "\"withdrawn\"" ]'
 check "asks_json: by state and identity, with created_at and task" \
-  '[ "$(store_asks_json open bob | "$JQ_BIN" -r "[.[].id]|join(\",\")")" = "" ] && [ "$(store_asks_json answered lead | "$JQ_BIN" -c "[.[0].id,.[0].task,.[0].asker,.[0].recipient,(.[0].created_at|length),.[0].question]")" = "[\"$q1\",\"$q_t\",\"bob\",\"lead\",20,\"Merge into dev?\\nmore\"]" ]'
+  '[ "$(store_asks_json open bob | "$JQ_BIN" -r "[.[].id]|join(\",\")")" = "$q3" ] && [ "$(store_asks_json open carol)" = "[]" ] && [ "$(store_asks_json answered lead | "$JQ_BIN" -c "[.[0].id,.[0].task,.[0].asker,.[0].recipient,(.[0].created_at|length),.[0].question]")" = "[\"$q1\",\"$q_t\",\"bob\",\"lead\",20,\"Merge into dev?\\nmore\"]" ]'
 check "a question to the human writes msg_human, as a message does" \
   '[ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'msg_human'"'"' AND ref='"'"'$q3'"'"';")" = 1 ]'
 ask_race_ok=1
@@ -1063,8 +1063,11 @@ check "an answered ask stops its question clock" '[ "$(dbq "SELECT stop_why FROM
 check "a question clock for an ask that is not open: 2" '[ "$(rc_of store_clock_set question "$qs" bob 30)" = 2 ]'
 
 echo "== schema 3: events and reads"
+# JSON with commas goes through variables: bash 3.2 brace-expands "{a,b}" inside "$(...)" in eval
+ev_extra='{"tokens":1,"budget":2,"x":1}'
+ev_type='{"tokens":"1","budget":2}'
 check "event_add refuses an unknown kind, a missing key, an extra key, a wrong type" \
-  '[ "$(rc_of store_event_add status lead t1 "{}")" = 2 ] && [ "$(rc_of store_event_add lead_rotated lead lead "{\"team\":\"x\"}")" = 2 ] && [ "$(rc_of store_event_add budget_over bob "$g_t" "{\"tokens\":1,\"budget\":2,\"x\":1}")" = 2 ] && [ "$(rc_of store_event_add budget_over bob "$g_t" "{\"tokens\":\"1\",\"budget\":2}")" = 2 ]'
+  '[ "$(rc_of store_event_add status lead t1 "{}")" = 2 ] && [ "$(rc_of store_event_add lead_rotated lead lead "{\"team\":\"x\"}")" = 2 ] && [ "$(rc_of store_event_add budget_over bob "$g_t" "$ev_extra")" = 2 ] && [ "$(rc_of store_event_add budget_over bob "$g_t" "$ev_type")" = 2 ]'
 check "event_add lead_rotated and turn_usage as the 1b plan names them" \
   'store_event_add lead_rotated lead lead "{\"team\":\"default\",\"tokens\":160000,\"from\":\"a\",\"to\":\"b\",\"result\":\"ok\",\"why\":\"\"}" && store_event_add turn_usage lead "" "{\"role\":\"lead\",\"model\":\"opus\",\"calls\":1,\"input\":2,\"output\":3,\"cache_read\":4,\"cache_write\":5}" && [ "$(n_kind lead_rotated)" = 1 ] && [ "$(n_kind turn_usage)" = 1 ]'
 check "events_json: by rowid, detail parsed" \
