@@ -469,7 +469,11 @@ caller_resolve() {
   # The pane is that agent's, and this process runs in it. It must also be its team's session in
   # this project, as the records name it (not checked before a project is loaded: restore_who).
   if [ -n "${PROJECT_STATE:-}" ]; then
-    session="$(team_paths "$CALLER_TEAM" && session_name_for_project 2>/dev/null)" || session=""
+    # release 5 (P3, t39 H7): the CTO team's session counts only in its home or a granted project
+    if [ "$CALLER_TEAM" = cto ] && type cto_caller_session >/dev/null 2>&1; then session="$(cto_caller_session)" || session=""; fi
+    if [ -z "$session" ]; then
+      session="$(team_paths "$CALLER_TEAM" && session_name_for_project 2>/dev/null)" || session=""
+    fi
     if [ -n "$session" ] && [ "$session" != "$IDENTITY_SESSION" ]; then
       CALLER_NOT_HERE="pane $TMUX_PANE is in session $IDENTITY_SESSION, not the team's session $session"
     fi
@@ -509,6 +513,20 @@ caller_is_you() {
   [ -z "$CALLER_ROLE" ]
 }
 
+# _policy_operator_checks <what was typed> — 0 when the release 5 operator checks apply: to the cto
+# commands always, to everything else only while a CTO exists on this machine (a file test).
+_policy_operator_checks() {
+  case "$1" in "cto "*) return 0 ;; esac
+  type cto_exists >/dev/null 2>&1 && cto_exists
+}
+
+# _policy_operator_confirm <what was typed> — t39 H3: with the checks on, a yes typed on the terminal.
+_policy_operator_confirm() {
+  _policy_operator_checks "$1" || return 0
+  type operator_confirm >/dev/null 2>&1 || return 0
+  operator_confirm "teamctl $1" || die "'teamctl $1' was not confirmed; nothing was changed" 77
+}
+
 # require_operator <what was typed> <what it would reach> <what to run instead> — the same
 # shape of refusal as require_manager, exit 77, naming the command that IS the caller's.
 #
@@ -516,6 +534,11 @@ caller_is_you() {
 # something any lead can grant, so pointing a refused agent at its lead would send it to ask
 # the one person who cannot say yes. The owner runs it, from a terminal of their own.
 require_operator() {
+  # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
+  # CTO exists on this machine (and always for the cto commands): without one, as in v1.28.
+  if type operator_is_human >/dev/null 2>&1 && _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! operator_is_human; then
+    die "'teamctl $1' is the human's alone, from their own terminal window, and this does not look like one: $OPERATOR_WHY" 77
+  fi
   is_operator && return 0
   die "'teamctl $1' reaches $2, so it is the machine owner's alone to run, from their own terminal. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")', and a lead has no standing outside its own team — no lead can grant this one, so there is nobody to ask for it. What is yours: $3" 77
 }
@@ -681,6 +704,8 @@ require_manager() { # <command name> [<role>]
       fi
       ;;
   esac
+  # release 5 (P4): the CTO team manages the teams of a granted project
+  if type cto_may_manage >/dev/null 2>&1 && cto_may_manage "$1" "${2:-}"; then return 0; fi
   if steward_command "$1" "${2:-}" && is_steward; then
     if ! team_lead_running; then
       steward_begin "$1" "${2:-}"
@@ -1045,18 +1070,21 @@ cmd_policy() {
   if [ "$key" = "human-pane-typing" ]; then
     require_operator "policy human-pane-typing" "the human's own screen (may a notice be typed into a pane they are watching)" \
       "nothing to change: your notices reach you through your own Stop and UserPromptSubmit hooks. If that is not enough, tell the human"
+    _policy_operator_confirm "policy human-pane-typing"
   fi
   # Whether an idle lead takes a turn by itself is the human's call too: each wake is a model
   # request, and the lead it wakes may be the one asking.
   if [ "$key" = "lead-wake" ]; then
     require_operator "policy lead-wake" "this team's lead (may it take a turn by itself for a notice while it is idle)" \
       "nothing to change: your notices reach you through your own hooks. If that is not enough, tell the human"
+    _policy_operator_confirm "policy lead-wake"
   fi
   # Who may bring back the teams the human founded is the human's call, and the steward's own lead is the
   # last one who should decide that it is the steward.
   if [ "$key" = "orphan-steward" ]; then
     require_operator "policy orphan-steward" "every team the human founded in this project (which team's lead may restart or stop them)" \
       "nothing to set: if a team the human founded needs bringing back, tell the human"
+    _policy_operator_confirm "policy orphan-steward"
     policy_valid "$key" "$value" || die_usage "orphan-steward must be $(policy_choices "$key")"
     if [ "$value" != "off" ]; then
       teams="$(team_list | tr '\n' ' ')" # in a variable: no pipe for a grep -q to close under pipefail
@@ -1082,6 +1110,7 @@ cmd_policy() {
   if [ "$key" = "lead-model" ]; then
     require_operator "policy lead-model" "every team of this project (the model each new lead starts on)" \
       "teamctl model lead <model> changes your own team's lead, at its next restart (or --now)"
+    _policy_operator_confirm "policy lead-model"
     if [ "$value" != "default" ]; then
       policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"
     fi
