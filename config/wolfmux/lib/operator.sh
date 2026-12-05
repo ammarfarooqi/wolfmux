@@ -187,9 +187,30 @@ _op_walk() {
     }'
 }
 
+# t58 #9: the terminals that pass the test above (they start the shell through /usr/bin/login) and
+# those that do not. The test is not weakened for the second list: a terminal that does not go
+# through login cannot be told apart from an agent's own process. The docs quote these constants.
+OPERATOR_TERMINALS_OK="Terminal, iTerm2, Ghostty, Alacritty"
+OPERATOR_TERMINALS_NOT="VS Code, Warp, WezTerm, kitty, and any shell inside tmux or screen (your own too)"
+
+# operator_terminal_hint — the line every refusal of the human proof ends with: what to do, and the
+# command to run again (TEAMCTL_ARGS, set by bin/teamctl)
+operator_terminal_hint() {
+  printf "run 'teamctl %s' from Terminal or iTerm, outside tmux (works: %s; refused: %s)" \
+    "${TEAMCTL_ARGS:-<command>}" "$OPERATOR_TERMINALS_OK" "$OPERATOR_TERMINALS_NOT"
+}
+
 # operator_is_human — 0 when this command runs in a human terminal (see the top of this file).
-# OPERATOR_WHY says why not. Never reads TEAM_ROLE, TMUX_PANE, BEADS_ACTOR or the like.
+# OPERATOR_WHY says why not, and ends with operator_terminal_hint. Never reads TEAM_ROLE,
+# TMUX_PANE, BEADS_ACTOR or the like.
 operator_is_human() {
+  local rc=0
+  _operator_is_human_walk || rc=$?
+  [ "$rc" = 0 ] || OPERATOR_WHY="${OPERATOR_WHY}; $(operator_terminal_hint)"
+  return "$rc"
+}
+
+_operator_is_human_walk() {
   local table rc
   OPERATOR_WHY=""
   if [ -n "${BASH_ENV:-}" ] || [ -n "${ENV:-}" ]; then
