@@ -93,6 +93,33 @@ check "reg_bind_pane writes pane_id, the pane's pid and that process's start tim
      reg_bind_pane w1 %9 && [ "$(reg_field w1 pane_id)" = %9 ] && [ "$(reg_field w1 pane_pid)" = "$$" ] &&
        [ "$(reg_field w1 pane_started)" = "$(_identity_started $$)" ] && [ -n "$(reg_field w1 pane_started)" ] )'
 
+echo "== #4 a delivery policy of ANY team asks the proof; an unknown --team is refused"
+pol() { # <default meta json|-> <team a meta json|-> <loaded team> -- <command string>
+  ( . "$WOLFMUX_HOME/lib/provider-env.sh"; . "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/registry.sh"; . "$WOLFMUX_HOME/lib/policy.sh"
+    PROJECT_STATE="$WORK/pol.$RANDOM"; PROJECT_TREES="$PROJECT_STATE.trees"
+    /bin/mkdir -p "$PROJECT_STATE/teams/a"
+    [ "$1" = - ] || printf "%s\n" "$1" >"$PROJECT_STATE/meta.json"
+    [ "$2" = - ] || printf "%s\n" "$2" >"$PROJECT_STATE/teams/a/meta.json"
+    team_paths "$3"; shift 4
+    cto_exists() { return 1; }
+    eval "$1" )
+}
+check "review-gate on in team default, team zz loaded: the proof is on" \
+  'pol "{\"policy_review_gate\":\"on\"}" - zz -- "_policy_human_proof_on"'
+check "task-contract on in team a, team default loaded: the proof is on" \
+  'pol - "{\"policy_task_contract\":\"require\"}" default -- "_policy_human_proof_on"'
+check "a team meta.json jq cannot read counts as on" \
+  'pol - "{broken" default -- "_policy_human_proof_on"'
+check "every team off and no CTO: no proof (as on 1.28.0)" \
+  'pol "{\"policy_review_gate\":\"off\"}" "{\"policy_autonomy\":\"ask\"}" default -- "! _policy_human_proof_on"'
+check "no meta.json anywhere and no CTO: no proof" \
+  'pol - - zz -- "! _policy_human_proof_on"'
+/bin/mkdir -p "$WORK/proj" && git -C "$WORK/proj" init -q 2>/dev/null
+check "teamctl note t1 --team zz (no such team) is refused and names the teams" \
+  '( cd "$WORK/proj" && unset TEAM_ROLE BEADS_ACTOR WOLFMUX_IDENTITY WOLFMUX_TEAM TMUX TMUX_PANE BEADS_DIR; out="$("$REPO/bin/teamctl" note t1 x --team zz 2>&1)"; [ $? -ne 0 ] && printf %s "$out" | grep -q "no team .zz. in this project" )'
+check "teamctl tasks --team zz (reads only) is not refused for the name" \
+  '( cd "$WORK/proj" && unset TEAM_ROLE BEADS_ACTOR WOLFMUX_IDENTITY WOLFMUX_TEAM TMUX TMUX_PANE BEADS_DIR; ! "$REPO/bin/teamctl" tasks --team zz 2>&1 | grep -q "no team .zz." )'
+
 echo
 echo "sec3: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
