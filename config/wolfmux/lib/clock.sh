@@ -273,7 +273,7 @@ clock_scan() {
 # _clock_look - the look itself, for a caller that has just checked clock_enabled
 _clock_look() {
   local tasks asks tasks_read=1 asks_read=1 candidates running due rows
-  local cid stage kind ref owner up started when match fresh
+  local cid stage kind ref owner up started when match fresh=""
   local SESSION="${SESSION:-}" # the producers ask tmux about this team's panes
   if declare -F session_name_for_project >/dev/null 2>&1; then SESSION="$(session_name_for_project 2>/dev/null)"; fi
   running="$(store_clocks_json 2>/dev/null)" || return 0
@@ -292,8 +292,9 @@ _clock_look() {
   while IFS=$'\037' read -r cid stage kind ref owner up started when <&3; do
     [ -n "$cid" ] || continue
     if [ "$kind" = quiet ]; then
-      # A turn may have started since the candidates were read.
-      fresh="$(_clock_candidates clock_task_candidates_json)" || continue
+      # A turn may have started since the candidates were read: read once more, for all quiet rows.
+      if [ -z "$fresh" ]; then fresh="$(_clock_candidates clock_task_candidates_json)" || fresh=failed; fi
+      [ "$fresh" != failed ] || continue
       _clock_find "$fresh" "$kind" "$ref" "$owner" "$started" || continue
       if [ "$stage" = 1 ] && declare -F clock_task_remind_allowed >/dev/null 2>&1 &&
         ! clock_task_remind_allowed "$kind" "$ref" "$owner" >/dev/null 2>&1; then

@@ -441,6 +441,17 @@ eq "question: not relayed" "$(cat "$DB/relay" 2>/dev/null)" ""
 eq "question: dispatched with its default" "$(tos)" proj:cto.lead,backend
 unset -f clock_remote_notice
 
+# quiet is re-read once per scan, and only when a quiet row is due
+fresh
+printf '[%s,%s]\n' \
+  '{"kind":"quiet","ref":"t1","owner":"a","up":"lead","started_at":"'"$T0"'","remind":20,"escalate":40}' \
+  '{"kind":"quiet","ref":"t2","owner":"b","up":"lead","started_at":"'"$T0"'","remind":20,"escalate":40}' >"$STATE_DIR/tasks.json"
+reads() { grep -c '^task_candidates$' "$DB/calls"; }
+scan; : >"$DB/calls"; at 12:10:00; scan; eq "nothing due: one read" "$(reads)" 1
+: >"$DB/calls"; at 12:20:00; scan
+eq "two quiet rows due: one re-read" "$(reads)" 2
+eq "two quiet rows due: both sent" "$(msgs)" 2
+
 # recall tick
 fresh
 WOLFMUX_HOOK_EVERY=10 WOLFMUX_STALL_LOOK=0
