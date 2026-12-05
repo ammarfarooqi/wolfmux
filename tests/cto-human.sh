@@ -263,6 +263,7 @@ check "from another directory (badge): the same" '[ "$(cd / && unset ROOT PROJEC
 check "p2 (not granted): 1" '! cto_inbox_state "$P2" && [ -z "$(cto_inbox_state "$P2")" ]'
 check "the home itself: 1" '! cto_inbox_state "$HOME_DIR"'
 check "a team.json with spaces and another key order still reads" 'cp "$WOLFMUX_DATA/cto/team.json" "$WORK/tj"; printf "{ \"key\" : \"%s\" ,\n \"root\": \"x\" }\n" "$(project_key "$HOME_DIR")" >"$WOLFMUX_DATA/cto/team.json"; r="$(cto_inbox_state "$P1")"; cp "$WORK/tj" "$WOLFMUX_DATA/cto/team.json"; [ "$r" = "$HOME_STATE" ]'
+check "a team.json whose key names another project (p2) is refused (fix 10)" 'cp "$WOLFMUX_DATA/cto/team.json" "$WORK/tj"; printf "{\"key\":\"%s\"}\n" "$(project_key "$P2")" >"$WOLFMUX_DATA/cto/team.json"; r="$(cto_inbox_state "$P1")"; rc=$?; cp "$WORK/tj" "$WOLFMUX_DATA/cto/team.json"; [ "$rc" -eq 1 ] && [ -z "$r" ]'
 check "a team.json without a usable key: 1" 'cp "$WOLFMUX_DATA/cto/team.json" "$WORK/tj"; echo "{\"key\":\"../x\"}" >"$WOLFMUX_DATA/cto/team.json"; cto_inbox_state "$P1"; r=$?; cp "$WORK/tj" "$WOLFMUX_DATA/cto/team.json"; [ "$r" -eq 1 ]'
 check "cto_inbox_enter switches ROOT, PROJECT_STATE and WOLFMUX_ROOT to the home" '( cto_inbox_enter "$P1" && [ "$PROJECT_STATE" = "$HOME_STATE" ] && [ "$ROOT" = "$HOME_DIR" ] && [ "$WOLFMUX_ROOT" = "$HOME_DIR" ] )'
 check "cto_inbox_enter for p2 changes nothing" '( cto_inbox_enter "$P2"; [ $? -eq 1 ] && [ "$ROOT" = "$P1" ] && [ -z "${WOLFMUX_ROOT:-}" ] )'

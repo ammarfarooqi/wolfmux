@@ -49,13 +49,26 @@ _cto_h_team_json_field() {
   [ -n "$CTO_H_VAL" ]
 }
 
-# _cto_h_home_key — sets CTO_H_KEY to the CTO home's project key (team.json "key"), checked to be
-# a plain key, so it can be part of a path
+# _cto_h_home_key — sets CTO_H_KEY to the CTO home's project key: project_key of the home's real
+# path (security fix 10), never team.json's "key" alone. team.json is a plain file an agent can
+# edit, and its key would point the human inbox (badge, prefix N, escalations) at another
+# project's store. team.json's key must agree; 1 when it does not, or when there is no home.
+# project_key costs a shasum, so the answer is kept for this process (_CTO_H_KEY_CACHE, by path).
 _cto_h_home_key() {
+  local home="$WOLFMUX_DATA/cto/home" real key
   CTO_H_KEY=""
   _cto_h_team_json_field key || return 1
   case "$CTO_H_VAL" in "" | -* | *[!A-Za-z0-9_-]*) return 1 ;; esac
-  CTO_H_KEY="$CTO_H_VAL"
+  [ -d "$home" ] || return 1
+  real="$(cd -P "$home" 2>/dev/null && pwd -P)" || return 1
+  if [ -n "${_CTO_H_KEY_CACHE:-}" ] && [ "${_CTO_H_KEY_CACHE%%	*}" = "$real" ]; then
+    key="${_CTO_H_KEY_CACHE#*	}"
+  else
+    key="$(project_key "$real" 2>/dev/null)" || return 1
+    _CTO_H_KEY_CACHE="$real	$key"
+  fi
+  [ -n "$key" ] && [ "$key" = "$CTO_H_VAL" ] || return 1
+  CTO_H_KEY="$key"
 }
 
 # _cto_h_granted_key <key> — 0 when <key> is a line of granted-keys (read in the shell, no grep)
