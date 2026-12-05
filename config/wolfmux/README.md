@@ -955,8 +955,8 @@ teamctl cto page <name> [--set <file>]     # or: page [<name>] --find <words>
 teamctl cto tidy [--dry-run]
 ```
 
-`policy autonomy` and the human-only `cto` commands check that you are at your own terminal and ask
-for a typed `yes`. The older human-only settings get that stronger check only once a CTO exists.
+`policy autonomy` and the human-only `cto` commands check that you are at your own terminal. Where a command
+asks for a confirmation, you type back a random word shown there. The older human-only settings get that stronger check once a CTO exists or a delivery policy is on.
 These guards stop mistakes, not an agent that tampers on purpose: agents run as your macOS user.
 "Your own terminal" means one that starts your shell through `/usr/bin/login`
 (`OPERATOR_TERMINALS_OK` in `lib/operator.sh`): Terminal, iTerm2, Ghostty, Alacritty. Refused
