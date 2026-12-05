@@ -198,6 +198,10 @@ run cto_digest_text --since 2026-12-01T00:00:00Z
 check "--since reaches further back" 'has "Long ago" && has "old decision"'
 run cto_digest_text --since yesterday
 check "--since that is not a time: exit 64" '[ "$RC" -eq 64 ]'
+for f in cto_digest_text cto_digest_send; do
+  OUT="$( ($f --since yesterday; printf 'came back %s\n' "$?") 2>&1)"
+  check "$f returns, it does not exit the caller's shell" 'has "came back 64"'
+done
 run cto_cmd_digest
 check "without --send: prints, sends nothing, no stamp" \
   '[ "$RC" -eq 0 ] && has "Fix the tags" && [ ! -e "$(cto_dir)/digest-at" ] && [ "$("$SQLITE_BIN" "$HOME_DB" "SELECT COUNT(*) FROM msg;")" = 0 ]'
