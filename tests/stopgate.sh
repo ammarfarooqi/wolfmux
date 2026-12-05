@@ -177,6 +177,27 @@ stop
 eval "$_saved_sq"
 check "policy off: no sqlite3 call" '[ "$sqlite_calls" = 0 ]'
 
+echo "worker gate: off starts no process"
+REAL_JQ="$JQ_BIN"
+printf '#!/bin/sh\necho x >>"%s"\nexec "%s" "$@"\n' "$WORK/jq-calls" "$REAL_JQ" >"$WORK/jq-count"
+/bin/chmod +x "$WORK/jq-count"
+jq_calls_of_a_stop() {
+  /bin/rm -f "$WORK/jq-calls"
+  JQ_BIN="$WORK/jq-count"
+  stop
+  JQ_BIN="$REAL_JQ"
+  if [ -f "$WORK/jq-calls" ]; then /usr/bin/wc -l <"$WORK/jq-calls" | /usr/bin/tr -d ' '; else printf 0; fi
+}
+meta_put policy_stop_gate off
+check "stored off: no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+meta_put policy_stop_gate ""
+check "stored empty (preset classic): no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+/bin/rm -f "$STATE_DIR/meta.json"
+meta_put policy_other x
+check "key not in meta.json: no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+/bin/rm -f "$STATE_DIR/meta.json"
+check "no meta.json: no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+
 echo "worker gate: workers"
 set_policy workers
 stop

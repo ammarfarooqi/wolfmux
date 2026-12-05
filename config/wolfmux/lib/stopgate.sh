@@ -34,11 +34,26 @@ stopgate_hook() {
   [ "$1" = "Stop" ] || return 0
   [ "${WOLFMUX_STOP_GATE:-}" != "off" ] || return 0
   [ -n "${HOOK_RUN:-}" ] || return 0
-  [ -z "$(hook_input .agent_id)" ] || return 0
   # The team's state directory is the one its run directory is in (a named team's is
   # .../teams/<name>). Local: no tmux call for a team with the gate off, and the global
   # STATE_DIR of the caller is left as it was.
-  local mode STATE_DIR="${HOOK_RUN%/run/*}"
+  local mode meta="" STATE_DIR="${HOOK_RUN%/run/*}"
+  # Gate off: return before any process is started. Builtins only down to here. A configured
+  # default that turns the gate on (WOLFMUX_STOP_GATE) goes on to policy_get.
+  case "${WOLFMUX_STOP_GATE:-}" in
+    workers | all) ;;
+    *)
+      [ -r "$STATE_DIR/meta.json" ] || return 0
+      IFS= read -r -d '' meta <"$STATE_DIR/meta.json" || true
+      case "$meta" in
+        *'"policy_stop_gate": "off"'* | *'"policy_stop_gate": ""'*) return 0 ;;
+        *'"policy_stop_gate"'*) ;;
+        *) return 0 ;;
+      esac
+      ;;
+  esac
+  # a subagent's Stop is not the agent's; jq only when the input names one at all
+  case "${HOOK_INPUT:-}" in *'"agent_id"'*) [ -z "$(hook_input .agent_id)" ] || return 0 ;; esac
   mode="$(policy_get stop-gate 2>/dev/null || true)"
   case "$mode" in workers | all) ;; *) return 0 ;; esac
   [ "$(store_kind 2>/dev/null)" = "native" ] || return 0
