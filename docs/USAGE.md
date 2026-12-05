@@ -893,10 +893,148 @@ loaded for it, and a resumed Codex lead (`codex resume --last`) opens the newest
 folder every lead shares and is given no first prompt. `teamctl memory status` warns when the memory
 team's lead runs Codex; move it back with `teamctl model lead opus --team <team>`.
 
+## The delivery loop
+
+Everything here is off until you turn it on. An existing team sees no change. Most of it needs the
+native store. [README](../README.md#the-delivery-loop) has the short tour.
+
+```bash
+teamctl policy preset delivery    # the team's lead, or you
+teamctl policy preset classic     # back to the defaults
+```
+
+`delivery` sets `lead-rotation auto`, `reader-model haiku`, `task-contract require`,
+`review-gate on`, `task-context fresh`, `clocks on` and `stop-gate workers`. All of them or none.
+`classic` puts them back. Neither touches `autonomy`.
+
+### Policy keys
+
+| Key | Values (default first) | Who sets it | What it does |
+|---|---|---|---|
+| `task-contract` | `off`, `warn`, `require` | the team's lead or you | does a task need a contract |
+| `review-gate` | `off`, `on` | the team's lead or you | `done` runs the checks and goes to review |
+| `task-context` | `keep`, `fresh` | the team's lead or you | a Claude worker gets a new conversation for each new task |
+| `clocks` | `off`, `on` | the team's lead or you | reminders, escalations, `teamctl ask`; `on` needs the native store |
+| `autonomy` | `ask`, `proceed` | **you only**, from your own terminal | may agents make reversible choices without asking |
+| `stop-gate` | `off`, `workers`, `all` | the team's lead or you | do not end a turn that still owes work |
+| `lead-rotation` | `off`, `auto` | the team's lead or you | a Claude lead over its budget gets a fresh conversation |
+| `context-budget` | `150000` (at least 60000) | the team's lead or you | the size in tokens that `lead-rotation auto` swaps at |
+| `reader-model` | `off`, `haiku`, `sonnet`, `opus`, `fable`, `claude:<id>` | the team's lead or you | cheaper model for reading helpers; for Codex any value but `off` means `gpt-6-luna` |
+| `memory-tidy` | `off`, `daily` | the team's lead or you | the daily memory tidy pass (the CTO team sets `daily`) |
+
+`teamctl policy preset <delivery|classic>` is the one command that sets the preset group.
+
+### Contract, review, acceptance
+
+| Command | Does |
+|---|---|
+| `teamctl task <role> "<title>" … [--done-when <text>]… [--check <command>]… [--evidence <text>] [--authority act\|propose\|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>] [--parent <t-id>]` | assign work with a contract |
+| `teamctl contract <id> [--done <text>]… [--check <command>]… [--evidence <text>] [--authority act\|propose\|human] [--review-within <min>] [--rounds <n>] [--budget-tokens <n>]` | a manager changes a contract; with no option it prints it |
+| `teamctl verify <id>` | run the checks on a clean copy of the reported commit. Exit 0 pass, 1 fail, 2 could not run |
+| `teamctl accept <id> [--override "<reason>"]` | close a reviewed task |
+| `teamctl reopen <id> "<why>" [--rounds <n>]` | send it back and count a round |
+
+- Contract options need `task-contract warn` or `require`. A worker cannot write the contract of its
+  own task.
+- At most 50 done-when lines and 50 checks. `--review-within` is 1 to 10080 minutes. `--rounds` is 1 to
+  20, default 3. At the cap `reopen` refuses.
+- With `review-gate on`, `teamctl done` refuses a dirty tree and runs the checks. A failed check keeps
+  the task in progress. All green: the task goes to review, not closed.
+- Each check has a time limit: `WOLFMUX_CHECK_TIMEOUT`, default 600 seconds (a timeout records exit 124).
+- Nobody verifies or accepts their own task (exit 77). A task with checks needs the newest verify on
+  that commit to have passed, unless `--override` gives a reason.
+- `--budget-tokens`: over it, the worker and its lead are told once. Nothing is stopped.
+
+### Questions
+
+```bash
+teamctl ask <role>|<team>.<role> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]
+```
+
+With a default and a time, no answer means the default applies and both sides are told. Without them
+the question stays open. Answer with `teamctl send <role> "Answer" "..." --re <message-id>`. Needs
+`clocks on`.
+
+### Who decides
+
+| Tier | Covers | The agent |
+|---|---|---|
+| `act` | reading, editing its worktree, choosing an approach, tests, reversible choices | decides, notes it, goes on |
+| `propose` | outside the task's files or team, shared branches, shared dev deploys, scope | asks one level up with a default |
+| `human` | production, spending, credentials, deleting data, force-push, messages outside the teams | waits for a person |
+
+`teamctl policy autonomy proceed` lets agents make the reversible `act` choices without asking.
+
+### The stop gate
+
+A Claude worker that ends its turn with a task in progress is told to go on, at most 3 times per task.
+Then the turn ends and the lead is told. It says nothing in a pane you are using, and does nothing for
+Codex. `WOLFMUX_STOP_GATE=off` in the config file switches it off everywhere.
+
+## Clocks and questions
+
+With `clocks on`, waits are watched. There is no background daemon: the next `teamctl status`,
+dashboard, lead tool call or wake looks. Turning clocks off pauses them and keeps the deadlines.
+
+| What waits | Reminder (to whom), setting and default minutes | Escalation (to whom), setting and default |
+|---|---|---|
+| a task in review | the reviewer; `WOLFMUX_CLOCK_REVIEW_REMIND` 30 | you; `WOLFMUX_CLOCK_REVIEW_ESCALATE` 60 |
+| a blocked task | the lead; `WOLFMUX_CLOCK_BLOCKED_REMIND` 20 | you; `WOLFMUX_CLOCK_BLOCKED_ESCALATE` 40 |
+| a quiet worker with a task in progress | the worker; `WOLFMUX_CLOCK_QUIET_REMIND` 20 | its lead; `WOLFMUX_CLOCK_QUIET_ESCALATE` 40 |
+| a hand-over to a lead, not claimed | that lead; `WOLFMUX_CLOCK_HANDOFF_REMIND` 20 | the sender; `WOLFMUX_CLOCK_HANDOFF_ESCALATE` 40 |
+| a question with a default | none; the default applies at `--within` | none |
+| a question with no default | who was asked; `WOLFMUX_CLOCK_HUMAN_REMIND` 30 | none |
+
+A task with `--review-within <n>` is reminded at half of n and escalated at n. A quiet Codex worker,
+or a pane you are using, is not reminded. When the CTO team has the project, "you" means the CTO
+lead while it runs.
+
+## Spending fewer tokens
+
+- `teamctl policy lead-rotation auto` with `context-budget` (Claude only).
+- `teamctl policy reader-model haiku`: reading helpers run on the cheaper model. A helper that names
+  its own model keeps it. It takes effect for agents started or restarted after.
+- `teamctl policy task-context fresh`: a new worker conversation per task.
+- `teamctl metrics` shows tokens per call, tokens by model and lead rotations (Claude only).
+
+## The CTO team
+
+One team for the whole machine. You create it once; after that it is only resumed. It has a lead,
+`comms` (the one that writes to you) and `checker` (runs `teamctl verify`). Without it, nothing changes.
+
+| Command | Who | Does |
+|---|---|---|
+| `teamctl cto start [<model>]` | you | create the CTO team once, or bring it back |
+| `teamctl cto grant <path>\|--all [--preset delivery]` | you | let the CTO act on a project |
+| `teamctl cto grant --reseal` | you | accept a registry that was changed by hand |
+| `teamctl cto revoke [--force] <path>\|<name>` | you | take a project back |
+| `teamctl cto request <path> "<why>"` | the CTO lead | ask you for a project |
+| `teamctl cto projects [--json]` | anyone | granted projects |
+| `teamctl cto ledger` | CTO team or you | one line per team |
+| `teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]` | CTO team or you; `--send`: `cto.comms` or you | what happened; `--send` files it to you |
+| `teamctl cto page <name> [--set <file>]` | `--set`: the CTO lead or you | a project's memory page |
+| `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages |
+| `teamctl cto tidy [--dry-run]` | the CTO lead or you | run the memory tidy pass now |
+
+- `<project>:<team>.<role>` addresses an agent in another project. `--project <name>` runs a command
+  there (CTO team only). Any agent of a granted project can `teamctl send cto "..."`. `--parent <t-id>`
+  links a task to the CTO's task.
+- While the CTO lead runs, `teamctl send human` from an agent of a granted project is refused and told
+  to send it to `cto`.
+- Memory has four layers: a card (always read), a ledger (read at each start), one page per project
+  (at most 6000 bytes) and an archive (searched, never read whole). Nothing is deleted.
+
+These guards stop mistakes, not an agent that tampers on purpose. See
+[what is not a hard lock](../README.md#what-is-not-a-hard-lock).
+
 ## teamctl
 
 | Command | Does |
 |---------|------|
+| `teamctl policy preset delivery\|classic` | turn [the delivery loop](#the-delivery-loop) on or off |
+| `teamctl contract <id>` · `teamctl verify <id>` · `teamctl accept <id> [--override "<reason>"]` | [contract, review, acceptance](#contract-review-acceptance) |
+| `teamctl ask <role> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]` | a [question](#questions) that does not stop the work |
+| `teamctl cto start\|grant\|revoke\|request\|projects\|ledger\|digest\|page\|tidy` | [the CTO team](#the-cto-team) |
 | `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. No model named: keep an existing lead's recorded model, or use policy `lead-model` for a new lead (default Opus). Fable only when asked: `teamctl start fable`. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
 | `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
 | `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `browser-writes` (ask\|allow, DEFAULT ask: allow writes an explicit `permissions.allow` rule for `mcp__claude-in-chrome__*` into every agent's settings — lead and workers alike — so a Chrome write resolves before Claude Code's auto-mode classifier runs on it), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)), `human-pane-typing` (off\|idle, DEFAULT off: never type a notice into a pane you are watching; only you may change it), `lead-wake` (unwatched\|off, DEFAULT unwatched: an idle lead wakes itself for a notice while you are not using its pane; only you may change it: [idle leads](#an-idle-lead-wakes-itself)), `orphan-steward` (a team of the project, or off; DEFAULT off; one value for the whole project: whose lead may restart or stop a team you founded while its lead is not running; only you may change it: [the orphan steward](#when-the-lead-of-a-founded-team-is-gone)), `disk-guard` (refuse\|warn\|off), `disk-min-gb` (a whole number of GB, 0 = no limit), `link-node-modules` (on\|off), `auto-prune` (on\|off, DEFAULT on: sweep a lane's build output as soon as the lane is parked — `teamctl keep <role>` protects one lane), `auto-reclaim` (on\|off, DEFAULT on: take a parked lane off the books by itself once its task is closed and its work is all in main — `teamctl keep <role>` protects one lane; a value that is neither on nor off counts as off: [a finished lane](#a-finished-lane-takes-itself-off-the-books)) |

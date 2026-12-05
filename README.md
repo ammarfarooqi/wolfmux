@@ -167,7 +167,6 @@ teamctl policy autonomy proceed    # or: ask (the default)
 ```
 
 ### `teamctl metrics`
-### `teamctl metrics`
 
 ```
 teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]
