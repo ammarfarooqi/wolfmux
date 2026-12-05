@@ -684,6 +684,13 @@ load_project() {
   if [ -n "$wanted" ]; then
     valid_team_name "$wanted" || die_usage "$(team_name_error "$wanted")"
     team_paths "$wanted"
+    # t58 #4: a command that changes something does not run against a team that does not exist
+    # (no state folder). `teamctl close t5 -r x --team zz` used to load an empty team zz with
+    # nothing on and skip the proof the real team asks for. start creates a team: not listed.
+    if [ -n "${WOLFMUX_TEAM_ARG:-}" ] && [ "$wanted" != "$WOLFMUX_DEFAULT_TEAM" ] && [ ! -d "$STATE_DIR" ] &&
+      [ -n "${TEAMCTL_COMMAND:-}" ] && case " $TEAMCTL_TEAM_MUST_EXIST " in *" $TEAMCTL_COMMAND "*) true ;; *) false ;; esac; then
+      die "there is no team '$wanted' in this project, so 'teamctl $TEAMCTL_COMMAND' was not run. Teams: $(team_list | tr '\n' ' ')" 1
+    fi
     return 0
   fi
   teams="$(team_list | tr '\n' ' ')"

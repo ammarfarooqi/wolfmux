@@ -515,13 +515,41 @@ is_operator() {
 # (t53 #10): the loaded team has turned on a delivery-loop policy (task-contract, review-gate,
 # stop-gate, clocks, autonomy proceed), or a CTO exists on this machine. Otherwise "no role is the
 # human", as on 1.28.0: existing scripts and tests send as the human with no role.
+#
+# t58 #4: ANY team of the loaded project counts, not only the loaded one. `--team` takes any name,
+# so reading the loaded team alone let `teamctl close t5 -r x --team zz` (a team with nothing on)
+# skip the proof that team default asks for. The other teams' stored values are read in one jq
+# call over every meta.json; a stored value that is not plainly off counts as on (fail closed).
 _policy_human_proof_on() {
   case "$(policy_get task-contract 2>/dev/null)" in "" | off) ;; *) return 0 ;; esac
   [ "$(policy_get review-gate 2>/dev/null)" != on ] || return 0
   case "$(policy_get stop-gate 2>/dev/null)" in "" | off) ;; *) return 0 ;; esac
   [ "$(policy_get clocks 2>/dev/null)" != on ] || return 0
   [ "$(policy_get autonomy 2>/dev/null)" != proceed ] || return 0
+  _policy_any_team_loop_on && return 0
   type cto_exists >/dev/null 2>&1 && cto_exists
+}
+
+# _policy_any_team_loop_on — 0 when a meta.json of any team of the loaded project stores a delivery
+# policy that is on. No project loaded, or no meta.json: 1 (the loaded team's answer stands). A
+# meta.json jq cannot read counts as on: it may be a team's policy someone broke on purpose.
+_policy_any_team_loop_on() {
+  local metas=() f jq="${WM_JQ:-}"
+  [ -n "${PROJECT_STATE:-}" ] || return 1
+  for f in "$PROJECT_STATE/meta.json" "$PROJECT_STATE"/teams/*/meta.json; do
+    [ -f "$f" ] && metas+=("$f")
+  done
+  [ "${#metas[@]}" -gt 0 ] || return 1
+  [ -n "$jq" ] || return 0
+  "$jq" -n -e '[inputs] | any(.[];
+      ((.policy_task_contract // "off") | tostring | . != "" and . != "off")
+      or ((.policy_review_gate // "off") | tostring | . == "on")
+      or ((.policy_stop_gate // "off") | tostring | . != "" and . != "off")
+      or ((.policy_clocks // "off") | tostring | . == "on")
+      or ((.policy_autonomy // "ask") | tostring | . == "proceed"))' "${metas[@]}" >/dev/null 2>&1 && return 0
+  # exit 1: every team is off. Anything else (a file jq cannot parse): on
+  "$jq" -n '[inputs] | length' "${metas[@]}" >/dev/null 2>&1 && return 1
+  return 0
 }
 
 # caller_no_role_proven — for a caller with no agent role: 0 when it may act as the human. With
