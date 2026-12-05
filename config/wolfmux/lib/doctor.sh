@@ -723,15 +723,23 @@ EOF
 }
 
 cmd_doctor() {
-  local p metered
+  local p metered prompts=0 rc=0
   DOC_PROBE=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --probe) DOC_PROBE=1 ;;
-      *) die_usage "unknown option for doctor: $1 (teamctl doctor [--probe])" ;;
+      --prompts) prompts=1 ;;
+      *) die_usage "unknown option for doctor: $1 (teamctl doctor [--probe | --prompts])" ;;
     esac
     shift
   done
+  # Prompt health is its own report: files only, none of the other checks.
+  if [ "$prompts" = 1 ]; then
+    [ "$DOC_PROBE" = 0 ] || die_usage "doctor takes --probe or --prompts, not both (teamctl doctor [--probe | --prompts])"
+    ROOT="$(resolve_root 2>/dev/null)" || die "doctor --prompts reads a project's instruction files: run it inside a project (a git repository)"
+    prompts_report "$ROOT" || rc=$?
+    exit "$rc"
+  fi
   [ -n "$JQ_BIN" ] || die "jq is required for doctor"
   ROOT="$(resolve_root 2>/dev/null || true)"
   CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
