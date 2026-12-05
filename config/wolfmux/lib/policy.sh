@@ -55,6 +55,15 @@
 #                                           turn at or past its rotate threshold, or thrashes, gets a
 #                                           fresh conversation with a hand-over (lib/rotate.sh,
 #                                           ADR-0039). ask: the lead is sent the command. off: told only.
+#   lead-rotation       off | auto          DEFAULT off. auto: a Claude lead whose context is over
+#                                           context-budget at a turn end gets a fresh conversation
+#                                           (lib/rotate.sh). Claude only.
+#   context-budget      <whole number>      DEFAULT 150000, at least 60000. The context size, in tokens,
+#                                           past which lead-rotation auto swaps the lead's
+#                                           conversation. Claude only.
+#   reader-model        off | <model>       DEFAULT off. The cheaper Claude model (haiku, sonnet, opus,
+#                                           fable, claude:<id>) an agent's reading helpers run on.
+#                                           Claude only: not applied to Codex or third-party providers.
 #   branch-template     <template>          how this team names its workers' branches, with the
 #                                           placeholders {team} {role} {ts} {ticket}. Empty = the
 #                                           built-in shape (lib/worktree.sh). The only key whose
@@ -105,7 +114,7 @@
 # Precedence: `teamctl start` flags / `teamctl policy` (stored in this project's
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
-POLICY_KEYS="lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation"
+POLICY_KEYS="lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model"
 
 policy_default() {
   case "$1" in
@@ -123,6 +132,9 @@ policy_default() {
     worker-context) printf '%s\n' "${WOLFMUX_WORKER_CONTEXT:-trim}" ;;
     worker-rotation) printf '%s\n' "${WOLFMUX_WORKER_ROTATION:-auto}" ;;
     lead-context) printf '%s\n' "${WOLFMUX_LEAD_CONTEXT:-full}" ;;
+    lead-rotation) printf '%s\n' "${WOLFMUX_LEAD_ROTATION:-off}" ;;
+    context-budget) printf '%s\n' "${WOLFMUX_CONTEXT_BUDGET:-150000}" ;;
+    reader-model) printf '%s\n' "${WOLFMUX_READER_MODEL:-off}" ;;
     context-exclude) printf '%s\n' "${WOLFMUX_CONTEXT_EXCLUDE:-}" ;;
     branch-template) printf '%s\n' "${WOLFMUX_BRANCH_TEMPLATE:-}" ;;
     human-pane-typing) printf '%s\n' "${WOLFMUX_HUMAN_PANE_TYPING:-off}" ;;
@@ -177,6 +189,15 @@ policy_valid() { # <key> <value>
     context_exclude_valid "$2"
     return
   fi
+  # off, or a Claude model of your own plan: the third-party keys and Codex are not offered.
+  if [ "$1" = "reader-model" ]; then
+    case "$2" in
+      off | haiku | sonnet | opus | fable) return 0 ;;
+      claude:*) valid_model_id "${2#claude:}" ;;
+      *) return 1 ;;
+    esac
+    return
+  fi
   case "$1:$2" in
     lead-permissions:skip | lead-permissions:ask) return 0 ;;
     worker-permissions:skip | worker-permissions:lead | worker-permissions:ask) return 0 ;;
@@ -203,6 +224,13 @@ policy_valid() { # <key> <value>
     worker-context:full | worker-context:trim | worker-context:lean) return 0 ;;
     worker-rotation:off | worker-rotation:ask | worker-rotation:auto) return 0 ;;
     lead-context:full | lead-context:trim) return 0 ;;
+    lead-rotation:off | lead-rotation:auto) return 0 ;;
+    # At least 60000, so that a fresh conversation fits. No leading zero, as disk-min-gb; at most
+    # 8 digits, so that shell arithmetic can always compare it.
+    context-budget:*)
+      case "$2" in "" | *[!${_WM_DIGITS}]* | 0*) return 1 ;; esac
+      [ "${#2}" -le 8 ] && [ "$2" -ge 60000 ]
+      ;;
     *) return 1 ;;
   esac
 }
@@ -216,6 +244,9 @@ policy_choices() {
     worker-context) printf 'full|trim|lean\n' ;;
     worker-rotation) printf 'off|ask|auto\n' ;;
     lead-context) printf 'full|trim\n' ;;
+    lead-rotation) printf 'off|auto\n' ;;
+    context-budget) printf 'a whole number of tokens, at least 60000, no leading zero\n' ;;
+    reader-model) printf 'off, or a Claude model (haiku, sonnet, opus, fable, claude:<model-id>)\n' ;;
     context-exclude) printf "one or more globs of instruction files ('**/rules/pack/zh/**'), or the word none\n" ;;
     disk-guard) printf 'refuse|warn|off\n' ;;
     human-pane-typing) printf 'off|idle\n' ;;
@@ -307,6 +338,10 @@ policy_get() {
   elif [ "$key" = "lead-model" ]; then
     # A model nobody can start a lead on (a typo in the config file) is the built-in default, not a refused start.
     printf 'opus\n'
+  elif [ "$key" = "lead-rotation" ] || [ "$key" = "reader-model" ]; then
+    printf 'off\n' # unreadable never swaps a conversation or changes a model
+  elif [ "$key" = "context-budget" ]; then
+    printf '150000\n'
   elif [ "$key" = "restore-on-limit" ]; then
     # Unreadable means restore changes no lead's model: it reports, as by default.
     printf 'report\n'
@@ -931,6 +966,10 @@ cmd_policy() {
     say "  auto-reclaim        $(policy_get auto-reclaim)      (on|off)          take a parked lane off the books once its task is closed and its work is all in main (protect one: teamctl keep <role>)"
     say "  output-offload      $(policy_get output-offload)      (on|off)          a long Bash output goes to a log; the agent sees head, tail, failure lines and the path"
     say "  worker-rotation     $(policy_get worker-rotation)    (off|ask|auto)    a worker near its limit gets a fresh conversation with a hand-over at its turn end (ask: you get the command)"
+    say "  lead-rotation       $(policy_get lead-rotation)       (off|auto)        Claude only: a lead over context-budget gets a fresh conversation at its turn end"
+    say "  context-budget      $(policy_get context-budget)    (number, tokens)  Claude only: the context size lead-rotation auto swaps at (at least 60000)"
+    say "  reader-model        $(policy_get reader-model)       (off|<model>)     Claude only: the cheaper model reading helpers run on. It does nothing"
+    say "                      for Codex agents, and is not applied to third-party providers."
     template="$(policy_get branch-template)"
     if [ -n "$template" ]; then
       say "  branch-template     $template     how this team names its workers' branches"
@@ -1024,6 +1063,7 @@ cmd_policy() {
   fi
   case "$key" in
     worker-spawn) ;;
+    lead-rotation | context-budget) say "read at the lead's next turn end" ;;
     *) say "applies to agents started or restarted from now on (teamctl restart <role>)" ;;
   esac
   SESSION="$(session_name_for_project)"

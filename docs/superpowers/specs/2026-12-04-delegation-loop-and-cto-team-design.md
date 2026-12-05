@@ -359,8 +359,14 @@ is not a lever.
 - New policy `lead-rotation off|auto` (default `off`; `auto` in the `delivery` preset and for the CTO team).
   New policy `context-budget <tokens>` (default 150000). At a turn end, when the lead's context is over the
   budget, the tool rotates it: fresh conversation, same role, same pane.
-- Never rotate in the middle of a turn, while a permission request waits for this lead, or while a human is
-  using the pane (`tm_pane_in_use`, `lib/tmuxctl.sh`).
+- Both are plain policies from release 1b and can be set directly. The preset of release 4 only sets them
+  (lead's call, 2026-12-05).
+- For a lead with `lead-rotation auto`, `context-budget` decides. The 80 percent threshold stays for workers
+  and for leads without the policy (lead's call, 2026-12-05).
+- Codex leads get no rotation (lead's call, 2026-12-05).
+- A lead rotation is refused in the middle of a turn, while a permission request waits for that lead, or
+  while a human is using its pane (`tm_pane_in_use`, `lib/tmuxctl.sh`). The rotation code has no test for
+  the last two today, so this is new work in release 1b (lead's call, 2026-12-05).
 - Before the swap the tool writes the state itself: open tasks, tasks in review, running clocks, unread mail,
   and pending questions with their defaults. The agent adds at most ten lines: what it was doing, what comes
   next, what to watch.
@@ -391,21 +397,25 @@ is not a lever.
 
 #### 5.9.2 Memory in four layers
 
-Lives in the CTO home (`~/.wolfmux/cto/home/memory/`) and the CTO store. It builds on the existing team
-memory (`lib/memory.sh`, `config/wolfmux/memory-skeleton`, `bin/mem boot`). It is not a second system.
+Lives in the existing per-team memory folder and the CTO store. The CTO team is a team of the CTO home
+project, so it uses that project's folder for its team. Nothing moves. Project pages are files inside that
+folder (lead's call, 2026-12-05). It builds on the existing team memory (`lib/memory.sh`,
+`config/wolfmux/memory-skeleton`, `bin/mem boot`). It is not a second system.
 
 | Layer | Holds | When it is loaded | Limit |
 |---|---|---|---|
-| 1. Card | Identity, standing rules of the owner, goals now, open decisions | Always | about 2,000 tokens; the tool refuses a longer card |
+| 1. Card | Identity, standing rules of the owner, goals now, open decisions | Always | 8000 bytes (about 2,000 tokens); over it the tool refuses the write and says so |
 | 2. Ledger | Open tasks, decisions, one line of state per managed team | At every fresh start | one line per item |
 | 3. Project page | One page per granted project: how to build and test, what broke and why, last digest | Only when that project comes up | about 1,500 tokens each |
 | 4. Archive | Closed tasks, old digests, old checkpoints | Never whole; searched by word | none |
 
-Today: `mem boot` prints `core/card.md`. The card is limited to 2,000 bytes (`CARD_MAX`), which is far less
-than 2,000 tokens, and a longer card is cut, not refused. There is an `archive` folder and
-`mem recall --archive`. There are no project pages. The folder is
-`~/.wolfmux/memory/<project>/<team>/` (`memory_dir_for`), for one team per project, and never for a team an agent
-founded. The builder of release 5 settles these differences (see 8a item 13).
+Today: `mem boot` prints `core/card.md`. The card is limited to 2,000 bytes (`CARD_MAX`) and a longer card
+is cut, not refused. There is an `archive` folder and `mem recall --archive`. There are no project pages.
+The folder is `~/.wolfmux/memory/<project>/<team>/` (`memory_dir_for`), for one team per project, and never
+for a team an agent founded.
+
+The 8000-byte limit, refusing a longer card, project pages and the tidy pass are all new code (lead's call,
+2026-12-05). The card limit ships in release 1b.
 
 Rules:
 
@@ -424,10 +434,11 @@ Rules:
   returns a short answer with file and line numbers.
 - Reading to judge: a review, a security check, a design call. Done by the model the model table names for
   that job, on the exact lines the finder returned, not on whole files.
-- New policy `reader-model <model>` (default `haiku`). The tool sets it at launch so an agent's in-process
-  helpers use it.
-- Protocol text for every role: do not read whole files or whole diffs into your own conversation when a
-  finder can return the lines.
+- New policy `reader-model <model>`. It is unset for existing teams, so nothing changes for them. It is
+  `haiku` only in the `delivery` preset and for the CTO team (lead's call, 2026-12-05). When it is set, the
+  tool sets it at launch so an agent's in-process helpers use it.
+- Protocol text for every role, shown only when the policy is set: do not read whole files or whole diffs
+  into your own conversation when a finder can return the lines.
 
 What each CLI allows (from the official documentation on 2026-12-05; not yet tried here):
 
@@ -455,16 +466,19 @@ What each CLI allows (from the official documentation on 2026-12-05; not yet tri
 - Cheapest model first. A task starts on the model the table names. After two failed `verify` runs the lead
   is told to move it one model up. Security, money and auth start on Opus as today.
 - New contract field `budget_tokens` (optional). At the limit the worker is warned and the lead is told. It
-  never stops the work.
+  never stops the work. It is checked at a turn end, from a count of the live transcript. Claude only. For
+  other agents it is not checked (lead's call, 2026-12-05).
 
 #### 5.9.5 Measured
 
-The numbers this section adds are listed in 5.8.
+The numbers this section adds are listed in 5.8. Tokens per call by role, share of calls by model, card size
+and lead rotations ship in release 1b (lead's call, 2026-12-05).
 
 ### 5.10 How a new user gets it
 
 - `teamctl policy preset delivery` sets `task-contract require`, `review-gate on`, `clocks on`,
-  `stop-gate workers` for a team. `teamctl policy preset classic` sets them back.
+  `stop-gate workers` for a team, and also `lead-rotation auto` and `reader-model haiku` (5.9).
+  `teamctl policy preset classic` sets them back.
 - `autonomy` is never part of a preset. The human sets it.
 - SETUP and README recommend, for a new user: `teamctl cto start`, then `teamctl cto grant <project>`.
   A team founded by the CTO gets the `delivery` preset.
@@ -487,7 +501,8 @@ Each is its own release with ADR, BUILD-LOG entry and tests.
 1. **Measure.** Status-change events, `status_since`, `teamctl metrics`, `teamctl doctor --prompts`, the
    protocol audit. No behaviour change. Baseline week starts.
 
-1b. **Spend less.** `lead-rotation`, `context-budget`, `reader-model`. Right after Measure.
+1b. **Spend less.** `lead-rotation`, `context-budget`, `reader-model`, the card size limit, and the new
+numbers of 5.9.5. Right after Measure.
 
 2. **Contract and review.** Contract fields and migration, `task-contract`, `review` status, checks run by
    `done`, `verify`, `accept`, rounds, `review-gate`. Also a fresh worker per task, the model ladder and
@@ -559,8 +574,15 @@ except where marked open.
     report to the lead) still fires.
 12. **Token and memory management (asked by the owner, 2026-12-05).** Both requirements are the owner's: a
     persistent CTO team that is never rebuilt, and reading done by the cheapest model. Section 5.9.
-13. **Open: team memory today does not match 5.9.2.** The card limit, refusal of a long card, the folder
-    location and project pages differ from the code. To be settled before release 5 is planned.
+13. **Team memory (lead's calls, 2026-12-05).** The card limit is 8000 bytes and a longer write is refused.
+    The existing per-team folder stays; project pages are files inside it. Refusal, project pages and the
+    tidy pass are new code.
+14. **Rotation and reader model (lead's calls, 2026-12-05).** `lead-rotation` and `context-budget` are plain
+    policies from release 1b. `context-budget` decides for a lead with rotation on; 80 percent stays for the
+    rest. No rotation for Codex leads. No rotation while a permission request waits or the pane is in use.
+    `reader-model` is unset for existing teams.
+15. **Budgets and numbers (lead's calls, 2026-12-05).** `budget_tokens` is checked at a turn end, Claude
+    only. The new numbers of 5.9.5 ship in release 1b.
 
 ## 9. Calls the lead made (for the owner to check)
 
