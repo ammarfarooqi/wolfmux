@@ -121,6 +121,8 @@ _recall_stall_look() {
   [ -n "${STATE_DIR:-}" ] || STATE_DIR="$(_memory_state_dir)"
   [ -d "$STATE_DIR/agents" ] || return 0
   if declare -F clock_recall_tick >/dev/null; then clock_recall_tick || true; fi
+  # release 5 (P8, t31): the CTO lead's daily memory tidy, for the CTO team only
+  case "$STATE_DIR" in */teams/cto) if type cto_tidy_due >/dev/null 2>&1 && cto_tidy_due; then (cto_tidy_run >/dev/null 2>&1 &) >/dev/null 2>&1; fi ;; esac
   stall_scan_due || return 0
   (stall_scan >/dev/null 2>&1 &) >/dev/null 2>&1
   return 0

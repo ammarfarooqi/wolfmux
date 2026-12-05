@@ -234,6 +234,11 @@ new_record() {
 # founder's Beads name; exit status 1 means refused.
 start_permitted() {
   local role own exists allowed keep_team="$TEAM"
+  # release 5 (P11): the CTO team starts teams in a granted project by its own rules
+  if type cto_caller_in_cto_team >/dev/null 2>&1 && cto_caller_in_cto_team && ! cto_is_home "$ROOT"; then
+    cto_start_permitted
+    return $?
+  fi
   role="$(caller_role)"
   if [ -z "$role" ]; then
     printf 'operator\n'
@@ -431,6 +436,10 @@ cmd_start() {
   # start never guesses between teams: the one you name, else the first one.
   WOLFMUX_TEAM_ARG="${WOLFMUX_TEAM_ARG:-$WOLFMUX_DEFAULT_TEAM}"
   load_project
+  # release 5 (P10)
+  if type cto_team_reserved >/dev/null 2>&1 && cto_team_reserved "$ROOT" "$TEAM"; then
+    die "the team name 'cto' is reserved for the CTO team (teamctl cto start)" 64
+  fi
   # No model named: a team that has a lead comes back on that lead's recorded model, a new one on policy lead-model.
   if [ -z "$model" ]; then
     model="$(lead_default_model)"
@@ -608,6 +617,10 @@ cmd_start() {
   if [ -n "${FOUNDER_ACTING:-}${STEWARD_ACTING:-}" ]; then
     founder_announce restarted
   elif [ "$founder" != "operator" ]; then
+    # release 5 (P11b, t28): a team the CTO founds gets the delivery preset
+    if [ "$founder" = cto.lead ] && type cto_after_start >/dev/null 2>&1; then
+      cto_after_start || warn "the delivery preset was not applied to team '$TEAM'"
+    fi
     (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $founder started team '$TEAM' ($MODEL_LABEL). Open it: teamctl attach --team $TEAM" >/dev/null 2>&1) || true
   fi
 
@@ -916,12 +929,17 @@ build_role_prompt() {
     # <team>.<role> for another team's: no example needs rewriting for a named team. Only
     # the half that is not yours (<!-- lead-only -->...<!-- /lead-only -->, or the worker
     # equivalent) is dropped, by its markers; the other side's markers are stripped too.
+    # Release 5 (P12): <!-- cto-only --> blocks are kept for the CTO team in its home only.
+    local cto_a='/<!-- cto-only -->/,/<!-- \/cto-only -->/d' cto_b='/<!-- cto-only -->/,/<!-- \/cto-only -->/d'
+    if [ "$TEAM" = cto ] && type cto_is_home >/dev/null 2>&1 && cto_is_home "$ROOT"; then
+      cto_a='/<!-- cto-only -->/d' cto_b='/<!-- \/cto-only -->/d'
+    fi
     if [ "$kind" = "worker" ]; then
       sed -e '/<!-- lead-only -->/,/<!-- \/lead-only -->/d' \
-        -e '/<!-- worker-only -->/d' -e '/<!-- \/worker-only -->/d' "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
+        -e '/<!-- worker-only -->/d' -e '/<!-- \/worker-only -->/d' -e "$cto_a" -e "$cto_b" "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
     else
       sed -e '/<!-- worker-only -->/,/<!-- \/worker-only -->/d' \
-        -e '/<!-- lead-only -->/d' -e '/<!-- \/lead-only -->/d' "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
+        -e '/<!-- lead-only -->/d' -e '/<!-- \/lead-only -->/d' -e "$cto_a" -e "$cto_b" "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
     fi
   else
     printf 'Team protocol file is missing: %s/TEAM_PROTOCOL.md\n' "$WOLFMUX_HOME"
