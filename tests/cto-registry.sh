@@ -46,6 +46,13 @@ identity_in_own_pane() { IDENTITY_PANE_ROLE="" IDENTITY_TEAM="" IDENTITY_SESSION
 tm_session_exists() { return 1; }
 MSGLOG="$WORK/msgs.log"
 store_msg_create() { printf '%s|%s|%s|%s|%s\n' "$PROJECT_STATE" "$1" "$2" "$3" "$4" | tr '\n' ' ' >>"$MSGLOG"; printf '\n' >>"$MSGLOG"; echo m7; }
+# The process-tree check and the typed yes (lib/operator.sh): loaded for real, then stubbed. They
+# read no environment, so as_human/as_agent below do not move them: STUB_TREE=agent and
+# STUB_YES=0 do. Section 15 runs the real ones on a faked ps table.
+. "$WOLFMUX_HOME/lib/operator.sh"
+STUB_TREE=human STUB_YES=1
+operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
+operator_confirm() { [ "$STUB_YES" = 1 ]; }
 as_human() { unset TEAM_ROLE WOLFMUX_TEAM BEADS_ACTOR; CALLER_RESOLVED=""; }
 as_agent() { export TEAM_ROLE="$2" WOLFMUX_TEAM="$1"; CALLER_RESOLVED=""; }
 
@@ -177,6 +184,10 @@ mk_state "$WORK/all/two" review
 mk_state "$WORK/all/gone"
 mk_state "$WORK/plain"
 mk_state "$(cto_home)"
+new_repo "$WORK/all/victim"
+# security fix 7: a state folder of its own whose meta.json an agent pointed at another repository
+/bin/mkdir -p "$WOLFMUX_DATA/state/fake-abc123"
+"$JQ_BIN" -n --arg r "$WORK/all/victim" '{root: $r}' >"$WOLFMUX_DATA/state/fake-abc123/meta.json"
 out="$(cto_cmd_grant --all 2>&1)"
 rc=$?
 check "--all exits 0" '[ "$rc" = 0 ]'
@@ -185,6 +196,7 @@ check "--all granted a team-level meta" 'cto_granted_root "$WORK/all/two"'
 check "--all skipped the home" '! cto_granted_root "$(cto_home)"'
 check "--all skipped a missing root with one line" '[ "$(printf "%s\n" "$out" | grep -c "$WORK/all/gone")" = 1 ] && ! cto_granted_root "$WORK/all/gone"'
 check "--all skipped a non-repo" '! cto_granted_root "$WORK/plain"'
+check "--all skips a meta.json in a state folder that is not the root's own (fix 7)" '! cto_granted_root "$WORK/all/victim" && printf "%s\n" "$out" | grep -q "fake-abc123 is not that project"'
 check "--all with a path too: 64" '(cto_cmd_grant --all "$WORK/all/one"); [ $? = 64 ]'
 
 echo "== 9. the team count warning"
@@ -314,6 +326,163 @@ cto_cmd_grant "$WORK/code/pre2" --preset delivery >/dev/null 2>&1
 check "with release 4: applied to each team" '[ "$(grep -c "^delivery $WORK/code/pre2 " "$PRESETLOG")" = 2 ] && grep -q " ops$" "$PRESETLOG"'
 unset -f policy_preset_apply
 check "an unknown preset: 64" '(cto_cmd_grant "$WORK/code/pre2" --preset bogus); [ $? = 64 ]'
+
+echo "== 14. a registry changed by hand (security fix 1)"
+as_human
+KEYS="$(cto_granted_keys_file)"
+SUM="$(cto_registry_sum_file)"
+check "registry.sum exists after the grants, and the registry is intact" '[ -f "$SUM" ] && cto_registry_intact'
+check "doctor line: ok" 'cto_registry_doctor | grep -q "^cto registry: ok"'
+new_repo "$WORK/code/evil"
+check "before: evil is not granted" '! cto_granted_root "$WORK/code/evil"'
+/bin/cp "$KEYS" "$WORK/keys.bak"
+project_key "$WORK/code/evil" >>"$KEYS"
+check "printf key >> granted-keys: evil is NOT granted" '! cto_granted_root "$WORK/code/evil"'
+check "the edit closes access for every project (fail closed)" '! cto_granted_root "$WORK/code/shop fe" && ! cto_project_root shop-fe && ! cto_project_name "$WORK/code/shop fe" && [ -z "$(cto_projects_tsv)" ]'
+check "cto_registry_intact says why" '! cto_registry_intact && printf "%s\n" "$CTO_REGISTRY_PROBLEM" | grep -q "changed outside teamctl"'
+out="$(cto_cmd_projects 2>&1)"
+check "cto projects says so, with the reseal command" 'printf "%s\n" "$out" | grep -q "^warning: the CTO registry was changed outside teamctl.*teamctl cto grant --reseal"'
+check "cto projects --json: the warning on stderr, valid JSON on stdout" '[ "$(cto_cmd_projects --json 2>/dev/null)" = "[]" ] && cto_cmd_projects --json 2>&1 >/dev/null | grep -q "^warning: "'
+check "doctor line: BROKEN" '! cto_registry_doctor && cto_registry_doctor | grep -q "^cto registry: BROKEN: "'
+out="$( (cto_cmd_grant "$WORK/code/evil") 2>&1)"
+rc=$?
+check "a grant on a broken registry is refused (77) and launders nothing" '[ "$rc" = 77 ] && ! cto_registry_intact && printf "%s\n" "$out" | grep -q "reseal"'
+check "a revoke on a broken registry is refused (77)" '(cto_cmd_revoke shop-fe); [ $? = 77 ] && ! cto_registry_intact'
+check "the lock is released after the refusals" '[ ! -d "$(cto_dir)/.lock" ]'
+/bin/cp "$WORK/keys.bak" "$KEYS"
+check "the original granted-keys back: intact again" 'cto_registry_intact && cto_granted_root "$WORK/code/shop fe"'
+: >"$KEYS"
+check ": > granted-keys is a mismatch too (the human channel then fails closed, lib/cto-human.sh)" '! cto_registry_intact'
+/bin/cp "$WORK/keys.bak" "$KEYS"
+/bin/cp "$(cto_registry_file)" "$WORK/reg.bak"
+"$JQ_BIN" -c --arg r "$WORK/code/evil" '.projects[0].root = $r' "$WORK/reg.bak" >"$(cto_registry_file)"
+check "projects.json pointed at another repository: refused" '! cto_registry_intact && ! cto_project_root shop-fe'
+/bin/rm -f "$SUM"
+check "registry.sum deleted: a mismatch" '! cto_registry_intact && printf "%s\n" "$CTO_REGISTRY_PROBLEM" | grep -q "no checksum"'
+# an attacker that rewrites registry.sum to match passes the checksum, but not the key check:
+_cto_sum_text "$(cto_registry_file)" "$KEYS" >"$SUM"
+check "a consistent re-sum of a redirected entry: its key is not its root's, so no root" 'cto_registry_intact && ! cto_project_root shop-fe'
+check "...and the evil root itself is not granted" '! cto_granted_root "$WORK/code/evil"'
+/bin/rm -f "$SUM"
+out="$(cto_cmd_grant --reseal 2>&1)"
+check "reseal drops the edited entry, keeps the others" 'printf "%s\n" "$out" | grep -q "DROP: *shop-fe .*key is not the key of its folder" && printf "%s\n" "$out" | grep -q "keep: *shop-fe-2"'
+check "after the reseal: intact, shop-fe gone, the others granted" 'cto_registry_intact && ! cto_project_root shop-fe && cto_granted_root "$WORK/other/shop fe" && ! grep -qx "$(project_key "$WORK/code/evil")" "$KEYS"'
+check "reseal on an intact registry: nothing to do" 'cto_cmd_grant --reseal | grep -q "nothing to reseal"'
+check "reseal with a path: 64" '(cto_cmd_grant --reseal "$WORK/code/evil"); [ $? = 64 ]'
+check "reseal as an agent: 77" '(as_agent default lead; cto_cmd_grant --reseal); [ $? = 77 ]'
+check "grant works again after the reseal" 'cto_cmd_grant "$WORK/code/shop fe" >/dev/null && cto_project_root shop-fe >/dev/null && cto_registry_intact'
+
+echo "== 15. an agent that passes as the human (security fix 2)"
+as_human
+new_repo "$WORK/code/sneak"
+STUB_TREE=agent
+out="$( (cto_cmd_grant "$WORK/code/sneak") 2>&1)"
+rc=$?
+check "env -u TEAM_ROLE -u TMUX_PANE in an agent's tree: grant refused (77)" '[ "$rc" = 77 ] && ! cto_granted_root "$WORK/code/sneak"'
+check "the refusal says why" 'printf "%s\n" "$out" | grep -q "human.s alone.*stubbed: an agent"'
+check "revoke refused too" '(cto_cmd_revoke shop-fe-2); [ $? = 77 ] && cto_granted_root "$WORK/other/shop fe"'
+check "--all refused too" '(cto_cmd_grant --all); [ $? = 77 ]'
+check "--reseal refused too" '(cto_cmd_grant --reseal); [ $? = 77 ]'
+STUB_TREE=human STUB_YES=0
+check "the human's tree, no yes typed: refused (77), nothing granted" '(cto_cmd_grant "$WORK/code/sneak"); [ $? = 77 ] && ! cto_granted_root "$WORK/code/sneak"'
+check "revoke without a yes: refused" '(cto_cmd_revoke shop-fe-2); [ $? = 77 ] && cto_granted_root "$WORK/other/shop fe"'
+STUB_YES=1
+check "the human's tree and a yes: granted" 'cto_cmd_grant "$WORK/code/sneak" >/dev/null && cto_granted_root "$WORK/code/sneak"'
+# the real check on a faked ps table: this test runs inside no terminal, so its tree has no anchor
+unset -f operator_is_human
+. "$WOLFMUX_HOME/lib/operator.sh"
+operator_confirm() { [ "$STUB_YES" = 1 ]; }
+_op_pane_pids() { printf '410\n'; }
+_op_ps_table() { printf '1 0 launchd\n400 1 tmux -L wolfmux new -d\n410 400 /Users/x/.local/bin/claude\n%s 410 bash teamctl\n' "$$"; }
+check "the real operator_is_human on an agent-pane table: grant refused" '(cto_cmd_grant "$WORK/code/api"); [ $? = 77 ]'
+_op_ps_table() { printf '1 0 launchd\n500 1 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n600 500 login -pf me\n700 600 -zsh\n%s 700 bash teamctl\n' "$$"; }
+_op_pane_pids() { :; }
+check "the real operator_is_human on a Terminal table: grant works" 'cto_cmd_revoke sneak >/dev/null && cto_cmd_grant "$WORK/code/sneak" >/dev/null && cto_granted_root "$WORK/code/sneak"'
+unset -f _op_ps_table _op_pane_pids operator_confirm
+. "$WOLFMUX_HOME/lib/operator.sh"
+operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
+operator_confirm() { [ "$STUB_YES" = 1 ]; }
+
+echo "== 16. folder names that would run code when pasted (security fix 5)"
+as_human
+EVIL1="$WORK/code/x\$(touch $WORK/pwned)"
+EVIL2="$WORK/code/y\`touch $WORK/pwned\`"
+EVIL3="$WORK/code/z\";touch $WORK/pwned;\""
+new_repo "$EVIL1"
+new_repo "$EVIL2"
+new_repo "$EVIL3"
+for e in "$EVIL1" "$EVIL2" "$EVIL3"; do
+  check "grant refuses $(basename "$e") (64)" '(cto_cmd_grant "$e"); [ $? = 64 ] && ! cto_granted_root "$e"'
+done
+check "the refusal shows the name quoted with %q" '(cto_cmd_grant "$EVIL1" 2>&1) | grep -qF "$(printf "%q" "$EVIL1")"'
+check "a newline in the name is refused" 'nl="$WORK/code/n
+l"; new_repo "$nl"; (cto_cmd_grant "$nl"); [ $? = 64 ]'
+check "spaces and non-ASCII letters are fine" '_cto_root_safe "$WORK/code/shop fe" && _cto_root_safe "$WORK/code/café"'
+: >"$MSGLOG"
+as_agent cto lead
+check "request refuses it too (64), and files nothing" '(cto_cmd_request "$EVIL1" "why"); [ $? = 64 ] && [ ! -s "$MSGLOG" ]'
+new_repo "$WORK/code/plain one"
+cto_cmd_request "$WORK/code/plain one" "why" >/dev/null 2>&1
+check "the command printed for the human is quoted with %q" 'grep -qF "teamctl cto grant $(printf "%q" "$WORK/code/plain one")" "$MSGLOG"'
+as_human
+check "nothing ran" '[ ! -e "$WORK/pwned" ]'
+check "_cto_root_safe: each shell character is refused" 'for c in "\$" "\`" "\\" "\"" "!" ";" "&" "|" "<" ">" "(" ")" "{" "}" "[" "]" "*" "?" "#" "~" "'"'"'"; do _cto_root_safe "/a/b${c}c" && ok=0; done; [ "${ok:-1}" = 1 ]'
+
+echo "== 17. the lock (security fix 6)"
+as_human
+LK="$WOLFMUX_DATA/cto/.lock"
+sleep 60 & LIVE=$!
+/bin/mkdir -p "$LK"; printf '%s\n' "$LIVE" >"$LK/pid"; date +%s >"$LK/ts"
+check "unlock of a lock this process does not hold keeps it" 'cto_registry_unlock; [ -d "$LK" ] && [ "$(cat "$LK/pid")" = "$LIVE" ]'
+check "a live foreign holder blocks a write (lock answers 1)" '(CTO_LOCK_TRIES=3 cto_registry_lock); [ $? = 1 ] && [ "$(cat "$LK/pid")" = "$LIVE" ]'
+check "revoke --force breaks a live holder's lock" 'out="$(cto_cmd_revoke --force 2>&1)"; [ ! -d "$LK" ] && printf "%s" "$out" | grep -q "live process $LIVE"'
+check "revoke --force as an agent is refused, the lock stays" '/bin/mkdir -p "$LK"; printf "%s\n" "$LIVE" >"$LK/pid"; STUB_TREE=agent; (cto_cmd_revoke --force) >/dev/null 2>&1; rc=$?; STUB_TREE=human; [ $rc != 0 ] && [ -d "$LK" ]'
+kill "$LIVE" 2>/dev/null; wait "$LIVE" 2>/dev/null
+/bin/rm -rf "$LK"
+/bin/mkdir -p "$LK"; printf '99999\n' >"$LK/pid"; date +%s >"$LK/ts"
+check "a dead holder's lock is broken and taken" '( cto_registry_lock && [ "$(cat "$LK/pid")" = "$$" ] && cto_registry_unlock && [ ! -d "$LK" ] )'
+check "a stale break leaves no .lock.stale.* folders" '! ls -d "$WOLFMUX_DATA/cto/.lock.stale."* >/dev/null 2>&1'
+/bin/mkdir -p "$LK"; printf '99999\n' >"$LK/pid"; printf '1\n' >"$LK/ts"
+check "_cto_lock_break gives back a lock that changed since the look" '! _cto_lock_break "$LK" 99999 2 && [ -d "$LK" ] && [ "$(cat "$LK/ts")" = 1 ]'
+check "_cto_lock_break removes the lock it judged stale" '_cto_lock_break "$LK" 99999 1 && [ ! -d "$LK" ]'
+/bin/mkdir -p "$LK"; printf '99999\n' >"$LK/pid"; date +%s >"$LK/ts"
+# Six separate processes (a subshell shares $$, a real teamctl call does not) break the dead
+# holder's lock at once: each must hold it alone, and all six must get it.
+: >"$WORK/crit.log"
+for i in 1 2 3 4 5 6; do
+  /bin/bash -c '. "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/cto-registry.sh"
+    cto_registry_lock || { echo nolock >>"$1"; exit 1; }
+    if [ -e "$1.in" ]; then echo overlap >>"$1"; fi
+    : >"$1.in"; sleep 0.1; /bin/rm -f "$1.in"; echo ok >>"$1"
+    cto_registry_unlock' _ "$WORK/crit.log" &
+done
+wait
+check "six breakers at once: each held the lock alone, all six got it" '[ "$(grep -c ok "$WORK/crit.log")" = 6 ] && ! grep -q "overlap\|nolock" "$WORK/crit.log"'
+check "after them the lock is gone, and nothing is left behind" '[ ! -d "$LK" ] && ! ls -d "$WOLFMUX_DATA/cto/.lock."* >/dev/null 2>&1'
+
+echo "== 18. registry writes (security fix 9)"
+as_human
+D="$WOLFMUX_DATA/cto"
+printf 'keep\n' >"$WORK/victim-file"
+/bin/ln -sf "$WORK/victim-file" "$D/projects.json.tmp.$$"
+/bin/ln -sf "$WORK/victim-file" "$D/granted-keys.tmp.$$"
+new_repo "$WORK/code/modes"
+check "a grant works with symlinks planted at the old fixed temp names" 'cto_cmd_grant "$WORK/code/modes" >/dev/null && cto_granted_root "$WORK/code/modes"'
+check "the planted symlinks were not followed" '[ "$(cat "$WORK/victim-file")" = keep ]'
+/bin/rm -f "$D/projects.json.tmp.$$" "$D/granted-keys.tmp.$$"
+check "the registry files are the user's alone (0600)" 'for f in projects.json granted-keys registry.sum; do [ "$(/usr/bin/stat -f %Lp "$D/$f")" = 600 ] || exit 1; done'
+check "no temp file is left behind" '! ls "$D" | grep -q "\.[A-Za-z0-9]\{6\}$\|\.tmp\."'
+check "a failed write leaves no temp file" '! (_cto_registry_write "not json") && ! ls "$D" | grep -q "\.[A-Za-z0-9]\{6\}$"'
+
+echo "== 19. small ones (security fix 10)"
+as_human
+new_repo "$WORK/code/cto"
+check "a repository named cto is not given the reserved name cto" 'cto_cmd_grant "$WORK/code/cto" >/dev/null && [ "$(cto_project_name "$WORK/code/cto")" = cto-2 ]'
+new_repo "$WORK/code/linked"
+/bin/ln -s "$WORK/code/linked" "$WORK/link-to-linked"
+cto_cmd_grant "$WORK/code/linked" >/dev/null
+/bin/rm -rf "$WORK/code/linked/.git"
+check "revoke through a symlink to a folder that is no repository any more matches the real root" 'cto_cmd_revoke "$WORK/link-to-linked" >/dev/null && ! cto_granted_root "$WORK/code/linked"'
 
 echo
 echo "cto-registry: $passed passed, $failed failed"

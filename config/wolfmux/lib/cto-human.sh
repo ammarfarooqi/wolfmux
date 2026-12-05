@@ -49,13 +49,26 @@ _cto_h_team_json_field() {
   [ -n "$CTO_H_VAL" ]
 }
 
-# _cto_h_home_key — sets CTO_H_KEY to the CTO home's project key (team.json "key"), checked to be
-# a plain key, so it can be part of a path
+# _cto_h_home_key — sets CTO_H_KEY to the CTO home's project key: project_key of the home's real
+# path (security fix 10), never team.json's "key" alone. team.json is a plain file an agent can
+# edit, and its key would point the human inbox (badge, prefix N, escalations) at another
+# project's store. team.json's key must agree; 1 when it does not, or when there is no home.
+# project_key costs a shasum, so the answer is kept for this process (_CTO_H_KEY_CACHE, by path).
 _cto_h_home_key() {
+  local home="$WOLFMUX_DATA/cto/home" real key
   CTO_H_KEY=""
   _cto_h_team_json_field key || return 1
   case "$CTO_H_VAL" in "" | -* | *[!A-Za-z0-9_-]*) return 1 ;; esac
-  CTO_H_KEY="$CTO_H_VAL"
+  [ -d "$home" ] || return 1
+  real="$(cd -P "$home" 2>/dev/null && pwd -P)" || return 1
+  if [ -n "${_CTO_H_KEY_CACHE:-}" ] && [ "${_CTO_H_KEY_CACHE%%	*}" = "$real" ]; then
+    key="${_CTO_H_KEY_CACHE#*	}"
+  else
+    key="$(project_key "$real" 2>/dev/null)" || return 1
+    _CTO_H_KEY_CACHE="$real	$key"
+  fi
+  [ -n "$key" ] && [ "$key" = "$CTO_H_VAL" ] || return 1
+  CTO_H_KEY="$key"
 }
 
 # _cto_h_granted_key <key> — 0 when <key> is a line of granted-keys (read in the shell, no grep)
@@ -66,6 +79,17 @@ _cto_h_granted_key() {
     [ "$line" != "$1" ] || return 0
   done <"$f"
   return 1
+}
+
+# _cto_h_registry_fresh — the badge's cheap form of cto_registry_intact (lib/cto-registry.sh): no
+# process, only the shell's own file tests. 1 when registry.sum is missing, or when granted-keys
+# or projects.json was written after it (only _cto_registry_write writes the sum, and it writes
+# it last). Weaker than the checksum (a touch -r passes it); every grant decision outside the
+# badge uses the checksum.
+_cto_h_registry_fresh() {
+  local d="$WOLFMUX_DATA/cto"
+  [ -f "$d/registry.sum" ] || return 1
+  [ ! "$d/granted-keys" -nt "$d/registry.sum" ] && [ ! "$d/projects.json" -nt "$d/registry.sum" ]
 }
 
 # _cto_h_human — the human's name, normalised the way lib/inbox.sh and lib/store.sh do
@@ -83,21 +107,59 @@ _cto_h_human() {
 # <sender> is the identity cmd_send writes; it is not trusted (any shell can set BEADS_ACTOR), the
 # proven caller decides. A caller that claims a role and fails the pane proof is not the human, so
 # it is refused too. Prints nothing.
+#
+# A registry that no longer matches its checksum (cto_registry_intact, lib/cto-registry.sh) fails
+# closed here too: emptying granted-keys by hand must not reopen the channel, so while it is broken
+# every agent outside the CTO team is refused (CTO_H_REFUSE_WHY=registry), whatever its project.
+#
+# Which project counts is the caller's OWN, the one its pane proves (operator_caller_root, from
+# lib/operator.sh: the @wolfmux_root of its pane's session), not the loaded ROOT: with
+# `WOLFMUX_ROOT=<ungranted repo> teamctl send human` the loaded project is the caller's choice.
+# The loaded ROOT is used only when the caller has no proven pane. And a caller that claims no
+# role is the human only when operator_is_human agrees (the process tree, not the environment):
+# `env -u TEAM_ROLE -u TMUX_PANE` from an agent's pane is refused like the agent it is.
 cto_human_send_refused() {
-  local root="${ROOT:-}"
-  [ -n "$root" ] || return 1
+  local root="${ROOT:-}" own
+  CTO_H_REFUSE_WHY=""
   _cto_h_have cto_is_home cto_granted_root cto_lead_running cto_caller_in_cto_team caller_is_you || return 1
   _cto_h_exists || return 1
+  if _cto_h_have operator_caller_root && own="$(operator_caller_root 2>/dev/null)" && [ -n "$own" ]; then
+    root="$own"
+  fi
+  [ -n "$root" ] || return 1
+  if caller_is_you >/dev/null 2>&1; then
+    if ! _cto_h_have operator_is_human; then
+      # shellcheck source=/dev/null
+      . "$WOLFMUX_HOME/lib/operator.sh" 2>/dev/null || true
+    fi
+    _cto_h_have operator_is_human || return 1 # no operator.sh at all: today's behaviour
+    operator_is_human >/dev/null 2>&1 && return 1
+    # no role claimed and not the human's terminal: no project of its own can be proven, so
+    # refuse whatever ROOT says
+    CTO_H_REFUSE_WHY=nothuman
+    return 0
+  fi
+  ! cto_caller_in_cto_team >/dev/null 2>&1 || return 1
+  if _cto_h_have cto_registry_intact && ! cto_registry_intact >/dev/null 2>&1; then
+    CTO_H_REFUSE_WHY=registry
+    return 0
+  fi
   ! cto_is_home "$root" >/dev/null 2>&1 || return 1
   cto_granted_root "$root" >/dev/null 2>&1 || return 1
-  ! caller_is_you >/dev/null 2>&1 || return 1
-  ! cto_caller_in_cto_team >/dev/null 2>&1 || return 1
   cto_lead_running >/dev/null 2>&1 || return 1
   return 0
 }
 
 # cto_human_refusal_text [<subject>] — the one line cmd_send dies with (exit 77) when refused
 cto_human_refusal_text() {
+  if [ "${CTO_H_REFUSE_WHY:-}" = registry ]; then
+    printf 'the CTO registry was changed outside teamctl, so no agent may message the human until the human checks it (teamctl cto grant --reseal). Send it to your lead instead.\n'
+    return 0
+  fi
+  if [ "${CTO_H_REFUSE_WHY:-}" = nothuman ]; then
+    printf 'a message to the human with no agent identity must come from the human'"'"'s own terminal window, and this does not look like one (%s). An agent sends from its own pane, as itself.\n' "${OPERATOR_WHY:-not a terminal}"
+    return 0
+  fi
   printf 'the CTO team is the only voice to the human in this project. Send it to the CTO instead: teamctl send cto "%s" "<body>"\n' "${1:-<subject>}"
 }
 
@@ -194,10 +256,13 @@ cto_inbox_state() {
   local root="${1:-}" key="${2:-}"
   [ -n "$root" ] || return 1
   [ -f "$WOLFMUX_DATA/cto/team.json" ] && [ -f "$WOLFMUX_DATA/cto/granted-keys" ] || return 1
+  _cto_h_registry_fresh || return 1
   if [ -z "$key" ]; then
     if [ -n "${PROJECT_KEY:-}" ] && [ "${ROOT:-}" = "$root" ]; then
       key="$PROJECT_KEY"
     else
+      # the real path (security fix 10): the badge may pass a symlinked spelling of the root
+      if [ -d "$root" ]; then root="$(cd -P "$root" 2>/dev/null && pwd -P)" || return 1; fi
       key="$(project_key "$root" 2>/dev/null)" || return 1
     fi
   fi
@@ -293,7 +358,19 @@ clock_remote_notice() {
   if ! (set -o noclobber && : >"$stamp") 2>/dev/null; then
     return 0
   fi
-  from="${BEADS_ACTOR:-${TEAM_ROLE:-wolfmux}}"
+  # The sender is the proven caller (security fix 10), not BEADS_ACTOR: an environment variable
+  # would let any process sign a relayed notice as another team's lead. A caller whose pane
+  # proves no role (the clock daemon, a plain terminal, an unproven claim) signs as wolfmux.
+  from=wolfmux
+  if _cto_h_have caller_resolve; then
+    caller_resolve >/dev/null 2>&1 || true
+    if [ -n "${CALLER_ROLE:-}" ] && [ -z "${CALLER_NOT_HERE:-}" ]; then
+      case "${CALLER_TEAM:-}" in
+        "" | "${WOLFMUX_DEFAULT_TEAM:-default}") from="$CALLER_ROLE" ;;
+        *) from="$CALLER_TEAM.$CALLER_ROLE" ;;
+      esac
+    fi
+  fi
   case "$ref" in t[0-9]*) case "${ref#t}" in *[!0-9]*) ;; *) task="$ref" ;; esac ;; esac
   if [ -n "$ref" ] && [ -z "$task" ]; then
     body="${body:+$body
