@@ -958,6 +958,10 @@ teamctl cto tidy [--dry-run]
 `policy autonomy` and the human-only `cto` commands check that you are at your own terminal and ask
 for a typed `yes`. The older human-only settings get that stronger check only once a CTO exists.
 These guards stop mistakes, not an agent that tampers on purpose: agents run as your macOS user.
+"Your own terminal" means one that starts your shell through `/usr/bin/login`
+(`OPERATOR_TERMINALS_OK` in `lib/operator.sh`): Terminal, iTerm2, Ghostty, Alacritty. Refused
+(`OPERATOR_TERMINALS_NOT`): VS Code, Warp, WezTerm, kitty, and any shell inside tmux or screen, your
+own too. A refusal says so and names the command to run again from Terminal or iTerm, outside tmux.
 Not tried live: a real CTO team, and the lead conversation swap against a real lead (both tested
 with stand-ins).
 

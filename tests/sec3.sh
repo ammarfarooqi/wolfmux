@@ -184,6 +184,14 @@ check "another HOME: the data folder is the pinned one, not HOME/.wolfmux" \
 check "WOLFMUX_DATA set to the pinned one: kept, no tree check" \
   'out="$(inst HOME="$HP" WOLFMUX_DATA="$HP/.wolfmux" SEC3_SHOW_DATA=1 "$WORK/h/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -qx "DATA=$HP/.wolfmux" && ! printf %s "$out" | grep -q TREECHECK'
 
+echo "== #9 a refused human is told which terminal to use, and the command"
+check "the terminals that work and those that do not are constants" \
+  '( . "$WOLFMUX_HOME/lib/operator.sh"; for t in Terminal iTerm2 Ghostty Alacritty; do case "$OPERATOR_TERMINALS_OK" in *"$t"*) ;; *) exit 1 ;; esac; done
+     for t in "VS Code" Warp WezTerm kitty tmux screen; do case "$OPERATOR_TERMINALS_NOT" in *"$t"*) ;; *) exit 1 ;; esac; done )'
+check "a refusal of the human proof says: run <command> from Terminal or iTerm, outside tmux" \
+  '( . "$WOLFMUX_HOME/lib/operator.sh"; TEAMCTL_ARGS="close t5 -r x"; _op_ps_table() { return 1; }
+     ! operator_is_human && case "$OPERATOR_WHY" in *"run '"'"'teamctl close t5 -r x'"'"' from Terminal or iTerm, outside tmux"*) ;; *) exit 1 ;; esac )'
+
 echo
 echo "sec3: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
