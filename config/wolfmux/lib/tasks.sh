@@ -711,6 +711,7 @@ _tasks_forget_closed() {
 # once. The lead's turn ends all the time, so it is never reminded of anything here.
 tasks_hook() {
   [ "$1" = "Stop" ] || return 0
+  [ -z "${STOPGATE_SPOKE:-}" ] || return 0 # release 4: the stop gate already answered this Stop
   [ "$HOOK_ROLE" != "$WOLFMUX_LEAD_ROLE" ] || return 0
   [ "$(hook_input .stop_hook_active)" != "true" ] || return 0
   local me="${BEADS_ACTOR:-$HOOK_ROLE}" json dir id title marker

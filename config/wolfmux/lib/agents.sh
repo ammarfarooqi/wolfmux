@@ -1084,6 +1084,14 @@ write_agent_settings() {
   fi
   if [ "$kind" = "lead" ]; then memdir="$(memory_lead_dir "$role" || true)"; fi
   if notify_wanted "$kind"; then notify_command="\"$TEAMCTL_SELF\" _notify"; fi
+  # release 4 (t40 #10): with the stop gate on, the turn hook sends the notice itself, since only
+  # it knows whether the gate turned this Stop back. Gate off: the separate _notify entry, as before.
+  if [ -n "$notify_command" ] && declare -F stopgate_hook >/dev/null && [ "${WOLFMUX_STOP_GATE:-}" != off ] &&
+    [ "$(policy_get stop-gate 2>/dev/null || true)" != off ] && mkdir -p "$STATE_DIR/run/$role" 2>/dev/null; then
+    notify_command="" && : >"$STATE_DIR/run/$role/notify-inproc"
+  elif [ -e "$STATE_DIR/run/$role/notify-inproc" ]; then
+    rm -f "$STATE_DIR/run/$role/notify-inproc"
+  fi
   if [ "$kind" = "worker" ] && [ "$(policy_get worker-isolation)" = "on" ]; then guard_command="\"$TEAMCTL_SELF\" _guard"; fi
   if offload_wanted; then offload_command="\"$TEAMCTL_SELF\" _offload-pre"; fi
   reader="$(reader_model_for "$role")"
