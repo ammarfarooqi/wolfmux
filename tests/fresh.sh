@@ -47,9 +47,17 @@ say() { printf '%s\n' "$*"; }
 cmd_rotate() { printf '%s\n' "$*" >>"$WORK/rotate.calls"; printf 'rotation started: end your turn\n'; }
 die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 
+JQ_BIN="$(command -v jq)"
+team_identity() { printf '%s\n' "$2"; }
+# INPROG: the worker's tasks in progress, as "t1 t2"
+store_tasks_json() {
+  [ "$1 $2" = "w1 in_progress" ] || return 1
+  printf '%s' "$INPROG" | "$JQ_BIN" -Rc '[splits(" +") | select(. != "") | {id: ., status: "in_progress"}]'
+}
+
 setup() {
   /bin/rm -rf "$STATE_DIR" "$WORK/rotate.calls"
-  POLICY=fresh STORE=native CALLER=w1 SID=s1 FAMILY=claude
+  POLICY=fresh STORE=native CALLER=w1 SID=s1 FAMILY=claude INPROG=""
 }
 calls() { if [ -f "$WORK/rotate.calls" ]; then /usr/bin/wc -l <"$WORK/rotate.calls" | /usr/bin/tr -d ' '; else echo 0; fi; }
 file() { /bin/cat "$STATE_DIR/run/w1/task-conversation" 2>/dev/null; }
@@ -120,6 +128,28 @@ check "a reopened task keeps its id: claiming it again in the same session does 
   fresh_after_claim w1 t1 >/dev/null
   fresh_after_claim w1 t1 >/dev/null
   [ "$(calls)" = 0 ]'
+
+check "another task still in progress: no rotation, one line saying so" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  INPROG="t1 t2"
+  out="$(fresh_after_claim w1 t2)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(calls)" = 0 ] &&
+  [ "$out" = "not rotated for t2: t1 is still in progress under your name. The claim stands." ]'
+
+check "only the claimed task in progress: rotates" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  INPROG="t2"
+  fresh_after_claim w1 t2 >/dev/null
+  [ "$(calls)" = 1 ]'
+
+check "the tasks cannot be read: no rotation" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  store_tasks_json() { return 1; }
+  out="$(fresh_after_claim w1 t2)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ "$out" = "not rotated for t2: your tasks could not be read. The claim stands." ]'
 
 check "the lead: nothing" '
   setup; CALLER=lead
