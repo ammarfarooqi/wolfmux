@@ -403,10 +403,15 @@ cto_after_start() {
 
 # cto_caller_session — hook P3 in caller_resolve: the CTO team's session, when the caller claims
 # team cto; empty (1) otherwise. Reads CALLER_TEAM as caller_resolve has set it so far.
+# Only where the CTO may be (security fix 8): the loaded ROOT is the CTO home or a granted
+# project. In any other repository a claim of team cto proves nothing, and the pane is checked
+# against that project's own sessions as for anyone else.
 cto_caller_session() {
   local s
   _cto_on || return 1
   [ "${CALLER_TEAM:-}" = cto ] || return 1
+  [ -n "${ROOT:-}" ] || return 1
+  cto_is_home "$ROOT" || cto_granted_root "$ROOT" || return 1
   type cto_session >/dev/null 2>&1 || return 1
   s="$(cto_session 2>/dev/null)" || return 1
   [ -n "$s" ] || return 1
