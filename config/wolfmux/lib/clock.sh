@@ -247,6 +247,11 @@ See it: teamctl show $ref"
 # clock_scan - one look over the loaded team. Prints nothing, always returns 0.
 clock_scan() {
   clock_enabled || return 0
+  _clock_look
+}
+
+# _clock_look - the look itself, for a caller that has just checked clock_enabled
+_clock_look() {
   local tasks asks tasks_read=1 asks_read=1 candidates running due rows
   local cid stage kind ref owner up started when match fresh
   local SESSION="${SESSION:-}" # the producers ask tmux about this team's panes
@@ -295,9 +300,9 @@ clock_scan_project() {
   return 0
 }
 
-# clock_scan_due - 0 at most once per WOLFMUX_STALL_LOOK seconds per team, with its own stamp
+# clock_scan_due [<stamp name>] - 0 at most once per WOLFMUX_STALL_LOOK seconds per team and stamp
 clock_scan_due() {
-  local stamp="$STATE_DIR/clock/.looked" look="${WOLFMUX_STALL_LOOK:-60}" last
+  local stamp="$STATE_DIR/clock/${1:-.looked}" look="${WOLFMUX_STALL_LOOK:-60}" last
   case "$look" in "" | *[!0-9]*) look=60 ;; esac
   /bin/mkdir -p "$STATE_DIR/clock" 2>/dev/null || return 1
   last="$(stat -f %m "$stamp" 2>/dev/null || stat -c %Y "$stamp" 2>/dev/null || printf 0)"
@@ -319,8 +324,19 @@ clock_tick() {
   return 0
 }
 
+# _clock_any_on - 0 when some team of the loaded project may have clocks on (builtins only)
+_clock_any_on() {
+  local meta
+  [ "${WOLFMUX_CLOCKS:-}" != on ] || return 0
+  for meta in "$PROJECT_STATE/meta.json" "$PROJECT_STATE"/teams/*/meta.json; do
+    ! _clock_maybe_on "$meta" || return 0
+  done
+  return 1
+}
+
 # clock_dashboard_tick - the project's teams, for the dashboard. Sets CLOCK_DASHBOARD_ACTIVE=1 when
-# at least one native team opted in (the dashboard then does not call itself read-only).
+# at least one native team opted in (the dashboard then does not call itself read-only). The
+# dashboard renders often, so a team is scanned once per WOLFMUX_STALL_LOOK (stamp .dashboard).
 clock_dashboard_tick() {
   local active
   CLOCK_DASHBOARD_ACTIVE=0
@@ -331,13 +347,15 @@ clock_dashboard_tick() {
       PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
       PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
     fi
+    _clock_any_on || exit 0
     [ "$(store_kind)" = native ] || exit 0
     for team in $(team_list); do
       (
         team_paths "$team"
         clock_enabled || exit 0
         printf '1\n'
-        clock_scan >/dev/null 2>&1
+        clock_scan_due .dashboard || exit 0
+        _clock_look >/dev/null 2>&1
       )
     done
   )" 2>/dev/null || true
