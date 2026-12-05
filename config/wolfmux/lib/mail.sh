@@ -677,23 +677,43 @@ cmd_send() {
       body="$(/bin/cat "$bodyfile")"
     fi
   fi
-  [ -z "$re" ] || valid_bead_id "$re" || die_usage "invalid --re bead id '$re'"
+  # release 5 (t28): <store>:<id> threads a reply across projects, only once a CTO exists
+  [ -z "$re" ] || valid_bead_id "$re" || { type cto_exists >/dev/null 2>&1 && cto_exists && valid_bead_id "${re#*:}"; } ||
+    die_usage "invalid --re bead id '$re'"
   require_tools
   load_project
   store_backend_ready
+  local me_role="${TEAM_ROLE:-}" _o
   # A shell with no agent identity is the human's own terminal: its messages carry the human's
   # name, so the reader sees who wrote and can reply (never "from ?").
   self="${BEADS_ACTOR:-${TEAM_ROLE:-$WOLFMUX_HUMAN}}"
+  # release 5 (security fixes 3 and 4, t39 H4): once a CTO exists, the sender is the proven caller
+  # (its own pane, its own project) or the human at their own terminal; exit 77 otherwise.
+  if type operator_send_guard cto_exists >/dev/null 2>&1 && cto_exists; then
+    operator_send_guard
+    self="$OPERATOR_SENDER" me_role="${CALLER_ROLE:-}"
+  fi
   if [ -n "$re" ] && declare -F ask_reply_guard >/dev/null; then ask_reply_guard "$re" "$self" "$all"; fi
   if [ "$all" -eq 1 ]; then
     for r in $(reg_list); do
-      [ "$r" != "${TEAM_ROLE:-}" ] || continue
+      [ "$r" != "$me_role" ] || continue
       id="$(_mail_send_one "$TEAM" "$r" "$subject" "$body" "$re" "$self")" || die "could not create a message for '$r'"
       ids="$ids $id"
     done
     say "${ids# }"
   else
+    # release 5 (P7, t28): an address in another project goes through the CTO's routing
+    if type cto_route_target >/dev/null 2>&1 && cto_route_target "$target"; then
+      _o="$(cto_send_remote "$target" "$self" "$subject" "$body" "$re")" || exit $?
+      say "$_o"
+      return 0
+    fi
+    case "$re" in *:*) die_usage "invalid --re bead id '$re' (a <store>:<id> reply goes across projects only)" ;; esac
     _mail_send_target "$target"
+    # release 5 (P7, t29): where the CTO team is the voice to the human, others send to the CTO
+    if [ "$MAIL_SEND_ROLE" = "$WOLFMUX_HUMAN" ] && type cto_human_send_refused >/dev/null 2>&1 && cto_human_send_refused "$self"; then
+      die "$(cto_human_refusal_text "$subject")" 77
+    fi
     id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self")" || die "could not create the message"
     say "$id"
   fi
