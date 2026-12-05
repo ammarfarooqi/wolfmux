@@ -94,9 +94,10 @@ _stopgate_worker() {
   declare -F store_task_stop_block >/dev/null 2>&1 || return 0
   items="$(store_tasks_json "$me" in_progress 2>/dev/null)" || return 0
   rows="$(printf '%s' "$items" | "$JQ_BIN" -r 'if type == "array" then .[] | select(.status == "in_progress")
-    | [.id, (.stop_blocks // 0 | tostring), (.status_since // ""), (.title // "" | gsub("[\t\n\r]"; " "))] | join("\t") else empty end' 2>/dev/null)" || return 0
+    | [.id, (.stop_blocks // 0 | tostring), (.status_since // ""), (.title // "" | gsub("[\t\n\r]"; " "))] | join([31] | implode) else empty end' 2>/dev/null)" || return 0
   id=""
-  while IFS="$(printf '\t')" read -r id n since title; do
+  # \037, not a tab: read merges two tabs, and an empty field would shift the ones after it
+  while IFS=$'\037' read -r id n since title; do
     [ -n "$id" ] || continue
     valid_bead_id "$id" || { id=""; continue; }
     _stopgate_asked "$id" "$me" && { id=""; continue; }
@@ -138,9 +139,9 @@ _stopgate_lead() {
   items="$(store_tasks_json "" review,blocked 2>/dev/null)" || return 0
   rows="$(printf '%s' "$items" | "$JQ_BIN" -r --arg me "$me" 'if type == "array" then .[]
     | select((.created_by // "") == $me and (.status == "review" or .status == "blocked"))
-    | [.id, .status, (.status_since // "")] | join("\t") else empty end' 2>/dev/null)" || return 0
+    | [.id, .status, (.status_since // "")] | join([31] | implode) else empty end' 2>/dev/null)" || return 0
   [ -n "$rows" ] || return 0
-  while IFS="$(printf '\t')" read -r id status since; do
+  while IFS=$'\037' read -r id status since; do
     [ -n "$id" ] || continue
     valid_bead_id "$id" || continue
     _stopgate_asked "$id" "$me" && continue
@@ -158,7 +159,7 @@ _stopgate_lead() {
     fi
     [ "$count" -lt "$STOPGATE_LEAD_MAX" ] || continue
     count=$((count + 1))
-    named="$named$id	$status	$since	$n
+    named="$named$id"$'\037'"$status"$'\037'"$since"$'\037'"$n
 "
   done <<EOF
 $rows
@@ -166,10 +167,10 @@ EOF
   [ -n "$named" ] || return 0
   _stopgate_unwatched || return 0
   /bin/mkdir -p "$dir" 2>/dev/null || return 0
-  while IFS="$(printf '\t')" read -r id status since n; do
+  while IFS=$'\037' read -r id status since n; do
     [ -n "$id" ] || continue
     # written before speaking; a task whose count cannot be written is not named
-    printf '%s %s\n' "$since" "$((n + 1))" >"$dir/$id.tmp" 2>/dev/null && /bin/mv -f "$dir/$id.tmp" "$dir/$id" 2>/dev/null || continue
+    printf '%s %s\n' "${since:--}" "$((n + 1))" >"$dir/$id.tmp" 2>/dev/null && /bin/mv -f "$dir/$id.tmp" "$dir/$id" 2>/dev/null || continue
     if [ "$status" = "review" ]; then review="${review:+$review, }$id"; else blocked="${blocked:+$blocked, }$id"; fi
   done <<EOF
 $named
@@ -190,7 +191,7 @@ _stopgate_lead_count() {
   local at="" n=""
   [ -f "$1" ] && read -r at n <"$1" 2>/dev/null
   case "$n" in '' | *[!0-9]*) n=0 ;; esac
-  [ "$at" = "$2" ] || n=0
+  [ "$at" = "${2:--}" ] || n=0 # "-" stands for an empty status_since
   printf '%s\n' "$n"
 }
 
