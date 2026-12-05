@@ -287,6 +287,10 @@ submit "$at" >/dev/null 2>&1
 out="$(as lead cmd_accept "$at" 2>&1)"
 rc=$?
 check "4. accept without a verify refuses and names teamctl verify" '[ $rc -ne 0 ] && printf %s "$out" | grep -q "teamctl verify $at" && [ "$(st "$at")" = review ]'
+out="$(as lead cmd_close "$at" -r "skip the review" 2>&1)"
+rc=$?
+check "t53 #8: the lead's close of a task in review: 77, says accept, accept --override or reopen, still review" \
+  '[ $rc -eq 77 ] && printf %s "$out" | grep -q "accept --override" && printf %s "$out" | grep -q "reopen it" && [ "$(st "$at")" = review ]'
 out="$(as lead cmd_accept "$tid" 2>&1)"
 rc=$?
 check "4. after a passing verify accept closes" '[ $rc -eq 0 ] && [ "$(st "$tid")" = closed ] && [ "$(fld "$tid" .accepted_by)" = lead ]'
