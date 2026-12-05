@@ -187,9 +187,30 @@ _rotate_lock_age() {
 # rotate_lock_stale <lock-dir> - 0 when it is there and older than WOLFMUX_ROTATE_LOCK_STALE seconds: the
 # process that held it is gone (killed, the machine slept) and it no longer stands for a rotation.
 rotate_lock_stale() {
-  local age
+  local age pid=""
+  [ -d "$1" ] || return 1
+  # The process that holds it wrote its pid (the lead's rotation does, t47 #8): once that process is
+  # gone the lock stands for nothing, whatever its age.
+  if [ -r "$1/pid" ]; then read -r pid <"$1/pid" || true; fi
+  if _rotate_num "$pid" && ! kill -0 "$pid" 2>/dev/null; then return 0; fi
   age="$(_rotate_lock_age "$1")" || return 1
-  [ "$age" -gt "$WOLFMUX_ROTATE_LOCK_STALE" ]
+  [ "$age" -gt "$(_rotate_lock_limit "$1")" ]
+}
+
+# _rotate_lock_limit <lock-dir> - its stale age in seconds. The lead's: as long as a rotation of it
+# can take (the wait for the turn end, the settle, the wait for the new start) and a margin, because
+# for that long the lead gets no notices and no wakes. Any other: WOLFMUX_ROTATE_LOCK_STALE.
+_rotate_lock_limit() {
+  local w="${WOLFMUX_ROTATE_WAIT:-120}" s="${WOLFMUX_LEAD_ROTATE_SETTLE:-2}" n="${WOLFMUX_LEAD_SWAP_WAIT:-90}"
+  case "$1" in
+    */run/"${WOLFMUX_LEAD_ROLE:-lead}"/rotate.lock)
+      _rotate_num "$w" || w=120
+      _rotate_num "$s" || s=2
+      _rotate_num "$n" || n=90
+      printf '%s\n' "$((w + s + n + 60))"
+      ;;
+    *) printf '%s\n' "$WOLFMUX_ROTATE_LOCK_STALE" ;;
+  esac
 }
 
 # _rotate_lock_take <lock-dir> <who> - 0 with the lock taken; a lock older than
@@ -200,7 +221,7 @@ _rotate_lock_take() {
   ROTATE_LOCK_AGE="" ROTATE_LOCK_TOKEN="$$.$RANDOM$RANDOM"
   if ! /bin/mkdir "$1" 2>/dev/null; then
     ROTATE_LOCK_AGE="$(_rotate_lock_age "$1")" || return 1
-    [ "$ROTATE_LOCK_AGE" -gt "$WOLFMUX_ROTATE_LOCK_STALE" ] || return 1
+    rotate_lock_stale "$1" || return 1
     /bin/rm -rf "$1" 2>/dev/null || true
     /bin/mkdir "$1" 2>/dev/null || return 1
   fi
@@ -444,6 +465,8 @@ cmd_rotate_auto() {
     # release 1b: the lead's own Stop under policy lead-rotation auto (_rotate_lead_at_stop)
     _rotate_lead_gate "${4:-}"
     dir="$(run_dir "$role")"
+    # This process holds the lock from here: a crash of it frees the lead at once (rotate_lock_stale).
+    printf '%s\n' "$$" >"$dir/rotate.lock/pid" 2>/dev/null || true
     (_rotate_lead_body "$reason" "${3:-}") || _rotate_lead_refused "$dir" "the rotation ended early: $(/usr/bin/tail -n 1 "$dir/rotate.log" 2>/dev/null)"
     _rotate_lock_release "$dir/rotate.lock" "${4:-}"
     return 0
@@ -639,6 +662,9 @@ _rotate_lead_at_stop() {
   ! _rotate_guarded "$HOOK_RUN" "$session" || return 0
   # One rotation at a time: a second turn end while it runs starts nothing.
   _rotate_lock_take "$HOOK_RUN/rotate.lock" stop || return 0
+  # The transcript as it is at this turn end: the inbox hooks run beside this one and may continue
+  # the turn before the lock above was there; the checks find that by what came after (t47 #1).
+  _rotate_transcript_mark "${HOOK_TRANSCRIPT:-}" >"$HOOK_RUN/rotate.lock/transcript" 2>/dev/null || true
   _rotate_detach "$HOOK_RUN/rotate.log" "$TEAMCTL_SELF" _rotate-auto "$HOOK_ROLE" "$tokens" "$session" "$ROTATE_LOCK_TOKEN"
   # This turn end hands nothing over: the turn must stay ended for the swap.
   ROTATE_STARTED=1
@@ -681,8 +707,43 @@ _rotate_lead_pending_approvals() {
   printf '%s\n' "$n"
 }
 
+# _rotate_transcript_mark <transcript> - "<size> <mtime> <path>" of it now; nothing when it is unknown
+_rotate_transcript_mark() {
+  local st
+  [ -n "${1:-}" ] && [ -f "$1" ] || return 0
+  st="$(/usr/bin/stat -f '%z %m' "$1" 2>/dev/null)" || return 0
+  printf '%s %s\n' "$st" "$1"
+}
+
+# _rotate_transcript_went_on <mark-file> - 0 and a reason when the transcript the mark names has a new
+# user or assistant line past the size recorded at the Stop, or was replaced (smaller, gone). Only
+# such lines count: Claude Code may append its own bookkeeping (a hook summary) after a turn end,
+# and that changes the size and mtime without the turn going on. No mark: 1 (nothing to compare).
+_rotate_transcript_went_on() {
+  local size="" mtime="" path="" now
+  [ -r "$1" ] || return 1
+  read -r size mtime path <"$1" || true
+  _rotate_num "$size" && [ -n "$path" ] || return 1
+  if [ ! -r "$path" ]; then
+    printf 'the transcript of the turn end is gone (%s)\n' "$path"
+    return 0
+  fi
+  now="$(/usr/bin/stat -f '%z' "$path" 2>/dev/null)" || now=""
+  _rotate_num "$now" || { printf 'the transcript of the turn end cannot be read\n'; return 0; }
+  if [ "$now" -lt "$size" ]; then
+    printf 'the transcript of the turn end was replaced (smaller than at the Stop)\n'
+    return 0
+  fi
+  [ "$now" -gt "$size" ] || return 1
+  if /usr/bin/tail -c "+$((size + 1))" "$path" 2>/dev/null | /usr/bin/grep -q -e '"type": *"assistant"' -e '"type": *"user"'; then
+    printf 'the conversation went on after the turn end (its transcript grew)\n'
+    return 0
+  fi
+  return 1
+}
+
 lead_rotation_blockers() {
-  local dir="$1" session="$2" since="$3" state="" stamp pane count
+  local dir="$1" session="$2" since="$3" state="" stamp pane count why
   # A request that cannot be read may be a pending one: it blocks, it is never counted as none.
   if ! count="$(_rotate_lead_pending_approvals)" || ! _rotate_num "$count"; then
     printf 'the permission requests could not be read (teamctl approvals)\n'
@@ -699,6 +760,13 @@ lead_rotation_blockers() {
   fi
   if [ -n "$session" ] && [ "$(reg_field "$WOLFMUX_LEAD_ROLE" session_id)" != "$session" ]; then
     printf 'the conversation changed since the turn end\n'
+    return 0
+  fi
+  # The conversation went on after the turn end (a hook continued it, a prompt came): its transcript
+  # has a new user or assistant line since the Stop recorded it. The stamp below misses an inbox Stop
+  # that ran in the second before the lock was taken; this does not.
+  if why="$(_rotate_transcript_went_on "$dir/rotate.lock/transcript")"; then
+    printf '%s\n' "$why"
     return 0
   fi
   # The inbox hooks run beside this Stop: one that handed notices over continued the turn.

@@ -242,6 +242,11 @@ stop >/dev/null
 check "an approval request that cannot be read: refused (t47 #6)" \
   'settled && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 6 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "could not be read"'
 /bin/rm -f "$STATE/approvals/A0.json"
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+tokens "$S0" 400000 # the turn went on: an inbox Stop beside this one handed notices over, no stamp seen
+check "the transcript grew after the turn end (no state change, no inbox stamp): refused (t47 #1)" \
+  'settled && [ "$(sid)" = "$S0" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 7 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "transcript grew"'
 
 echo "== a real swap: everything comes back =="
 TA="$(new_task "alpha thing")"
@@ -262,6 +267,8 @@ BEFORE="$(started)"
 printf 'idle\n' >"$RL/state"
 stop >/dev/null
 sleep 3 # past the checks, while the new conversation is starting
+LOCKPID="$(cat "$RL/rotate.lock/pid" 2>/dev/null)"
+LOCKPID_ALIVE=no; kill -0 "${LOCKPID:-0}" 2>/dev/null && LOCKPID_ALIVE=yes
 approval A4 pending
 M4="$(send_lead "late note" "created during the swap")"
 check "over budget with auto: a new conversation id in the same pane, lead_session updated" \
@@ -276,6 +283,7 @@ check "every open task, every unread message, the pending approval come back in 
   'C="$(ctx_of "$START")"; for i in $TA $TB $TC $M1 $M2 $M3 A4 $M4; do printf "%s" "$C" | grep -q "$i" || { echo "missing $i"; exit 1; }; done'
 check "an approval and a message created between the checks and the start are in the new state" \
   'ctx_of "$START" | grep -q "A4" && ctx_of "$START" | grep -q "$M4"'
+check "the rotation wrote its own live pid into the lock (t47 #8)" '_rotate_num() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; }; _rotate_num "$LOCKPID" && [ "$LOCKPID_ALIVE" = yes ]'
 check "the old transcript is kept, unchanged" '[ "$(sum "$(tr_of "$S0")")" = "$OLDSUM" ]'
 check "one lead_rotated event, ok, from the old id to the new one" \
   '[ "$(rotated_events)" = 1 ] && grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "$S0" && [ "$(record lead rotated_from)" = "$S0" ]'
@@ -338,8 +346,25 @@ sleep 1
 /bin/mkdir -p "$RL/rotate.lock"
 printf 'stop %s live.1\n' "$(date +%s)" >"$RL/rotate.lock/by"
 check "_inbox-stop gives the lead nothing while its rotate.lock is live" '[ -z "$(inbox_stop)" ]'
+printf '%s\n' "$$" >"$RL/rotate.lock/pid"
+check "... nor while the pid that holds it is alive" '[ -z "$(inbox_stop)" ]'
+/bin/sh -c 'exit 0' &
+DEADPID=$!
+wait "$DEADPID"
+printf '%s\n' "$DEADPID" >"$RL/rotate.lock/pid"
+check "a lock whose holder died (kill -0 fails) is no rotation: the notice is handed over at once (t47 #8)" \
+  'inbox_stop | grep -q "a notice during a rotation"'
+send_lead "a second notice during a rotation" "x" >/dev/null
+sleep 1
+/bin/rm -f "$RL/rotate.lock/pid"
+printf 'stop %s old.1\n' "$(($(date +%s) - 200))" >"$RL/rotate.lock/by"
+check "a lead's lock older than ROTATE_WAIT + SETTLE + SWAP_WAIT + 60 s (75 here, not 600) is stale (t47 #8)" \
+  'inbox_stop | grep -q "a second notice during a rotation"'
+send_lead "a third notice during a rotation" "x" >/dev/null
+sleep 1
+printf 'stop %s live.1\n' "$(date +%s)" >"$RL/rotate.lock/by"
 /bin/rm -rf "$RL/rotate.lock"
-check "... and hands the notice over once it is gone" 'inbox_stop | grep -q "a notice during a rotation"'
+check "... and hands the notice over once it is gone" 'inbox_stop | grep -q "a third notice during a rotation"'
 
 echo
 echo "lead-rotate.sh: $passed passed, $failed failed"
