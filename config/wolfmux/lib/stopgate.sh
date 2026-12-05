@@ -43,6 +43,8 @@ stopgate_hook() {
   case "$mode" in workers | all) ;; *) return 0 ;; esac
   [ "$(store_kind 2>/dev/null)" = "native" ] || return 0
   [ ! -e "$HOOK_RUN/memory/rotate-due" ] || return 0
+  # `teamctl rotate <worker>` by the lead waits for this turn to end; it sets no rotate-due.
+  [ ! -d "$HOOK_RUN/rotate.lock" ] || return 0
   ! _stopgate_waiting || return 0
   if [ "${HOOK_ROLE:-}" = "${WOLFMUX_LEAD_ROLE:-lead}" ]; then
     [ "$mode" = "all" ] || return 0

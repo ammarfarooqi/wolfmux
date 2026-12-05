@@ -272,6 +272,10 @@ check "scheduled wake-up: silent" '[ -z "$OUT" ]'
 stop
 check "rotate-due: silent" '[ -z "$OUT" ]'
 /bin/rm -f "$HOOK_RUN/memory/rotate-due"
+/bin/mkdir -p "$HOOK_RUN/rotate.lock" # the lead's `teamctl rotate`: no rotate-due, it waits for idle
+stop
+check "rotate.lock held: silent" '[ -z "$OUT" ] && [ -z "$SPOKE" ]'
+/bin/rmdir "$HOOK_RUN/rotate.lock"
 stop '{"agent_id":"sub1"}'
 check "subagent (agent_id): silent" '[ -z "$OUT" ]'
 WOLFMUX_STOP_GATE=off
