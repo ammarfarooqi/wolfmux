@@ -147,6 +147,27 @@ tokens "$S0" 400000
 stop >/dev/null
 check "policy lead-rotation off (the default): a turn end far over budget changes nothing" \
   'sleep 2; [ "$(sid)" = "$S0" ] && [ ! -e "$RL/rotate.lock" ] && [ ! -e "$RL/memory/lead-swap.pending" ] && [ "$(started)" = 1 ]'
+# A jq in front of the real one that counts its starts (review t47 #9).
+/bin/mkdir -p "$WORK/jqbin"
+/bin/cat >"$WORK/jqbin/jq" <<EOF
+#!/bin/bash
+echo x >>"$WORK/jq.calls"
+exec "$JQ" "\$@"
+EOF
+/bin/chmod 755 "$WORK/jqbin/jq"
+lead_stop_check() { # <policy>: _rotate_lead_at_stop alone on a scratch state dir, the counting jq first on PATH
+  /bin/rm -rf "$WORK/jq.calls" "$WORK/fake"
+  /bin/mkdir -p "$WORK/fake/run/lead/memory"
+  printf '{\n  "team": "default",\n  "policy_lead_rotation": "%s"\n}\n' "$1" >"$WORK/fake/meta.json"
+  (export PATH="$WORK/jqbin:$PATH" WOLFMUX_CONTEXT_BUDGET=999999999
+    for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done
+    . "$WOLFMUX_HOME/lib/rotate.sh"
+    WOLFMUX_LEAD_ROLE=lead HOOK_RUN="$WORK/fake/run/lead" HOOK_ROLE=lead HOOK_TRANSCRIPT="$(tr_of "$S0")"
+    _rotate_lead_at_stop) >/dev/null 2>&1
+  grep -c . "$WORK/jq.calls" 2>/dev/null || echo 0
+}
+check "policy off: the lead's Stop check starts no jq (meta.json read with the read builtin)" '[ "$(lead_stop_check off)" = 0 ]'
+check "... the counting jq is the one used: with auto it is started" '[ "$(lead_stop_check auto)" -gt 0 ]'
 
 echo "== under budget, a worker, a Codex lead =="
 teamctl policy lead-rotation auto >/dev/null 2>&1
