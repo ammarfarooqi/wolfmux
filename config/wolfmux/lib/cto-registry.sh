@@ -337,6 +337,24 @@ _cto_state_roots() {
   done
 }
 
+# _cto_require_human <what was typed> [noconfirm] — after require_operator: the process tree must
+# show the human's own terminal (lib/operator.sh, which ignores the environment, so an agent's
+# `env -u TEAM_ROLE -u TMUX_PANE` does not pass), then one "yes" typed on it. Loads operator.sh
+# when the launcher did not; refuses (77) when it cannot be loaded: no check, no grant.
+_cto_require_human() {
+  if ! type operator_is_human >/dev/null 2>&1; then
+    # shellcheck source=/dev/null
+    . "$WOLFMUX_HOME/lib/operator.sh" 2>/dev/null || true
+  fi
+  type operator_is_human operator_confirm >/dev/null 2>&1 ||
+    die "'teamctl $1' cannot check that you are the human (lib/operator.sh is missing), so it is refused" 77
+  if ! operator_is_human; then
+    die "'teamctl $1' is the human's alone, from their own terminal window, and this does not look like one: $OPERATOR_WHY. Nothing was changed." 77
+  fi
+  [ "${2:-}" = noconfirm ] && return 0
+  operator_confirm "teamctl $1" || die "'teamctl $1' was not confirmed; nothing was changed" 77
+}
+
 # _cto_reseal_entry_ok <root> <key> <name> — sets CTO_RESEAL_WHY and returns 1 when an entry of a
 # broken registry cannot be kept
 _cto_reseal_entry_ok() {
@@ -398,7 +416,7 @@ $rows
 EOF
   printf '%s' "${shown:-  (no projects in the registry)
 }"
-  if type operator_confirm >/dev/null 2>&1 && ! operator_confirm "reseal the CTO registry with the $n project(s) marked keep"; then
+  if ! operator_confirm "reseal the CTO registry with the $n project(s) marked keep"; then
     cto_registry_unlock
     die "not resealed: nothing was changed" 77
   fi
@@ -436,8 +454,14 @@ cto_cmd_grant() {
   case "$preset" in "" | delivery) ;; *) die_usage "unknown preset: $preset (the one preset is delivery)" ;; esac
   if [ "$reseal" = 1 ]; then
     [ -z "$path" ] && [ "$all" = 0 ] && [ -z "$preset" ] || die_usage "cto grant --reseal takes nothing else"
+    _cto_require_human "cto grant --reseal" noconfirm # the reseal asks once it has shown the list
     _cto_reseal
     return
+  fi
+  if [ "$all" = 1 ]; then
+    _cto_require_human "cto grant --all (every project with a Wolfmux state folder)"
+  else
+    _cto_require_human "cto grant $path"
   fi
   if [ "$all" = 1 ]; then
     [ -z "$path" ] || die_usage "cto grant takes a path or --all, not both"
@@ -470,6 +494,7 @@ EOF
 cto_cmd_revoke() {
   [ "$#" -eq 1 ] && [ -n "$1" ] || die_usage "teamctl cto revoke <path>|<name>"
   require_operator "cto revoke" "every project you grant" "teamctl cto request <path> \"<why>\" (CTO lead) or ask your lead"
+  _cto_require_human "cto revoke $1"
   local arg="$1" root key json gone
   if [ -d "$arg" ] && root="$(repo_root_of "$arg")"; then
     :

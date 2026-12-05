@@ -46,6 +46,13 @@ identity_in_own_pane() { IDENTITY_PANE_ROLE="" IDENTITY_TEAM="" IDENTITY_SESSION
 tm_session_exists() { return 1; }
 MSGLOG="$WORK/msgs.log"
 store_msg_create() { printf '%s|%s|%s|%s|%s\n' "$PROJECT_STATE" "$1" "$2" "$3" "$4" | tr '\n' ' ' >>"$MSGLOG"; printf '\n' >>"$MSGLOG"; echo m7; }
+# The process-tree check and the typed yes (lib/operator.sh): loaded for real, then stubbed. They
+# read no environment, so as_human/as_agent below do not move them: STUB_TREE=agent and
+# STUB_YES=0 do. Section 15 runs the real ones on a faked ps table.
+. "$WOLFMUX_HOME/lib/operator.sh"
+STUB_TREE=human STUB_YES=1
+operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
+operator_confirm() { [ "$STUB_YES" = 1 ]; }
 as_human() { unset TEAM_ROLE WOLFMUX_TEAM BEADS_ACTOR; CALLER_RESOLVED=""; }
 as_agent() { export TEAM_ROLE="$2" WOLFMUX_TEAM="$1"; CALLER_RESOLVED=""; }
 
@@ -359,6 +366,37 @@ check "reseal on an intact registry: nothing to do" 'cto_cmd_grant --reseal | gr
 check "reseal with a path: 64" '(cto_cmd_grant --reseal "$WORK/code/evil"); [ $? = 64 ]'
 check "reseal as an agent: 77" '(as_agent default lead; cto_cmd_grant --reseal); [ $? = 77 ]'
 check "grant works again after the reseal" 'cto_cmd_grant "$WORK/code/shop fe" >/dev/null && cto_project_root shop-fe >/dev/null && cto_registry_intact'
+
+echo "== 15. an agent that passes as the human (security fix 2)"
+as_human
+new_repo "$WORK/code/sneak"
+STUB_TREE=agent
+out="$( (cto_cmd_grant "$WORK/code/sneak") 2>&1)"
+rc=$?
+check "env -u TEAM_ROLE -u TMUX_PANE in an agent's tree: grant refused (77)" '[ "$rc" = 77 ] && ! cto_granted_root "$WORK/code/sneak"'
+check "the refusal says why" 'printf "%s\n" "$out" | grep -q "human.s alone.*stubbed: an agent"'
+check "revoke refused too" '(cto_cmd_revoke shop-fe-2); [ $? = 77 ] && cto_granted_root "$WORK/other/shop fe"'
+check "--all refused too" '(cto_cmd_grant --all); [ $? = 77 ]'
+check "--reseal refused too" '(cto_cmd_grant --reseal); [ $? = 77 ]'
+STUB_TREE=human STUB_YES=0
+check "the human's tree, no yes typed: refused (77), nothing granted" '(cto_cmd_grant "$WORK/code/sneak"); [ $? = 77 ] && ! cto_granted_root "$WORK/code/sneak"'
+check "revoke without a yes: refused" '(cto_cmd_revoke shop-fe-2); [ $? = 77 ] && cto_granted_root "$WORK/other/shop fe"'
+STUB_YES=1
+check "the human's tree and a yes: granted" 'cto_cmd_grant "$WORK/code/sneak" >/dev/null && cto_granted_root "$WORK/code/sneak"'
+# the real check on a faked ps table: this test runs inside no terminal, so its tree has no anchor
+unset -f operator_is_human
+. "$WOLFMUX_HOME/lib/operator.sh"
+operator_confirm() { [ "$STUB_YES" = 1 ]; }
+_op_pane_pids() { printf '410\n'; }
+_op_ps_table() { printf '1 0 launchd\n400 1 tmux -L wolfmux new -d\n410 400 /Users/x/.local/bin/claude\n%s 410 bash teamctl\n' "$$"; }
+check "the real operator_is_human on an agent-pane table: grant refused" '(cto_cmd_grant "$WORK/code/api"); [ $? = 77 ]'
+_op_ps_table() { printf '1 0 launchd\n500 1 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n600 500 login -pf me\n700 600 -zsh\n%s 700 bash teamctl\n' "$$"; }
+_op_pane_pids() { :; }
+check "the real operator_is_human on a Terminal table: grant works" 'cto_cmd_revoke sneak >/dev/null && cto_cmd_grant "$WORK/code/sneak" >/dev/null && cto_granted_root "$WORK/code/sneak"'
+unset -f _op_ps_table _op_pane_pids operator_confirm
+. "$WOLFMUX_HOME/lib/operator.sh"
+operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
+operator_confirm() { [ "$STUB_YES" = 1 ]; }
 
 echo
 echo "cto-registry: $passed passed, $failed failed"
