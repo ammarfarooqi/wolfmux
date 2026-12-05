@@ -6,12 +6,11 @@
 # existing self-rotation (cmd_rotate, lib/rotate.sh): a detached process waits for the turn end and
 # starts a new conversation with a hand-over. The claim stands whatever the rotation does.
 #
-# File run/<role>/task-conversation: "<session-id> <task-id>[ rotated]".
+# File run/<role>/task-conversation: "<session-id> <task-id>".
 #   <session-id>  the registry's session_id of the conversation that claimed <task-id>
-#   rotated       a rotation was asked for this claim: the NEXT conversation was started for
-#                 <task-id>, so its own next new task rotates it again although its session differs
-# Without the mark, a different session means a conversation nobody here started (a restart, a
-# first start): it is already fresh, so it only writes the file.
+# A different session is fresh and only writes the file (a restart, a first start), unless a
+# rotation started it ("new <session-id>" in run/<role>/memory/rotated): that one was started for
+# an earlier task, so a new task rotates it again.
 #
 # Off (task-context keep, the default, or an unknown value) and on Beads: return at once, print
 # nothing, write nothing. The lead, Codex agents and another caller are skipped.
@@ -38,7 +37,7 @@ _fresh_others() {
 
 # fresh_after_claim <role> <id> - always returns 0
 fresh_after_claim() {
-  local role="${1:-}" id="${2:-}" session file out last old_session="" old_task="" mark="" extra="" rotate=0 keep="" others=""
+  local role="${1:-}" id="${2:-}" session file out last old_session="" old_task="" extra="" rotate=0 others=""
   fresh_on || return 0
   [ -n "$role" ] && [ -n "$id" ] || return 0
   [ "$role" != "${WOLFMUX_LEAD_ROLE:-lead}" ] || return 0
@@ -48,9 +47,11 @@ fresh_after_claim() {
   session="$(reg_field "$role" session_id 2>/dev/null)" || session=""
   [ -n "$session" ] || return 0
   file="$(run_dir "$role")/task-conversation"
-  if [ -r "$file" ]; then read -r old_session old_task mark extra <"$file" 2>/dev/null || true; fi
+  if [ -r "$file" ]; then read -r old_session old_task extra <"$file" 2>/dev/null || true; fi
   if [ -n "$old_task" ] && [ "$old_task" != "$id" ]; then
-    if [ "$old_session" = "$session" ] || [ "$mark" = "rotated" ]; then rotate=1; fi
+    # The same conversation, or one a rotation started (lib/rotate.sh writes "new <id>" only when
+    # the restart happened, so a failed rotation followed by a restart by hand counts as fresh).
+    if [ "$old_session" = "$session" ] || /usr/bin/grep -q "^new $session$" "${file%/*}/memory/rotated" 2>/dev/null; then rotate=1; fi
   fi
   if [ "$rotate" -eq 0 ]; then
     _fresh_write "$file" "$session $id"
@@ -61,7 +62,7 @@ fresh_after_claim() {
   # older one still open the new conversation could continue that one instead of $id.
   others="$(_fresh_others "$role" "$id")" || others="?"
   if [ -z "$others" ] && (cmd_rotate "$role" --reason "new task $id") >"$out" 2>&1 </dev/null; then
-    _fresh_write "$file" "$session $id rotated"
+    _fresh_write "$file" "$session $id"
     printf '%s\n' "End your turn now: a fresh conversation takes $id."
   else
     case "$others" in
@@ -72,9 +73,7 @@ fresh_after_claim() {
       "?") last="your tasks could not be read" ;;
       *) last="$others is still in progress under your name" ;;
     esac
-    # A rotation asked earlier in this same session may still be pending: keep its mark.
-    [ "$mark" != "rotated" ] || [ "$old_session" != "$session" ] || keep=" rotated"
-    _fresh_write "$file" "$session $id$keep"
+    _fresh_write "$file" "$session $id"
     printf '%s\n' "not rotated for $id: ${last:-the rotation gave no reason}. The claim stands."
   fi
   /bin/rm -f "$out" 2>/dev/null || true

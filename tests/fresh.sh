@@ -91,7 +91,7 @@ check "second task in the same session: one rotation, told to end the turn" '
   [ "$(calls)" = 1 ] &&
   [ "$(/bin/cat "$WORK/rotate.calls")" = "w1 --reason new task t2" ] &&
   [ "$out" = "End your turn now: a fresh conversation takes t2." ] &&
-  [ "$(file)" = "s1 t2 rotated" ]'
+  [ "$(file)" = "s1 t2" ]'
 
 check "the same task again in the same session: no call" '
   setup
@@ -114,14 +114,23 @@ check "after the rotation, the fresh conversation claiming that task again: no c
   out="$(fresh_after_claim w1 t2)"
   [ -z "$out" ] && [ "$(calls)" = 1 ] && [ "$(file)" = "s2 t2" ]'
 
+check "the rotation failed later and somebody restarted by hand: no needless rotation" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  fresh_after_claim w1 t2 >/dev/null
+  SID=s9
+  out="$(fresh_after_claim w1 t3)"
+  [ -z "$out" ] && [ "$(calls)" = 1 ] && [ "$(file)" = "s9 t3" ]'
+
 check "after the rotation, the fresh conversation claiming the next task: one more rotation" '
   setup
   fresh_after_claim w1 t1 >/dev/null
   fresh_after_claim w1 t2 >/dev/null
+  /bin/mkdir -p "$STATE_DIR/run/w1/memory"; printf "s1\nnew s2\n" >"$STATE_DIR/run/w1/memory/rotated"
   SID=s2
   out="$(fresh_after_claim w1 t3)"
   [ "$(calls)" = 2 ] && [ "$out" = "End your turn now: a fresh conversation takes t3." ] &&
-  [ "$(file)" = "s2 t3 rotated" ]'
+  [ "$(file)" = "s2 t3" ]'
 
 check "a reopened task keeps its id: claiming it again in the same session does not rotate" '
   setup
@@ -187,14 +196,6 @@ check "a rotation that dies with no output still says one line" '
   fresh_after_claim w1 t1 >/dev/null
   out="$(fresh_after_claim w1 t2)"; rc=$?
   [ "$rc" = 0 ] && [ "$out" = "not rotated for t2: the rotation gave no reason. The claim stands." ]'
-
-check "a refused rotation keeps a rotation still pending in that session" '
-  setup
-  fresh_after_claim w1 t1 >/dev/null
-  fresh_after_claim w1 t2 >/dev/null
-  cmd_rotate() { die "a rotation of w1 is already under way"; }
-  fresh_after_claim w1 t3 >/dev/null
-  [ "$(file)" = "s1 t3 rotated" ]'
 
 check "an unreadable or odd file: treated as no file" '
   setup
