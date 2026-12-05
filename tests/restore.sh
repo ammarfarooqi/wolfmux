@@ -133,7 +133,14 @@ run_restore() { cmd_restore "$@" >"$RESTORE_TEST/out" 2>&1; }
 in_pane() {
   export TEAM_ROLE="$1" WOLFMUX_TEAM="$2" TMUX="/x/$WOLFMUX_TMUX_SOCKET,1,0" TMUX_PANE=%77
   printf '4242|%s|%s|team-%s\n' "$1" "$2" "$2" >"$RESTORE_TEST/pane-77"
-  export WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:4242"
+  # t58 #1, #3: the pane proof reads through the fixed tmux and ps, and takes the role from the
+  # team's record, so the suite overrides those functions (no environment seam is read):
+  # pane %77 runs pid 4242, a parent of this shell, and the record of <role> names it.
+  IN_PANE_ROLE="$1" IN_PANE_TEAM="$2"
+  _identity_pane_read() { printf '4242|%s|%s|team-%s\n' "$IN_PANE_TEAM" "$TEST_ROOT" "$IN_PANE_TEAM"; }
+  _identity_records() { [ "$2" = %77 ] && printf '%s|4242|Sat Dec 5 10:00:00 2026\n' "$IN_PANE_ROLE"; }
+  _identity_started() { printf 'Sat Dec 5 10:00:00 2026\n'; }
+  _identity_ps_table() { /bin/ps -axo pid=,ppid=; printf '%s 4242\n' "$$"; }
 }
 has() { grep -Fq -- "$2" "$1"; }
 absent() { ! grep -Fq -- "$2" "$1"; }

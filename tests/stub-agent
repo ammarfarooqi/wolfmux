@@ -95,4 +95,5 @@ if [ -n "${WOLFMUX_EXTRA_SETTINGS:-}" ] && [ -r "$WOLFMUX_EXTRA_SETTINGS" ]; the
 else
   echo "STUB settings=none"
 fi
+. "${0%/*}/in-pane-server"
 exec /bin/cat

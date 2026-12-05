@@ -187,9 +187,30 @@ _op_walk() {
     }'
 }
 
+# t58 #9: the terminals that pass the test above (they start the shell through /usr/bin/login) and
+# those that do not. The test is not weakened for the second list: a terminal that does not go
+# through login cannot be told apart from an agent's own process. The docs quote these constants.
+OPERATOR_TERMINALS_OK="Terminal, iTerm2, Ghostty, Alacritty"
+OPERATOR_TERMINALS_NOT="VS Code, Warp, WezTerm, kitty, and any shell inside tmux or screen (your own too)"
+
+# operator_terminal_hint — the line every refusal of the human proof ends with: what to do, and the
+# command to run again (TEAMCTL_ARGS, set by bin/teamctl)
+operator_terminal_hint() {
+  printf "run 'teamctl %s' from Terminal or iTerm, outside tmux (works: %s; refused: %s)" \
+    "${TEAMCTL_ARGS:-<command>}" "$OPERATOR_TERMINALS_OK" "$OPERATOR_TERMINALS_NOT"
+}
+
 # operator_is_human — 0 when this command runs in a human terminal (see the top of this file).
-# OPERATOR_WHY says why not. Never reads TEAM_ROLE, TMUX_PANE, BEADS_ACTOR or the like.
+# OPERATOR_WHY says why not, and ends with operator_terminal_hint. Never reads TEAM_ROLE,
+# TMUX_PANE, BEADS_ACTOR or the like.
 operator_is_human() {
+  local rc=0
+  _operator_is_human_walk || rc=$?
+  [ "$rc" = 0 ] || OPERATOR_WHY="${OPERATOR_WHY}; $(operator_terminal_hint)"
+  return "$rc"
+}
+
+_operator_is_human_walk() {
   local table rc
   OPERATOR_WHY=""
   if [ -n "${BASH_ENV:-}" ] || [ -n "${ENV:-}" ]; then
@@ -257,20 +278,39 @@ _op_check_walk() {
 # told: the table cannot be read, or this process is not in it, or the chain loops: fail closed).
 # 1 only when the parent chain was followed to launchd without meeting the runner. The
 # environment is not read.
+#   t58 #7: OPERATOR_CHECK_WHY says which 0 it is: "runner" (a parent IS the check runner), "noread"
+# (ps gave no table) or "unclear" (this process is not in it, or the chain loops). A caller that
+# words a refusal tells the last two apart from a check run, and may let them through when no
+# proof is needed at all (lib/policy.sh: _policy_refuse_in_check).
 operator_in_check_run() {
   local table rc=0
+  OPERATOR_CHECK_WHY=""
   table="$(_op_ps_table)" || table=""
-  [ -n "$table" ] || return 0
+  if [ -z "$table" ]; then
+    OPERATOR_CHECK_WHY=noread
+    return 0
+  fi
   printf '%s\n' "$table" | _op_check_walk "$$" || rc=$?
   [ "$rc" = 1 ] && return 1
+  if [ "$rc" = 0 ]; then OPERATOR_CHECK_WHY=runner; else OPERATOR_CHECK_WHY=unclear; fi
   return 0
+}
+
+# operator_check_unsure_text "<what>" — the refusal for OPERATOR_CHECK_WHY noread / unclear
+operator_check_unsure_text() {
+  case "${OPERATOR_CHECK_WHY:-}" in
+    noread) printf "'teamctl %s' was not run: the process table cannot be read (/bin/ps gave nothing), so this cannot be told apart from a check run. Try again; if it keeps failing, check that /bin/ps works here.\n" "${1:-this}" ;;
+    *) printf "'teamctl %s' was not run: this process could not be followed up its parents in the process table, so this cannot be told apart from a check run. Try again.\n" "${1:-this}" ;;
+  esac
 }
 
 # operator_refuse_in_check "<what>" — die 77 when operator_in_check_run says so (or WOLFMUX_IN_CHECK
 # is set). For every manager or operator command: the checks of a task are its worker's code, run
 # with the verifier's rights, and from the lead's own pane.
 operator_refuse_in_check() {
-  if [ -n "${WOLFMUX_IN_CHECK:-}" ] || operator_in_check_run; then
+  [ -z "${WOLFMUX_IN_CHECK:-}" ] || die "'teamctl ${1:-this}' does not run inside a check run (WOLFMUX_IN_CHECK is set): the code under test cannot act as its reviewer. Nothing was done." 77
+  if operator_in_check_run; then
+    [ "${OPERATOR_CHECK_WHY:-runner}" = runner ] || die "$(operator_check_unsure_text "${1:-this}")" 77
     die "'teamctl ${1:-this}' does not run inside a check run (a parent process is the check runner): the code under test cannot act as its reviewer. Nothing was done." 77
   fi
   return 0

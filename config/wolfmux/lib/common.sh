@@ -76,6 +76,36 @@ find_tool() {
   return 1
 }
 
+# --- the tools the proofs depend on (t58 #2) ------------------------------------------------
+# find_tool above follows the caller's PATH: right for running git or a fake tmux in a suite, wrong
+# for a proof, where `PATH=<dir with a fake tmux or awk>:$PATH teamctl accept ...` would answer the
+# proof's questions. Every tool a proof calls (the pane proof here, lib/operator.sh, lib/policy.sh)
+# is the absolute path found ONCE in this fixed list of directories, never the caller's PATH. The
+# list is assigned here, not taken from the environment. Same user, not a sandbox: what this stops
+# is one environment variable, not a program that rewrites these files.
+WOLFMUX_FIXED_PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+# _wm_fixed <var> <tool> — sets <var> to the first <dir>/<tool> of WOLFMUX_FIXED_PATH that is an
+# executable file, empty when none is. No fork (printf -v).
+_wm_fixed() {
+  local d IFS=:
+  printf -v "$1" '%s' ""
+  for d in $WOLFMUX_FIXED_PATH; do
+    if [ -f "$d/$2" ] && [ -x "$d/$2" ]; then
+      printf -v "$1" '%s' "$d/$2"
+      return 0
+    fi
+  done
+  return 1
+}
+_wm_fixed WM_AWK awk || true
+_wm_fixed WM_PS ps || true
+_wm_fixed WM_JQ jq || true
+_wm_fixed WM_TMUX tmux || true
+_wm_fixed WM_SQLITE3 sqlite3 || true
+_wm_fixed WM_PERL perl || true
+_wm_fixed WM_STAT stat || true
+_wm_fixed WM_SHASUM shasum || true
+
 TMUX_BIN="$(find_tool tmux /opt/homebrew/bin/tmux /usr/local/bin/tmux || true)"
 GIT_BIN="$(find_tool git /usr/bin/git /opt/homebrew/bin/git || true)"
 JQ_BIN="$(find_tool jq /usr/bin/jq /opt/homebrew/bin/jq || true)"
@@ -455,16 +485,27 @@ caller_team() {
 #
 # Like caller_role, this is a cooperative check and not a security boundary (every agent is your
 # macOS user). It stops a chat that inherited an identity by accident from acting on it.
-WOLFMUX_PS_BIN="${WOLFMUX_PS_BIN:-/bin/ps}" # test seam: tests/fake-ps
+#
+# t58 #3: no proof reads WOLFMUX_PS_BIN any more. That variable, with tests/fake-ps on disk, let one
+# environment variable graft a process tree. It is kept for the views only (teamctl status, doctor,
+# memory status), which decide nothing. The proof's process table comes from _identity_ps_table, a
+# function: a suite that loads the libraries overrides it, as lib/operator.sh's seams are; a
+# separate teamctl process cannot be given one (bin/teamctl runs under bash -p, which does not
+# import exported functions).
+WOLFMUX_PS_BIN="${WOLFMUX_PS_BIN:-/bin/ps}" # views only (see above): never a proof
+
+# _identity_ps_table — "<pid> <ppid>" for every process, from the fixed ps
+_identity_ps_table() { "${WM_PS:-/bin/ps}" -axo pid=,ppid= 2>/dev/null; }
 
 # identity_pid_in_tree <pid> — 0 when <pid> is this process or one of its ancestors. ONE ps call
 # for the whole table, walked in awk, at most 64 hops, stopping at pid 1.
 identity_pid_in_tree() {
   local table
   case "${1:-}" in "" | *[!0-9]*) return 1 ;; esac
-  table="$("$WOLFMUX_PS_BIN" -axo pid=,ppid= 2>/dev/null)" || true
+  [ -n "${WM_AWK:-}" ] || return 1
+  table="$(_identity_ps_table)" || true
   [ -n "$table" ] || return 1
-  printf '%s\n' "$table" | awk -v cur="$$" -v want="$1" '
+  printf '%s\n' "$table" | "$WM_AWK" -v cur="$$" -v want="$1" '
     NF >= 2 { parent[$1] = $2 }
     END {
       for (hop = 0; hop <= 64; hop++) {
@@ -476,37 +517,154 @@ identity_pid_in_tree() {
     }'
 }
 
+# --- the record the tool wrote (t58 #1) ---------------------------------------------------------
+# The role used to be the pane option @ai_role, which any tmux client of the same user can set
+# (`tmux set -p @ai_role lead` from a worker's pane, or from a check through the Wolfmux socket).
+# Now the role is what the registry says: the record that spawn, start or restart wrote for that
+# pane (lib/agents.sh reg_bind_pane: pane_id, pane_pid, and pane_started, the start time of the
+# pane's process as ps prints it). A pane no record names has no role. Two records naming one
+# pane, a record whose pid is not the pane's process now, or whose start time is not that
+# process's, are refused. restart (and so rotation, which restarts through cmd_restart) writes the
+# new pid and start time, because respawn-pane starts a new process in the same pane; stop clears
+# them (an empty pane_pid then fails closed until a restart). Same user, not
+# a sandbox: a process that writes ~/.wolfmux can still forge the registry (a documented limit);
+# what is gone is the one tmux command. A record from before this release (no pane_pid and no
+# pane_started key) is bound once at the first proven call from its pane (_identity_upgrade_bind).
+
+# _identity_pane_read <pane> — "<pane pid>|<@wolfmux_team>|<@wolfmux_root>|<session>": ONE read,
+# from the fixed tmux (WM_TMUX) on the team's socket. A function: the suites override it.
+_identity_pane_read() {
+  [ -n "${WM_TMUX:-}" ] || return 1
+  "$WM_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$1" '#{pane_pid}|#{@wolfmux_team}|#{@wolfmux_root}|#{session_name}' 2>/dev/null </dev/null
+}
+
+# _identity_started <pid> — that process's start time as `ps -o lstart=` prints it, spaces
+# squeezed; empty when there is no such process. reg_bind_pane writes the same form.
+_identity_started() {
+  local s
+  case "${1:-}" in "" | *[!0-9]*) return 0 ;; esac
+  s="$(LC_ALL=C "${WM_PS:-/bin/ps}" -o lstart= -p "$1" 2>/dev/null)" || s=""
+  set -f
+  # shellcheck disable=SC2086
+  set -- $s
+  set +f
+  printf '%s\n' "$*"
+}
+
+# _identity_state_dir <root> <team> — the team's state directory under WOLFMUX_DATA, named the way
+# load_project and team_paths name it, with the fixed tools only
+_identity_state_dir() {
+  local base hash team="${2:-$WOLFMUX_DEFAULT_TEAM}"
+  [ -n "$1" ] && [ -n "${WM_SHASUM:-}" ] || return 1
+  valid_team_name "$team" || return 1
+  base="$(printf '%s' "${1##*/}" | LC_ALL=C /usr/bin/tr -c 'A-Za-z0-9_-' '-' | /usr/bin/sed -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')"
+  hash="$(printf '%s' "$1" | "$WM_SHASUM" -a 256)"
+  hash="${hash:0:6}"
+  if [ "$team" = "$WOLFMUX_DEFAULT_TEAM" ]; then
+    printf '%s/state/%s-%s\n' "$WOLFMUX_DATA" "${base:-project}" "$hash"
+  else
+    printf '%s/state/%s-%s/teams/%s\n' "$WOLFMUX_DATA" "${base:-project}" "$hash" "$team"
+  fi
+}
+
+# _identity_records <state dir> <pane> — "<role>|<pane_pid>|<pane_started>" per record of that
+# team whose pane_id is <pane>; nothing when none is (or there are no records)
+_identity_records() {
+  local f any=0
+  [ -n "${WM_JQ:-}" ] || return 1
+  for f in "$1"/agents/*.json; do
+    if [ -f "$f" ]; then any=1 && break; fi
+  done
+  [ "$any" = 1 ] || return 0
+  "$WM_JQ" -r --arg p "$2" 'select(type == "object" and .pane_id == $p and $p != "")
+    | "\(input_filename | split("/") | last | rtrimstr(".json"))|\(if has("pane_pid") or has("pane_started") then (.pane_pid // "") else "@old" end)|\(.pane_started // "")"' "$1"/agents/*.json 2>/dev/null
+}
+
+# _identity_upgrade_bind <state dir> <role> <pid> <started> — an upgrade from a release before pane
+# records (t58 #1): the record of <role> names its pane but has NO pane_pid and NO pane_started key
+# at all, so it was written before this release (reg_bind_pane always writes both keys, empty or
+# not). identity_in_own_pane calls this once the rest of the proof held (the pane's process is this
+# process or one of its ancestors, the session matches): it writes the pane's pid and start time
+# into the record, once, with one event pane_bound_on_upgrade. A record that has either key is
+# never touched here, so a record of this release is never rebound this way. The fixed jq only;
+# the write is a temp file and a rename. Never fails the caller.
+_identity_upgrade_bind() {
+  local f="$1/agents/$2.json" tmp
+  [ -n "${WM_JQ:-}" ] && [ -f "$f" ] || return 0
+  tmp="$f.bind.$$"
+  "$WM_JQ" -e --arg p "$3" --arg s "$4" --arg t "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    if type == "object" and (has("pane_pid") or has("pane_started") | not)
+    then .pane_pid = $p | .pane_started = $s | .updated_at = $t else error("bound") end' "$f" >"$tmp" 2>/dev/null &&
+    /bin/mv -f "$tmp" "$f" || { /bin/rm -f "$tmp"; return 0; }
+  "$WM_JQ" -cn --arg ts "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" --arg role "$2" --arg d "pane ${TMUX_PANE:-?} pid $3 started $4 (a record written before pane records)" \
+    '{ts: $ts, type: "pane_bound_on_upgrade", role: $role, by: $role, detail: $d}' >>"$1/events.jsonl" 2>/dev/null || true
+}
+
 # identity_in_own_pane <role> [<session>] — 0 when this process runs inside <role>'s own pane:
 #   · $TMUX_PANE is set and is a pane of the team's tmux server (tm_inside_team_server),
-#   · ONE read of that pane gives its pid, its @ai_role and its session: the role matches (an
-#     empty <role>: whichever agent's pane it is, as long as it is one), and so does the
-#     session when one is given (the team's session),
-#   · and the pane's process is this process or one of its ancestors (identity_pid_in_tree).
-# Says why in IDENTITY_WHY when it answers 1. What the read found stays in IDENTITY_PANE_ROLE,
-# IDENTITY_SESSION and IDENTITY_TEAM (the session's @wolfmux_team), for a caller that needs it.
+#   · ONE read of that pane gives its pid, its team, its project root and its session; exactly
+#     one record of that team names this pane and gives the role (an empty <role>: whichever
+#     agent's it is), and the session matches when one is given (the team's session),
+#   · the pane's process is the one the record names: same pid, same start time (t58 #1),
+#   · and that process is this process or one of its ancestors (identity_pid_in_tree).
+# @ai_role is not read: it is a label for the views, anybody's to set. Says why in IDENTITY_WHY
+# when it answers 1. What the read found stays in IDENTITY_PANE_ROLE (the record's role; empty
+# when no record names the pane), IDENTITY_SESSION and IDENTITY_TEAM (the session's @wolfmux_team).
 identity_in_own_pane() {
-  local role="${1:-}" want_session="${2:-}" got pid
+  local role="${1:-}" want_session="${2:-}" got pid root dir recs n rec_pid rec_started upgrade
   IDENTITY_WHY="" IDENTITY_PANE_ROLE="" IDENTITY_SESSION="" IDENTITY_TEAM=""
   if [ -z "${TMUX_PANE:-}" ]; then
     IDENTITY_WHY="no TMUX_PANE"
     return 1
   fi
-  if [ -z "$TMUX_BIN" ] || ! tm_inside_team_server; then
+  if [ -z "${WM_TMUX:-}" ] || ! tm_inside_team_server; then
     IDENTITY_WHY="TMUX_PANE $TMUX_PANE is not a pane of the team's tmux server"
     return 1
   fi
-  # "|" and not a tab: a tab is IFS white space, so an empty @ai_role would vanish and shift the
-  # rest. Role and team names cannot hold "|"; the session name, which can, comes last.
-  got="$(tmx display-message -p -t "$TMUX_PANE" '#{pane_pid}|#{@ai_role}|#{@wolfmux_team}|#{session_name}' 2>/dev/null || true)"
+  # "|" and not a tab: a tab is IFS white space, so an empty field would vanish and shift the
+  # rest. Team names cannot hold "|"; the session name, which can, comes last.
+  got="$(_identity_pane_read "$TMUX_PANE" || true)"
   if [ -z "$got" ]; then
     IDENTITY_WHY="pane $TMUX_PANE is gone"
     return 1
   fi
-  IFS='|' read -r pid IDENTITY_PANE_ROLE IDENTITY_TEAM IDENTITY_SESSION <<EOF
+  IFS='|' read -r pid IDENTITY_TEAM root IDENTITY_SESSION <<EOF
 $got
 EOF
-  if [ -z "$IDENTITY_PANE_ROLE" ]; then
-    IDENTITY_WHY="pane $TMUX_PANE is no agent's pane"
+  dir="$(_identity_state_dir "$root" "${IDENTITY_TEAM:-$WOLFMUX_DEFAULT_TEAM}")" || dir=""
+  recs=""
+  [ -z "$dir" ] || recs="$(_identity_records "$dir" "$TMUX_PANE")" || recs=""
+  n=0
+  [ -z "$recs" ] || n="$(printf '%s\n' "$recs" | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
+  if [ "$n" = 0 ]; then
+    IDENTITY_WHY="pane $TMUX_PANE is no agent's pane (no record of team ${IDENTITY_TEAM:-$WOLFMUX_DEFAULT_TEAM} names it)"
+    return 1
+  fi
+  if [ "$n" != 1 ]; then
+    IDENTITY_WHY="pane $TMUX_PANE is named by $n records of team ${IDENTITY_TEAM:-$WOLFMUX_DEFAULT_TEAM}; refused until one of them is restarted"
+    return 1
+  fi
+  IFS='|' read -r IDENTITY_PANE_ROLE rec_pid rec_started <<EOF
+$recs
+EOF
+  # A record from before pane records (no pane_pid / pane_started key): bound once below, after
+  # the rest of the proof held (_identity_upgrade_bind), so running agents keep their role across
+  # the upgrade without a restart.
+  upgrade=""
+  if [ "$rec_pid" = "@old" ]; then
+    rec_pid="$pid" rec_started="$(_identity_started "$pid")"
+    upgrade=1
+  fi
+  if [ -z "$rec_pid" ] || [ -z "$rec_started" ]; then
+    IDENTITY_WHY="the record of $IDENTITY_PANE_ROLE names pane $TMUX_PANE but not its process: restart it once (teamctl restart $IDENTITY_PANE_ROLE --continue)"
+    return 1
+  fi
+  if [ "$rec_pid" != "$pid" ]; then
+    IDENTITY_WHY="pane $TMUX_PANE runs pid ${pid:-?}, and the record of $IDENTITY_PANE_ROLE says pid $rec_pid"
+    return 1
+  fi
+  if [ "$(_identity_started "$pid")" != "$rec_started" ]; then
+    IDENTITY_WHY="pane $TMUX_PANE's process $pid did not start when the record of $IDENTITY_PANE_ROLE says ($rec_started)"
     return 1
   fi
   if [ -n "$role" ] && [ "$IDENTITY_PANE_ROLE" != "$role" ]; then
@@ -521,6 +679,7 @@ EOF
     IDENTITY_WHY="this process does not run in pane $TMUX_PANE (pid ${pid:-?} is not among its parents)"
     return 1
   fi
+  [ -z "$upgrade" ] || _identity_upgrade_bind "$dir" "$IDENTITY_PANE_ROLE" "$pid" "$rec_started"
   return 0
 }
 
@@ -555,6 +714,13 @@ load_project() {
   if [ -n "$wanted" ]; then
     valid_team_name "$wanted" || die_usage "$(team_name_error "$wanted")"
     team_paths "$wanted"
+    # t58 #4: a command that changes something does not run against a team that does not exist
+    # (no state folder). `teamctl close t5 -r x --team zz` used to load an empty team zz with
+    # nothing on and skip the proof the real team asks for. start creates a team: not listed.
+    if [ -n "${WOLFMUX_TEAM_ARG:-}" ] && [ "$wanted" != "$WOLFMUX_DEFAULT_TEAM" ] && [ ! -d "$STATE_DIR" ] &&
+      [ -n "${TEAMCTL_COMMAND:-}" ] && case " $TEAMCTL_TEAM_MUST_EXIST " in *" $TEAMCTL_COMMAND "*) true ;; *) false ;; esac; then
+      die "there is no team '$wanted' in this project, so 'teamctl $TEAMCTL_COMMAND' was not run. Teams: $(team_list | tr '\n' ' ')" 1
+    fi
     return 0
   fi
   teams="$(team_list | tr '\n' ' ')"
