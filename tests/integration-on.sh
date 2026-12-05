@@ -83,6 +83,8 @@ out="$(as backend claim "$id")"; rc=$?
 check "the worker claims it" '[ $rc -eq 0 ]'
 /bin/mkdir -p "$WORK/run-backend"
 stop1="$(printf '{}' | TEAM_ROLE=backend WOLFMUX_RUN_DIR="$WORK/run-backend" "$REPO/tests/in-pane" _hook Stop 2>&1)"
+printf '%s\n' "$stop1" | sed 's/^/    stop: /'
+[ -z "${ION_DEBUG:-}" ] || { tc list 2>&1 | sed 's/^/    list: /'; }
 check "a Stop with the task in progress is turned back (1 of 3)" 'printf %s "$stop1" | grep -q "Stop gate (1 of 3): $id"'
 check "the answer is additionalContext, not decision:block" 'printf %s "$stop1" | grep -q additionalContext && ! printf %s "$stop1" | grep -q "\"decision\""'
 
@@ -114,6 +116,7 @@ check "the ask is sent" '[ $rc -eq 0 ]'
 before="$(tc mail backend --peek | grep -c "default applied")"
 check "no default before its time" '[ "$before" = 0 ]'
 DATE_AHEAD=180 tc status >/dev/null
+[ -z "${ION_DEBUG:-}" ] || { tc mail backend --peek | sed 's/^/    mail: /'; tc show "$(printf '%s' "$out" | tail -1)" --json | sed 's/^/    ask: /'; }
 check "the clock fires: the default applies" '[ "$(tc mail backend --peek | grep -c "default applied")" = 1 ]'
 DATE_AHEAD=400 tc status >/dev/null
 check "it fires once" '[ "$(tc mail backend --peek | grep -c "default applied")" = 1 ]'
