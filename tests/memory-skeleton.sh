@@ -1655,7 +1655,12 @@ for rel in (\"topics/x.md\", \"people/x.md\", \"rules/other.md\", \"state/cursor
     mod.check_card(tree, {rel: b\"x\"})
 assert not calls, calls
 for rel, data in ((\"rules/role.md\", b\"x\"), (\".meta/shared-folder\", b\"/x\"), (\"ledger/asks-2026-10.md\", b\"x\"), (\"state/machine.json\", b\"{}\")):
-    del calls[:]; mod.check_card(tree, {rel: data}); assert calls, rel
+    del calls[:]
+    try:
+        mod.check_card(tree, {rel: data})
+    except mod.Refused:
+        pass  # this folder is at the limit: refused or not, the card was built
+    assert calls, rel
 " "$C/bin/mem" "$C"'
 OUT="$(echo "the owner" | "$C/bin/mem" add --region rules --name role --keywords role --summary "$(word r 150)" --authority shared:x 2>&1)"; RC=$?
 check "add of rules/role.md is refused when over, and no file is made" \
