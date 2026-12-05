@@ -1638,6 +1638,30 @@ check "ask open is refused when over, with no state and no ledger line written" 
 OUT="$(printf "quote\n" | "$C/bin/mem" decide --time 2026-10-23T09:00Z --source chat --slug "$(word s 48)" 2>&1)"; RC=$?
 check "decide is refused when over, with no ledger block written" \
   '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'
+OUT="$(printf 'Keep these words.\nSecond line.\n' | "$C/bin/mem" decide --time 2026-10-23T09:00Z --source chat --slug "$(word s 48)" 2>&1)"; RC=$?
+check "a refused decide prints the text back" \
+  '[ "$RC" -eq 1 ] && printf "%s\n" "$OUT" | grep -qx "Keep these words." && printf "%s\n" "$OUT" | grep -qx "Second line."'
+OUT="$(printf 'Words with a bad source.\n' | "$C/bin/mem" decide --time 2026-10-23T09:00Z --source email 2>&1)"; RC=$?
+check "decide refused for its options prints the text back too" \
+  '[ "$RC" -ne 0 ] && printf "%s\n" "$OUT" | grep -qx "Words with a bad source."'
+check "check_card builds no card for a file that is not part of it, and does for one that is" \
+  'python3 -I -B -c "
+import sys, importlib.machinery as m, importlib.util as u
+l = m.SourceFileLoader(\"mem\", sys.argv[1]); mod = u.module_from_spec(u.spec_from_loader(\"mem\", l)); l.exec_module(mod)
+calls = []; real = mod.build_card
+mod.build_card = lambda *a: calls.append(1) or real(*a)
+tree = mod.Tree(sys.argv[2])
+for rel in (\"topics/x.md\", \"people/x.md\", \"rules/other.md\", \"state/cursors.json\"):
+    mod.check_card(tree, {rel: b\"x\"})
+assert not calls, calls
+for rel, data in ((\"rules/role.md\", b\"x\"), (\".meta/shared-folder\", b\"/x\"), (\"ledger/asks-2026-10.md\", b\"x\"), (\"state/machine.json\", b\"{}\")):
+    del calls[:]
+    try:
+        mod.check_card(tree, {rel: data})
+    except mod.Refused:
+        pass  # this folder is at the limit: refused or not, the card was built
+    assert calls, rel
+" "$C/bin/mem" "$C"'
 OUT="$(echo "the owner" | "$C/bin/mem" add --region rules --name role --keywords role --summary "$(word r 150)" --authority shared:x 2>&1)"; RC=$?
 check "add of rules/role.md is refused when over, and no file is made" \
   '[ "$RC" -eq 1 ] && printf "%s" "$OUT" | grep -q "limit 8000" && [ ! -e "$C/rules/role.md" ] && [ "$SUM" = "$(tree_sum "$C" .meta/lock)" ]'

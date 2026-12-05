@@ -1109,10 +1109,18 @@ class Proposed(Tree):
         return sorted(set(Tree.files(self, rel_dir) + added))
 
 
+def on_card(rel):
+    """True when build_card reads this file."""
+    return (rel in ("rules/role.md", ".meta/shared-folder", "state/open-asks.json", "state/crons.json",
+                    "state/machine.json") or rel.startswith("ledger/"))
+
+
 def check_card(tree, changes):
     """Called by a writer BEFORE it writes. Refused when the card, with no limit applied, would
     be over CARD_MAX bytes and longer than it is now: a folder already over can still shorten.
     A card that cannot be built (a damaged state file) refuses nothing; mem check names it."""
+    if not any(on_card(rel) for rel in changes):
+        return
     when = now()
     try:
         size = len(build_card(Proposed(tree, changes), when).encode("utf-8"))
@@ -1649,12 +1657,15 @@ def cmd_recall(tree, args):
 # --- add -----------------------------------------------------------------------------------
 
 def read_body(args):
+    if getattr(args, "stdin_body", None) is not None:
+        return args.stdin_body  # read once already
     if getattr(args, "body_file", None):
         with open(args.body_file, "rb") as handle:
             return handle.read()
     if sys.stdin is None or sys.stdin.isatty():
         return None
     data = sys.stdin.buffer.read()
+    args.stdin_body = data
     return data if data else None
 
 
@@ -1849,6 +1860,14 @@ def set_path(target, path, value, key):
 # --- the ledger commands --------------------------------------------------------------------
 
 SOURCE = re.compile(r"^(chat|slack:\S+|bead:\S+)$")
+
+
+def give_back(args):
+    """A refused decide: its text came on stdin and would be lost, so print it back."""
+    quote = read_body(args)
+    if quote:
+        sys.stderr.write("mem: the text that came on stdin, so it is not lost:\n%s\n"
+                         % quote.decode("utf-8", "replace").rstrip("\n"))
 
 
 def cmd_decide(tree, args):
@@ -3919,6 +3938,8 @@ def main(argv):
         return COMMANDS[args.command](tree, args)
     except Refused as error:
         sys.stderr.write("mem: %s\n" % error)
+        if args.command == "decide":
+            give_back(args)
         return error.code
 
 

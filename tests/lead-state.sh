@@ -108,6 +108,32 @@ check "a store that does not answer: exit 1" '! TASKS= INBOX="$TOP/none.json" un
 echo 'not json' >"$TOP/bad.json"
 check "an inbox that is not JSON: exit 1" '! TASKS="$TOP/t200.json" INBOX="$TOP/bad.json" unit "lead_state_text default"'
 
+rows 600 m message 80 >"$TOP/m600.json"
+/bin/mkdir -p "$U/approvals"
+for i in 1 2; do
+  "$JQ" -n --arg id "A$i" '{id:$id, role:"backend", tool:"Bash", status:"pending", created_epoch:1}' >"$U/approvals/A$i.json"
+done
+OUT="$(TASKS="$TOP/t3000.json" INBOX="$TOP/m5.json" unit 'lead_state_text default')"
+check "3000 tasks, 2 approvals, 5 messages: every approval and message id is there" \
+  'has_id "$OUT" A1 && has_id "$OUT" A2 && all_ids "$OUT" m 5 && [ "$(chars "$OUT")" -le 4500 ]'
+OUT="$(TASKS="$TOP/t3000.json" INBOX="$TOP/m600.json" unit 'lead_state_text default')"
+rc=$?
+check "600 messages: only tasks are cut, never an approval or a message id" \
+  '[ "$rc" = 0 ] && has_id "$OUT" A1 && has_id "$OUT" A2 && all_ids "$OUT" m 600 && [ "$(chars "$OUT")" -le 4500 ] && printf "%s" "$OUT" | grep -qE "^[0-9]+ more: teamctl tasks$"'
+echo 'not json' >"$U/approvals/A3.json"
+: >"$U/approvals/A4.json"
+OUT="$(TASKS="$TOP/none.json" INBOX="$TOP/none.json" unit 'lead_state_text default')"
+check "an approval file that is not JSON, or empty, is listed as unreadable" \
+  'printf "%s\n" "$OUT" | grep -qx "A3 (unreadable)" && printf "%s\n" "$OUT" | grep -qx "A4 (unreadable)"'
+/bin/rm -rf "${U:?}/approvals"
+
+BADRUN="$U/teams/bad name/run/lead"
+/bin/mkdir -p "$BADRUN/memory"
+: >"$BADRUN/memory/lead-swap.pending"
+OUT="$(HOOK_RUN="$BADRUN" HOOK_ROLE=lead unit 'hook_input() { echo sid; }; hook_context() { printf "%s\n" "$1"; }; ledger_fresh_start' 2>/dev/null)"
+check "a team that cannot be resolved: says the store did not answer, and keeps the marker" \
+  'printf "%s" "$OUT" | grep -q "the store did not answer" && [ -e "$BADRUN/memory/lead-swap.pending" ]'
+
 echo "== a real team"
 PROJECT="$TOP/project"
 /bin/mkdir -p "$PROJECT"
