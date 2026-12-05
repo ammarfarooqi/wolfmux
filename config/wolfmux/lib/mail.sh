@@ -543,6 +543,39 @@ _mail_hook_session_start() {
   [ -z "$(/bin/ls -1 "$HOOK_RUN/mail/new" 2>/dev/null | /usr/bin/head -1)" ] || agent_attention "$HOOK_ROLE"
 }
 
+# mail_fresh_unread <identity> <inbox-json> <room> - for a rotated lead: unread messages, then
+# open tasks, with bodies, within <room> characters. An item goes in whole or not at all, and
+# only one that went in is marked; the rest stay unread and are counted in one line.
+mail_fresh_unread() {
+  local identity="$1" room="$3" json id type long block used=0 left=0 headed=0
+  local heading="[wolfmux mail] unread, $identity:"
+  room=$((room - ${#heading} - 160)) # 160: the line about what was left out
+  while IFS= read -r json; do
+    [ -n "$json" ] || continue
+    IFS=' ' read -r id type long <<EOF
+$(printf '%s' "$json" | "$JQ_BIN" -r --argjson max "$WOLFMUX_MAIL_BODY_MAX" \
+      '"\(.id // "-") \(.issue_type // "task") \(if ((.description // "") | length) > $max then 1 else 0 end)"' 2>/dev/null)
+EOF
+    block=""
+    [ "$long" != 0 ] || block="$(_mail_render_bead "$json" 2>/dev/null)"
+    if [ -z "$block" ] || [ $((used + ${#block} + 2)) -gt "$room" ]; then
+      left=$((left + 1))
+      continue
+    fi
+    [ "$headed" = 1 ] || hook_context "$heading"
+    headed=1
+    hook_context "$block"
+    used=$((used + ${#block} + 2))
+    valid_bead_id "$id" || continue
+    mail_item_shown "$HOOK_ROLE" "$identity" "$id"
+    # shown, but never spooled for this agent: read all the same (native only, as _mail_mark_shown)
+    if [ "$type" = message ] && [ "$(store_kind)" = native ]; then
+      store_msg_read "$identity" "$id" >/dev/null 2>&1 || true
+    fi
+  done < <(printf '%s' "$2" | "$JQ_BIN" -c 'sort_by(if .issue_type == "message" then 0 else 1 end) | .[]' 2>/dev/null)
+  [ "$left" -eq 0 ] || hook_context "[wolfmux mail] $left item(s) not shown in full here and still unread: teamctl mail"
+}
+
 # mail_hook <Event> — the contract is lib/hooks.sh's header.
 mail_hook() {
   case "$1" in
