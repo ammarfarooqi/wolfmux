@@ -43,7 +43,8 @@ new_native_repo() {
   store_native_ensure
 }
 db() { "$SQLITE_BIN" "$(store_db)" "$@"; }
-run() { OUT="$( (cmd_metrics "$@") 2>&1)"; RC=$?; }
+# strict mode inside, as bin/teamctl runs it
+run() { OUT="$( (set -euo pipefail; cmd_metrics "$@") 2>&1)"; RC=$?; }
 has() { printf '%s\n' "$OUT" | /usr/bin/grep -qF -- "$1"; }
 row() { printf '%s\n' "$OUT" | /usr/bin/grep -qE -- "$1"; }
 
