@@ -63,7 +63,8 @@
 #                                           conversation. Claude only.
 #   reader-model        off | <model>       DEFAULT off. The cheaper Claude model (haiku, sonnet, opus,
 #                                           fable, claude:<id>) an agent's reading helpers run on.
-#                                           Claude only: not applied to Codex or third-party providers.
+#                                           Codex agents get gpt-6-luna when it is set to any model;
+#                                           not applied to third-party providers.
 #   branch-template     <template>          how this team names its workers' branches, with the
 #                                           placeholders {team} {role} {ts} {ticket}. Empty = the
 #                                           built-in shape (lib/worktree.sh). The only key whose
@@ -968,8 +969,8 @@ cmd_policy() {
     say "  worker-rotation     $(policy_get worker-rotation)    (off|ask|auto)    a worker near its limit gets a fresh conversation with a hand-over at its turn end (ask: you get the command)"
     say "  lead-rotation       $(policy_get lead-rotation)       (off|auto)        Claude only: a lead over context-budget gets a fresh conversation at its turn end"
     say "  context-budget      $(policy_get context-budget)    (number, tokens)  Claude only: the context size lead-rotation auto swaps at (at least 60000)"
-    say "  reader-model        $(policy_get reader-model)       (off|<model>)     Claude only: the cheaper model reading helpers run on. It does nothing"
-    say "                      for Codex agents, and is not applied to third-party providers."
+    say "  reader-model        $(policy_get reader-model)       (off|<model>)     the cheaper Claude model reading helpers run on. Codex agents get"
+    say "                      gpt-6-luna when it is set to any model; not applied to third-party providers."
     template="$(policy_get branch-template)"
     if [ -n "$template" ]; then
       say "  branch-template     $template     how this team names its workers' branches"

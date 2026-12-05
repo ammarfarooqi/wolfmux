@@ -56,7 +56,7 @@ if [ "${1:-}" = "_offload-pre" ]; then
 fi
 TEAMCTL_SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload tokens metrics; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -307,6 +307,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       key is set up if its endpoint accepts it (one incomplete request each,
                                                       nothing billed, only the HTTP status is shown). Also: which model each
                                                       running agent started on, and the restart that moves it to a newer one
+    teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]   what happened to tasks and messages, tokens per task and per
+                                                      call (Claude only), lead rotations, card size. Native store only
     teamctl models [--json] [--refresh]               what fable, opus, sonnet and haiku mean today: alias, model id, label and
                                                       where the id came from (config pin, today's probe, built-in id), then
                                                       the model each running agent started on and whether a newer one exists.
@@ -445,6 +447,7 @@ main() {
     worktrees) cmd_worktrees "$@" ;;
     diff) cmd_diff "$@" ;;
     doctor) cmd_doctor "$@" ;;
+    metrics) cmd_metrics "$@" ;;
     models) cmd_models "$@" ;;
     _model-badge) cmd_model_badge "$@" ;;
     completion) cmd_completion "$@" ;;
