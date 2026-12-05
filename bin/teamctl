@@ -193,6 +193,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       a private memory folder; teamctl memory below. Yours alone to turn on: 77)
                                                       restore-on-limit report|<model> (default report: name a model to restart
                                                       a restored lead on it when its transcript reports a usage limit)
+                                                      lead-rotation off|auto (replace a full lead conversation; default off)
+                                                      context-budget <tokens> (default 150000) · reader-model off|<Claude
+                                                      model> (a cheaper model reads long output; default off)
                                                       task-contract off|warn|require · review-gate off|on · task-context
                                                       off|on (contracts, the review step, a task's fresh claim; default off)
                                                       clocks off|on (native wait clocks and ask; default off)
