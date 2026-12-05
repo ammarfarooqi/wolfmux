@@ -454,7 +454,7 @@ place_v1() { # <fixture> — put a copy of it in this project as its store.db
 
 echo "== native: schema 2, a new store"
 new_native_repo schema2
-check "a new store is version 2" '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
+check "a new store is version 3" '[ "$(dbq "SELECT schema_version FROM meta;")" = 3 ]'
 check "a new store has a measured_since" '[ -n "$(dbq "SELECT measured_since FROM meta;")" ]'
 
 echo "== native: status events"
@@ -530,7 +530,7 @@ check "meta without a row (a file still being made): a read comes back, the file
   'store_tasks_json "" "" >/dev/null 2>&1; [ "$(dbq "SELECT COUNT(*) FROM sqlite_master;")" = 1 ]'
 store_native_ensure
 check "store_native_ensure on that file afterwards: version 2, usable in this same process" \
-  '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && tid="$(store_task_create a b 2 t b)" && [ -n "$(item_field "$tid" status_since)" ]'
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 3 ] && tid="$(store_task_create a b 2 t b)" && [ -n "$(item_field "$tid" status_since)" ]'
 
 echo "== native: a version 2 store costs the same sqlite3 runs as before (review 1)"
 new_native_repo sqlite-runs-repo
@@ -561,7 +561,7 @@ store_task_create a b 2 t b >/dev/null
 place_v1 "$V1_EMPTY"
 : >"$(store_db).v2"
 check "a stale marker file does not stop the upgrade: reads work, version 2" \
-  '[ "$(store_tasks_json "" "" | "$JQ_BIN" -r ".[0].title")" = one ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
+  '[ "$(store_tasks_json "" "" | "$JQ_BIN" -r ".[0].title")" = one ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 3 ]'
 
 echo "== native: a version 2 store is skipped without a write (point 5)"
 new_native_repo v2-skip
@@ -586,7 +586,7 @@ upgrade_race() { # <n>
   done
   wait $pids
   check "$1 processes upgrading at once: no error, version 2, one set of triggers" \
-    '[ ! -s "$err" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM sqlite_master WHERE type='"'"'trigger'"'"';")" = 2 ] && [ "$(dbq "PRAGMA integrity_check;")" = ok ]'
+    '[ ! -s "$err" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 3 ] && [ "$(dbq "SELECT COUNT(*) FROM sqlite_master WHERE type='"'"'trigger'"'"';")" = 6 ] && [ "$(dbq "PRAGMA integrity_check;")" = ok ]'
 }
 upgrade_race 2
 upgrade_race 5
@@ -615,7 +615,7 @@ lk_mid="$(store_msg_create lead human "under lock" "x" "$lk_tid" 2>>"$WORK/lock.
 check "a message on version 1 works too, with no error" 'valid_bead_id "$lk_mid" && [ ! -s "$WORK/lock.err" ]'
 wait "$lock_pid"
 check "after the lock is gone, the next process upgrades and reads the new keys" \
-  '[ -n "$(fresh_call "store_item_json $lk_tid" | "$JQ_BIN" -r ".status_since // empty")" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
+  '[ -n "$(fresh_call "store_item_json $lk_tid" | "$JQ_BIN" -r ".status_since // empty")" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 3 ]'
 check "the stale 'use version 1' flag of this process was removed by the upgrade" '[ ! -e "$PROJECT_STATE/store.v1.$$" ]'
 check "nothing written under the lock was lost" \
   '[ "$(dbq "SELECT COUNT(*) FROM task;")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM msg;")" = 1 ] && [ "$(dbq "SELECT COUNT(*) FROM memory;")" = 1 ]'
@@ -641,7 +641,7 @@ unset _STORE_V2_DB
 mig_read="$(store_tasks_json "" "")"
 dump_v1 "$WORK/dump-after"
 check "the lazy path upgraded it: version 2 after one ordinary read" \
-  '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && [ "$(printf %s "$mig_read" | "$JQ_BIN" length)" = 5 ]'
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 3 ] && [ "$(printf %s "$mig_read" | "$JQ_BIN" length)" = 5 ]'
 for t in $V1_TABLES; do
   check "upgrade: $t identical in its version 1 columns" \
     '[ -s "$WORK/dump-before/$t" ] && cmp -s "$WORK/dump-before/$t" "$WORK/dump-after/$t"'
@@ -704,6 +704,385 @@ WOLFMUX_HUMAN="not valid!" store_msg_create lead human "to the human" "x" >/dev/
 check "an invalid WOLFMUX_HUMAN falls back to human, as lib/inbox.sh does" '[ "$(n_human)" = 1 ]'
 ( WOLFMUX_HUMAN="Boss.1"; store_msg_create lead Boss.1 "to Boss.1" "x" >/dev/null )
 check "a valid WOLFMUX_HUMAN with capitals and a dot is used as it is" '[ "$(n_human)" = 2 ]'
+
+# ============================================================================
+# schema 3 (docs/superpowers/plans/2026-12-05-schema-3-contract.md)
+# ============================================================================
+rc_of() { "$@" >/dev/null 2>&1; echo $?; }
+out_of() { "$@" 2>/dev/null; }
+tf() { store_item_json "$1" | "$JQ_BIN" -c ".$2"; } # a task or message field, as JSON
+n_kind() { dbq "SELECT COUNT(*) FROM event WHERE kind='$1';"; }
+last_detail() { dbq "SELECT detail FROM event WHERE kind='$1' ORDER BY rowid DESC LIMIT 1;"; }
+ISO_PAST="2000-01-01T00:00:00Z"
+ISO_FUTURE="2999-01-01T00:00:00Z"
+
+echo "== schema 3: a new store"
+new_native_repo s3-new
+check "version 3, v3_since set, six triggers" \
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 3 ] && [ -n "$(dbq "SELECT v3_since FROM meta;")" ] && [ "$(dbq "SELECT COUNT(*) FROM sqlite_master WHERE type='"'"'trigger'"'"';")" = 6 ]'
+s3_tid="$(store_task_create lead bob 2 "Plain" "x")"
+check "a plain task item has every new key with its empty default (section 9)" \
+  '[ "$(store_item_json "$s3_tid" | "$JQ_BIN" -c "[.done_when,.checks,.evidence,.authority,.review_within,.rounds_max,.rounds,.budget_tokens,.parent,.reported_sha,.reported_at,.accepted_by,.accepted_at,.accept_override,.stop_blocks,.last_verify]")" = "[[],[],\"\",\"act\",null,3,0,null,\"\",\"\",\"\",\"\",\"\",\"\",0,null]" ]'
+s3_mid="$(store_msg_create lead bob "Plain" "x")"
+check "a plain message item has ask: null" '[ "$(tf "$s3_mid" ask)" = null ]'
+check "schema 2 keys stay" '[ -n "$(item_field "$s3_tid" status_since)" ] && [ "$(tf "$s3_mid" task_id)" = "\"\"" ]'
+
+echo "== schema 3: upgrade of a filled version 2 store loses nothing"
+V2_SQL="
+BEGIN IMMEDIATE;
+ALTER TABLE task ADD COLUMN status_since TEXT NOT NULL DEFAULT '';
+ALTER TABLE msg ADD COLUMN task_id INTEGER;
+ALTER TABLE meta ADD COLUMN measured_since TEXT NOT NULL DEFAULT '';
+UPDATE task SET status_since=COALESCE((SELECT MAX(at) FROM event WHERE ref='t'||task.id AND kind IN ('task_claim','task_status','task_close')), created_at);
+CREATE TRIGGER trg_task_new AFTER INSERT ON task BEGIN
+  UPDATE task SET status_since=NEW.created_at WHERE id=NEW.id;
+  INSERT INTO event(at,actor,kind,ref,detail) VALUES(NEW.created_at,'','status','t'||NEW.id,json_object('from','','to',NEW.status,'assignee',NEW.assignee));
+END;
+CREATE TRIGGER trg_task_status AFTER UPDATE OF status ON task WHEN OLD.status<>NEW.status BEGIN
+  UPDATE task SET status_since=NEW.updated_at WHERE id=NEW.id;
+  INSERT INTO event(at,actor,kind,ref,detail) VALUES(NEW.updated_at,'','status','t'||NEW.id,json_object('from',OLD.status,'to',NEW.status,'assignee',NEW.assignee));
+END;
+CREATE INDEX idx_event_kind_ref ON event(kind, ref);
+UPDATE meta SET schema_version=2, measured_since=strftime('%Y-%m-%dT%H:%M:%SZ','now');
+COMMIT;
+"
+v2_fixture() { # <path> — the filled version 1 fixture upgraded with the schema 2 SQL of 18872c5
+  v1_fixture "$1" fill
+  printf '%s\n' "$V2_SQL" | "$SQLITE_BIN" "$1" >/dev/null
+  "$SQLITE_BIN" "$1" "INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id) VALUES('bob','lead','v2 msg','x','open',NULL,'2026-11-20T10:00:00Z','2026-11-20T10:00:00Z',1); UPDATE task SET status='blocked', updated_at='2026-11-21T10:00:00Z' WHERE id=2;" >/dev/null
+  "$SQLITE_BIN" "$1" 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null
+}
+V2_OLD="$WORK/v2-old.db"
+v2_fixture "$V2_OLD"
+v2_sum="$(/sbin/md5 -q "$V2_OLD")"
+V2_COLS_task="$V1_COLS_task,status_since"
+V2_COLS_msg="$V1_COLS_msg,task_id"
+dump_v2() { # <dir>
+  local t cols
+  /bin/mkdir -p "$1"
+  for t in $V1_TABLES; do
+    eval "cols=\${V2_COLS_$t:-\$V1_COLS_$t}"
+    "$SQLITE_BIN" -cmd '.mode quote' "$(store_db)" "SELECT $cols FROM $t ORDER BY rowid;" >"$1/$t"
+  done
+  "$SQLITE_BIN" -cmd '.mode quote' "$(store_db)" "SELECT schema_version<>0, measured_since FROM meta;" >"$1/meta"
+  for t in $V1_TABLES meta; do printf '%s %s\n' "$t" "$(dbq "SELECT COUNT(*) FROM $t;")"; done >"$1/counts"
+}
+new_repo v2-migrate
+place_v1 "$V2_OLD"
+check "the fixture is version 2" '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
+dump_v2 "$WORK/v2-before"
+v2_read="$(store_tasks_json "" "")"
+dump_v2 "$WORK/v2-after"
+check "one ordinary read upgraded it to version 3, six triggers" \
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 3 ] && [ "$(printf %s "$v2_read" | "$JQ_BIN" length)" = 5 ] && [ "$(dbq "SELECT COUNT(*) FROM sqlite_master WHERE type='"'"'trigger'"'"';")" = 6 ]'
+for t in $V1_TABLES meta; do
+  check "2 to 3: $t identical in its version 2 columns" 'cmp -s "$WORK/v2-before/$t" "$WORK/v2-after/$t"'
+done
+check "2 to 3: row counts equal" 'cmp -s "$WORK/v2-before/counts" "$WORK/v2-after/counts"'
+check "2 to 3: integrity and foreign keys ok" '[ "$(dbq "PRAGMA integrity_check;")" = ok ] && [ -z "$(dbq "PRAGMA foreign_key_check;")" ]'
+check "2 to 3: old tasks read with the defaults of section 9" \
+  '[ "$(store_item_json t2 | "$JQ_BIN" -c "[.status,.checks,.authority,.rounds_max,.last_verify]")" = "[\"blocked\",[],\"act\",3,null]" ]'
+check "2 to 3: the original file is unchanged" '[ "$(/sbin/md5 -q "$V2_OLD")" = "$v2_sum" ]'
+
+echo "== schema 3: version 1 goes to 3 in one transaction"
+new_repo v1-to-3
+place_v1 "$V1_OLD"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"%s"\nexec /usr/bin/sqlite3 "$@"\n' "$WORK/s3-upruns" >"$WORK/sqlite-log3"
+/bin/chmod +x "$WORK/sqlite-log3"
+: >"$WORK/s3-upruns"
+SQLITE_BIN="$WORK/sqlite-log3" store_tasks_json "" "" >/dev/null 2>&1
+check "1 to 3: version 3 after one read, never seen at version 2 by another reader" \
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 3 ] && [ -n "$(dbq "SELECT measured_since FROM meta;")" ] && [ -n "$(dbq "SELECT v3_since FROM meta;")" ]'
+
+echo "== schema 3: several processes upgrade one version 2 file at once"
+v2_race() { # <n>
+  new_repo "v2-race-$1"
+  place_v1 "$V2_OLD"
+  local i=1 pids="" err="$WORK/v2-race-$1.err"
+  : >"$err"
+  while [ "$i" -le "$1" ]; do
+    ( [ "$(fresh_call 'store_tasks_json "" ""' 2>>"$err" | "$JQ_BIN" length)" = 5 ] || echo "read failed" >>"$err" ) &
+    pids="$pids $!"
+    i=$((i + 1))
+  done
+  wait $pids
+  check "$1 processes upgrading a version 2 file at once: no error, version 3, six triggers, one v3 table set" \
+    '[ ! -s "$err" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 3 ] && [ "$(dbq "SELECT COUNT(*) FROM sqlite_master WHERE type='"'"'trigger'"'"';")" = 6 ] && [ "$(dbq "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('"'"'ask'"'"','"'"'clock'"'"','"'"'check_run'"'"');")" = 3 ] && [ "$(dbq "PRAGMA integrity_check;")" = ok ]'
+}
+v2_race 2
+v2_race 5
+
+echo "== schema 3: a version 2 file under a lock falls back to the version 2 form (and lead m29)"
+new_repo lock-v2
+place_v1 "$V2_OLD"
+( printf "BEGIN IMMEDIATE;\nINSERT INTO memory(key,text,author,updated_at) VALUES('lock','x','x','2026-12-01T00:00:00Z');\n"
+  /bin/sleep 2.5
+  printf 'COMMIT;\n' ) | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" >/dev/null 2>&1 &
+lock2_pid=$!
+/bin/sleep 0.5
+lk2_item="$(store_item_json t1 2>"$WORK/lock2.err")"
+check "under the lock: a read works with the version 2 keys only, no error" \
+  '[ ! -s "$WORK/lock2.err" ] && printf %s "$lk2_item" | "$JQ_BIN" -e "has(\"status_since\") and (has(\"checks\")|not)"'
+check "this process remembers the version 2 form (flag store.v2.\$\$)" '[ -f "$PROJECT_STATE/store.v2.$$" ]'
+check "a schema 3 function says it needs schema 3 and fails (1), writes nothing" \
+  '[ "$(rc_of store_task_review t1 bob abcdef1)" = 1 ] && store_task_review t1 bob abcdef1 2>&1 | grep -q "schema 3"'
+wait "$lock2_pid"
+check "after the lock, a new process upgrades to 3" \
+  '[ "$(fresh_call "store_item_json t1" | "$JQ_BIN" -c .checks)" = "[]" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 3 ]'
+
+new_repo flag-age
+place_v1 "$V2_OLD"
+store_tasks_json "" "" >/dev/null
+: >"$PROJECT_STATE/store.v1.$$"
+/usr/bin/touch -t 202001010000 "$PROJECT_STATE/store.v1.$$"
+check "a flag older than a minute is not trusted (PID reuse): the version 3 keys come back" \
+  '[ "$(fresh_call "store_item_json t1" | "$JQ_BIN" -c .checks)" = "[]" ] && [ "$(store_item_json t1 | "$JQ_BIN" -c .checks)" = "[]" ]'
+: >"$PROJECT_STATE/store.v2.4242424"
+/usr/bin/touch -t 202001010000 "$PROJECT_STATE/store.v2.4242424"
+: >"$PROJECT_STATE/store.v1.4343434"
+store_native_ensure
+check "store_native_ensure removes flags older than a day and keeps fresh ones of other processes" \
+  '[ ! -e "$PROJECT_STATE/store.v2.4242424" ] && [ -e "$PROJECT_STATE/store.v1.4343434" ]'
+/bin/rm -f "$PROJECT_STATE/store.v1.4343434" "$PROJECT_STATE/store.v1.$$"
+
+new_repo ro-state
+place_v1 "$V2_OLD"
+( printf "BEGIN IMMEDIATE;\nINSERT INTO memory(key,text,author,updated_at) VALUES('lock','x','x','2026-12-01T00:00:00Z');\n"
+  /bin/sleep 4
+  printf 'COMMIT;\n' ) | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" >/dev/null 2>&1 &
+lock3_pid=$!
+/bin/sleep 0.5
+/bin/chmod a-w "$PROJECT_STATE"
+ro_runs="$(SQLITE_BIN="$WORK/sqlite-count"; : >"$WORK/sqlite-runs"; store_tasks_json "" "" >/dev/null 2>&1; : >"$WORK/sqlite-runs"; store_tasks_json "" "" >/dev/null 2>&1; store_tasks_json "" "" >/dev/null 2>&1; wc -l <"$WORK/sqlite-runs" | tr -d ' ')"
+/bin/chmod u+w "$PROJECT_STATE"
+check "a state folder where no flag can be written: later calls of the same shell make one sqlite3 run each, no upgrade retry" \
+  '[ "$ro_runs" = 2 ]'
+wait "$lock3_pid"
+
+echo "== schema 3: contract"
+new_native_repo s3-contract
+c_t="$(store_task_create lead bob 2 "Contract" "x")"
+check "contract_set by the assignee: 4, nothing changes" \
+  '[ "$(rc_of store_task_contract_set "$c_t" bob "{\"checks\":[\"true\"]}")" = 4 ] && [ "$(tf "$c_t" checks)" = "[]" ]'
+check "contract_set with an empty actor: 2" '[ "$(rc_of store_task_contract_set "$c_t" "" "{\"checks\":[\"true\"]}")" = 2 ]'
+for bad in '{"nope":1}' '[]' '{"done_when":"x"}' '{"done_when":[""]}' '{"checks":[1]}' '{"authority":"boss"}' \
+  '{"review_within":0}' '{"review_within":1.5}' '{"rounds_max":21}' '{"budget_tokens":999}' '{"parent":"x12"}' \
+  '{"parent":"t999"}' "{\"parent\":\"$c_t\"}" '{"evidence":5}' 'not json'; do
+  check "contract_set refuses $bad with 2" '[ "$(rc_of store_task_contract_set "$c_t" lead "$bad")" = 2 ]'
+done
+check "contract_set by the lead sets only the keys given; contract_by and the event are written" \
+  'store_task_contract_set "$c_t" lead "{\"done_when\":[\"it works\"],\"checks\":[\"true\",\"test -d .\"],\"review_within\":30,\"budget_tokens\":50000,\"parent\":\"shop:t4\"}" && [ "$(store_item_json "$c_t" | "$JQ_BIN" -c "[.done_when,.checks,.authority,.review_within,.rounds_max,.budget_tokens,.parent]")" = "[[\"it works\"],[\"true\",\"test -d .\"],\"act\",30,3,50000,\"shop:t4\"]" ] && [ "$(store_task_contract_json "$c_t" | "$JQ_BIN" -r .contract_by)" = lead ] && [ "$(last_detail contract_set)" = "{\"keys\":[\"budget_tokens\",\"checks\",\"done_when\",\"parent\",\"review_within\"]}" ]'
+check "review_within and budget_tokens can be set back to null" \
+  'store_task_contract_set "$c_t" lead "{\"review_within\":null,\"budget_tokens\":null}" && [ "$(tf "$c_t" review_within)" = null ] && [ "$(tf "$c_t" budget_tokens)" = null ] && [ "$(tf "$c_t" checks)" = "[\"true\",\"test -d .\"]" ]'
+check "the trigger refuses a contract change written as the assignee, even without the function" \
+  '! dbq "UPDATE task SET checks='"'"'[]'"'"', contract_by='"'"'bob'"'"' WHERE id=${c_t#t};" && [ "$(tf "$c_t" checks)" = "[\"true\",\"test -d .\"]" ]'
+check "the trigger refuses a contract change with no actor" \
+  '! dbq "UPDATE task SET evidence='"'"'x'"'"', contract_by='"'"''"'"' WHERE id=${c_t#t};"'
+c_kid="$(store_task_create lead carol 2 "Child" "x" "{\"parent\":\"$c_t\",\"checks\":[\"true\"]}")"
+check "task_create with a contract: one transaction, contract written, contract_set event" \
+  'valid_bead_id "$c_kid" && [ "$(tf "$c_kid" parent)" = "\"$c_t\"" ] && [ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'contract_set'"'"' AND ref='"'"'$c_kid'"'"';")" = 1 ]'
+check "task_children_json lists it" '[ "$(store_task_children_json "$c_t" | "$JQ_BIN" -r ".[].id")" = "$c_kid" ]'
+check "a parent that is a descendant is refused (2)" '[ "$(rc_of store_task_contract_set "$c_t" lead "{\"parent\":\"$c_kid\"}")" = 2 ]'
+check "task_create with a contract and creator = assignee: 4, no task" \
+  'n0="$(dbq "SELECT COUNT(*) FROM task;")"; [ "$(rc_of store_task_create bob bob 2 "Mine" "x" "{\"checks\":[\"true\"]}")" = 4 ] && [ "$(dbq "SELECT COUNT(*) FROM task;")" = "$n0" ]'
+check "task_create with a bad contract: 2, no task" \
+  'n0="$(dbq "SELECT COUNT(*) FROM task;")"; [ "$(rc_of store_task_create lead bob 2 "Bad" "x" "{\"rounds_max\":0}")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM task;")" = "$n0" ]'
+check "rounds cannot be set through the contract" '[ "$(rc_of store_task_contract_set "$c_t" lead "{\"rounds\":2}")" = 2 ]'
+
+echo "== schema 3: review, verify, accept, reopen"
+check "review of an open task: 5" '[ "$(rc_of store_task_review "$c_t" bob abcdef1)" = 5 ]'
+store_task_claim "$c_t" bob
+check "review by someone else: 4" '[ "$(rc_of store_task_review "$c_t" lead abcdef1)" = 4 ]'
+check "review with a bad sha: 2" '[ "$(rc_of store_task_review "$c_t" bob xyz)" = 2 ] && [ "$(rc_of store_task_review "$c_t" bob abc)" = 2 ]'
+check "review by the assignee: status review, reported_sha, event" \
+  'store_task_review "$c_t" bob abcdef1 && [ "$(item_field "$c_t" status)" = review ] && [ "$(item_field "$c_t" reported_sha)" = abcdef1 ] && [ "$(last_detail task_review)" = "{\"sha\":\"abcdef1\"}" ]'
+check "the status trail has review" '[ "$(status_trail "$c_t")" = ">open open>in_progress in_progress>review " ]'
+check "contract_set in review: 5" '[ "$(rc_of store_task_contract_set "$c_t" lead "{\"evidence\":\"x\"}")" = 5 ]'
+check "store_task_status on a task in review: 5, still review" '[ "$(rc_of store_task_status "$c_t" open)" = 5 ] && [ "$(item_field "$c_t" status)" = review ]'
+check "store_task_status to review is refused" '[ "$(rc_of store_task_status "$s3_tid" review)" != 0 ]'
+check "claim of a task in review claims nothing" '! store_task_claim "$c_t" bob && [ "$(item_field "$c_t" status)" = review ]'
+check "inbox lists stay as they were: a review task is not in the worker's inbox" \
+  '[ "$(store_inbox_json bob | "$JQ_BIN" "[.[]|select(.id==\"$c_t\")]|length")" = 0 ] && [ "$(store_tasks_json "" review | "$JQ_BIN" -r ".[].id")" = "$c_t" ]'
+check "accept by the assignee: 4" '[ "$(rc_of store_task_accept "$c_t" bob)" = 4 ]'
+check "accept with checks and no verify: 6" '[ "$(rc_of store_task_accept "$c_t" lead)" = 6 ] && [ "$(item_field "$c_t" status)" = review ]'
+ok_res='[{"cmd":"true","exit":0,"secs":1,"tail":""},{"cmd":"test -d .","exit":0,"secs":0,"tail":"ok"}]'
+bad_res='[{"cmd":"true","exit":0,"secs":1,"tail":""},{"cmd":"test -d .","exit":1,"secs":0,"tail":"no"}]'
+check "a verify by the assignee: 4" '[ "$(rc_of store_check_record "$c_t" bob verify abcdef1 1 "$ok_res")" = 4 ]'
+check "a done run by the assignee is fine" '[ "$(out_of store_check_record "$c_t" bob done abcdef1 1 "$ok_res" | cut -c1)" = v ]'
+check "check_record: passed that disagrees with results: 2" '[ "$(rc_of store_check_record "$c_t" lead verify abcdef1 1 "$bad_res")" = 2 ]'
+check "check_record: empty results, bad kind, bad sha, bad passed: 2" \
+  '[ "$(rc_of store_check_record "$c_t" lead verify abcdef1 1 "[]")" = 2 ] && [ "$(rc_of store_check_record "$c_t" lead judge abcdef1 1 "$ok_res")" = 2 ] && [ "$(rc_of store_check_record "$c_t" lead verify zz 1 "$ok_res")" = 2 ] && [ "$(rc_of store_check_record "$c_t" lead verify abcdef1 yes "$ok_res")" = 2 ]'
+big_res="$("$JQ_BIN" -cn '[{"cmd":"x","exit":0,"secs":0,"tail":("y"*70000)}]')"
+check "check_record: results over 65536 bytes: 2" '[ "$(rc_of store_check_record "$c_t" lead verify abcdef1 1 "$big_res")" = 2 ]'
+v_fail="$(store_check_record "$c_t" lead verify abcdef1 0 "$bad_res")"
+check "a failed verify: v id, accept still 6, last_verify shows it" \
+  '[ "$(rc_of store_task_accept "$c_t" lead)" = 6 ] && [ "$(store_item_json "$c_t" | "$JQ_BIN" -c "[.last_verify.id,.last_verify.passed]")" = "[\"$v_fail\",false]" ]'
+store_check_record "$c_t" checker verify 1234567 1 "$ok_res" >/dev/null
+check "a passing verify on another commit: still 6" '[ "$(rc_of store_task_accept "$c_t" lead)" = 6 ]'
+check "reopen with no reason: 2" '[ "$(rc_of store_task_reopen "$c_t" lead "")" = 2 ]'
+check "reopen from review: in_progress, rounds 1, prints 1, event" \
+  '[ "$(store_task_reopen "$c_t" lead "tests fail")" = 1 ] && [ "$(item_field "$c_t" status)" = in_progress ] && [ "$(last_detail task_reopen)" = "{\"round\":1,\"why\":\"tests fail\"}" ]'
+check "reopen of an in_progress task: 5" '[ "$(rc_of store_task_reopen "$c_t" lead "x")" = 5 ]'
+store_task_review "$c_t" bob abcdef2
+v_ok="$(store_check_record "$c_t" checker verify abcdef2 1 "$ok_res")"
+check "a passing verify on the reported commit: accept closes it, records who" \
+  'store_task_accept "$c_t" lead && [ "$(store_item_json "$c_t" | "$JQ_BIN" -c "[.status,.accepted_by,.accept_override]")" = "[\"closed\",\"lead\",\"\"]" ] && [ "$(last_detail task_accept)" = "{\"sha\":\"abcdef2\",\"verify\":\"$v_ok\",\"override\":\"\"}" ]'
+check "task_checks_json: every run, newest first" \
+  '[ "$(store_task_checks_json "$c_t" | "$JQ_BIN" -r "[.[].kind]|join(\",\")")" = "verify,verify,verify,done" ] && [ "$(store_task_checks_json "$c_t" | "$JQ_BIN" -r ".[0].id")" = "$v_ok" ]'
+check "check_run events carry id, kind, sha, passed, counts" \
+  '[ "$(last_detail check_run)" = "{\"id\":\"$v_ok\",\"kind\":\"verify\",\"sha\":\"abcdef2\",\"passed\":true,\"n\":2,\"failed\":0}" ]'
+check "reopen of a closed task: in_progress, rounds 2, accepted fields cleared" \
+  '[ "$(store_task_reopen "$c_t" lead "again")" = 2 ] && [ "$(store_item_json "$c_t" | "$JQ_BIN" -c "[.status,.accepted_by,.accepted_at]")" = "[\"in_progress\",\"\",\"\"]" ]'
+store_task_review "$c_t" bob abcdef3
+store_task_reopen "$c_t" lead "third" >/dev/null
+store_task_review "$c_t" bob abcdef4
+check "reopen at rounds_max: 7, nothing changes" '[ "$(rc_of store_task_reopen "$c_t" lead "fourth")" = 7 ] && [ "$(item_field "$c_t" status)" = review ] && [ "$(item_field "$c_t" rounds)" = 3 ]'
+check "rounds_max_set by the assignee: 4; with no reason: 2" \
+  '[ "$(rc_of store_task_rounds_max_set "$c_t" bob 5 "x")" = 4 ] && [ "$(rc_of store_task_rounds_max_set "$c_t" lead 5 "")" = 2 ] && [ "$(rc_of store_task_rounds_max_set "$c_t" lead 0 "x")" = 2 ]'
+check "rounds_max_set by the lead in review: raised, event, reopen works again" \
+  'store_task_rounds_max_set "$c_t" lead 5 "one more try" && [ "$(last_detail rounds_max_set)" = "{\"from\":3,\"to\":5,\"why\":\"one more try\"}" ] && [ "$(store_task_reopen "$c_t" lead "fourth")" = 4 ]'
+store_task_review "$c_t" bob abcdef5
+check "accept with an override: closed without verify, reason kept" \
+  'store_task_accept "$c_t" lead "checked by hand" && [ "$(item_field "$c_t" accept_override)" = "checked by hand" ] && [ "$(item_field "$c_t" status)" = closed ]'
+check "rounds_max_set on a closed task: 5" '[ "$(rc_of store_task_rounds_max_set "$c_t" lead 9 "x")" = 5 ]'
+e_t="$(store_task_create lead bob 2 "Evidence only" "x" "{\"evidence\":\"a screenshot\"}")"
+store_task_claim "$e_t" bob; store_task_review "$e_t" bob 0abcdef
+check "a task with evidence and no checks: accept needs no verify" 'store_task_accept "$e_t" lead && [ "$(item_field "$e_t" status)" = closed ]'
+check "close (the lead's path) still works from review" \
+  'x_t="$(store_task_create lead bob 2 "X" "x")" && store_task_claim "$x_t" bob && store_task_review "$x_t" bob abcdef1 && store_task_close "$x_t" "cancelled" "" lead && [ "$(item_field "$x_t" status)" = closed ]'
+
+echo "== schema 3: stop gate"
+g_t="$(store_task_create lead bob 2 "Gate" "x")"
+check "stop_block on an open task: 5; by another: 4" \
+  '[ "$(rc_of store_task_stop_block "$g_t" bob)" = 5 ] && store_task_claim "$g_t" bob && [ "$(rc_of store_task_stop_block "$g_t" carol)" = 4 ]'
+check "stop_block counts 1, 2 with events" \
+  '[ "$(store_task_stop_block "$g_t" bob)" = 1 ] && [ "$(store_task_stop_block "$g_t" bob)" = 2 ] && [ "$(last_detail stop_block)" = "{\"count\":2}" ] && [ "$(item_field "$g_t" stop_blocks)" = 2 ]'
+check "stop_reset sets 0" 'store_task_stop_reset "$g_t" && [ "$(item_field "$g_t" stop_blocks)" = 0 ]'
+store_task_stop_block "$g_t" bob >/dev/null
+store_task_status "$g_t" blocked
+check "a status change resets the count" '[ "$(item_field "$g_t" stop_blocks)" = 0 ]'
+
+echo "== schema 3: questions"
+q_t="$(store_task_create lead bob 2 "Ask about" "x")"
+check "ask_create refuses: propose without default, human with default, within 0, missing task, empty question" \
+  '[ "$(rc_of store_ask_create bob lead "Q?" propose "" 30)" = 2 ] && [ "$(rc_of store_ask_create bob lead "Q?" human "d" "")" = 2 ] && [ "$(rc_of store_ask_create bob lead "Q?" propose d 0)" = 2 ] && [ "$(rc_of store_ask_create bob lead "Q?" propose d 30 t999)" = 2 ] && [ "$(rc_of store_ask_create bob lead "" propose d 30)" = 2 ] && [ "$(rc_of store_ask_create bob lead "Q?" boss d 30)" = 2 ]'
+q1="$(store_ask_create bob lead "$(printf 'Merge into dev?\nmore')" propose "I merge at 5" 30 "$q_t")"
+check "ask_create: a message to the recipient with ask open, due_at, task link, event" \
+  'valid_bead_id "$q1" && [ "$(store_item_json "$q1" | "$JQ_BIN" -c "[.title,.task_id,.ask.tier,.ask.state,.ask.default,.ask.within,.ask.task,(.ask.due_at|length)]")" = "[\"Merge into dev?\",\"$q_t\",\"propose\",\"open\",\"I merge at 5\",30,\"$q_t\",20]" ] && [ "$(store_inbox_json lead | "$JQ_BIN" "[.[]|select(.id==\"$q1\")]|length")" = 1 ] && [ "$(last_detail ask_create | "$JQ_BIN" -r .tier)" = propose ]'
+store_msg_create carol bob "not the answer" "x" "$q1" >/dev/null
+check "a reply from someone else does not answer it" '[ "$(tf "$q1" ask.state)" = "\"open\"" ]'
+store_msg_create lead carol "not to the asker" "x" "$q1" >/dev/null
+check "a reply from the recipient to someone else does not answer it" '[ "$(tf "$q1" ask.state)" = "\"open\"" ]'
+check "ask_default before due: 3" '[ "$(rc_of store_ask_default "$q1")" = 3 ]'
+q1r="$(store_msg_create lead bob "Re: merge" "yes" "$q1")"
+check "a reply from the recipient to the asker answers it (trigger), event" \
+  '[ "$(store_item_json "$q1" | "$JQ_BIN" -c "[.ask.state,.ask.answer,.ask.answered_by]")" = "[\"answered\",\"$q1r\",\"lead\"]" ] && [ "$(last_detail ask_answer)" = "{\"reply\":\"$q1r\"}" ]'
+q2="$(store_ask_create bob lead "Scope?" propose "small scope" 5)"
+dbq "UPDATE ask SET due_at='$ISO_PAST' WHERE msg_id=${q2#m};" >/dev/null
+check "ask_default after due: prints the default, defaulted, event" \
+  '[ "$(store_ask_default "$q2")" = "small scope" ] && [ "$(tf "$q2" ask.state)" = "\"defaulted\"" ] && [ -n "$(item_field "$q2" ask.defaulted_at)" ] && [ "$(n_kind ask_default)" = 1 ]'
+check "ask_default again: 3; a late reply leaves it defaulted" \
+  '[ "$(rc_of store_ask_default "$q2")" = 3 ] && store_msg_create lead bob "late" "x" "$q2" >/dev/null && [ "$(tf "$q2" ask.state)" = "\"defaulted\"" ]'
+q3="$(store_ask_create bob human "Spend money?" human "" "")"
+check "human tier: no due_at, within null, ask_default 3" \
+  '[ "$(store_item_json "$q3" | "$JQ_BIN" -c "[.ask.due_at,.ask.within]")" = "[\"\",null]" ] && [ "$(rc_of store_ask_default "$q3")" = 3 ]'
+check "ask_answer: recipient only (4), then answered, then 3" \
+  'q4="$(store_ask_create bob lead "Q4" propose d 30)" && r4="$(store_msg_create lead carol "x" "x")" && [ "$(rc_of store_ask_answer "$q4" carol "$r4")" = 4 ] && store_ask_answer "$q4" lead "$r4" && [ "$(tf "$q4" ask.state)" = "\"answered\"" ] && [ "$(rc_of store_ask_answer "$q4" lead "$r4")" = 3 ]'
+check "ask_withdraw: asker only (4), then withdrawn" \
+  'q5="$(store_ask_create bob lead "Q5" propose d 30)" && [ "$(rc_of store_ask_withdraw "$q5" lead)" = 4 ] && store_ask_withdraw "$q5" bob && [ "$(tf "$q5" ask.state)" = "\"withdrawn\"" ]'
+check "asks_json: by state and identity, with created_at and task" \
+  '[ "$(store_asks_json open bob | "$JQ_BIN" -r "[.[].id]|join(\",\")")" = "" ] && [ "$(store_asks_json answered lead | "$JQ_BIN" -c "[.[0].id,.[0].task,.[0].asker,.[0].recipient,(.[0].created_at|length),.[0].question]")" = "[\"$q1\",\"$q_t\",\"bob\",\"lead\",20,\"Merge into dev?\\nmore\"]" ]'
+check "a question to the human writes msg_human, as a message does" \
+  '[ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'msg_human'"'"' AND ref='"'"'$q3'"'"';")" = 1 ]'
+ask_race_ok=1
+for i in 1 2 3 4 5; do
+  qr="$(store_ask_create bob lead "race $i" propose "def $i" 5)"
+  dbq "UPDATE ask SET due_at='$ISO_PAST' WHERE msg_id=${qr#m};" >/dev/null
+  ( fresh_call "store_msg_create lead bob reply x $qr" >/dev/null 2>&1 ) & rp=$!
+  ( fresh_call "store_ask_default $qr" >/dev/null 2>&1 ) & dp=$!
+  wait "$rp" "$dp"
+  st="$(tf "$qr" ask.state)"
+  ev="$(dbq "SELECT COUNT(*) FROM event WHERE kind IN ('ask_answer','ask_default') AND ref='$qr';")"
+  case "$st" in '"answered"' | '"defaulted"') ;; *) ask_race_ok=0 ;; esac
+  [ "$ev" = 1 ] || ask_race_ok=0
+done
+check "a reply and the default at once, five times: one wins, one event each time" '[ "$ask_race_ok" = 1 ]'
+
+echo "== schema 3: clocks"
+k_t="$(store_task_create lead bob 2 "Clocked" "x")"
+store_task_claim "$k_t" bob; store_task_review "$k_t" bob abcdef1
+check "clock_set refuses: bad kind, question on a task, missing task, stage 2 not after 1, minutes 0, future start" \
+  '[ "$(rc_of store_clock_set nap "$k_t" lead 30)" = 2 ] && [ "$(rc_of store_clock_set question "$k_t" lead 30)" = 2 ] && [ "$(rc_of store_clock_set review t999 lead 30)" = 2 ] && [ "$(rc_of store_clock_set review "$k_t" lead 30 30)" = 2 ] && [ "$(rc_of store_clock_set review "$k_t" lead 0)" = 2 ] && [ "$(rc_of store_clock_set review "$k_t" lead 30 60 "" "$ISO_FUTURE")" = 2 ] && [ "$(rc_of store_clock_set review "$k_t" lead 30 60 "" "yesterday")" = 2 ]'
+k1="$(store_clock_set review "$k_t" lead 30 60 cto 2026-12-01T10:00:00Z)"
+check "clock_set: c id, deadlines from started-at, event" \
+  'valid_clock="$(printf %s "$k1" | grep -c "^c[0-9][0-9]*$")" && [ "$valid_clock" = 1 ] && [ "$(store_clocks_json review "$k_t" | "$JQ_BIN" -c ".[0]|[.started_at,.stage1_at,.stage2_at,.level,.up]")" = "[\"2026-12-01T10:00:00Z\",\"2026-12-01T10:30:00Z\",\"2026-12-01T11:00:00Z\",0,\"cto\"]" ] && [ "$(n_kind clock_start)" = 1 ]'
+check "a second clock_set of the same kind and ref: prints the same id, 3" \
+  '[ "$(store_clock_set review "$k_t" lead 30 2>/dev/null)" = "$k1" ] && [ "$(rc_of store_clock_set review "$k_t" lead 30)" = 3 ]'
+check "clocks_due_json: stage 1 first, even when both deadlines passed" \
+  '[ "$(store_clocks_due_json | "$JQ_BIN" -c "[.[]|select(.id==\"$k1\")|.stage,.due]")" = "[1,\"2026-12-01T10:30:00Z\"]" ] && [ "$(store_clocks_due_json 2026-12-01T10:10:00Z | "$JQ_BIN" length)" = 0 ]'
+check "clock_dispatch stage 2 before stage 1 fired: 3" '[ "$(rc_of store_clock_dispatch "$k1" 2 cto "late" "x")" = 3 ]'
+k1_msgs="$(store_clock_dispatch "$k1" 1 lead "Review waiting" "t is in review" bob)"
+check "clock_dispatch stage 1: two messages from wolfmux linked to the task, level 1, events" \
+  '[ "$(printf "%s\n" "$k1_msgs" | wc -l | tr -d " ")" = 2 ] && m1="$(printf "%s\n" "$k1_msgs" | head -1)" && [ "$(store_item_json "$m1" | "$JQ_BIN" -c "[.created_by,.assignee,.title,.task_id]")" = "[\"wolfmux\",\"lead\",\"Review waiting\",\"$k_t\"]" ] && [ "$(store_clocks_json review "$k_t" | "$JQ_BIN" -r ".[0].level")" = 1 ] && [ "$(n_kind clock_fire_sent)" = 2 ] && [ "$(n_kind clock_fire)" = 1 ]'
+check "clock_dispatch stage 1 again: 3, no message" \
+  'n0="$(dbq "SELECT COUNT(*) FROM msg;")"; [ "$(rc_of store_clock_dispatch "$k1" 1 lead "again" "x")" = 3 ] && [ "$(dbq "SELECT COUNT(*) FROM msg;")" = "$n0" ]'
+check "clocks_due_json now names stage 2" '[ "$(store_clocks_due_json | "$JQ_BIN" -c "[.[]|select(.id==\"$k1\")|.stage]")" = "[2]" ]'
+disp_ok=0
+: >"$WORK/disp-out"
+for i in 1 2 3 4 5; do ( fresh_call "store_clock_dispatch $k1 2 cto escalate x" >>"$WORK/disp-out" 2>/dev/null; echo "rc $?" >>"$WORK/disp-out" ) & done
+wait
+check "five processes dispatch stage 2 at once: one wins, one message" \
+  '[ "$(grep -c "^rc 0$" "$WORK/disp-out")" = 1 ] && [ "$(grep -c "^rc 3$" "$WORK/disp-out")" = 4 ] && [ "$(grep -c "^m" "$WORK/disp-out")" = 1 ] && [ "$(store_clocks_json review "$k_t" | "$JQ_BIN" -r ".[0].level")" = 2 ]'
+check "clock_dispatch with bad input: 2" '[ "$(rc_of store_clock_dispatch "$k1" 3 cto "x" "x")" = 2 ] && [ "$(rc_of store_clock_dispatch "$k1" 1 "" "x" "x")" = 2 ]'
+check "leaving review stops the review clock (trigger), event clock_stop" \
+  'store_task_reopen "$k_t" lead "x" >/dev/null && [ "$(store_clocks_json review "$k_t" | "$JQ_BIN" length)" = 0 ] && [ "$(dbq "SELECT stop_why FROM clock WHERE id=${k1#c};")" = "status review->in_progress" ] && [ "$(last_detail clock_stop | "$JQ_BIN" -r .why)" = "status review->in_progress" ]'
+kq="$(store_clock_set quiet "$k_t" bob 20 40)"
+check "clock_stop with another clock's id: 3, the running one stays" \
+  '[ "$(rc_of store_clock_stop quiet "$k_t" "scan" c99999)" = 3 ] && [ "$(store_clocks_json quiet "$k_t" | "$JQ_BIN" length)" = 1 ]'
+check "clock_stop with its id: stopped; again: 3" \
+  'store_clock_stop quiet "$k_t" "worker spoke" "$kq" && [ "$(store_clocks_json quiet "$k_t" | "$JQ_BIN" length)" = 0 ] && [ "$(rc_of store_clock_stop quiet "$k_t" "x")" = 3 ]'
+kb="$(store_clock_set handoff "$k_t" lead 20 40)"
+store_task_close "$k_t" "done" "" lead
+check "closing a task stops all of its clocks" '[ "$(store_clocks_json "" "$k_t" | "$JQ_BIN" length)" = 0 ]'
+kf="$(store_clock_set blocked "$g_t" lead 20 40)"
+check "clock_fire: once per stage, 3 after; stage 2 also sets fired1_at" \
+  'store_clock_fire "$kf" 2 && [ "$(rc_of store_clock_fire "$kf" 2)" = 3 ] && [ "$(rc_of store_clock_fire "$kf" 1)" = 3 ] && [ -n "$(dbq "SELECT fired1_at FROM clock WHERE id=${kf#c};")" ]'
+qa="$(store_ask_create bob lead "Timed?" propose "go small" 5 "$g_t")"
+kqa="$(store_clock_set question "$qa" bob 5 "" "" 2026-12-01T10:00:00Z)"
+qa_msgs="$(store_clock_dispatch "$kqa" 1 bob "No answer: your default applies" "go small" lead)"
+check "dispatch of a question clock applies the default in the same transaction" \
+  '[ "$(tf "$qa" ask.state)" = "\"defaulted\"" ] && [ "$(printf "%s\n" "$qa_msgs" | wc -l | tr -d " ")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'ask_default'"'"' AND ref='"'"'$qa'"'"';")" = 1 ]'
+qh="$(store_ask_create bob human "Prod deploy?" human "" "")"
+kqh="$(store_clock_set question "$qh" bob 5 "" "" 2026-12-01T10:00:00Z)"
+store_clock_dispatch "$kqh" 1 bob "Still waiting" "x" >/dev/null
+check "a human-tier question clock only reminds: the ask stays open" '[ "$(tf "$qh" ask.state)" = "\"open\"" ]'
+qs="$(store_ask_create bob lead "Stops?" propose d 30)"
+kqs="$(store_clock_set question "$qs" bob 30)"
+store_msg_create lead bob "answer" "x" "$qs" >/dev/null
+check "an answered ask stops its question clock" '[ "$(dbq "SELECT stop_why FROM clock WHERE id=${kqs#c};")" = answered ]'
+check "a question clock for an ask that is not open: 2" '[ "$(rc_of store_clock_set question "$qs" bob 30)" = 2 ]'
+
+echo "== schema 3: events and reads"
+check "event_add refuses an unknown kind, a missing key, an extra key, a wrong type" \
+  '[ "$(rc_of store_event_add status lead t1 "{}")" = 2 ] && [ "$(rc_of store_event_add lead_rotated lead lead "{\"team\":\"x\"}")" = 2 ] && [ "$(rc_of store_event_add budget_over bob "$g_t" "{\"tokens\":1,\"budget\":2,\"x\":1}")" = 2 ] && [ "$(rc_of store_event_add budget_over bob "$g_t" "{\"tokens\":\"1\",\"budget\":2}")" = 2 ]'
+check "event_add lead_rotated and turn_usage as the 1b plan names them" \
+  'store_event_add lead_rotated lead lead "{\"team\":\"default\",\"tokens\":160000,\"from\":\"a\",\"to\":\"b\",\"result\":\"ok\",\"why\":\"\"}" && store_event_add turn_usage lead "" "{\"role\":\"lead\",\"model\":\"opus\",\"calls\":1,\"input\":2,\"output\":3,\"cache_read\":4,\"cache_write\":5}" && [ "$(n_kind lead_rotated)" = 1 ] && [ "$(n_kind turn_usage)" = 1 ]'
+check "events_json: by rowid, detail parsed" \
+  '[ "$(store_events_json turn_usage | "$JQ_BIN" -c ".[0]|[.actor,.detail.calls,(.rowid|type)]")" = "[\"lead\",1,\"number\"]" ]'
+m_t="$(store_task_create lead bob 2 "Msg since" "x")"
+store_msg_create bob lead "report" "x" "$m_t" >/dev/null
+check "task_msg_since: 0 for a message from bob on the task since the past, 1 for the future, 1 for carol, 2 for bad input" \
+  '[ "$(rc_of store_task_msg_since "$m_t" bob "$ISO_PAST")" = 0 ] && [ "$(rc_of store_task_msg_since "$m_t" bob "$ISO_FUTURE")" = 1 ] && [ "$(rc_of store_task_msg_since "$m_t" carol "$ISO_PAST")" = 1 ] && [ "$(rc_of store_task_msg_since "$m_t" bob "soon")" = 2 ]'
+
+echo "== schema 3: one sqlite3 run per call on a version 3 store"
+s3_runs="$(SQLITE_BIN="$WORK/sqlite-count"; : >"$WORK/sqlite-runs"; x="$(store_task_contract_set "$m_t" lead "{\"checks\":[\"true\"]}")"; x="$(store_clock_set blocked "$m_t" lead 20)"; x="$(store_asks_json)"; x="$(store_task_checks_json "$m_t")"; wc -l <"$WORK/sqlite-runs" | tr -d ' ')"
+check "four schema 3 calls: four sqlite3 runs" '[ "$s3_runs" = 4 ]'
+
+echo "== schema 3: a Beads project"
+new_repo s3-beads
+store_set_kind beads
+check "a schema 3 function on Beads: 78 and the switch named" \
+  '[ "$(rc_of store_task_review t1 bob abcdef1)" = 78 ] && store_clock_set review t1 lead 30 2>&1 | grep -q "teamctl store native"'
 
 # ============================================================================
 # timing (information, not a check)
