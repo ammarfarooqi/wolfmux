@@ -203,31 +203,73 @@ _store_native_run() {
   return "$rc"
 }
 
-# _store_native_exec <script> — runs a script written for schema 2, in ONE sqlite3 run on a
-# version 2 file (the same number of runs as before schema 2 existed). The script is preceded
-# by a probe that names a schema 2 column under .bail on: on a version 1 file the probe fails
-# before anything else runs, and only then is the upgrade tried, once per process. If it
-# cannot be done now (the write lock is held, see _STORE_UPGRADE_WAIT_MS), the file is left at
-# version 1 and this process uses the version 1 form of every script (_store_native_v1_sql):
-# the same reads and writes as before, without the new keys. A failed measurement is silent.
-_STORE_PROBE="SELECT measured_since FROM meta WHERE 0;"
+# _store_native_exec <script> — runs a script written for schema 3, in ONE sqlite3 run on a
+# version 3 file (the same number of runs as before schema 2 existed). The script is preceded
+# by a probe that names a schema 3 column under .bail on: on an older file the probe fails
+# before anything else runs, and only then is the upgrade tried. If it cannot be done now (the
+# write lock is held, see _STORE_UPGRADE_WAIT_MS), the file keeps its version and this process
+# uses the older form of every script (_store_native_old_sql): the same reads and writes as
+# before, without the new keys. A script marked "-- v3 only" has no older form: it fails with
+# one line. A failed measurement is silent.
+#
+# "Use the older form" is remembered twice: in shell variables (this shell and the subshells
+# it starts later), and in a flag file store.v<form>.<$$> (subshells of $(...) that run before
+# the parent learns it, since their variables die with them). A flag older than a minute is not
+# trusted: the PID may be another process's by now. So a store that stays locked costs one
+# upgrade try a minute, not one per call, even when the state folder cannot be written.
+_STORE_PROBE="SELECT v3_since FROM meta WHERE 0;"
+_STORE_OLD_FORM="" _STORE_OLD_FORM_DB="" _STORE_OLD_FORM_AT=0
+_store_native_old_form() { # sets _STORE_F to 1 or 2 when an older form is remembered, else ""
+  local f db
+  _STORE_F=""
+  db="$(store_db)"
+  if [ -n "$_STORE_OLD_FORM" ] && [ "$_STORE_OLD_FORM_DB" = "$db" ] && [ $((SECONDS - _STORE_OLD_FORM_AT)) -lt 60 ]; then
+    _STORE_F="$_STORE_OLD_FORM"
+    return 0
+  fi
+  for f in 1 2; do
+    [ -f "$PROJECT_STATE/store.v$f.$$" ] || continue
+    if [ -n "$(/usr/bin/find "$PROJECT_STATE/store.v$f.$$" -mmin -1 2>/dev/null)" ]; then
+      _STORE_F="$f"
+    else
+      /bin/rm -f "$PROJECT_STATE/store.v$f.$$" 2>/dev/null || true
+    fi
+  done
+  return 0
+}
+_store_native_remember_form() { # <1|2>
+  _STORE_OLD_FORM="$1" _STORE_OLD_FORM_DB="$(store_db)" _STORE_OLD_FORM_AT=$SECONDS
+  : >"$PROJECT_STATE/store.v$1.$$" 2>/dev/null || true
+}
+_store_native_run_old() { # <form> <script>
+  case "$2" in
+    *"-- v3 only"*)
+      _STORE_ERR="store: this needs store schema 3, and the upgrade of $(store_db) could not run now (busy); try again"
+      return 1
+      ;;
+  esac
+  _store_native_run "$(_store_native_old_sql "$1" "$2")"
+}
 _store_native_exec() {
-  local script="$1" rc v1flag="$PROJECT_STATE/store.v1.$$"
-  if [ -f "$v1flag" ]; then
-    _store_native_run "$(_store_native_v1_sql "$script")"
+  local script="$1" rc
+  _store_native_old_form
+  if [ -n "$_STORE_F" ]; then
+    _store_native_run_old "$_STORE_F" "$script"
     rc=$?
   else
     _store_native_run "$(printf '.bail on\n%s\n.bail off\n%s' "$_STORE_PROBE" "$script")"
     rc=$?
     case "$_STORE_ERR" in
-      *"no such column: measured_since"*)
+      *"no such column: v3_since"*)
         if _store_native_upgrade; then
           _store_native_run "$script"
+          rc=$?
         else
-          : >"$v1flag" 2>/dev/null
-          _store_native_run "$(_store_native_v1_sql "$script")"
+          case "$_STORE_UPG_V" in 1 | 2) ;; *) _STORE_UPG_V=1 ;; esac
+          _store_native_remember_form "$_STORE_UPG_V"
+          _store_native_run_old "$_STORE_UPG_V" "$script"
+          rc=$?
         fi
-        rc=$?
         ;;
       *"no such table: meta"*) # not a store (yet): run the script as it was always run
         _store_native_run "$script"
@@ -239,14 +281,23 @@ _store_native_exec() {
   return "$rc"
 }
 
-# _store_native_v1_sql <script> — the version 1 form: the new JSON keys removed, and every
-# line that ends in " -- v2" (a statement that only writes schema 2 data) dropped.
-_store_native_v1_sql() {
-  local sql="$1" line out=""
-  sql="${sql//"$_STORE_TASK_V2_KEY"/}"
-  sql="${sql//"$_STORE_MSG_V2_KEY"/}"
+# _store_native_old_sql <form> <script> — the version 2 form (form 2): the schema 3 JSON keys
+# removed and every line that ends in " -- v3" dropped; the version 1 form (form 1): also the
+# schema 2 keys and every line that ends in " -- v2".
+_store_native_old_sql() {
+  local sql="$2" line out=""
+  sql="${sql//"$_STORE_TASK_V3_KEY"/}"
+  sql="${sql//"$_STORE_MSG_V3_KEY"/}"
+  if [ "$1" = 1 ]; then
+    sql="${sql//"$_STORE_TASK_V2_KEY"/}"
+    sql="${sql//"$_STORE_MSG_V2_KEY"/}"
+  fi
   while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in *" -- v2") ;; *) out="$out$line"$'\n' ;; esac
+    case "$line" in
+      *" -- v3") ;;
+      *" -- v2") [ "$1" = 1 ] || out="$out$line"$'\n' ;;
+      *) out="$out$line"$'\n' ;;
+    esac
   done <<EOF
 $sql
 EOF
@@ -255,11 +306,14 @@ EOF
 
 # json_object fragments shared by every query that reads a task or a message row. The
 # surrounding query must alias the table "task" or "msg".
-# The schema 2 keys are kept apart, so _store_native_v1_sql can take them out again.
+# The schema 2 and 3 keys are kept apart, so _store_native_old_sql can take them out again.
 _STORE_TASK_V2_KEY=",'status_since',task.status_since"
 _STORE_MSG_V2_KEY=",'task_id',COALESCE('t'||msg.task_id,'')"
-_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at${_STORE_TASK_V2_KEY},'reply_to','','notes',task.notes,'blocked_by',(SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id)))"
-_STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,'')${_STORE_MSG_V2_KEY},'notes','')"
+_STORE_TASK_V3_KEY=",'done_when',json(task.done_when),'checks',json(task.checks),'evidence',task.evidence,'authority',task.authority,'review_within',task.review_within,'rounds_max',task.rounds_max,'rounds',task.rounds,'budget_tokens',task.budget_tokens,'parent',task.parent,'reported_sha',task.reported_sha,'reported_at',task.reported_at,'accepted_by',task.accepted_by,'accepted_at',task.accepted_at,'accept_override',task.accept_override,'stop_blocks',task.stop_blocks,'last_verify',(SELECT json_object('id','v'||cr.id,'sha',cr.sha,'passed',json(CASE cr.passed WHEN 1 THEN 'true' ELSE 'false' END),'at',cr.at,'actor',cr.actor) FROM check_run cr WHERE cr.task_id=task.id AND cr.kind='verify' ORDER BY cr.id DESC LIMIT 1)"
+_STORE_ASK_JSON="json_object('tier',a.tier,'task',COALESCE('t'||a.task_id,''),'default',a.default_text,'within',a.within_min,'due_at',a.due_at,'state',a.state,'answer',COALESCE('m'||a.answer_msg_id,''),'answered_by',a.answered_by,'answered_at',a.answered_at,'defaulted_at',a.defaulted_at)"
+_STORE_MSG_V3_KEY=",'ask',(SELECT ${_STORE_ASK_JSON} FROM ask a WHERE a.msg_id=msg.id)"
+_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at${_STORE_TASK_V2_KEY}${_STORE_TASK_V3_KEY},'reply_to','','notes',task.notes,'blocked_by',(SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id)))"
+_STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,'')${_STORE_MSG_V2_KEY}${_STORE_MSG_V3_KEY},'notes','')"
 
 _STORE_SCHEMA_SQL="
 PRAGMA journal_mode=WAL;
@@ -324,8 +378,7 @@ COMMIT;
 # task already held, a close of a closed task) adds no event and does not move status_since.
 # changes() and last_insert_rowid() in the callers still report their own statement: rows
 # written by a trigger count in neither.
-_STORE_V2_SQL="
-BEGIN IMMEDIATE;
+_STORE_V2_STEPS="
 ALTER TABLE task ADD COLUMN status_since TEXT NOT NULL DEFAULT '';
 ALTER TABLE msg ADD COLUMN task_id INTEGER;
 ALTER TABLE meta ADD COLUMN measured_since TEXT NOT NULL DEFAULT '';
@@ -340,30 +393,104 @@ CREATE TRIGGER trg_task_status AFTER UPDATE OF status ON task WHEN OLD.status<>N
 END;
 CREATE INDEX idx_event_kind_ref ON event(kind, ref);
 UPDATE meta SET schema_version=2, measured_since=strftime('%Y-%m-%dT%H:%M:%SZ','now');
-COMMIT;
 "
 
-# _store_native_upgrade — schema 1 to 2. Called only when a script's probe (see
-# _store_native_exec) or store_native_ensure has just found a version 1 file, so a version 2
-# store never comes here and is never written by it. There is no marker file: one can outlive
-# the file it speaks for (a version 1 file restored next to it); the probe asks the file itself.
+# Schema 3 (releases 2 to 5; the contract is docs/superpowers/plans/2026-12-05-schema-3-contract.md).
+# Additive only. New task columns, three new tables, four triggers:
+# - trg_task_contract_guard: a contract column may change only with contract_by set to an
+#   identity that is not the task's assignee (every writer of this file sets it to its actor),
+#   so the worker of a task can never store a change to its own contract.
+# - trg_task_v3_status: on every status change the stop gate count goes back to 0, and the
+#   clocks that belonged to the old status stop (all of the task's clocks when it closes).
+# - trg_ask_answer: a reply from the ask's recipient to its asker answers an open question.
+# - trg_ask_state: a question that is no longer open stops its question clock.
+# Event order: by rowid (see schema 2).
+_STORE_V3_STEPS="
+ALTER TABLE task ADD COLUMN done_when TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE task ADD COLUMN checks TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE task ADD COLUMN evidence TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN authority TEXT NOT NULL DEFAULT 'act';
+ALTER TABLE task ADD COLUMN review_within INTEGER;
+ALTER TABLE task ADD COLUMN rounds_max INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE task ADD COLUMN rounds INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task ADD COLUMN budget_tokens INTEGER;
+ALTER TABLE task ADD COLUMN parent TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN contract_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN contract_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN reported_sha TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN reported_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN accepted_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN accepted_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN accept_override TEXT NOT NULL DEFAULT '';
+ALTER TABLE task ADD COLUMN stop_blocks INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE meta ADD COLUMN v3_since TEXT NOT NULL DEFAULT '';
+CREATE TABLE check_run(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES task(id), kind TEXT NOT NULL, sha TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, passed INTEGER NOT NULL, results TEXT NOT NULL);
+CREATE INDEX idx_check_run_task ON check_run(task_id, id);
+CREATE TABLE ask(msg_id INTEGER PRIMARY KEY REFERENCES msg(id), asker TEXT NOT NULL, recipient TEXT NOT NULL, task_id INTEGER REFERENCES task(id), tier TEXT NOT NULL DEFAULT 'propose', default_text TEXT NOT NULL DEFAULT '', within_min INTEGER, due_at TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', answer_msg_id INTEGER REFERENCES msg(id), answered_by TEXT NOT NULL DEFAULT '', answered_at TEXT NOT NULL DEFAULT '', defaulted_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX idx_ask_state_due ON ask(state, due_at);
+CREATE TABLE clock(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, ref TEXT NOT NULL, owner TEXT NOT NULL, up TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, stage1_at TEXT NOT NULL, stage2_at TEXT NOT NULL DEFAULT '', level INTEGER NOT NULL DEFAULT 0, fired1_at TEXT NOT NULL DEFAULT '', fired2_at TEXT NOT NULL DEFAULT '', stopped_at TEXT NOT NULL DEFAULT '', stop_why TEXT NOT NULL DEFAULT '');
+CREATE UNIQUE INDEX idx_clock_open ON clock(kind, ref) WHERE stopped_at='';
+CREATE INDEX idx_clock_due ON clock(stopped_at, stage1_at);
+CREATE TRIGGER trg_task_contract_guard BEFORE UPDATE OF done_when, checks, evidence, authority, review_within, rounds_max, budget_tokens, parent ON task
+WHEN NEW.contract_by='' OR NEW.contract_by=NEW.assignee BEGIN
+  SELECT RAISE(ABORT, 'contract change refused: by the task''s assignee, or with no actor');
+END;
+CREATE TRIGGER trg_task_v3_status AFTER UPDATE OF status ON task WHEN OLD.status<>NEW.status BEGIN
+  UPDATE task SET stop_blocks=0 WHERE id=NEW.id AND stop_blocks<>0;
+  INSERT INTO event(at,actor,kind,ref,detail) SELECT NEW.updated_at, '', 'clock_stop', 'c'||c.id, json_object('kind',c.kind,'ref',c.ref,'why','status '||OLD.status||'->'||NEW.status) FROM clock c
+    WHERE c.stopped_at='' AND c.ref='t'||NEW.id AND (NEW.status='closed' OR c.kind=(CASE OLD.status WHEN 'review' THEN 'review' WHEN 'blocked' THEN 'blocked' WHEN 'in_progress' THEN 'quiet' WHEN 'open' THEN 'handoff' ELSE '' END)) ORDER BY c.id;
+  UPDATE clock SET stopped_at=NEW.updated_at, stop_why='status '||OLD.status||'->'||NEW.status
+    WHERE stopped_at='' AND ref='t'||NEW.id AND (NEW.status='closed' OR kind=(CASE OLD.status WHEN 'review' THEN 'review' WHEN 'blocked' THEN 'blocked' WHEN 'in_progress' THEN 'quiet' WHEN 'open' THEN 'handoff' ELSE '' END));
+END;
+CREATE TRIGGER trg_ask_answer AFTER INSERT ON msg WHEN NEW.reply_to IS NOT NULL BEGIN
+  INSERT INTO event(at,actor,kind,ref,detail) SELECT NEW.created_at, NEW.sender, 'ask_answer', 'm'||a.msg_id, json_object('reply','m'||NEW.id) FROM ask a
+    WHERE a.msg_id=NEW.reply_to AND a.state='open' AND a.recipient=NEW.sender AND a.asker=NEW.recipient;
+  UPDATE ask SET state='answered', answer_msg_id=NEW.id, answered_by=NEW.sender, answered_at=NEW.created_at
+    WHERE msg_id=NEW.reply_to AND state='open' AND recipient=NEW.sender AND asker=NEW.recipient;
+END;
+CREATE TRIGGER trg_ask_state AFTER UPDATE OF state ON ask WHEN OLD.state='open' AND NEW.state<>'open' BEGIN
+  INSERT INTO event(at,actor,kind,ref,detail) SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now'), '', 'clock_stop', 'c'||c.id, json_object('kind',c.kind,'ref',c.ref,'why',NEW.state) FROM clock c
+    WHERE c.stopped_at='' AND c.kind='question' AND c.ref='m'||NEW.msg_id;
+  UPDATE clock SET stopped_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), stop_why=NEW.state WHERE stopped_at='' AND kind='question' AND ref='m'||NEW.msg_id;
+END;
+UPDATE meta SET schema_version=3, v3_since=strftime('%Y-%m-%dT%H:%M:%SZ','now');
+"
+
+# _store_native_upgrade — schema 1 or 2 to 3. Called only when a script's probe (see
+# _store_native_exec) or store_native_ensure has just found an older file, so a version 3
+# store never comes here and is never written by it. There is no marker file: the probe asks
+# the file itself. The version is read first; a version 1 file takes the schema 2 and 3 steps
+# in ONE transaction (no reader ever sees it at version 2), a version 2 file the schema 3 steps.
 # Two processes upgrading at once: BEGIN IMMEDIATE lets one in; the other then fails on its
-# first ALTER, -bail ends it, its whole transaction rolls back, and it reads version 2. The
+# first ALTER, -bail ends it, its whole transaction rolls back, and it reads version 3. The
 # write lock is waited for _STORE_UPGRADE_WAIT_MS at most, not the usual 5 s: an upgrade that
-# cannot run now is not worth slowing a call for. Returns 0 when the file is version 2 or
-# later afterwards, else 1 (busy, or not a store yet). Prints nothing.
+# cannot run now is not worth slowing a call for. Returns 0 when the file is version 3 or
+# later afterwards, else 1 (busy, or not a store yet) with _STORE_UPG_V set to the version it
+# read (empty when it read none). Prints nothing.
 _STORE_UPGRADE_WAIT_MS=1000
+_store_native_v() { "$SQLITE_BIN" -cmd ".timeout $_STORE_UPGRADE_WAIT_MS" "$1" 'SELECT schema_version FROM meta;' 2>/dev/null || true; }
 _store_native_upgrade() {
-  local db v f
+  local db v f steps=""
   db="$(store_db)"
-  printf '%s\n' "$_STORE_V2_SQL" | "$SQLITE_BIN" -bail -cmd ".timeout $_STORE_UPGRADE_WAIT_MS" "$db" >/dev/null 2>&1 || true
-  v="$("$SQLITE_BIN" -cmd ".timeout $_STORE_UPGRADE_WAIT_MS" "$db" 'SELECT schema_version FROM meta;' 2>/dev/null || true)"
+  _STORE_UPG_V=""
+  v="$(_store_native_v "$db")"
+  case "$v" in
+    1) steps="$_STORE_V2_STEPS$_STORE_V3_STEPS" ;;
+    2) steps="$_STORE_V3_STEPS" ;;
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  if [ -n "$steps" ]; then
+    printf 'BEGIN IMMEDIATE;\n%s\nCOMMIT;\n' "$steps" | "$SQLITE_BIN" -bail -cmd ".timeout $_STORE_UPGRADE_WAIT_MS" "$db" >/dev/null 2>&1 || true
+    v="$(_store_native_v "$db")"
+  fi
   case "$v" in '' | *[!0-9]*) return 1 ;; esac
-  [ "$v" -ge 2 ] || return 1
-  # processes that could not upgrade earlier: their "use version 1" flags are stale now
-  for f in "$PROJECT_STATE"/store.v1.*; do
+  _STORE_UPG_V="$v"
+  [ "$v" -ge 3 ] || return 1
+  # processes that could not upgrade earlier: their "use the older form" flags are stale now
+  for f in "$PROJECT_STATE"/store.v1.* "$PROJECT_STATE"/store.v2.*; do
     [ ! -e "$f" ] || /bin/rm -f "$f" 2>/dev/null || true
   done
+  _STORE_OLD_FORM=""
   return 0
 }
 
@@ -376,19 +503,29 @@ _store_native_upgrade() {
 store_native_ensure() {
   _store_sqlite_ok || die "store: sqlite3 ${WOLFMUX_SQLITE_MIN_MINOR:+3.$WOLFMUX_SQLITE_MIN_MINOR}+ required for the native store (found: ${SQLITE_BIN:-none}); the other backend is WOLFMUX_STORE=beads"
   /bin/mkdir -p "$PROJECT_STATE"
-  local tries=0 err v1flag="$PROJECT_STATE/store.v1.$$"
-  [ ! -f "$v1flag" ] || /bin/rm -f "$v1flag" 2>/dev/null || true
+  local tries=0 err f
+  # flags of this process are re-learnt below; flags of processes gone for a day are removed
+  for f in "$PROJECT_STATE"/store.v1.* "$PROJECT_STATE"/store.v2.*; do
+    [ -e "$f" ] || continue
+    case "$f" in
+      *".$$") /bin/rm -f "$f" 2>/dev/null || true ;;
+      *) [ -z "$(/usr/bin/find "$f" -mtime +0 2>/dev/null)" ] || /bin/rm -f "$f" 2>/dev/null || true ;;
+    esac
+  done
+  _STORE_OLD_FORM=""
   while :; do
     err="$(printf '%s\n%s\n' "$_STORE_SCHEMA_SQL" "$_STORE_PROBE" | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" 2>&1 >/dev/null)"
     case "$err" in
       "") return 0 ;;
-      *"no such column: measured_since"*)
+      *"no such column: v3_since"*)
         # sqlite3 names the line of every error it reports ("Parse error near line 52: ...",
         # "Runtime error near line 3: ..."): a second "near line" is a second error
         case "${err#*near line}" in
           *"near line"*) ;; # another error besides the probe's: retry as for any failure
           *) # the probe's error is the only one: the schema is in place, at version 1
-            _store_native_upgrade || : >"$v1flag" 2>/dev/null || true
+            if ! _store_native_upgrade; then
+              case "$_STORE_UPG_V" in 1 | 2) _store_native_remember_form "$_STORE_UPG_V" ;; esac
+            fi
             return 0
             ;;
         esac
@@ -543,7 +680,7 @@ store_native_msg_create() {
   [ "$recipient" != "$human" ] || [ "${6:-}" = migrated ] || to_human=1
   # The new message's id is kept in a TEMP TABLE at once: last_insert_rowid() moves with
   # every later insert of this transaction. Lines ending in " -- v2" only write schema 2 data
-  # (see _store_native_v1_sql) and must each stay one line.
+  # (see _store_native_old_sql) and must each stay one line.
   out="$(_sqx "
 INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at)
 SELECT j->>'sender', j->>'recipient', j->>'subject', j->>'body', 'open',
