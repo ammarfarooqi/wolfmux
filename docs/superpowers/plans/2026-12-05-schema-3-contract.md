@@ -46,6 +46,7 @@ Need something that is not here? Ask the lead. The lead forwards it to `store`. 
 | 5 | the task is in the wrong status for this |
 | 6 | accept refused: the task has checks and no passing `verify` run on the reported commit |
 | 7 | reopen refused: `rounds` has reached `rounds_max` |
+| 75 | `task_msg_since` only: the store could not be read now (7.6a) |
 | 78 | the project is on Beads |
 
 Errors go to stderr, one line. Normal output goes to stdout.
@@ -109,9 +110,12 @@ Statuses: `open`, `in_progress`, `blocked`, `review`, `closed`. The status trigg
 | `closed` | `open` | `task_status` | as today (`teamctl reopen` with `review-gate off`) |
 | `closed` | `in_progress` | `task_reopen` | new; with `review-gate on`; `rounds` + 1; same cap |
 
-Refused: `store_task_status` with `review` as the target (exit 2, as today for an unknown status), and
-`store_task_status` on a task that is in `review` (exit 5): leaving `review` is `task_reopen`,
-`task_accept` or `task_close` only. `task_claim` of a task in `review` claims nothing (as for `closed`).
+Refused: `store_task_status` with `review` as the target (exit 2; an unknown status stays exit 1, as
+today), and `store_task_status` on a task that is in `review` (exit 5): leaving `review` is
+`task_reopen`, `task_accept` or `task_close` only. `task_close` of a task in `review` by its own
+assignee (the actor argument) is refused with exit 4: a worker cannot close its way out of review. The
+lead's `teamctl close` (another actor) closes it as before. All three are checks in the functions, not
+triggers. `task_claim` of a task in `review` claims nothing (as for `closed`).
 With `review-gate off` no task ever enters `review`, so nothing here changes for such a team.
 
 Readers that list "open work" today (`store_inbox_json`, the statuses `open,in_progress,blocked`) keep
@@ -364,7 +368,9 @@ else a string). Limit 5000 rows; `since-rowid` pages.
 
 **`store_task_msg_since <t-id> <sender> <iso-time>`** — exit 0 when a message from `<sender>` with
 `msg.task_id` = that task has `created_at` >= `<iso-time>`; exit 1 when none (or no such task). Exit 2
-bad input. Prints nothing. Read only.
+bad input. Exit **75** when the store could not be read (busy, locked, not upgraded): unlike the other
+functions a store error is not 1 here, because the stop gate blocks on 1 and must fail open on 75.
+Prints nothing. Read only.
 
 ### 7.7 Unchanged functions
 
