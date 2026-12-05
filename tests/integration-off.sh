@@ -45,7 +45,7 @@ else
   exit 0
 fi
 # the shims of this tree drive both versions the same way
-/bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$OLD/tests/" 2>/dev/null
+/bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$REPO/tests/in-pane-server" "$OLD/tests/" 2>/dev/null
 
 # scenario <tree> <label> — prints the masked transcript of the scenario run with <tree>'s teamctl
 scenario() {

@@ -33,6 +33,8 @@ _review_refuse_in_check() {
   fi
   _review_load_operator
   if operator_in_check_run; then
+    # t58 #7: ps unreadable is said as such (still refused: a review reads the delivery loop)
+    [ "${OPERATOR_CHECK_WHY:-runner}" = runner ] || die "$(operator_check_unsure_text "$1")" 77
     die "'teamctl $1' does not run inside a check run (one of its parent processes is the check runner): the code under test cannot $1 its own task. Nothing was done." 77
   fi
   return 0

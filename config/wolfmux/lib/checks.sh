@@ -41,8 +41,18 @@
 # perl helper runs in the background and the runner waits for it, so INT, TERM or HUP to the
 # runner end the check at once.
 #
-# These are the lead's commands run with the caller's rights: not a sandbox. A check still runs
-# as the same macOS user and can read and write whatever that user can.
+# These are the lead's commands run with the caller's rights. A check still runs as the same macOS
+# user and can read whatever that user can.
+#
+# t58 #6: on macOS each check runs under sandbox-exec (CHECKS_SANDBOX, a fixed path) with a profile
+# (_checks_profile) that allows everything as before except: writing to the Wolfmux library and
+# config (~/.config/wolfmux, WOLFMUX_HOME and their real paths), to ~/bin/teamctl and the running
+# teamctl, and to ~/.wolfmux and WOLFMUX_DATA (the folder the check runs in stays writable, also
+# when it is a worktree under ~/.wolfmux); and connecting to the tmux sockets (/private/tmp/tmux-*,
+# $TMPDIR/tmux-*, TMUX_TMPDIR/tmux-*), so a check cannot drive a pane. Where sandbox-exec is missing
+# the checks run as before and the runner says so in one line. There is no opt-out in this release.
+# Honest standard: this narrows what a check can do in one plain command; it is not a full sandbox
+# (it reads everything, and writes everything else the user can).
 #
 # Both runners are subshell functions: their traps, `unset`s and `cd`s never reach the caller.
 
@@ -58,6 +68,73 @@ CHECKS_ENV_KEEP="HOME USER LOGNAME LANG LC_ALL LC_CTYPE TMPDIR"
 # commands walk their parent processes with ps and refuse below it (operator_in_check_run in
 # lib/operator.sh). Fixed here, not taken from the environment; it must equal OPERATOR_CHECK_MARK.
 CHECKS_MARK=WOLFMUX_CHECK_RUNNER
+
+# t58 #6: the sandbox, a fixed path set here (never read from the environment)
+CHECKS_SANDBOX=/usr/bin/sandbox-exec
+
+# _checks_sb_str <text> — a string for the profile: backslash and double quote escaped
+_checks_sb_str() {
+  local s="${1//\\/\\\\}"
+  printf '"%s"' "${s//\"/\\\"}"
+}
+
+# _checks_real <path> — the path with symlinks resolved (its folder, for a file); as given when it
+# cannot be resolved
+_checks_real() {
+  local p="$1" d
+  if [ -d "$p" ]; then
+    (cd -P -- "$p" 2>/dev/null && pwd -P) || printf '%s\n' "$p"
+    return 0
+  fi
+  d="$(cd -P -- "${p%/*}" 2>/dev/null && pwd -P)" || d=""
+  if [ -n "$d" ]; then printf '%s/%s\n' "$d" "${p##*/}"; else printf '%s\n' "$p"; fi
+}
+
+# _checks_profile <dir> — the sandbox profile for checks run in <dir> (see the top of this file)
+_checks_profile() {
+  local dir="$1" p r home="${HOME:-}" uid out="" t
+  uid="$(/usr/bin/id -u)"
+  printf '(version 1)\n(allow default)\n'
+  # folders: the library and config, the data folder
+  for p in "$home/.config/wolfmux" "${WOLFMUX_HOME:-}" "$home/.wolfmux" "${WOLFMUX_DATA:-}"; do
+    case "$p" in /?*) ;; *) continue ;; esac
+    for r in "$p" "$(_checks_real "$p")"; do
+      out="$out (subpath $(_checks_sb_str "${r%/}"))"
+    done
+  done
+  # files: the installed teamctl, the running one, and where links lead
+  for p in "$home/bin/teamctl" "${TEAMCTL_SELF:-}"; do
+    case "$p" in /?*) ;; *) continue ;; esac
+    out="$out (literal $(_checks_sb_str "$p"))"
+    r="$p"
+    if [ -L "$p" ]; then r="$(/usr/bin/readlink "$p")" || r="$p"; case "$r" in /*) ;; *) r="${p%/*}/$r" ;; esac; fi
+    out="$out (literal $(_checks_sb_str "$(_checks_real "$r")"))"
+  done
+  printf '(deny file-write*%s)\n' "$out"
+  # the folder the check runs in stays writable when it is a worktree inside the data folder (the
+  # later rule wins). Only then: a folder that holds the library or the data folder (HOME) would
+  # open them again.
+  r="$(_checks_real "$dir")"
+  r="${r%/}"
+  for p in "$home/.wolfmux" "${WOLFMUX_DATA:-}"; do
+    case "$p" in /?*) ;; *) continue ;; esac
+    for t in "${p%/}" "$(_checks_real "$p")"; do
+      t="${t%/}"
+      case "$r" in "$t"/?*)
+        printf '(allow file-write* (subpath %s))\n' "$(_checks_sb_str "$r")"
+        break 2
+        ;;
+      esac
+    done
+  done
+  # the tmux sockets: /tmp's (any user's tmux-<uid>), and TMPDIR's / TMUX_TMPDIR's tmux-<uid>
+  printf '(deny network-outbound (remote unix-socket (path-regex #"^/private/tmp/tmux-")))\n'
+  for t in "${TMPDIR:-}" "${TMUX_TMPDIR:-}"; do
+    case "$t" in /?*) ;; *) continue ;; esac
+    r="$(_checks_real "$t")"
+    printf '(deny network-outbound (remote unix-socket (subpath %s)))\n' "$(_checks_sb_str "${r%/}/tmux-$uid")"
+  done
+}
 
 # The process-group runner. Arguments: <marker> <timeout> <output file> <command...>
 # Exit: the command's exit, 128+n for a signal, 124 for a timeout. When the runner itself gets
@@ -153,11 +230,19 @@ _checks_run_body() {
   done
   timeout="$(_checks_timeout)"
   : >"$scratch/elements" || exit 2
+  # t58 #6: every check under sandbox-exec with _checks_profile; without it, as before, said once
+  sbx=()
+  if [ -x "$CHECKS_SANDBOX" ]; then
+    _checks_profile "$PWD" >"$scratch/profile.sb" || exit 2
+    sbx=("$CHECKS_SANDBOX" -f "$scratch/profile.sb")
+  else
+    printf 'teamctl: %s is missing: the checks ran without the sandbox (they can write to the Wolfmux install and data, and reach tmux)\n' "$CHECKS_SANDBOX" >&2
+  fi
   rc=0 i=0
   while [ "$i" -lt "$n" ]; do
     cmd="$("$JQ_BIN" -j --argjson i "$i" '.[$i]' "$scratch/checks.json")" || exit 2
     start=$SECONDS
-    /usr/bin/env -i "${envs[@]}" /usr/bin/perl -e "$CHECKS_PERL" "$CHECKS_MARK" "$timeout" "$scratch/out" /bin/bash -c -- "$cmd" </dev/null &
+    /usr/bin/env -i "${envs[@]}" /usr/bin/perl -e "$CHECKS_PERL" "$CHECKS_MARK" "$timeout" "$scratch/out" ${sbx[@]+"${sbx[@]}"} /bin/bash -c -- "$cmd" </dev/null &
     hp=$!
     wait "$hp"
     code=$?

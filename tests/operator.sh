@@ -325,9 +325,10 @@ if [ -n "${TMUX:-}" ] || [ -n "${WOLFMUX_RUN_DIR:-}" ]; then
   /bin/cp -R "$REPO/config/wolfmux/lib" "$WORK/h/.config/wolfmux/lib"
   /bin/ln -s "$WORK/inst/teamctl" "$WORK/l/bin/teamctl"
   check "an installed <home>/bin/teamctl uses <home>/.config/wolfmux, not WOLFMUX_HOME" \
-    'out="$(WOLFMUX_HOME="$WORK/evil" "$WORK/h/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used.*Using $(cd "$WORK/h" && pwd -P)/.config/wolfmux\.$" && printf %s "$out" | grep -q "^teamctl " && ! printf %s "$out" | grep -q PWNED'
+    'out="$(WOLFMUX_HOME="$WORK/evil" "$WORK/h/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used.*Using $(cd "$WORK/h" && pwd -P)/.config/wolfmux and $(cd "$WORK/h" && pwd -P)/.wolfmux\.$" && printf %s "$out" | grep -q "^teamctl " && ! printf %s "$out" | grep -q PWNED'
+  # (t58 #8: WOLFMUX_DATA is pinned too, so this suite's own WOLFMUX_DATA is dropped here)
   check "... with no WOLFMUX_HOME and HOME that home, it runs without a word" \
-    'out="$(HOME="$WORK/h" WOLFMUX_HOME= "$WORK/h/bin/teamctl" version 2>&1)" && ! printf %s "$out" | grep -q "is not used"'
+    'out="$(HOME="$WORK/h" WOLFMUX_HOME= WOLFMUX_DATA= "$WORK/h/bin/teamctl" version 2>&1)" && ! printf %s "$out" | grep -q "is not used"'
   check "a link named <x>/bin/teamctl does not move the library to <x>/.config/wolfmux" \
     '/bin/mkdir -p "$WORK/l/.config/wolfmux" && /bin/cp -R "$WORK/evil/lib" "$WORK/l/.config/wolfmux/lib" && out="$(HOME="$WORK/l" WOLFMUX_HOME= "$WORK/l/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used" && ! printf %s "$out" | grep -q PWNED'
 fi

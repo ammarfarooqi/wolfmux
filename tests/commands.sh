@@ -139,7 +139,14 @@ check "guard: on Beads it is v1.23.0's bd create to the lead" 'printf "%s" "$GUA
 # manager_refusal <store>: require_manager's text for a worker, with the caller stubbed and the store file set
 manager_refusal() {
   (
+    # never the live team: its own data folder and tmux socket, and no pane of the agent that runs
+    # this suite (the pane proof would read, and an upgrade bind write, that agent's real record)
+    export WOLFMUX_DATA="$WORK/ms-data" WOLFMUX_TMUX_SOCKET="wolfmux-test-commands-$$" WOLFMUX_LEGACY_SOCKET="wolfmux-test-commands-old-$$"
+    unset TMUX TMUX_PANE
+    export TEAM_ROLE=w1 BEADS_ACTOR=w1 WOLFMUX_IDENTITY=w1
     for m in provider-env common registry tmuxctl worktree beads policy approvals agents store; do . "$REPO/config/wolfmux/lib/$m.sh"; done
+    # w1, proven in its own pane (the proof itself is tests/sec3.sh's)
+    identity_in_own_pane() { IDENTITY_WHY="" IDENTITY_PANE_ROLE=w1 IDENTITY_TEAM=default; return 0; }
     PROJECT_STATE="$WORK/ms-$1"
     /bin/mkdir -p "$PROJECT_STATE"
     printf '%s\n' "$1" >"$PROJECT_STATE/store"
