@@ -234,6 +234,11 @@ new_record() {
 # founder's Beads name; exit status 1 means refused.
 start_permitted() {
   local role own exists allowed keep_team="$TEAM"
+  # release 5 (P11): the CTO team starts teams in a granted project by its own rules
+  if type cto_caller_in_cto_team >/dev/null 2>&1 && cto_caller_in_cto_team && ! cto_is_home "$ROOT"; then
+    cto_start_permitted
+    return $?
+  fi
   role="$(caller_role)"
   if [ -z "$role" ]; then
     printf 'operator\n'
@@ -431,6 +436,10 @@ cmd_start() {
   # start never guesses between teams: the one you name, else the first one.
   WOLFMUX_TEAM_ARG="${WOLFMUX_TEAM_ARG:-$WOLFMUX_DEFAULT_TEAM}"
   load_project
+  # release 5 (P10)
+  if type cto_team_reserved >/dev/null 2>&1 && cto_team_reserved "$ROOT" "$TEAM"; then
+    die "the team name 'cto' is reserved for the CTO team (teamctl cto start)" 64
+  fi
   # No model named: a team that has a lead comes back on that lead's recorded model, a new one on policy lead-model.
   if [ -z "$model" ]; then
     model="$(lead_default_model)"
@@ -608,6 +617,10 @@ cmd_start() {
   if [ -n "${FOUNDER_ACTING:-}${STEWARD_ACTING:-}" ]; then
     founder_announce restarted
   elif [ "$founder" != "operator" ]; then
+    # release 5 (P11b, t28): a team the CTO founds gets the delivery preset
+    if [ "$founder" = cto.lead ] && type cto_after_start >/dev/null 2>&1; then
+      cto_after_start || warn "the delivery preset was not applied to team '$TEAM'"
+    fi
     (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $founder started team '$TEAM' ($MODEL_LABEL). Open it: teamctl attach --team $TEAM" >/dev/null 2>&1) || true
   fi
 
@@ -916,21 +929,70 @@ build_role_prompt() {
     # <team>.<role> for another team's: no example needs rewriting for a named team. Only
     # the half that is not yours (<!-- lead-only -->...<!-- /lead-only -->, or the worker
     # equivalent) is dropped, by its markers; the other side's markers are stripped too.
+    # Release 5 (P12): <!-- cto-only --> blocks are kept for the CTO team in its home only.
+    local cto_a='/<!-- cto-only -->/,/<!-- \/cto-only -->/d' cto_b='/<!-- cto-only -->/,/<!-- \/cto-only -->/d'
+    if [ "$TEAM" = cto ] && type cto_is_home >/dev/null 2>&1 && cto_is_home "$ROOT"; then
+      cto_a='/<!-- cto-only -->/d' cto_b='/<!-- \/cto-only -->/d'
+    fi
     if [ "$kind" = "worker" ]; then
       sed -e '/<!-- lead-only -->/,/<!-- \/lead-only -->/d' \
-        -e '/<!-- worker-only -->/d' -e '/<!-- \/worker-only -->/d' "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
+        -e '/<!-- worker-only -->/d' -e '/<!-- \/worker-only -->/d' -e "$cto_a" -e "$cto_b" "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
     else
       sed -e '/<!-- worker-only -->/,/<!-- \/worker-only -->/d' \
-        -e '/<!-- lead-only -->/d' -e '/<!-- \/lead-only -->/d' "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
+        -e '/<!-- lead-only -->/d' -e '/<!-- \/lead-only -->/d' -e "$cto_a" -e "$cto_b" "$WOLFMUX_HOME/TEAM_PROTOCOL.md"
     fi
   else
     printf 'Team protocol file is missing: %s/TEAM_PROTOCOL.md\n' "$WOLFMUX_HOME"
+  fi
+  # Releases 2 to 4: a sentence for each policy that is on; nothing at all with every one off.
+  _role_policy_protocol "$kind"
+  if declare -F authority_protocol >/dev/null; then authority_protocol "$kind"; fi
+  # Release 5: the lead of a project granted to a running machine's CTO reports up to it
+  if [ "$kind" = "lead" ] && [ "$TEAM" != cto ] && type cto_exists cto_granted_root >/dev/null 2>&1 && cto_exists && cto_granted_root "$ROOT"; then
+    printf '\n\n## Managed by the CTO\n\nYour team is managed by the CTO. Report up to `cto`, not to the human. A task from `cto` is your contract: split it into tasks for your workers with `--parent <id>`, merge, then run `teamctl done` on the CTO'"'"'s task from your main checkout.\n'
   fi
   # The lead of the memory team, and nobody else: its folder, the rules and its card (lib/memory.sh)
   if [ "$kind" = "lead" ] && memdir="$(memory_lead_dir "$role")"; then
     printf '\n\n'
     memory_prompt_block "$memdir"
   fi
+}
+
+# _role_policy_protocol <worker|lead> — the protocol sentences of releases 2 (task-contract,
+# review-gate) and 4 (stop-gate); release 3 (lib/authority.sh) is called next to it, each only while its
+# policy is on. Prints nothing when they are all off, so the prompt is as it was.
+_role_policy_protocol() {
+  local kind="$1" text="" gate
+  if declare -F contract_on >/dev/null && contract_on; then
+    if [ "$kind" = "lead" ]; then
+      text="$text- Write the contract before you assign: --done, and --check or --evidence. A brief names the task id and does not retell the contract. Security, money and auth tasks start on Opus; others start on the cheapest model that fits.
+"
+    else
+      text="$text- Your task has a contract (teamctl show <id>). You cannot change it. Ask the lead if it is wrong.
+"
+    fi
+  fi
+  if declare -F review_on >/dev/null && review_on; then
+    if [ "$kind" = "lead" ]; then
+      text="$text- A reported task waits in review. Run teamctl verify <id>, merge the work, then teamctl accept <id>. Send it back with teamctl reopen <id> \"<why>\". Use accept --override only with a reason you would show the human.
+"
+    else
+      text="$text- teamctl done runs the task's checks and refuses while one fails. Keep going until they pass. blocked is for a named missing thing, not for doubt.
+"
+    fi
+  fi
+  if declare -F stopgate_hook >/dev/null; then
+    gate="$(policy_get stop-gate 2>/dev/null)"
+    if [ "$kind" = "worker" ] && { [ "$gate" = "workers" ] || [ "$gate" = "all" ]; }; then
+      text="$text- Stop gate is on: do not end your turn while your task is in progress. End it with \`teamctl done\`, \`teamctl blocked \"<why>\"\` or \`teamctl ask\`.
+"
+    elif [ "$kind" = "lead" ] && [ "$gate" = "all" ]; then
+      text="$text- Stop gate is on for you: before you end a turn, handle tasks in review and unanswered blocked reports.
+"
+    fi
+  fi
+  if [ -n "$text" ]; then printf '\n\n## This team'"'"'s policies\n\n%s' "$text"; fi
+  return 0
 }
 
 # kickoff_text <role> <beads-identity> <provider> <family> — a Claude Code family agent's
@@ -1044,6 +1106,14 @@ write_agent_settings() {
   fi
   if [ "$kind" = "lead" ]; then memdir="$(memory_lead_dir "$role" || true)"; fi
   if notify_wanted "$kind"; then notify_command="\"$TEAMCTL_SELF\" _notify"; fi
+  # release 4 (t40 #10): with the stop gate on, the turn hook sends the notice itself, since only
+  # it knows whether the gate turned this Stop back. Gate off: the separate _notify entry, as before.
+  if [ -n "$notify_command" ] && declare -F stopgate_hook >/dev/null && [ "${WOLFMUX_STOP_GATE:-}" != off ] &&
+    [ "$(policy_get stop-gate 2>/dev/null || true)" != off ] && mkdir -p "$STATE_DIR/run/$role" 2>/dev/null; then
+    notify_command="" && : >"$STATE_DIR/run/$role/notify-inproc"
+  elif [ -e "$STATE_DIR/run/$role/notify-inproc" ]; then
+    rm -f "$STATE_DIR/run/$role/notify-inproc"
+  fi
   if [ "$kind" = "worker" ] && [ "$(policy_get worker-isolation)" = "on" ]; then guard_command="\"$TEAMCTL_SELF\" _guard"; fi
   if offload_wanted; then offload_command="\"$TEAMCTL_SELF\" _offload-pre"; fi
   reader="$(reader_model_for "$role")"
@@ -1476,6 +1546,12 @@ cmd_restart() {
   model="${new_model:-$(reg_field "$role" model)}"
   models_refresh "$model" # fable/opus/sonnet/haiku: a restart is how an agent moves to a newer model
   lock_acquire
+  # t47 #2: a rotation's own restart stops here if a human restarted the lead first (no-op unless
+  # the rotation set ROTATE_LEAD_EXPECT)
+  if [ -n "${ROTATE_LEAD_EXPECT:-}" ] && type -t rotate_lead_restart_guard >/dev/null; then
+    local rot_why
+    if ! rot_why="$(rotate_lead_restart_guard)"; then lock_release; die "not restarted for the rotation: $rot_why"; fi
+  fi
   # restart --model: that model is recorded first, as what this agent starts on from now on (the restore lane's
   # restore-on-limit uses it). It is put back if no pane comes of the restart (restart_undone).
   if [ -n "$new_model" ] && [ "$new_model" != "$(reg_field "$role" model)" ]; then
@@ -1508,6 +1584,10 @@ cmd_restart() {
     fi
   fi
   lead_session_remember "$role"
+  # t47 #2: the rotation's pending marker is bound to the conversation this restart starts
+  if [ -n "${ROTATE_LEAD_TOKEN:-}" ] && type -t rotate_lead_pending_bind >/dev/null; then
+    rotate_lead_pending_bind "$(reg_field "$role" session_id)" || true
+  fi
 
   if [ "$resume" -eq 1 ]; then agent_command "$role" --continue; else agent_command "$role"; fi
   pane="$(tm_pane_for_role "$SESSION" "$role")"

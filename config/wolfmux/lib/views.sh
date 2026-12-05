@@ -344,6 +344,7 @@ cmd_status() {
   stalled="" asked="$TEAM"
   for team in $teams; do
     team_paths "$team"
+    if declare -F clock_tick >/dev/null; then TEAM="$team" clock_tick view >/dev/null 2>&1 || true; fi
     stalled="$stalled$(TEAM="$team" stall_scan | sed "s|^|$team/|")
 "
   done
@@ -364,6 +365,8 @@ cmd_status() {
     say ""
     team_paths "$team"
     _status_team_text
+    # Release 1b: "conversation swapped at <time>" after a lead rotation (lib/rotate.sh); else nothing.
+    if type -t rotate_lead_status_line >/dev/null; then rotate_lead_status_line; fi
   done
   say ""
   for role in $stalled; do

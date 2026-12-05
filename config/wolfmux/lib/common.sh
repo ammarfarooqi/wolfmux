@@ -550,6 +550,8 @@ load_project() {
   PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
   wanted="${WOLFMUX_TEAM_ARG:-}"
   [ -n "$wanted" ] || wanted="$(caller_team)"
+  # release 5 (P13): a CTO agent in a granted project acts on that project's default team
+  if [ "$wanted" = cto ] && [ -z "${WOLFMUX_TEAM_ARG:-}" ] && type cto_is_home >/dev/null 2>&1 && ! cto_is_home "$ROOT"; then wanted=""; fi
   if [ -n "$wanted" ]; then
     valid_team_name "$wanted" || die_usage "$(team_name_error "$wanted")"
     team_paths "$wanted"
