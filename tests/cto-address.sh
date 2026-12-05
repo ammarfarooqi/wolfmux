@@ -164,6 +164,8 @@ write_registry() { # <name>=<root> ...
   if type _cto_sum_text >/dev/null 2>&1; then
     _cto_sum_text "$WOLFMUX_DATA/cto/projects.json" "$WOLFMUX_DATA/cto/granted-keys" >"$WOLFMUX_DATA/cto/registry.sum"
   fi
+  # and the change log that explains the keys (t53 fix 4): one reseal line naming them
+  printf '2026-12-05T17:00:00Z\treseal\t%s\thuman\t\n' "$(printf '%s' "$keys" | /usr/bin/tr '\n' ',')" >"$WOLFMUX_DATA/cto/changes.log"
 }
 : >"$WOLFMUX_DATA/cto/team.json"
 write_registry "p1=$P1" "pb=$PB"
