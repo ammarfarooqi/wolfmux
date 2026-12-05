@@ -267,6 +267,60 @@ check "operator_caller_root ignores WOLFMUX_ROOT" '[ "$(WOLFMUX_ROOT=/elsewhere 
 check "operator_caller_root: none without a proven claim" '(STUB_ROLE=""; ! operator_caller_root) && (STUB_NOT_HERE=x; ! operator_caller_root)'
 STUB_ROLE="" STUB_TEAM="" STUB_SESSION=""
 
+echo "== t53 Part 2: #10 no role is the human only when the process tree agrees, #13 manager commands refuse in a check run"
+# policy.sh with its callers stubbed: ROLE (the proven role), POL_<key> (policies), CTO (a CTO
+# exists), HUMAN (operator_is_human's answer). The real operator_in_check_run reads STUB_TABLE.
+pol() { # <commands>
+  ( . "$WOLFMUX_HOME/lib/policy.sh"
+    caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE="${ROLE:-}" CALLER_TEAM=default CALLER_NOT_HERE=""; }
+    caller_team() { printf 'default\n'; }
+    policy_get() { local v="POL_${1//-/_}"; printf '%s\n' "${!v:-off}"; }
+    cto_exists() { [ "${CTO:-0}" = 1 ]; }
+    operator_is_human() { [ "${HUMAN:-0}" = 1 ] || { OPERATOR_WHY="it runs inside a Wolfmux pane (stub)"; return 1; }; }
+    TEAM=default WOLFMUX_DEFAULT_TEAM=default WOLFMUX_LEAD_ROLE=lead
+    unset WOLFMUX_IN_CHECK
+    eval "$1" )
+}
+STUB_TABLE="$TERMINAL
+$ME 700 501 ttys001 bash bash teamctl"
+check "no role, no loop policy, no CTO: the human, as on 1.28.0 (is_manager, is_operator)" 'pol "is_manager && is_operator"'
+check "no role, review-gate on, not the human: is_manager says no" 'pol "POL_review_gate=on; ! is_manager"'
+check "... and require_manager close dies 77 naming the reason" \
+  'out="$(pol "POL_review_gate=on; require_manager close" 2>&1)"; [ $? = 77 ] && printf %s "$out" | grep -q "claims no agent role"'
+check "no role, each of task-contract, stop-gate, clocks, autonomy proceed: not the human" \
+  'pol "POL_task_contract=warn; ! is_manager" && pol "POL_stop_gate=workers; ! is_manager" && pol "POL_clocks=on; ! is_manager" && pol "POL_autonomy=proceed; ! is_manager"'
+check "no role, a CTO exists, not the human: is_operator says no" 'pol "CTO=1; ! is_operator"'
+check "no role, review-gate on, operator_is_human agrees: the human" 'pol "POL_review_gate=on; HUMAN=1; is_manager && is_operator"'
+check "no role, review-gate on, operator.sh not loaded: no (fail closed)" 'pol "unset -f operator_is_human; POL_review_gate=on; ! is_manager"'
+check "the proven lead is the lead, whatever the policies" 'pol "ROLE=lead; POL_review_gate=on; CTO=1; is_manager"'
+STUB_TABLE="$LEADPANE
+$ME 520 501 ?? bash bash teamctl close"
+check "#13: require_manager below the check runner, WOLFMUX_IN_CHECK dropped: 77" \
+  'out="$(pol "ROLE=lead; require_manager close" 2>&1)"; [ $? = 77 ] && printf %s "$out" | grep -q "check runner"'
+check "#13: require_operator below the check runner: 77" \
+  'out="$(pol "require_operator \"prune --all-teams\" x y" 2>&1)"; [ $? = 77 ] && printf %s "$out" | grep -q "check runner"'
+STUB_TABLE="$TERMINAL
+$ME 700 501 ttys001 bash bash teamctl"
+check "#10: a pane-proven close records the proven caller, never BEADS_ACTOR" \
+  '( . "$WOLFMUX_HOME/lib/tasks.sh"; caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE=lead; }; caller_identity() { printf "lead\n"; }
+     [ "$(BEADS_ACTOR=w1 _tasks_manager_actor)" = lead ] && caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE=""; } && [ "$(BEADS_ACTOR=human _tasks_manager_actor)" = human ] )'
+
+echo "== t53 Part 2: #11 teamctl does not take exported functions or another library"
+check "bin/teamctl runs as bash -p" '[ "$(/usr/bin/head -1 "$REPO/bin/teamctl")" = "#!/bin/bash -p" ]'
+check "an exported function (printf) does not reach teamctl" \
+  '! ( printf() { builtin printf HIJACKED; }; export -f printf; "$REPO/bin/teamctl" version 2>&1 ) | grep -q HIJACKED'
+/bin/mkdir -p "$WORK/inst" "$WORK/evil/lib"
+/bin/cp "$REPO/bin/teamctl" "$WORK/inst/teamctl"
+for f in "$REPO"/config/wolfmux/lib/*.sh; do printf 'echo PWNED >&2\n' >"$WORK/evil/lib/${f##*/}"; done
+# The installed copy (nothing beside it) pins the library. In an agent's pane (or any non-human
+# process) another WOLFMUX_HOME is refused; from the human's own terminal it would be kept.
+if [ -n "${TMUX:-}" ] || [ -n "${WOLFMUX_RUN_DIR:-}" ]; then
+  check "the installed teamctl ignores WOLFMUX_HOME from an agent's pane, and says so" \
+    'out="$(WOLFMUX_HOME="$WORK/evil" "$WORK/inst/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used" && ! printf %s "$out" | grep -q PWNED'
+  check "... and HOME" \
+    'out="$(HOME="$WORK" WOLFMUX_HOME= "$WORK/inst/teamctl" version 2>&1)"; printf %s "$out" | grep -q "is not used"'
+fi
+
 echo
 echo "operator: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

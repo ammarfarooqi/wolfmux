@@ -518,6 +518,14 @@ cto_cmd_grant "$WORK/code/linked" >/dev/null
 /bin/rm -rf "$WORK/code/linked/.git"
 check "revoke through a symlink to a folder that is no repository any more matches the real root" 'cto_cmd_revoke "$WORK/link-to-linked" >/dev/null && ! cto_granted_root "$WORK/code/linked"'
 
+echo "== t53 #12: the guard keeps agents out of the CTO folders"
+check "the CTO registry folder and the CTO team's state are private to the guard" \
+  '( . "$WOLFMUX_HOME/lib/guard.sh"; /bin/mkdir -p "$WORK/g12/data/cto" "$WORK/g12/data/state" "$WORK/g12/wt"
+     WOLFMUX_DATA="$WORK/g12/data" WOLFMUX_WORKTREE="$WORK/g12/wt"; guard_setup
+     guard_private "$WORK/g12/data/cto/registry"; [ "$GUARD_WHY" = cto ] || exit 1
+     guard_private "$WORK/g12/data/state/k/teams/cto/agents/lead.json"; [ "$GUARD_WHY" = trees ] || exit 1
+     guard_private "$WORK/g12/wt/x"; [ -z "$GUARD_WHY" ] )'
+
 echo
 echo "cto-registry: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
