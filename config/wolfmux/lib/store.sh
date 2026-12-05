@@ -295,9 +295,15 @@ _store_native_remember_form() { # <1|2>
   { /bin/mkdir -p -m 700 "$_STORE_FLAG_DIR" && : >"$(_store_flag_tmp "$1" $$)"; } 2>/dev/null || true
 }
 _store_native_forget_forms() { # [<pid>] — remove the fallback flags of this store (all, or one pid's)
-  local f
+  local f p1 p2
+  [ -d "$_STORE_FLAG_DIR" ] || return 0
+  if [ -n "${1:-}" ]; then
+    /bin/rm -f "$(_store_flag_tmp 1 "$1")" "$(_store_flag_tmp 2 "$1")" 2>/dev/null || true
+    return 0
+  fi
+  p1="$(_store_flag_tmp 1 '')" p2="$(_store_flag_tmp 2 '')"
   for f in "$_STORE_FLAG_DIR/"*; do
-    case "$f" in "$(_store_flag_tmp 1 "${1:-}")"* | "$(_store_flag_tmp 2 "${1:-}")"*) /bin/rm -f "$f" 2>/dev/null || true ;; esac
+    case "$f" in "$p1"* | "$p2"*) /bin/rm -f "$f" 2>/dev/null || true ;; esac
   done
 }
 _store_native_run_old() { # <form> <script>
@@ -549,6 +555,7 @@ _store_native_upgrade() {
   for f in "$PROJECT_STATE"/store.v1.* "$PROJECT_STATE"/store.v2.*; do
     [ ! -e "$f" ] || /bin/rm -f "$f" 2>/dev/null || true
   done
+  _store_native_forget_forms
   _STORE_OLD_FORM=""
   return 0
 }
@@ -571,6 +578,7 @@ store_native_ensure() {
       *) [ -z "$(/usr/bin/find "$f" -mtime +0 2>/dev/null)" ] || /bin/rm -f "$f" 2>/dev/null || true ;;
     esac
   done
+  _store_native_forget_forms $$
   _STORE_OLD_FORM=""
   while :; do
     err="$(printf '%s\n%s\n' "$_STORE_SCHEMA_SQL" "$_STORE_PROBE" | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" 2>&1 >/dev/null)"
