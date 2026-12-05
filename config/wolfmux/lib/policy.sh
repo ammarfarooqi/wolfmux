@@ -1003,7 +1003,7 @@ cmd_policy() {
     say "  worker-rotation     $(policy_get worker-rotation)    (off|ask|auto)    a worker near its limit gets a fresh conversation with a hand-over at its turn end (ask: you get the command)"
     say "  lead-rotation       $(policy_get lead-rotation)       (off|auto)        Claude only: a lead over context-budget gets a fresh conversation at its turn end"
     say "  context-budget      $(policy_get context-budget)    (number, tokens)  Claude only: the context size lead-rotation auto swaps at (at least 60000)"
-    say "  reader-model        $(policy_get reader-model)       (off|<model>)     the cheaper Claude model reading helpers run on. Codex agents get"
+    say "  reader-model        $(policy_get reader-model)       (off|<model>)     Claude only: the cheaper model reading helpers run on. Codex agents get"
     say "                      gpt-6-luna when it is set to any model; not applied to third-party providers."
     say "  task-contract       $(policy_get task-contract)       (off|warn|require) a task needs a contract (--done, --check or --evidence). Native store only"
     say "  review-gate         $(policy_get review-gate)       (off|on)          done runs the task's checks and moves it to review: teamctl verify, accept, reopen"
