@@ -46,7 +46,7 @@
 # costs one bash start, no module and no fork.
 
 WOLFMUX_HOOK_EVENTS="SessionStart UserPromptSubmit PostToolUse PreCompact Stop"
-WOLFMUX_HOOK_MODULES="recall mail tasks budget ledger" # the order their text appears in (ledger: the lead only, ADR-0040)
+WOLFMUX_HOOK_MODULES="recall mail stopgate tasks budget ledger" # the order their text appears in (ledger: the lead only, ADR-0040)
 WOLFMUX_HOOK_TIMEOUT=20                  # seconds the CLI waits for one hook
 # Every Nth tool call the hot path lets PostToolUse through although nothing is queued, so a
 # module can look at something that changes with the work itself (context use). bin/teamctl
@@ -219,5 +219,10 @@ cmd_hook() {
     if [ -n "$HOOK_CONTEXT" ]; then _hook_state busy; else _hook_state idle; fi
   fi
   _hook_emit
+  # release 4 (t40 #10): the notice of a Stop the gate did not turn back; the file exists only when
+  # the settings were written with the gate on (lib/agents.sh), so a gate-off team never gets here.
+  if [ "$HOOK_EVENT" = "Stop" ] && [ -e "$HOOK_RUN/notify-inproc" ] && ! { [ -n "${STOPGATE_SPOKE:-}" ] && [ -n "$HOOK_CONTEXT" ]; }; then
+    (notify_send "$HOOK_INPUT" </dev/null >/dev/null 2>&1 &) >/dev/null 2>&1
+  fi
   return 0
 }
