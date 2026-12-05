@@ -124,6 +124,13 @@ _memory_session_start() {
     startup | clear) /bin/rm -f "$HOOK_RUN/memory/first" "$HOOK_RUN/memory/kept" "$HOOK_RUN/memory/unwarned" "$HOOK_RUN/memory/compactions" "$HOOK_RUN/memory/thrash-told" "$HOOK_RUN/memory/boundaries" "$HOOK_RUN/memory/rotate-fired" "$HOOK_RUN/memory/ctx" "$HOOK_RUN/memory/below-seen" "$HOOK_RUN/memory/rotate-declined" "$HOOK_RUN/memory/rotate-due" 2>/dev/null || true ;;
     compact) _memory_compacted || true ;;
   esac
+  # A rotated lead (release 1b): one function builds the whole answer, in its own order, and no
+  # other module adds to it (ROTATE_STARTED stops cmd_hook's module loop).
+  if ledger_fresh_pending; then
+    ledger_fresh_start
+    ROTATE_STARTED=1
+    return 0
+  fi
   # A rotation's hand-over comes first, before the notes and the mail briefing (ADR-0039)
   rotate_session_handover
   local body
@@ -152,6 +159,24 @@ _memory_session_checkpoint() {
   hook_context "[wolfmux memory] Where you left off (checkpoint of $(/bin/date -u -r "$mtime" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null), written by this role's previous or current conversation):
 
 $(/bin/cat "$file" 2>/dev/null | _hook_tail_cap "$WOLFMUX_CHECKPOINT_CHARS")"
+}
+
+# _memory_fresh_checkpoint - for a rotated lead: the first WOLFMUX_FRESH_CHECKPOINT_LINES lines
+# of the newest checkpoint (under its header), with its age, however old it is
+WOLFMUX_FRESH_CHECKPOINT_LINES=10
+WOLFMUX_FRESH_CHECKPOINT_CHARS=1200
+_memory_fresh_checkpoint() {
+  local file="$HOOK_RUN/memory/checkpoint.md" mtime mins text
+  [ -r "$file" ] || return 0
+  mtime="$(/usr/bin/stat -f %m "$file" 2>/dev/null || printf 0)"
+  [ "$mtime" -gt 0 ] || return 0
+  mins=$((($(now_epoch) - mtime) / 60))
+  text="$(/usr/bin/awk 'NR == 1 && /^# checkpoint / { head = 1 } head { if ($0 == "") head = 0; next } { print }' "$file" 2>/dev/null |
+    /usr/bin/head -n "$WOLFMUX_FRESH_CHECKPOINT_LINES" | _memory_quote_notes | _hook_cap "$WOLFMUX_FRESH_CHECKPOINT_CHARS")"
+  [ -n "$text" ] || return 0
+  hook_context "[wolfmux memory] Your last checkpoint, written $((mins / 60))h $((mins % 60))m ago (first lines; all of it: teamctl checkpoint --show $HOOK_ROLE):
+
+$text"
 }
 
 # --- the context watch (ADR-0038) --------------------------------------------------------------
