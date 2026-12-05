@@ -65,7 +65,7 @@ _cto_h_home_key() {
     key="${_CTO_H_KEY_CACHE#*	}"
   else
     key="$(project_key "$real" 2>/dev/null)" || return 1
-    _CTO_H_KEY_CACHE="$real	$key"
+    _CTO_H_KEY_CACHE="${real}	${key}"
   fi
   [ -n "$key" ] && [ "$key" = "$CTO_H_VAL" ] || return 1
   CTO_H_KEY="$key"
