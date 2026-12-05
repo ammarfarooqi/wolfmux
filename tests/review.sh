@@ -46,7 +46,7 @@ policy_get() {
 caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE="${TEAM_ROLE:-}" CALLER_TEAM="$WOLFMUX_DEFAULT_TEAM" CALLER_NOT_HERE=""; }
 ANNOUNCED="$WORK/announced"
 : >"$ANNOUNCED"
-mail_announce() { printf '%s %s %s\n' "$1" "$3" "$(printf '%s' "$2" | "$JQ_BIN" -c '{id,title,status,assignee}' 2>/dev/null)" >>"$ANNOUNCED"; }
+mail_announce() { printf '%s %s %s\n' "$1" "$3" "$(printf '%s' "$2" | "$JQ_BIN" -c '{id,title,status,assignee,description}' 2>/dev/null)" >>"$ANNOUNCED"; }
 
 # --- stubs: the check runner (task B), only while lib/checks.sh is missing ------
 CSTUB=0
