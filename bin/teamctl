@@ -56,7 +56,7 @@ if [ "${1:-}" = "_offload-pre" ]; then
 fi
 TEAMCTL_SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload tokens metrics; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload tokens metrics contract checks review budget fresh review-metrics; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -334,6 +334,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       read for you, unless --peek
   Tasks
     teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]
+                  with policy task-contract warn|require, a contract: [--done "<s>"]... [--check "<cmd>"]... [--evidence "<s>"]
+                  [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
+    teamctl contract <id> [<contract options>]  (lead)  change a task's contract; with no option, print it
     teamctl claim [<id>]                              the caller's only open task, if none is named
     teamctl done [<id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
     teamctl blocked [<id>] "<why>"                    marks it blocked, tells the lead
@@ -341,7 +344,10 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl show <id> [--json]                        one task (body, notes, blockers), or a message with its thread
     teamctl show <id> --report                        the whole report teamctl done stored for that task (ADR-0040)
     teamctl note <id> "<text>"                        a durable note on a task; notifies nobody
-    teamctl reopen <id> "<why>"      (lead)           send a closed task back, open, the assignee told
+    teamctl reopen <id> "<why>" [--rounds <n>]  (lead)  send a closed task back, open, the assignee told; with
+                                                      review-gate on a reviewed task's round counts (--rounds raises the cap)
+    teamctl verify <id>                               review-gate on: run the task's checks on a clean copy of the reported commit
+    teamctl accept <id> [--override "<reason>"]  (lead)  review-gate on: close a reviewed task after a passing verify
     teamctl close <id> -r "<reason>" [--failed]   (lead)    close or reject any task of this team
     teamctl ledger                                    open work, what was done lately, the decisions (at most 4000
                                                       characters); the lead gets it back after a compaction
@@ -486,6 +492,9 @@ main() {
     decide) cmd_decide "$@" ;;
     note) cmd_note "$@" ;;
     reopen) cmd_reopen "$@" ;;
+    verify) cmd_verify "$@" ;;
+    accept) cmd_accept "$@" ;;
+    contract) cmd_contract "$@" ;;
     close) cmd_close "$@" ;;
     remember) cmd_remember "$@" ;;
     memories) cmd_memories "$@" ;;
