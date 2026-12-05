@@ -47,6 +47,10 @@ number.)
 
 ## Re-run it
 
+<!-- 1.29.0-SUITE-NUMBERS: the lead fills this in -->
+**v1.29.0 (the delivery loop and the CTO team): final suite numbers are not filled in yet.**
+The figures below are for the release before it.
+
 **The current release is v1.28.0** (measure). Its figures come first. Everything after the
 heading "Earlier releases" below is history.
 
