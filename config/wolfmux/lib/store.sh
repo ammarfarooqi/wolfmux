@@ -230,10 +230,17 @@ _sq() {
 # COMMIT). WITH cannot span statements, so the params load into a TEMP TABLE instead.
 # changes() reflects the most recently completed mutating statement; a plain SELECT between
 # a mutation and a later statement that reads changes() does not disturb it.
-_sqx() {
+_sqx() { _sq_tx "BEGIN IMMEDIATE" "$@"; }
+
+# _sqr '<SQL statements>' '<json params>' — the same for a script that only reads: a plain
+# (deferred) BEGIN, so it takes no write lock and, on the WAL file, never waits for a writer.
+# The TEMP TABLEs it makes live in the connection's own temp database, not in the file.
+_sqr() { _sq_tx "BEGIN" "$@"; }
+
+_sq_tx() { # <begin statement> <SQL statements> <json params>
   local hex
-  hex="$(printf '%s' "$2" | /usr/bin/xxd -p | tr -d '\n')"
-  _store_native_exec "$(printf "BEGIN IMMEDIATE;\nCREATE TEMP TABLE p AS SELECT CAST(x'%s' AS TEXT) AS j;\n%s\nCOMMIT;\n" "$hex" "$1")"
+  hex="$(printf '%s' "$3" | /usr/bin/xxd -p | tr -d '\n')"
+  _store_native_exec "$(printf "%s;\nCREATE TEMP TABLE p AS SELECT CAST(x'%s' AS TEXT) AS j;\n%s\nCOMMIT;\n" "$1" "$hex" "$2")"
 }
 
 # _store_native_run <script> — one sqlite3 run on this project's file. Its stdout goes
@@ -873,9 +880,13 @@ store_native_unread_count() { _sq "SELECT COUNT(*) FROM msg WHERE status='open';
 # TEMP TABLE r with a column c, the exit code, and guards every write with (SELECT c FROM r)=0.
 # Prints what the script printed except its last line ("rc=<c>", added here) and returns c.
 # The marker below makes a process that fell back to an older form fail with one line (1).
-_s3() {
-  local out rc
-  out="$(_sqx "-- v3 only
+# _s3r is the same for a script that writes nothing (_sqr: no write lock).
+_s3() { _s3_run _sqx "$@"; }
+_s3r() { _s3_run _sqr "$@"; }
+_s3_run() { # <_sqx|_sqr> <sql> <json params>
+  local out rc tx="$1"
+  shift
+  out="$("$tx" "-- v3 only
 .bail on
 $1
 SELECT 'rc='||c FROM r;" "$2")" || return 1
@@ -1005,7 +1016,7 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'roun
 store_native_task_contract_json() {
   local num
   num="$(_store_native_num t "$1")" || return 1
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 ELSE 0 END AS c ${_S3_T};
 SELECT json_object('done_when',json(done_when),'checks',json(checks),'evidence',evidence,'authority',authority,'review_within',review_within,
   'rounds_max',rounds_max,'rounds',rounds,'budget_tokens',budget_tokens,'parent',parent,'contract_by',contract_by,'contract_at',contract_at)
@@ -1017,7 +1028,7 @@ SELECT json_object('done_when',json(done_when),'checks',json(checks),'evidence',
 store_native_task_children_json() {
   local num
   num="$(_store_native_num t "$1")" || return 1
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT 0 AS c;
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
   SELECT ${_STORE_TASK_JSON} AS x FROM task WHERE task.parent=(SELECT 't'||(j->>'num') FROM p)
@@ -1073,7 +1084,7 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'chec
 store_native_task_checks_json() {
   local num
   num="$(_store_native_num t "$1")" || return 1
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 ELSE 0 END AS c ${_S3_T};
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
   SELECT json_object('id','v'||id,'kind',kind,'sha',sha,'actor',actor,'at',at,'passed',json(CASE passed WHEN 1 THEN 'true' ELSE 'false' END),'results',json(results)) AS x
@@ -1227,7 +1238,7 @@ UPDATE ask SET state='withdrawn' WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER)
 # store_native_asks_json [<state>] [<identity>] — oldest first; identity is asker or recipient
 store_native_asks_json() {
   case "${1:-}" in "" | open | answered | defaulted | withdrawn) ;; *) return 2 ;; esac
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT 0 AS c;
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
   SELECT json_patch(${_STORE_ASK_JSON}, json_object('id','m'||a.msg_id,'asker',a.asker,'recipient',a.recipient,'question',m.body,'created_at',m.created_at,'task',COALESCE('t'||a.task_id,''))) AS x
@@ -1299,7 +1310,7 @@ UPDATE clock SET stopped_at=(SELECT j->>'now' FROM p), stop_why=(SELECT j->>'why
 store_native_clocks_due_json() {
   local now="${1:-}"
   if [ -n "$now" ]; then _s3_iso "$now" || return 2; else now="$(now_iso)"; fi
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT 0 AS c;
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
   SELECT json_object('id','c'||id,'kind',kind,'ref',ref,'owner',owner,'up',up,'stage',st,'due',CASE st WHEN 1 THEN stage1_at ELSE stage2_at END,'started_at',started_at) AS x
@@ -1374,7 +1385,7 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), ''
 
 # store_native_clocks_json [<kind>] [<ref>] — running clocks, by id
 store_native_clocks_json() {
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT 0 AS c;
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (SELECT ${_S3_CLOCK_JSON} AS x FROM clock k WHERE k.stopped_at=''
   AND ((SELECT j->>'kind' FROM p)='' OR k.kind=(SELECT j->>'kind' FROM p)) AND ((SELECT j->>'ref' FROM p)='' OR k.ref=(SELECT j->>'ref' FROM p))
@@ -1408,7 +1419,7 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', j->>'
 store_native_events_json() {
   [ -n "${1:-}" ] || return 2
   case "${3:-}" in "" | *[!0-9]*) [ -z "${3:-}" ] || return 2 ;; esac
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT 0 AS c;
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
   SELECT json_object('rowid',rowid,'at',at,'actor',actor,'ref',ref,'detail',
@@ -1425,7 +1436,7 @@ store_native_task_msg_since() {
   local num
   num="$(_store_native_num t "${1:-}")" || return 2
   [ -n "${2:-}" ] && _s3_iso "${3:-}" || return 2
-  _s3 "
+  _s3r "
 CREATE TEMP TABLE r AS SELECT CASE WHEN EXISTS(SELECT 1 FROM msg WHERE task_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p)
   AND sender=(SELECT j->>'sender' FROM p) AND created_at>=(SELECT j->>'since' FROM p)) THEN 0 ELSE 1 END AS c;" \
     "$("$JQ_BIN" -cn --arg num "$num" --arg sender "$2" --arg since "$3" '{num:$num,sender:$sender,since:$since}')"

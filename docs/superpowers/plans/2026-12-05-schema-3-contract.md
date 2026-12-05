@@ -25,7 +25,10 @@ Need something that is not here? Ask the lead. The lead forwards it to `store`. 
 4. **Every writer validates its input** before it writes (section 7 lists each check). A bad value is
    exit 2 and writes nothing.
 5. **One sqlite3 run per call** on a version 3 store, as on schema 2. Every multi-statement write is one
-   `BEGIN IMMEDIATE ... COMMIT`.
+   `BEGIN IMMEDIATE ... COMMIT`. A function that only reads (`task_contract_json`,
+   `task_children_json`, `task_checks_json`, `asks_json`, `clocks_due_json`, `clocks_json`,
+   `events_json`, `task_msg_since`) runs in a plain `BEGIN ... COMMIT`: it takes no write lock and does
+   not wait for a writer.
 6. **Order by `rowid`.** Event `at` has one-second resolution. Every reader of history orders by
    `event.rowid` (and `check_run.id`, `clock.id`), never by a time column.
 7. **Times** are ISO UTC strings like `2026-12-05T14:03:00Z` (`now_iso`). Empty string means "not set".
