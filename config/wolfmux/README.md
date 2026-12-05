@@ -956,7 +956,7 @@ teamctl cto tidy [--dry-run]
 ```
 
 `policy autonomy` and the human-only `cto` commands check that you are at your own terminal. Where a command
-asks for a confirmation, you type back a random word shown there. The older human-only settings get that stronger check only once a CTO exists.
+asks for a confirmation, you type back a random word shown there. The older human-only settings get that stronger check once a CTO exists or a delivery policy is on.
 These guards stop mistakes, not an agent that tampers on purpose: agents run as your macOS user.
 Not tried live: a real CTO team, and the lead conversation swap against a real lead (both tested
 with stand-ins).
