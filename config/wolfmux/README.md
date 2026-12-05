@@ -911,6 +911,56 @@ covers and providers that report only zeros are left out, and the report says ho
 it counted. Messages moved in by `teamctl store native --migrate` after the upgrade count as
 sent at the move.
 
+## The delivery loop
+
+Off until you turn it on. `teamctl policy preset delivery` turns it on for a team (the team's lead,
+or you); `teamctl policy preset classic` turns it off. Most of it needs the native store.
+
+```bash
+teamctl task api "Add paging" -d "..." --done-when "the list is paged" --check "bash tests/api.sh"
+teamctl contract t5 --check "make test"       # a manager changes it; no option prints it
+teamctl verify t5                             # exit 0 pass, 1 fail, 2 could not run
+teamctl accept t5 [--override "<why>"]
+teamctl reopen t5 "page 2 is empty" [--rounds 5]
+teamctl ask lead "Run the long checks?" --default "later" --within 15 --task t5
+```
+
+More contract options on `teamctl task` and `teamctl contract`: `--evidence`, `--authority
+act|propose|human`, `--review-within <minutes>`, `--rounds <n>` (default 3), `--budget-tokens <n>`;
+`--parent <t-id>` on `teamctl task` links to another task.
+
+Policy keys (default first): `task-contract` off|warn|require, `review-gate` off|on, `task-context`
+keep|fresh, `clocks` off|on, `autonomy` ask|proceed (yours alone), `stop-gate` off|workers|all,
+`lead-rotation` off|auto, `context-budget` 150000 (at least 60000), `reader-model` off or a Claude
+model, `memory-tidy` off|daily. The others are the team's lead's or yours.
+
+Environment variables (the config file does not read these two): `WOLFMUX_CHECK_TIMEOUT` (600 s) and
+`WOLFMUX_STOP_GATE=off`. Config settings: the clock minutes
+`WOLFMUX_CLOCK_{REVIEW,BLOCKED,QUIET,HANDOFF}_{REMIND,ESCALATE}` and
+`WOLFMUX_CLOCK_HUMAN_REMIND`. Full tables: [docs/USAGE.md](../../docs/USAGE.md#the-delivery-loop).
+
+## The CTO team
+
+One team for the whole machine, created once by you and only resumed after that.
+
+```bash
+teamctl cto start                          # you only
+teamctl cto grant <path>                   # you only; also --all [--preset delivery], --reseal
+teamctl cto revoke <path>                  # you only; --force
+teamctl cto request <path> "<why>"         # the CTO lead
+teamctl cto projects [--json]
+teamctl cto ledger
+teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]
+teamctl cto page <name> [--set <file>]     # or: page [<name>] --find <words>
+teamctl cto tidy [--dry-run]
+```
+
+`policy autonomy` and the human-only `cto` commands check that you are at your own terminal and ask
+for a typed `yes`. The older human-only settings get that stronger check only once a CTO exists.
+These guards stop mistakes, not an agent that tampers on purpose: agents run as your macOS user.
+Not tried live: a real CTO team, and the lead conversation swap against a real lead (both tested
+with stand-ins).
+
 ## Diagnostics
 
 ```bash
