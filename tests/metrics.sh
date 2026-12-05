@@ -131,7 +131,7 @@ human backend t6 2026-03-10T11:00:00Z
 
 before="$(dump)"
 run
-check "fixture is a version 2 store" '[ "$(db "SELECT schema_version FROM meta;")" = 2 ]'
+check "fixture is a version 3 store" '[ "$(db "SELECT schema_version FROM meta;")" = 3 ]'
 check "exit 0" '[ "$RC" -eq 0 ]'
 check "database unchanged except task_tokens events" '[ "$(dump)" = "$before" ]'
 check "header prints measured since" 'has "measured since 2026-01-01"'
