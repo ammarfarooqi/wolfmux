@@ -177,7 +177,8 @@ complete_first_word() {
   complete_emit "$prefix" open "alias of attach"
   complete_emit "$prefix" worktrees "list the team's worktrees"
   complete_emit "$prefix" diff "<role>: a worker's branch against its base"
-  complete_emit "$prefix" doctor "provider and billing isolation report; --probe checks a key"
+  complete_emit "$prefix" doctor "provider and billing isolation report; --probe checks a key, --prompts the instruction files"
+  complete_emit "$prefix" metrics "what happened to tasks and messages (native store only)"
   complete_emit "$prefix" models "what fable, opus, sonnet, haiku mean today, and who runs an older one"
   complete_emit "$prefix" completion "<zsh|bash>: print the tab-completion script of that shell"
   complete_emit "$prefix" store "show, or switch, which backend holds tasks, mail and shared team notes"
@@ -231,7 +232,8 @@ complete_options() {
     status | teams) options="--json" ;;
     dashboard) options="--json --once --interval --full --socket" ;;
     approvals) options="--all" ;;
-    doctor) options="--probe" ;;
+    doctor) options="--probe --prompts" ;;
+    metrics) options="--since" ;;
     models) options="--json --refresh" ;;
     send) options="--all --body-file --re" ;;
     mail) options="--peek --json" ;;
@@ -256,6 +258,7 @@ complete_options() {
       --from-worktree) complete_emit "$prefix" "$option" "<role>: reuse a stopped worker's built worktree" ;;
       --repo) complete_emit "$prefix" "$option" "<path>: work in another git repository" ;;
       --ticket) complete_emit "$prefix" "$option" "<KEY>: the ticket key for the branch name" ;;
+      --since) complete_emit "$prefix" "$option" "<YYYY-MM-DD>: count from that day" ;;
       --handover) complete_emit "$prefix" "$option" "<bead-id>: the new lead starts by reading it" ;;
       --id) complete_emit "$prefix" "$option" "<bead-id>: the bead this is about" ;;
       --lines) complete_emit "$prefix" "$option" "<count>: how many lines" ;;

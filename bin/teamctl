@@ -56,7 +56,7 @@ if [ "${1:-}" = "_offload-pre" ]; then
 fi
 TEAMCTL_SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -303,7 +303,11 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       commands above, installed by install.sh into
                                                       ~/.claude/commands/ (README: Claude Code slash commands)
   Housekeeping
-    teamctl doctor [--probe]                          provider / billing isolation report; --probe also asks each provider whose
+    teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]    what happened to tasks and messages: closed, accepted,
+                                                      reopened, blocked time, messages to the human, tokens (an estimate).
+                                                      Native store only; the numbers start at the upgrade to 1.28.0
+    teamctl doctor --prompts                          prompt health of this project's instruction files (report only)
+    teamctl doctor [--probe] [--prompts]              provider / billing isolation report; --probe also asks each provider whose
                                                       key is set up if its endpoint accepts it (one incomplete request each,
                                                       nothing billed, only the HTTP status is shown). Also: which model each
                                                       running agent started on, and the restart that moves it to a newer one
@@ -480,6 +484,7 @@ main() {
     tasks) cmd_tasks "$@" ;;
     show) cmd_show "$@" ;;
     ledger) cmd_ledger "$@" ;;
+    metrics) cmd_metrics "$@" ;;
     decide) cmd_decide "$@" ;;
     note) cmd_note "$@" ;;
     reopen) cmd_reopen "$@" ;;
