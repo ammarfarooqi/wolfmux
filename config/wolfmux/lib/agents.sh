@@ -905,7 +905,11 @@ build_role_prompt() {
   if [ "$kind" = "lead" ] && [ "$(policy_get lead-teams)" = "on" ]; then
     printf -- '- You may found a further team and hand work over to it: write the handover as a message or task first, then `teamctl start <model> --team <new-name> --no-attach --handover <id>`. The human is told. You do not manage that team afterwards; its lead does. If that lead is not running (teamctl teams says orphaned) you may restart it (teamctl restart lead --team <new-name> --continue), stop, remove or destroy the team (teamctl destroy --team <new-name> --purge); the human is told each time.\n'
   fi
-  printf -- '- Your permission mode: %s\n\n' "$(reg_field "$role" permissions)"
+  printf -- '- Your permission mode: %s\n' "$(reg_field "$role" permissions)"
+  if [ -n "$(reader_model_for "$role")" ]; then
+    printf -- '- Reading to find (search, files, logs, diffs): use a helper and ask for file and line numbers; do not read whole files or whole diffs yourself. Judge on the lines it returns.\n'
+  fi
+  printf '\n'
   printf 'The %s section of the protocol below is binding for you.\n\n---\n\n' "$(printf '%s' "$kind" | tr '[:lower:]' '[:upper:]')"
   if [ -r "$WOLFMUX_HOME/TEAM_PROTOCOL.md" ]; then
     # Every teamctl verb in the protocol takes a bare role name within your own team, or
@@ -975,6 +979,42 @@ cmd_prompt() {
   build_role_prompt "$1"
 }
 
+# --- reader-model (lib/policy.sh) --------------------------------------------------------
+# The model an agent's in-process helpers run on. Checked on 2026-12-05 against a localhost mock
+# endpoint (no model calls), Claude Code 2.1.337 and codex-cli 0.174.0:
+#   Claude  CLAUDE_CODE_SUBAGENT_MODEL in the settings env reaches a subagent and beats the same
+#           variable inherited from the launcher. The built-in Explore ignores it, so an Explore
+#           definition passed with --agents replaces it. A model Claude names on the call, or one
+#           in another agent definition, still wins: the variable is only a default.
+#   Codex   -c agents.default_subagent_model="<id>" is the model of a spawn_agent that names none.
+#           An id Codex does not know makes every such spawn fail, so only this one is passed.
+# The policy holds a Claude model; for a Codex agent any value but off means this one.
+WOLFMUX_CODEX_READER_MODEL="gpt-6-luna"
+
+# reader_model_for <role> — the model to pass at this agent's start; prints nothing when the
+# policy is off, or the agent is on a third-party provider.
+reader_model_for() {
+  local model
+  model="$(policy_get reader-model)"
+  [ "$model" != "off" ] || return 0
+  if wolfmux_provider_of_model "$(reg_field "$1" model)" >/dev/null; then return 0; fi
+  if [ "$(reg_field "$1" family)" = "codex" ]; then
+    printf '%s\n' "$WOLFMUX_CODEX_READER_MODEL"
+  else
+    printf '%s\n' "${model#claude:}"
+  fi
+}
+
+# reader_explore_json <model> — replaces Claude Code's built-in Explore, with read tools only.
+# Bash stays: it is how this Claude Code searches; the worktree guard still checks it.
+reader_explore_json() {
+  "$JQ_BIN" -cn --arg model "$1" '{Explore: {
+    description: "Fast read-only helper for finding things: search the code, read files, logs and diffs. Use it for any reading to find something.",
+    prompt: "You find things and report them. Change nothing: no edits, no writes, no commands that change files or state. Answer with file paths and line numbers and only the lines that matter, never whole files or whole diffs.",
+    tools: ["Read", "Grep", "Glob", "Bash"],
+    model: $model}}'
+}
+
 # write_agent_settings <role> — Claude Code settings for one Claude-based agent; prints
 # the file path. Workers never run Claude Code's own agent-teams feature: with it on,
 # any subagent a session names becomes a teammate whose "team lead" — and permission
@@ -995,7 +1035,7 @@ cmd_prompt() {
 # how it notices its agent has gone. The timeout is WOLFMUX_WAKE_TIMEOUT (a hook killed at its
 # timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms).
 write_agent_settings() {
-  local role="$1" path="$STATE_DIR/settings/$1.json" kind notify_command="" guard_command="" memdir="" compact="" offload_command=""
+  local role="$1" path="$STATE_DIR/settings/$1.json" kind notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
   /bin/mkdir -p "$STATE_DIR/settings"
   kind="$(reg_field "$role" kind)"
   if [ "$kind" = "worker" ]; then
@@ -1006,6 +1046,7 @@ write_agent_settings() {
   if notify_wanted "$kind"; then notify_command="\"$TEAMCTL_SELF\" _notify"; fi
   if [ "$kind" = "worker" ] && [ "$(policy_get worker-isolation)" = "on" ]; then guard_command="\"$TEAMCTL_SELF\" _guard"; fi
   if offload_wanted; then offload_command="\"$TEAMCTL_SELF\" _offload-pre"; fi
+  reader="$(reader_model_for "$role")"
   # Workers only: agent teams off, so a worker can never become a second manager.
   # Workers, unless the policy says otherwise: the worktree guard (lib/guard.sh), for every tool (Monitor
   #   runs shell text too, and a tool the guard does not know has its strings checked).
@@ -1042,13 +1083,14 @@ write_agent_settings() {
     --arg browser_allow "$(policy_get browser-writes)" \
     --arg hook_command "\"$TEAMCTL_SELF\" _hook" --argjson hook_timeout "$WOLFMUX_HOOK_TIMEOUT" \
     --arg offload_command "$offload_command" --arg backstop "$WOLFMUX_OFFLOAD_BACKSTOP" \
-    --argjson context "$(agent_context_settings "$kind")" --arg compact "$compact" '
+    --argjson context "$(agent_context_settings "$kind")" --arg compact "$compact" --arg reader "$reader" '
     {type: "command", command: $inbox_wake, asyncRewake: true, timeout: $wake_timeout,
      rewakeSummary: "wolfmux: team notice"} as $wake
     | def turn($ev): {hooks: [{type: "command", command: ($hook_command + " " + $ev), timeout: $hook_timeout}]};
     (if $kind == "worker" then {env: {CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "0"}, teammateMode: "in-process"} else {} end)
     * $context
     * (if $compact != "" then {env: {CLAUDE_CODE_AUTO_COMPACT_WINDOW: $compact}} else {} end)
+    * (if $reader != "" then {env: {CLAUDE_CODE_SUBAGENT_MODEL: $reader}} else {} end)
     * {env: {ECC_DISABLED_HOOKS: $silence, CLAUDE_CODE_DISABLE_AGENT_VIEW: "1"}, disableAgentView: true}
     * {hooks: {
          Stop: (
@@ -1081,7 +1123,7 @@ write_agent_settings() {
 }
 
 cmd_run_agent() {
-  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir
+  local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir reader
   [ -n "$root" ] && [ -n "$role" ] || die_usage "internal use: _run-agent <root> <role> [--continue]"
   if [ "${3:-}" = "--continue" ]; then resume=1; fi
   export WOLFMUX_ROOT="$root"
@@ -1163,6 +1205,8 @@ $prompt
         args+=(-c "notify=[\"$TEAMCTL_SELF\",\"_notify\",\"--codex\"]")
       fi
       if [ "$permissions" = "skip" ]; then args+=(--dangerously-bypass-approvals-and-sandbox); fi
+      reader="$(reader_model_for "$role")"
+      if [ -n "$reader" ]; then args+=(-c "agents.default_subagent_model=\"$reader\""); fi
       if [ "$resume" -eq 1 ]; then
         args+=(resume --last)
       elif [ "$(reg_field "$role" kickoff)" = "1" ]; then
@@ -1173,6 +1217,8 @@ $prompt
       # The same marks as on the pane border, inside Claude Code's own frame: wolf = manager, dog = teammate.
       if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then name="$WOLFMUX_LEAD_MARK team/$role"; else name="$WOLFMUX_WORKER_MARK team/$role"; fi
       args=(--append-system-prompt "$prompt" --name "$name")
+      reader="$(reader_model_for "$role")"
+      if [ -n "$reader" ]; then args+=(--agents "$(reader_explore_json "$reader")"); fi
       # lean: nothing from ~/.claude (settings, plugins, rules). The project's own instructions
       # and the per-agent settings file above still load; so does the login.
       if [ "$(reg_field "$role" kind)" = "worker" ] && [ "$(policy_get worker-context)" = "lean" ]; then

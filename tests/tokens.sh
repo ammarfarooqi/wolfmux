@@ -266,6 +266,16 @@ OUT="$(tokens_usage_lines 2026-01-01T00:00:00Z)"
 check "an earlier lead conversation named in the event log counts as lead" \
   'printf %s "$OUT" | grep -q "^lead: 5 calls" && printf %s "$OUT" | grep -q "not tied to a role: 1 call"'
 
+echo "== schema versions (the real store.sh)"
+t="$(task ver)"
+sql "UPDATE meta SET schema_version=3;"
+check "a later schema works" 'tokens_task_json "$t" | grep -q "never in progress"'
+sql "UPDATE meta SET schema_version=1;"
+check "schema 1: nothing, non-zero, left as it is" \
+  '! OUT="$(tokens_task_json "$t")" && [ -z "$OUT" ] && [ "$(sql "SELECT schema_version FROM meta;")" = 1 ]'
+sql "UPDATE meta SET schema_version=2;"
+check "schema 2 works" 'tokens_task_json "$t" | grep -q "never in progress"'
+
 echo "== speed: 50 MB of transcript"
 lane big
 agent big worker claude "$LANE"
