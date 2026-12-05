@@ -46,3 +46,4 @@ build; superseded decisions will link to their replacement.
 | [0039](0039-rotation.md) | Rotation: a nearly full worker gets a fresh conversation in the same worktree, with a hand-over wolfmux writes (teamctl rotate, policy worker-rotation) | accepted | 2026-11-17 |
 | [0040](0040-a-lead-that-stays-small.md) | A lead that stays small: the report is a file, the mail is short, a ledger comes back after a compaction | accepted | 2026-11-17 |
 | [0041](0041-measure-first.md) | Measure first: status events by trigger, tokens counted only when asked, native store only | accepted | 2026-12-05 |
+| [0042](0042-the-delivery-loop-and-the-cto-team.md) | The delivery loop first, the CTO team on top, both off by default | accepted | 2026-12-05 |
