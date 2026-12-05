@@ -260,12 +260,37 @@ _cto_preset_apply_teams() {
   say "preset $1: applied to $applied team(s) of $(basename "$ROOT")"
 }
 
+# _cto_root_safe <root> — 0 when <root> holds no control character and none of the characters a
+# shell treats specially inside or outside double quotes ($ ` \ " ' ! ; & | < > ( ) { } [ ] * ? # ~).
+# A root is printed for the human to paste (`teamctl cto grant <root>`), so a folder named
+# x$(...) would run in the human's shell; such a root is refused at request, grant and reseal.
+# Spaces and non-ASCII letters are fine.
+_cto_root_safe() {
+  local bad='$`"\!;&|<>(){}[]*?#~'"'" i c
+  [ -n "${1:-}" ] || return 1
+  # control characters (a trailing newline too: $(...) drops it, so the text differs)
+  [ "$(printf '%s' "$1" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')" = "$1" ] || return 1
+  i=0
+  while [ "$i" -lt "${#bad}" ]; do
+    c="${bad:$i:1}"
+    case "$1" in *"$c"*) return 1 ;; esac
+    i=$((i + 1))
+  done
+  return 0
+}
+
+# _cto_root_refusal <root> — the one line for an unsafe root, the root shown with %q
+_cto_root_refusal() {
+  printf 'the folder name %s holds a shell character ($ ` \\ " '"'"' ! ; & | < > ( ) { } [ ] * ? # ~) or a control character; the CTO does not take it (a command naming it could run code when pasted). Rename the folder first.' "$(printf '%q' "$1")"
+}
+
 # _cto_repo_arg <path> — the repository root of <path>, or die 64
 _cto_repo_arg() {
   local root
   [ -n "${1:-}" ] || die_usage "say which project: teamctl cto grant <path> | --all"
   [ -d "$1" ] || die_usage "not a directory: $1"
   root="$(repo_root_of "$1")" || die_usage "not inside a git repository: $1"
+  _cto_root_safe "$root" || die_usage "$(_cto_root_refusal "$root")"
   printf '%s\n' "$root"
 }
 
@@ -367,6 +392,8 @@ _cto_reseal_entry_ok() {
     CTO_RESEAL_WHY="its name is not a plain word"
   elif cto_is_home "$1"; then
     CTO_RESEAL_WHY="it is the CTO home"
+  elif ! _cto_root_safe "$1"; then
+    CTO_RESEAL_WHY="its folder name holds a shell or control character"
   fi
   [ -z "$CTO_RESEAL_WHY" ]
 }
@@ -475,6 +502,10 @@ cto_cmd_grant() {
         say "skipped $root: not a git repository"
         continue
       fi
+      if ! _cto_root_safe "$real"; then
+        say "skipped $(printf '%q' "$real"): its folder name holds a shell or control character"
+        continue
+      fi
       if cto_is_home "$real"; then
         say "skipped $real: the CTO home is not a managed project"
         continue
@@ -530,7 +561,7 @@ _cto_request_msg() {
   if type store_native_ensure >/dev/null 2>&1; then store_native_ensure >/dev/null 2>&1 || true; fi
   body="The CTO lead asks to manage the project $root.
 Why: $why
-To allow it, from your own terminal: teamctl cto grant \"$root\"
+To allow it, from your own terminal: teamctl cto grant $(printf '%q' "$root")
 To say no, do nothing; the CTO keeps working without it."
   id="$(store_msg_create "$(team_identity cto "$WOLFMUX_LEAD_ROLE")" "${WOLFMUX_HUMAN:-human}" "CTO asks for project $(basename "$root")" "$body")" || return 1
   [ -n "$id" ] || return 1
@@ -550,6 +581,7 @@ cto_cmd_request() {
   [ "$#" -eq 2 ] && [ -n "$why" ] || die_usage "teamctl cto request <path> \"<why>\""
   [ -d "$path" ] || die_usage "not a directory: $path"
   root="$(repo_root_of "$path")" || die_usage "not inside a git repository: $path"
+  _cto_root_safe "$root" || die_usage "$(_cto_root_refusal "$root")"
   if cto_is_home "$root"; then die_usage "the CTO home is not a managed project: $root"; fi
   if cto_granted_root "$root"; then
     say "already granted: $(cto_project_name "$root" 2>/dev/null || basename "$root") ($root)"
