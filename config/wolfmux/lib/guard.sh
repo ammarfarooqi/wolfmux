@@ -144,6 +144,8 @@ guard_private() {
     GUARD_WHY=trees
   elif guard_inside "$1" "$GUARD_MEMORY"; then
     GUARD_WHY=memory
+  elif [ -n "${GUARD_CTO:-}" ] && guard_inside "$1" "$GUARD_CTO"; then
+    GUARD_WHY=cto
   elif guard_transcript "$1"; then
     GUARD_WHY=transcripts
   elif guard_claude_private "$1"; then
@@ -1373,7 +1375,7 @@ guard_bash() {
   while [ "$pass" -lt 4 ]; do
     pass=$((pass + 1)) new="" ok=0 checkouts=""
     out="$(GA_CMD="$1" GA_MODE="${2:-}" GA_T0="$t0" GA_LINKS="$links" GA_CWD="$GUARD_CWD" GA_HOME="$HOME" GA_USER="${USER:-}" GA_BRANCH="$GUARD_BRANCH" \
-      GA_OWN="$GUARD_L_OWN" GA_SCR="$GUARD_L_SCR" GA_TREES="$GUARD_L_TREES" GA_STATE="$GUARD_L_STATE" GA_MEM="$GUARD_L_MEM" \
+      GA_OWN="$GUARD_L_OWN" GA_SCR="$GUARD_L_SCR" GA_TREES="$GUARD_L_TREES" GA_STATE="$GUARD_L_STATE" GA_MEM="$GUARD_L_MEM"$'\n'"${GUARD_L_CTO:-}" \
       GA_TR="$GUARD_L_TR" GA_CL="$GUARD_L_CL" GA_CT="$GUARD_L_CT" GA_ROOT="$GUARD_L_ROOT" GA_TRSHOW="$GUARD_TRANSCRIPTS" \
       GA_CTSHOW="${GUARD_CTMP[0]:-}" GA_RO="$GUARD_READONLY" LC_ALL=C /usr/bin/awk "$GUARD_SCAN" 2>/dev/null)"
     while IFS= read -r line; do
@@ -1416,6 +1418,9 @@ guard_setup() {
   GUARD_STATE="$GUARD_P" GUARD_L_STATE="$GUARD_P"$'\n'"$WOLFMUX_DATA/state"
   guard_phys "$WOLFMUX_DATA/memory" /
   GUARD_MEMORY="$GUARD_P" GUARD_L_MEM="$GUARD_P"$'\n'"$WOLFMUX_DATA/memory"
+  # release 5 (t39 H1): the CTO team's registry and home (~/.wolfmux/cto) are private too
+  guard_phys "$WOLFMUX_DATA/cto" /
+  GUARD_CTO="$GUARD_P" GUARD_L_CTO="$GUARD_P"$'\n'"$WOLFMUX_DATA/cto"
   GUARD_L_OWN="$GUARD_OWN"$'\n'"$WOLFMUX_WORKTREE"
   GUARD_ROOT=""
   if [ -n "${WOLFMUX_ROOT:-}" ] && [ -d "$WOLFMUX_ROOT" ]; then guard_phys "$WOLFMUX_ROOT" / && GUARD_ROOT="$GUARD_P"; fi
@@ -1512,6 +1517,7 @@ guard_check() {
       case "$GUARD_WHY" in
         trees) guard_deny "'$file' belongs to another teammate or to teamctl." && return 0 ;;
         memory) guard_deny "'$file' is in a lead's private memory folder; no worker writes there." && return 0 ;;
+        cto) guard_deny "'$file' is in the CTO team's private folder (~/.wolfmux/cto); no worker writes there." && return 0 ;;
         transcripts) guard_deny "'$file' is in the folder of the leads' conversations; no worker writes there." && return 0 ;;
         claude) guard_deny "'$file' is in Claude Code's own records of sessions (file-history, todos, paste-cache, sessions, session-env, history.jsonl); no worker writes there." && return 0 ;;
         ctmp) guard_deny "'$file' is in Claude Code's temporary folder of other sessions; your own scratchpad there is the one you may write in." && return 0 ;;
@@ -1548,6 +1554,7 @@ guard_check() {
         case "$GUARD_WHY" in
           trees) guard_deny "'$target' is another teammate's worktree or teamctl's state; their work in progress is not yours to read." && return 0 ;;
           memory) guard_deny "'$target' is in a lead's private memory folder (~/.wolfmux/memory), which no worker reads." && return 0 ;;
+          cto) guard_deny "'$target' is in the CTO team's private folder (~/.wolfmux/cto), which no worker reads." && return 0 ;;
           transcripts) guard_deny "'$target' is in the folder of the leads' conversations, which no worker reads (its memory/ is shared: that one you may read)." && return 0 ;;
           claude) guard_deny "'$target' is in Claude Code's own records of sessions (file-history keeps a copy of every file a session changed, sessions/ and history.jsonl every session's id and prompts, a lead's too), which no worker reads." && return 0 ;;
           ctmp) guard_deny "'$target' is in Claude Code's temporary folder, which holds every session's tool output, the leads' too; only your own scratchpad there is yours." && return 0 ;;
@@ -1593,6 +1600,7 @@ guard_check() {
         case "$GUARD_WHY" in
           trees) guard_deny "'$target' is another teammate's worktree or teamctl's state." && return 0 ;;
           memory) guard_deny "'$target' is in a lead's private memory folder." && return 0 ;;
+          cto) guard_deny "'$target' is in the CTO team's private folder." && return 0 ;;
           transcripts) guard_deny "'$target' is in the folder of the leads' conversations." && return 0 ;;
           claude) guard_deny "'$target' is in Claude Code's own records of sessions (file-history, todos, paste-cache, sessions, session-env, history.jsonl)." && return 0 ;;
           ctmp) guard_deny "'$target' is in Claude Code's temporary folder of other sessions." && return 0 ;;

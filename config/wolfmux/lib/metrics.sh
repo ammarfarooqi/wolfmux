@@ -280,9 +280,17 @@ cmd_metrics() {
   _metrics_rotations "$params" "$since" "$team"
   _metrics_card "$team"
 
+  # Releases 2 and 4 print their own numbers once their policy is on; until then a placeholder.
+  local line review=0 gate=0
+  if declare -F review_on >/dev/null && review_on; then review=1; fi
+  if declare -F stopgate_metrics_lines >/dev/null && [ "$(policy_get stop-gate 2>/dev/null)" != off ]; then gate=1; fi
+  if [ "$review" = 1 ]; then review_metrics_lines "$since" "$team" || true; fi
+  if [ "$gate" = 1 ]; then stopgate_metrics_lines "$since" || true; fi
   printf '\nLater releases\n'
-  local line
   for line in "review to accepted" "verify failures" "stop gate blocks" "clock firings" "ask answered"; do
+    case "$review:$gate:$line" in
+      "1:"*":review to accepted" | "1:"*":verify failures" | *":1:stop gate blocks") continue ;;
+    esac
     printf '  %s: not measured yet\n' "$line"
   done
 

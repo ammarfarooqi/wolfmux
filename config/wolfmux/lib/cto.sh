@@ -300,6 +300,10 @@ _cto_cmd_start() { # [<model>]
   if [ -n "$model" ]; then
     model_info "$model" || die_usage "unknown model '$model' (known: $WOLFMUX_MODEL_KEYS)"
   fi
+  # The first start only: a typed word from the human (lib/operator.sh), before anything is made.
+  if ! cto_exists && [ "$(type -t operator_confirm)" = function ]; then
+    operator_confirm "teamctl cto start" || die "'teamctl cto start' was not confirmed; nothing was changed" 77
+  fi
   _cto_start_lock
   # In a subshell, so that a die inside still leaves the locks released.
   local had_e=0

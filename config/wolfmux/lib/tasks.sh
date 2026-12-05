@@ -9,7 +9,9 @@
 # nothing else in this file knows a bead's JSON shape beyond id, title and status.
 
 # tasks_store_create <creator> <assignee> <priority> <title> [<description>] — prints the new id.
-tasks_store_create() { store_task_create "$1" "$2" "$3" "$4" "${5:-}"; }
+tasks_store_create() {
+  if [ -n "${6:-}" ]; then store_task_create "$1" "$2" "$3" "$4" "${5:-}" "$6"; else store_task_create "$1" "$2" "$3" "$4" "${5:-}"; fi
+}
 
 # tasks_store_add_dependency <id> <blocker-id> — <id> cannot start before <blocker-id> is closed.
 tasks_store_add_dependency() { store_task_dep_add "$1" "$2"; }
@@ -108,8 +110,14 @@ _tasks_commit_report() {
 
 # teamctl task <role> "<title>" [-d "<text>" | --body-file <file> | -] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]
 cmd_task() {
-  local role="" title="" desc="" body_file="" priority="2" spawn_model="" after=() positional=0 id me creator blocker
+  local role="" title="" desc="" body_file="" priority="2" spawn_model="" after=() positional=0 id me creator blocker parent="" _o
+  # Release 2: contract options (lib/contract.sh) are only collected here; contract_precheck refuses them.
+  if declare -F contract_reset >/dev/null; then contract_reset; fi
   while [ "$#" -gt 0 ]; do
+    if declare -F contract_parse_opt >/dev/null && contract_parse_opt "$@"; then
+      shift "$CONTRACT_SHIFT"
+      continue
+    fi
     case "$1" in
       -d)
         [ "$#" -ge 2 ] || die_usage "-d needs text"
@@ -133,6 +141,12 @@ cmd_task() {
         after+=("$2")
         shift
         ;;
+      --parent) # release 5: link to the CTO's task (t<n> or <project>:t<n>)
+        [ "$#" -ge 2 ] || die_usage "--parent needs a task id"
+        valid_bead_id "${2#*:}" || die_usage "invalid --parent '$2'"
+        parent="$2"
+        shift
+        ;;
       --spawn)
         [ "$#" -ge 2 ] || die_usage "--spawn needs a model"
         spawn_model="$2"
@@ -152,6 +166,13 @@ cmd_task() {
   done
   [ -n "$role" ] && [ -n "$title" ] ||
     die_usage 'usage: teamctl task <role> "<title>" [-d "<text>" | --body-file <file> | -] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]'
+  # release 5 (P9, t28): a task for another project goes through the CTO's routing
+  if type cto_route_target >/dev/null 2>&1 && cto_route_target "$role"; then
+    if [ "$body_file" = "-" ]; then desc="$(/bin/cat)"; elif [ -n "$body_file" ]; then desc="$(/bin/cat "$body_file" 2>/dev/null)" || die "cannot read --body-file: $body_file"; fi
+    _o="$(cto_task_remote "$role" "${BEADS_ACTOR:-${TEAM_ROLE:-}}" "$priority" "$title" "$desc" "$parent")" || exit $?
+    say "$_o"
+    return 0
+  fi
   require_role_arg "$role"
   case "$priority" in [0-4]) ;; *) die_usage "-p must be 0-4" ;; esac
   require_tools
@@ -165,13 +186,19 @@ cmd_task() {
   elif [ -n "$body_file" ]; then
     desc="$(/bin/cat "$body_file" 2>/dev/null)" || die "cannot read --body-file: $body_file"
   fi
-  id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc")" || die "could not create the task"
+  if declare -F contract_precheck >/dev/null; then contract_precheck "$me" "$(_contract_actor)"; fi
+  if [ -n "$parent" ]; then
+    id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc" "$("$JQ_BIN" -cn --arg p "$parent" '{parent:$p}')")" || die "could not create the task (--parent needs the native store and an existing task)"
+  else
+    id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc")" || die "could not create the task"
+  fi
   id="$(printf '%s' "$id" | tr -d '[:space:]')"
   [ -n "$id" ] || die "task creation produced no id"
   for blocker in "${after[@]:-}"; do
     [ -n "$blocker" ] || continue
     tasks_store_add_dependency "$id" "$blocker" || die "could not add dependency $id -> $blocker"
   done
+  if declare -F contract_save >/dev/null; then contract_save "$id" "$creator" || die "could not save the contract of $id"; fi
   mail_announce create "$(store_item_json "$id")" "$creator"
   if [ -n "$spawn_model" ]; then
     if reg_exists "$role"; then
@@ -189,7 +216,7 @@ cmd_task() {
 cmd_done() {
   local id="" summary="" tests="" body_file="" allow_dirty=0 args=()
   local role me path branch base_commit title tests_line commits_block stat_line short_sha report extra lead_id item blocked_by force="" lead=0
-  local report_path notice
+  local report_path notice gate_out="" gated=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --tests)
@@ -230,10 +257,20 @@ cmd_done() {
   item="$(_tasks_own_item "$id" "$me" "$role" done "$lead")" || exit $?
   blocked_by="$(printf '%s' "$item" | "$JQ_BIN" -r '[.blocked_by[]?] | join(", ")' 2>/dev/null)"
   [ -z "$blocked_by" ] || die "$id is waiting on unclosed blockers: $blocked_by; it cannot be done before they are closed"
+  if declare -F review_refuse_if_waiting >/dev/null; then review_refuse_if_waiting "$id" done; fi
   path="$(reg_field "$role" workdir)"
   [ -d "$path" ] || die "working directory is gone: $path"
   if [ "$allow_dirty" -eq 0 ] && [ -n "$("$GIT_BIN" -C "$path" status --porcelain 2>/dev/null)" ]; then
     die "uncommitted changes in $(short_path "$path"); commit first, or pass --allow-dirty."
+  fi
+  # Release 2: with review-gate on, the task's checks run before anything is reported (lib/review.sh).
+  if declare -F review_on >/dev/null && review_on; then
+    gate_out="$(mktemp "${TMPDIR:-/tmp}/wm-checks.XXXXXX")" || die "could not make a file for the check results"
+    review_done_gate "$id" "$me" "$path" "$gate_out" || {
+      /bin/rm -f "$gate_out"
+      die "checks failed; $id stays in progress. Fix them, or: teamctl blocked \"<why>\""
+    }
+    gated=1
   fi
   branch="$(reg_field "$role" branch)"
   base_commit="$(reg_field "$role" base_commit)"
@@ -257,14 +294,24 @@ $stat_line"
 
 $extra"
   fi
+  if [ -n "$gate_out" ]; then
+    if [ -s "$gate_out" ]; then report="$report
+
+$(checks_report "$gate_out" "${REVIEW_GATE_TOTAL:-}")"; fi
+    /bin/rm -f "$gate_out"
+  fi
 
   # Close first, report after: a close that fails must not leave the lead holding a "Done"
   # report for a task that is still open.
   [ "$lead" = 1 ] && force="force"
   # The worker's Done: report below already tells the lead; the close is not announced to it
   # a second time (D7, one notice per event; lib/mail.sh reads WOLFMUX_MAIL_CLOSE_REPORTED).
-  WOLFMUX_MAIL_CLOSE_REPORTED="$([ "$lead" != 1 ] && printf 1)" \
-    _tasks_close "$id" "commit $short_sha; $(printf '%s' "$summary" | head -1)" "$me" "" "$force" || die "could not close $id"
+  if [ "$gated" = 1 ]; then
+    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" || die "could not move $id to review"
+  else
+    WOLFMUX_MAIL_CLOSE_REPORTED="$([ "$lead" != 1 ] && printf 1)" \
+      _tasks_close "$id" "commit $short_sha; $(printf '%s' "$summary" | head -1)" "$me" "" "$force" || die "could not close $id"
+  fi
   # The whole report is a file (ADR-0040); the lead's mail is the short notice that names it.
   # Where the reports directory cannot be written, the file goes to the temporary directory
   # instead and the notice names that; the whole report never goes into the lead's mail.
@@ -294,7 +341,7 @@ $extra"
     say "sent: Done: $title -> $lead_id"
   fi
   [ -z "$report_path" ] || say "report: $report_path"
-  say "closed: $id"
+  if [ "$gated" = 1 ]; then say "review: $id"; else say "closed: $id"; fi
 }
 
 # _tasks_report_send <sender> <lead> <subject> <notice> <task-id>: the short Done notice as a
@@ -344,6 +391,7 @@ cmd_blocked() {
   fi
   if _tasks_lead_exempt "$role"; then lead=1; fi
   item="$(_tasks_own_item "$id" "$me" "$role" blocked "$lead")" || exit $?
+  if declare -F review_refuse_if_waiting >/dev/null; then review_refuse_if_waiting "$id" blocked; fi
   title="$(printf '%s' "$item" | "$JQ_BIN" -r '.title // empty')"
   _tasks_block "$id" "$me" "$why" || die "could not mark $id blocked"
   lead_id="$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")"
@@ -391,6 +439,8 @@ cmd_claim() {
   desc="$(printf '%s' "$item" | "$JQ_BIN" -r '.description // empty')"
   say "claimed: $id $title"
   [ -z "$desc" ] || say "$desc"
+  if declare -F contract_print >/dev/null; then contract_print "$id"; fi
+  if declare -F fresh_after_claim >/dev/null; then fresh_after_claim "$role" "$id"; fi
 }
 
 # _tasks_table <rows-json> — id, status (a task waiting on unclosed blockers shows as
@@ -434,7 +484,11 @@ cmd_tasks() {
   [ -z "$target" ] || [ "$all" -eq 0 ] || die_usage "usage: teamctl tasks [<role>|--all] [--status <list>] [--json]"
   require_tools
   load_project
-  [ -n "$statuses" ] || statuses="open,in_progress,blocked"
+  if [ -z "$statuses" ]; then
+    # release 2: a task waiting in review is not closed (only the native store has that status)
+    statuses="open,in_progress,blocked"
+    if [ "$(store_kind)" = native ]; then statuses="$statuses,review"; fi
+  fi
   if [ -n "$target" ]; then
     case "$target" in
       *.*)
@@ -541,6 +595,7 @@ cmd_show() {
     return 0
   fi
   _show_render_task "$item"
+  if declare -F contract_print >/dev/null; then contract_print "$id"; fi
   _show_report_lines "$id" "$item"
   _show_mark_shown "$item" "$id"
 }
@@ -588,8 +643,20 @@ cmd_note() {
 # teamctl reopen <id> "<why>" — the lead sends a closed task back: open, the reason noted,
 # the assignee told (mail_announce treats this as an update).
 cmd_reopen() {
-  local id="" why="" args=() me title
-  for a in "$@"; do args+=("$a"); done
+  local id="" why="" args=() me title rounds=""
+  # --rounds <n> (release 2): raise the task's round cap as it is sent back (lib/review.sh)
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --rounds)
+        [ "$#" -ge 2 ] || die_usage "--rounds needs a number"
+        rounds="$2"
+        shift
+        ;;
+      --rounds=*) rounds="${1#--rounds=}" ;;
+      *) args+=("$1") ;;
+    esac
+    shift
+  done
   case "${#args[@]}" in
     2) id="${args[0]}" why="${args[1]}" ;;
     *) die_usage 'usage: teamctl reopen <id> "<why>"' ;;
@@ -602,9 +669,15 @@ cmd_reopen() {
   me="${BEADS_ACTOR:-$(caller_role)}"
   title="$(tasks_store_title "$id")"
   [ -n "$title" ] || die "no such task: $id"
-  store_task_status "$id" open || die "could not reopen $id"
-  store_task_note "$id" "$me" "reopened: $why" || true
-  mail_announce update "$(store_item_json "$id")" "$me"
+  if declare -F review_applies >/dev/null && review_applies "$id"; then
+    # review_reopen writes the note and tells the assignee itself
+    review_reopen "$id" "$why" "$me" "$rounds"
+  else
+    [ -z "$rounds" ] || die_usage "--rounds needs policy review-gate on (teamctl policy review-gate on)"
+    store_task_status "$id" open || die "could not reopen $id"
+    store_task_note "$id" "$me" "reopened: $why" || true
+    mail_announce update "$(store_item_json "$id")" "$me"
+  fi
   say "reopened: $id"
 }
 
@@ -657,6 +730,7 @@ _tasks_forget_closed() {
 # once. The lead's turn ends all the time, so it is never reminded of anything here.
 tasks_hook() {
   [ "$1" = "Stop" ] || return 0
+  [ -z "${STOPGATE_SPOKE:-}" ] || return 0 # release 4: the stop gate already answered this Stop
   [ "$HOOK_ROLE" != "$WOLFMUX_LEAD_ROLE" ] || return 0
   [ "$(hook_input .stop_hook_active)" != "true" ] || return 0
   local me="${BEADS_ACTOR:-$HOOK_ROLE}" json dir id title marker
