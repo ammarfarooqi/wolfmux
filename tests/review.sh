@@ -213,8 +213,12 @@ as() { # <TEAM_ROLE or ""> <command...> — in a subshell, as that caller
 }
 submit() { # <id> — the worker's done: gate, then review (what cmd_done does with the gate on)
   local f="$WORK/gate.$$"
-  review_done_gate "$1" api "$wt" "$f" && review_submit "$1" api "$(head_sha)"
+  review_done_gate "$1" api "$wt" "$f" && review_submit "$1" api "${REVIEW_GATE_SHA:-$(head_sha)}"
 }
+# The agent panes of the tmux servers, for the no-claim check of accept and verify: none here
+# unless a test names pids.
+PANES=""
+_review_agent_pane_pids() { if [ -n "$PANES" ]; then printf '%s\n' $PANES; fi; }
 
 echo "== off (review-gate off)"
 RG=off
@@ -387,6 +391,110 @@ store_task_review "$ut" api "0123456789abcdef0123456789abcdef01234567" 2>/dev/nu
 out="$(as lead cmd_verify "$ut" 2>&1)"
 rc=$?
 check "an unknown sha: exit 2, nothing recorded" '[ $rc -eq 2 ] && [ "$(runs "$ut" "[.[]|select(.kind==\"verify\")]|length")" = 0 ]'
+
+echo "== t48: who may verify (1, 13)"
+RG=on
+verifies() { runs "$1" '[.[]|select(.kind=="verify")]|length'; }
+vt="$(new_task "$CHECK_OK")"
+commit_in_wt ok
+submit "$vt" >/dev/null 2>&1
+agent other sonnet
+out="$(as other cmd_verify "$vt" 2>&1)"
+rc=$?
+check "1. verify by another worker exits 77 and records nothing" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 0 ]'
+out="$( (caller_resolve() { CALLER_RESOLVED=1 CALLER_ROLE=lead CALLER_TEAM="$WOLFMUX_DEFAULT_TEAM" CALLER_NOT_HERE="no pane"; }; cmd_verify "$vt") 2>&1)"
+rc=$?
+check "13. verify refuses a caller that fails the pane proof (77)" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 0 ]'
+out="$( (store_check_record() { return 4; }; as lead cmd_verify "$vt") 2>&1)"
+rc=$?
+check "13. the store refusing the assignee's verify (4) has its own message" '[ $rc -eq 77 ] && printf %s "$out" | grep -q assignee'
+out="$( (cto_caller_in_cto_team() { IDENTITY_PANE_ROLE=checker IDENTITY_TEAM=cto; }; as checker cmd_verify "$vt") 2>&1)"
+rc=$?
+check "1. the checker of the CTO team may verify" '[ $rc -eq 0 ] && [ "$(verifies "$vt")" = 1 ]'
+
+echo "== t48: inside a check run (2)"
+out="$(WOLFMUX_IN_CHECK=1 as lead cmd_accept "$vt" 2>&1)"
+rc=$?
+check "2. accept refuses inside a check run (77)" '[ $rc -eq 77 ] && [ "$(st "$vt")" = review ]'
+out="$(WOLFMUX_IN_CHECK=1 as lead cmd_verify "$vt" 2>&1)"
+rc=$?
+check "2. verify refuses inside a check run (77)" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 1 ]'
+
+echo "== t48: a caller with no claim (3)"
+PANES="$PPID"
+out="$(BEADS_ACTOR=human as "" cmd_accept "$vt" --override "x" 2>&1)"
+rc=$?
+check "3. no claim, inside an agent pane's process tree: refused (77)" '[ $rc -eq 77 ] && [ "$(st "$vt")" = review ]'
+out="$(as "" cmd_verify "$vt" 2>&1)"
+rc=$?
+check "3. the same for verify" '[ $rc -eq 77 ] && [ "$(verifies "$vt")" = 1 ]'
+PANES="999999"
+out="$( (operator_is_human() { return 1; }; as "" cmd_accept "$vt" --override "x") 2>&1)"
+rc=$?
+check "3. operator_is_human decides when it exists" '[ $rc -eq 77 ] && [ "$(st "$vt")" = review ]'
+out="$(BEADS_ACTOR=someone as "" cmd_accept "$vt" 2>&1)"
+rc=$?
+check "3. the human accepts, and BEADS_ACTOR is not the actor" '[ $rc -eq 0 ] && [ "$(fld "$vt" .accepted_by)" = human ]'
+PANES=""
+
+echo "== t48: a store read error is not 'no checks' (5)"
+et="$(new_task "$CHECK_OK")"
+out="$( (store_task_contract_json() { return 1; }; review_done_gate "$et" api "$wt" "$WORK/r5") 2>&1)"
+rc=$?
+check "5. the gate fails and records nothing" '[ $rc -ne 0 ] && [ "$(runs "$et" length)" = 0 ]'
+submit "$et" >/dev/null 2>&1
+out="$( (store_task_contract_json() { return 1; }; as lead cmd_verify "$et") 2>&1)"
+rc=$?
+check "5. verify stops with exit 2 and does not say 'no checks'" '[ $rc -eq 2 ] && ! printf %s "$out" | grep -q "no checks" && [ "$(verifies "$et")" = 0 ]'
+
+echo "== t48: review-gate turned off while a task waits (6)"
+check "6. done is still refused for a task in review" '[ "$(st "$et")" = review ] && ! (RG=off; review_refuse_if_waiting "$et" done) 2>/dev/null'
+
+echo "== t48: stricter checks after a pass (7)"
+st7="$(new_task "$CHECK_OK")"
+submit "$st7" >/dev/null 2>&1
+as lead cmd_verify "$st7" >/dev/null 2>&1
+review_reopen "$st7" "stricter" lead >/dev/null 2>&1
+store_task_contract_set "$st7" lead '{"checks":["grep -q ok state","grep -q never state"]}' >/dev/null
+store_task_review "$st7" api "$(head_sha)" >/dev/null
+out="$(as lead cmd_accept "$st7" 2>&1)"
+rc=$?
+check "7. a pass under the old checks does not count" '[ $rc -ne 0 ] && [ "$(st "$st7")" = review ] && printf %s "$out" | grep -q "teamctl verify"'
+
+echo "== t48: the gate's commit is the tested one (8)"
+d8="$(new_task "$CHECK_OK")"
+echo x >"$wt/untracked.txt"
+out="$(review_done_gate "$d8" api "$wt" "$WORK/r8" 2>&1)"
+rc=$?
+/bin/rm -f "$wt/untracked.txt"
+check "8. a dirty tree: the gate refuses and records nothing" '[ $rc -ne 0 ] && [ "$(runs "$d8" length)" = 0 ] && printf %s "$out" | grep -qi "commit"'
+d8b="$(new_task '["grep -q ok state","git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m moved"]')"
+before="$(head_sha)"
+out="$(review_done_gate "$d8b" api "$wt" "$WORK/r8b" 2>&1)"
+rc=$?
+check "8. a commit made during the checks fails the gate" '[ $rc -ne 0 ] && [ "$(head_sha)" != "$before" ] && [ "$(runs "$d8b" "[.[]|select(.passed)]|length")" = 0 ]'
+d8c="$(new_task "$CHECK_OK")"
+REVIEW_GATE_SHA=""
+review_done_gate "$d8c" api "$wt" "$WORK/r8c" >/dev/null 2>&1
+check "8. the gate names the commit it tested" '[ "${REVIEW_GATE_SHA:-}" = "$(head_sha)" ] && [ "$(runs "$d8c" ".[0].sha")" = "$(head_sha)" ]'
+
+echo "== t48: messages (11, 12, 13)"
+mt="$(new_task '["false","true","true"]')"
+submit "$mt" >/dev/null 2>&1
+store_task_review "$mt" api "$(head_sha)" >/dev/null 2>&1
+out="$(as lead cmd_verify "$mt" 2>&1)"
+check "11. verify says how many checks did not run" 'printf %s "$out" | grep -q "0 of 3 passed, 2 not run"'
+lt4="$(store_task_create human lead 2 "own2" "b")"
+store_task_claim "$lt4" lead >/dev/null
+review_submit "$lt4" lead "$(head_sha)" >/dev/null 2>&1
+out="$(as lead cmd_accept "$lt4" --override "mine" 2>&1)"
+check "12. the lead's own task: the message names the human, not a founder or the CTO" 'printf %s "$out" | grep -q human && ! printf %s "$out" | grep -qi "founder\|CTO"'
+out="$(as lead cmd_verify "$lt4" 2>&1)"
+check "12. verify of the lead's own task names the human" 'printf %s "$out" | grep -q human && ! printf %s "$out" | grep -q "The lead"'
+s64="$(new_task)"
+out="$(review_submit "$s64" api "$(printf 'ab%.0s' $(seq 32))" 2>&1)"
+rc=$?
+check "13. a 64-character sha is refused with a plain message" '[ $rc -ne 0 ] && printf %s "$out" | grep -q "SHA-256" && [ "$(st "$s64")" = in_progress ]'
 
 echo
 [ "$STUB" = 0 ] || echo "  (schema 3 store functions stubbed: rerun after the schema 3 merge)"
