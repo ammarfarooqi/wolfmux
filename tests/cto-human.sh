@@ -145,6 +145,12 @@ stub_registry
 stub_cto
 stub_address
 STUB_LEAD_RUNNING=1 STUB_IN_CTO=0
+# lib/operator.sh (security fixes 2 and 3): the process tree, and the caller's own project from its
+# pane's session. Stubbed: STUB_HUMAN=0 is an agent that unset its identity; STUB_OWN_ROOT is the
+# root its pane proves (empty: no proven pane, the loaded ROOT counts).
+STUB_HUMAN=1 STUB_OWN_ROOT=""
+operator_is_human() { OPERATOR_WHY="stubbed tree"; [ "$STUB_HUMAN" = 1 ]; }
+operator_caller_root() { [ -n "$STUB_OWN_ROOT" ] && printf '%s\n' "$STUB_OWN_ROOT"; }
 check "send_refused is 1 (no team.json)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
 check "inbox_state is 1 and prints nothing" '[ -z "$(cto_inbox_state "$P1")" ] && ! cto_inbox_state "$P1"'
 check "escalate is 2" 'cto_escalate fe.lead "s" "b"; [ $? -eq 2 ]'
@@ -183,6 +189,25 @@ in_project "$P2"
 check "project not granted: allowed (1)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
 in_project "$HOME_DIR"
 check "in the CTO home: allowed (1)" 'cto_human_send_refused cto.lead; [ $? -eq 1 ]'
+echo "D4a. the caller's own project and the human's own terminal (security fixes 2, 3)"
+in_project "$P2"
+as fe lead
+STUB_OWN_ROOT="$P1"
+check "WOLFMUX_ROOT=<ungranted p2> from a pane of granted p1: refused (0)" 'cto_human_send_refused fe.lead'
+STUB_OWN_ROOT="$P2"
+in_project "$P1"
+check "a pane of ungranted p2 with ROOT=p1: allowed, its own project counts (1)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
+STUB_OWN_ROOT=""
+as "" ""
+STUB_HUMAN=0
+check "env -u TEAM_ROLE -u TMUX_PANE in granted p1 (not the human's tree): refused (0)" 'cto_human_send_refused human'
+in_project "$P2"
+check "...and with WOLFMUX_ROOT=<ungranted p2>: refused too (0)" 'cto_human_send_refused human'
+check "the refusal text says it is not the human's terminal" 'cto_human_send_refused human; cto_human_refusal_text x | /usr/bin/grep -q "human.s own terminal window"'
+STUB_HUMAN=1
+check "the human's own terminal in p2: allowed (1)" 'cto_human_send_refused human; [ $? -eq 1 ]'
+as fe lead
+
 echo "D4b. a registry changed by hand fails closed (security fix 1)"
 cto_registry_intact() { return 1; }
 in_project "$P2"
