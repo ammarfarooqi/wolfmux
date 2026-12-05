@@ -2,7 +2,7 @@
 # lib/operator.sh — is the caller the human at their own terminal? (security fix 2, release 5)
 #
 #   operator_is_human        0 only when the process tree of this command shows a human terminal
-#   operator_confirm <what>  0 only when one word "yes" is typed on /dev/tty
+#   operator_confirm <what>  0 only when a one-time random word is typed back on the terminal
 #
 # Why it exists. caller_resolve (lib/policy.sh) reads TEAM_ROLE and TMUX_PANE, so
 # `env -u TEAM_ROLE -u TMUX_PANE teamctl cto grant <repo>` made an agent pass as the human: the
@@ -279,21 +279,56 @@ operator_refuse_in_check() {
 # _op_tty — the terminal operator_confirm talks to
 _op_tty() { printf '/dev/tty\n'; }
 
-# operator_confirm "<what>" — print "<what>" on the terminal and read one word from it. 0 only
-# for "yes". With no terminal (an agent's command, a pipe, a cron job) it fails: stdin is never
-# read, so `yes | teamctl ...` answers nothing.
+# _op_word — a one-time word: 6 lowercase letters from /dev/urandom (nothing when it cannot be read)
+_op_word() {
+  LC_ALL=C /usr/bin/tr -dc 'a-z' </dev/urandom 2>/dev/null | /usr/bin/head -c 6
+}
+
+# _op_stdin_is <tty> — 0 when this command's stdin is that terminal. For /dev/tty: the terminal
+# stdin is (tty(1)) must be the controlling terminal of this process (ps). So
+# `printf word | teamctl ...` and a program that feeds stdin while a terminal exists both fail.
+_op_stdin_is() {
+  local want="$1" have ctl
+  [ -t 0 ] || return 1
+  have="$(/usr/bin/tty 2>/dev/null)" || return 1
+  if [ "$want" = /dev/tty ]; then
+    ctl="$(/bin/ps -o tty= -p "$$" 2>/dev/null | /usr/bin/tr -d ' ')"
+    case "$ctl" in "" | "??" | "?") return 1 ;; esac
+    want="/dev/$ctl"
+  fi
+  [ "$have" = "$want" ]
+}
+
+# operator_confirm "<what>" — print "<what>" and a one-time random word on the terminal, and read
+# a line back from it. 0 only when that line is the word. Refused (1) with no terminal (an agent's
+# command, a cron job) and when stdin is not that terminal (a pipe: `yes | teamctl ...`). A fixed
+# answer cannot be typed by automation that does not read the terminal first; a program that does
+# read it (an agent driving Terminal with osascript, or one that owns the pseudo-terminal) still
+# can: that is why operator_is_human comes first.
 operator_confirm() {
-  local what="${1:-go ahead}" tty word=""
+  local what="${1:-go ahead}" tty word="" typed=""
   tty="$(_op_tty)"
   # the redirection fails when there is no controlling terminal; the subshell keeps the error quiet
   # (>> never truncates: the test seam may be a plain file)
   if ! (: <"$tty") 2>/dev/null || ! (: >>"$tty") 2>/dev/null; then
-    printf 'teamctl: this needs a yes typed on your own terminal, and there is none here (%s)\n' "$what" >&2
+    printf 'teamctl: this needs a word typed on your own terminal, and there is none here (%s)\n' "$what" >&2
     return 1
   fi
-  printf 'teamctl: %s\nType yes to go ahead: ' "$what" >>"$tty" 2>/dev/null || return 1
-  IFS=' ' read -r word _ <"$tty" 2>/dev/null || return 1
-  [ "$word" = yes ]
+  if ! _op_stdin_is "$tty"; then
+    printf 'teamctl: this needs a word typed on your own terminal, and stdin is not that terminal (a pipe or a script feeds it); nothing was read (%s)\n' "$what" >&2
+    return 1
+  fi
+  word="$(_op_word)"
+  case "$word" in
+    [a-z][a-z][a-z][a-z][a-z][a-z]) ;;
+    *)
+      printf 'teamctl: cannot make a one-time word (/dev/urandom); nothing was changed (%s)\n' "$what" >&2
+      return 1
+      ;;
+  esac
+  printf 'teamctl: %s\nTo go ahead, type this word: %s\n> ' "$what" "$word" >>"$tty" 2>/dev/null || return 1
+  IFS= read -r typed <"$tty" 2>/dev/null || return 1
+  [ "$typed" = "$word" ]
 }
 
 # --- who sends (security fixes 3 and 4) ----------------------------------------------------------
