@@ -514,19 +514,43 @@ check "WOLFMUX_HUMAN=boss: a message to boss adds one, with an empty task id" \
 WOLFMUX_HUMAN=boss store_msg_create lead human "not the human now" "x" >/dev/null
 check "WOLFMUX_HUMAN=boss: a message to human adds none" '[ "$(n_human)" = $((h0 + 2)) ]'
 
+fresh_call() { # <shell text> — run in a NEW process (its own $$), libraries and project loaded
+  /bin/bash -c 'for m in provider-env common registry tmuxctl worktree beads policy approvals agents store; do . "$WOLFMUX_HOME/lib/$m.sh"; done; load_project; '"$1"
+}
+
 echo "== native: upgrade of a half-made file (point 1)"
 new_repo half-made
 /bin/mkdir -p "$PROJECT_STATE"
 store_set_kind native
 : >"$(store_db)"
-check "an empty store.db: the upgrade check returns 0 and remembers nothing" \
-  '_store_native_upgrade && [ "${_STORE_V2_DB:-}" != "$(store_db)" ]'
+check "an empty store.db: a read comes back at once, nothing hangs, nothing upgraded" \
+  'store_tasks_json "" "" >/dev/null 2>&1; [ -z "$(dbq "SELECT name FROM sqlite_master;")" ]'
 "$SQLITE_BIN" "$(store_db)" 'CREATE TABLE meta(schema_version INTEGER NOT NULL);'
-check "meta without a row: returns 0 and remembers nothing" \
-  '_store_native_upgrade && [ "${_STORE_V2_DB:-}" != "$(store_db)" ]'
+check "meta without a row (a file still being made): a read comes back, the file is not broken" \
+  'store_tasks_json "" "" >/dev/null 2>&1; [ "$(dbq "SELECT COUNT(*) FROM sqlite_master;")" = 1 ]'
 store_native_ensure
-check "store_native_ensure on that file afterwards: version 2, usable" \
-  '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && valid_bead_id "$(store_task_create a b 2 t b)"'
+check "store_native_ensure on that file afterwards: version 2, usable in this same process" \
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 2 ] && tid="$(store_task_create a b 2 t b)" && [ -n "$(item_field "$tid" status_since)" ]'
+
+echo "== native: a version 2 store costs the same sqlite3 runs as before (review 1)"
+new_native_repo sqlite-runs-repo
+c_tid="$(store_task_create lead "" 2 "Count" "x")"
+c_mid="$(store_msg_create lead bob "Count" "x")"
+printf '#!/bin/bash\necho run >>"%s"\nexec /usr/bin/sqlite3 "$@"\n' "$WORK/sqlite-runs" >"$WORK/sqlite-count"
+/bin/chmod +x "$WORK/sqlite-count"
+count_runs() { # in a NEW process (nothing remembered yet): eight store calls through $(...),
+  # as callers make them; prints the sqlite3 runs
+  : >"$WORK/sqlite-runs"
+  fresh_call 'SQLITE_BIN="'"$WORK/sqlite-count"'"; c_tid='"$c_tid"'; c_mid='"$c_mid"'
+    x="$(store_item_json "$c_tid")"; x="$(store_item_json "$c_tid")"; x="$(store_item_json "$c_mid")"
+    x="$(store_task_create lead "" 2 "Count more" "x")"
+    x="$(store_msg_create lead bob "Count more" "x")"
+    x="$(store_task_claim "$c_tid" bob)"
+    x="$(store_inbox_json bob)"' # two runs: tasks, then messages
+  wc -l <"$WORK/sqlite-runs" | tr -d ' '
+}
+check "eight store calls through \$(...) in a new process on a version 2 store: 8 sqlite3 runs, as on the base commit" \
+  '[ "$(count_runs)" = 8 ]'
 
 echo "== native: a version 1 file next to a stale marker (point 2)"
 V1_EMPTY="$WORK/v1-empty.db"
@@ -536,7 +560,6 @@ new_native_repo stale-marker
 store_task_create a b 2 t b >/dev/null
 place_v1 "$V1_EMPTY"
 : >"$(store_db).v2"
-unset _STORE_V2_DB # a new process
 check "a stale marker file does not stop the upgrade: reads work, version 2" \
   '[ "$(store_tasks_json "" "" | "$JQ_BIN" -r ".[0].title")" = one ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
 
@@ -546,10 +569,9 @@ dbq 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null
 skip_ms0="$(dbq "SELECT measured_since FROM meta;")"
 skip_sum0="$(/sbin/md5 -q "$(store_db)")"
 /bin/sleep 1
-unset _STORE_V2_DB
-_store_native_upgrade
-check "a version 2 store: the upgrade check changes no byte and no measured_since" \
-  '[ "$(/sbin/md5 -q "$(store_db)")" = "$skip_sum0" ] && [ "$(dbq "SELECT measured_since FROM meta;")" = "$skip_ms0" ] && [ "${_STORE_V2_DB:-}" = "$(store_db)" ]'
+fresh_call 'store_tasks_json "" "" >/dev/null; store_native_ensure'
+check "a version 2 store: a read and an ensure in a new process change no byte and no measured_since" \
+  '[ "$(/sbin/md5 -q "$(store_db)")" = "$skip_sum0" ] && [ "$(dbq "SELECT measured_since FROM meta;")" = "$skip_ms0" ]'
 
 echo "== native: several processes upgrade one version 1 file at once (points 5 and 7)"
 upgrade_race() { # <n>
@@ -558,9 +580,7 @@ upgrade_race() { # <n>
   local i=1 pids="" err="$WORK/upgrade-race-$1.err"
   : >"$err"
   while [ "$i" -le "$1" ]; do
-    ( unset _STORE_V2_DB
-      _store_native_upgrade 2>>"$err" || echo "upgrade failed" >>"$err"
-      [ "$(store_tasks_json "" "" 2>>"$err" | "$JQ_BIN" length)" = 1 ] || echo "read failed" >>"$err" ) &
+    ( [ "$(fresh_call 'store_tasks_json "" ""' 2>>"$err" | "$JQ_BIN" length)" = 1 ] || echo "read failed" >>"$err" ) &
     pids="$pids $!"
     i=$((i + 1))
   done
@@ -570,6 +590,35 @@ upgrade_race() { # <n>
 }
 upgrade_race 2
 upgrade_race 5
+
+echo "== native: an upgrade that cannot run now is silent; the version 1 store still works (review 3)"
+new_repo lock-v1
+place_v1 "$V1_EMPTY"
+# another process holds the write lock for 2.5 s: longer than the upgrade waits, shorter
+# than an ordinary write waits (.timeout 5000), so on the base commit these calls work too
+( printf "BEGIN IMMEDIATE;\nINSERT INTO memory(key,text,author,updated_at) VALUES('lock','x','x','2026-12-01T00:00:00Z');\n"
+  /bin/sleep 2.5
+  printf 'COMMIT;\n' ) | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" >/dev/null 2>&1 &
+lock_pid=$!
+/bin/sleep 0.5
+lk_tid="$(store_task_create lead "" 2 "Under lock" "x" 2>"$WORK/lock.err")"
+lk_create_rc=$?
+check "under the lock, on version 1: task create works, prints no error" \
+  '[ "$lk_create_rc" -eq 0 ] && valid_bead_id "$lk_tid" && [ ! -s "$WORK/lock.err" ]'
+check "the upgrade was not done, and this process remembers not to try again" \
+  '[ "$(dbq "SELECT schema_version FROM meta;")" = 1 ] && [ -f "$PROJECT_STATE/store.v1.$$" ]'
+lk_claim_runs="$(SQLITE_BIN="$WORK/sqlite-count"; : >"$WORK/sqlite-runs"; store_task_claim "$lk_tid" bob 2>>"$WORK/lock.err" && x="$(store_item_json "$lk_tid" 2>>"$WORK/lock.err")" && printf '%s' "$x" >"$WORK/lock-item"; wc -l <"$WORK/sqlite-runs" | tr -d ' ')"
+check "claim and item read work, print no error, one sqlite3 run each (no second upgrade try)" \
+  '[ "$lk_claim_runs" = 2 ] && [ ! -s "$WORK/lock.err" ] && [ "$("$JQ_BIN" -r "[.status,.assignee]|join(\" \")" "$WORK/lock-item")" = "in_progress bob" ]'
+check "the version 1 item has no new keys" '! "$JQ_BIN" -e "has(\"status_since\")" "$WORK/lock-item"'
+lk_mid="$(store_msg_create lead human "under lock" "x" "$lk_tid" 2>>"$WORK/lock.err")"
+check "a message on version 1 works too, with no error" 'valid_bead_id "$lk_mid" && [ ! -s "$WORK/lock.err" ]'
+wait "$lock_pid"
+check "after the lock is gone, the next process upgrades and reads the new keys" \
+  '[ -n "$(fresh_call "store_item_json $lk_tid" | "$JQ_BIN" -r ".status_since // empty")" ] && [ "$(dbq "SELECT schema_version FROM meta;")" = 2 ]'
+check "the stale 'use version 1' flag of this process was removed by the upgrade" '[ ! -e "$PROJECT_STATE/store.v1.$$" ]'
+check "nothing written under the lock was lost" \
+  '[ "$(dbq "SELECT COUNT(*) FROM task;")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM msg;")" = 1 ] && [ "$(dbq "SELECT COUNT(*) FROM memory;")" = 1 ]'
 
 echo "== native: migration of a filled version 1 store loses nothing (point 6)"
 V1_OLD="$WORK/old.db"
@@ -620,13 +669,15 @@ check "1.27.0 message insert still works: task_id empty" \
 echo "== native: Beads-to-native migration gets status events (point 4)"
 new_repo migrate-triggers
 store_set_kind beads
-mig_stub() { # stands in for bd: one in_progress task, one open task, nothing else
+mig_stub() { # stands in for bd: an in_progress task, an open task, a message to the human, one to lead
   case "$1" in
-    list) if [ "$3" = task ]; then printf '[{"id":"fx-1","status":"in_progress"},{"id":"fx-2","status":"open"}]'; else printf '[]'; fi ;;
+    list) if [ "$3" = task ]; then printf '[{"id":"fx-1","status":"in_progress"},{"id":"fx-2","status":"open"}]'; else printf '[{"id":"fx-3"},{"id":"fx-4"}]'; fi ;;
     show)
       case "$2" in
-        fx-1) printf '[{"id":"fx-1","title":"Was in progress","description":"d","assignee":"bob","priority":1,"created_by":"lead","status":"in_progress","notes":""}]' ;;
+        fx-1) printf '[{"id":"fx-1","title":"Was in progress","description":"d","assignee":"bob","priority":1,"created_by":"lead","status":"in_progress","notes":"","updated_at":"2026-11-20T08:00:00.123456+02:00"}]' ;;
         fx-2) printf '[{"id":"fx-2","title":"Was open","description":"d","assignee":"","priority":2,"created_by":"lead","status":"open","notes":""}]' ;;
+        fx-3) printf '[{"id":"fx-3","title":"Old question","description":"q","assignee":"human","created_by":"lead"}]' ;;
+        fx-4) printf '[{"id":"fx-4","title":"Old note","description":"n","assignee":"lead","created_by":"bob"}]' ;;
         *) return 1 ;;
       esac ;;
     dep) printf '[]' ;;
@@ -639,9 +690,20 @@ mig_ip="$(store_tasks_json "" "" | "$JQ_BIN" -r '.[] | select(.title=="Was in pr
 mig_op="$(store_tasks_json "" "" | "$JQ_BIN" -r '.[] | select(.title=="Was open") | .id')"
 check "migrate: the in_progress task has status events open, then in_progress" \
   '[ -n "$mig_ip" ] && [ "$(status_trail "$mig_ip")" = ">open open>in_progress " ]'
-check "migrate: its status_since is the at of that last event" \
-  '[ -n "$(db_since "$mig_ip")" ] && [ "$(db_since "$mig_ip")" = "$(last_status_at "$mig_ip")" ]'
+check "migrate: its status_since is Beads' updated_at, in UTC (review 5)" \
+  '[ "$(db_since "$mig_ip")" = 2026-11-20T06:00:00Z ]'
 check "migrate: the open task has one status event" '[ -n "$mig_op" ] && [ "$(status_trail "$mig_op")" = ">open " ]'
+check "migrate: with no updated_at from Beads, status_since is the migration time" \
+  '[ -n "$(db_since "$mig_op")" ] && [ "$(db_since "$mig_op")" = "$(last_status_at "$mig_op")" ]'
+check "migrate: both messages arrived, and the one to the human wrote no msg_human event (review 2)" \
+  '[ "$(dbq "SELECT COUNT(*) FROM msg;")" = 2 ] && [ "$(store_inbox_json human | "$JQ_BIN" "[.[]|select(.title==\"Old question\")]|length")" = 1 ] && [ "$(n_human)" = 0 ]'
+
+echo "== native: the human is recognised as the rest of wolfmux does (review 4)"
+new_native_repo human-name
+WOLFMUX_HUMAN="not valid!" store_msg_create lead human "to the human" "x" >/dev/null
+check "an invalid WOLFMUX_HUMAN falls back to human, as lib/inbox.sh does" '[ "$(n_human)" = 1 ]'
+( WOLFMUX_HUMAN="Boss.1"; store_msg_create lead Boss.1 "to Boss.1" "x" >/dev/null )
+check "a valid WOLFMUX_HUMAN with capitals and a dot is used as it is" '[ "$(n_human)" = 2 ]'
 
 # ============================================================================
 # timing (information, not a check)
