@@ -115,7 +115,7 @@
 # Precedence: `teamctl start` flags / `teamctl policy` (stored in this project's
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
-POLICY_KEYS="lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model"
+POLICY_KEYS="lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy"
 
 policy_default() {
   case "$1" in
@@ -136,6 +136,13 @@ policy_default() {
     lead-rotation) printf '%s\n' "${WOLFMUX_LEAD_ROTATION:-off}" ;;
     context-budget) printf '%s\n' "${WOLFMUX_CONTEXT_BUDGET:-150000}" ;;
     reader-model) printf '%s\n' "${WOLFMUX_READER_MODEL:-off}" ;;
+    task-contract) printf '%s\n' "${WOLFMUX_TASK_CONTRACT:-off}" ;;
+    review-gate) printf '%s\n' "${WOLFMUX_REVIEW_GATE:-off}" ;;
+    task-context) printf '%s\n' "${WOLFMUX_TASK_CONTEXT:-keep}" ;;
+    clocks) printf 'off\n' ;;   # no setting: only teamctl policy (lib/authority.sh)
+    autonomy) printf 'ask\n' ;; # no setting, and only the human sets it
+    stop-gate) printf '%s\n' "${WOLFMUX_STOP_GATE:-off}" ;;
+    memory-tidy) printf '%s\n' "${WOLFMUX_MEMORY_TIDY:-off}" ;;
     context-exclude) printf '%s\n' "${WOLFMUX_CONTEXT_EXCLUDE:-}" ;;
     branch-template) printf '%s\n' "${WOLFMUX_BRANCH_TEMPLATE:-}" ;;
     human-pane-typing) printf '%s\n' "${WOLFMUX_HUMAN_PANE_TYPING:-off}" ;;
@@ -226,6 +233,10 @@ policy_valid() { # <key> <value>
     worker-rotation:off | worker-rotation:ask | worker-rotation:auto) return 0 ;;
     lead-context:full | lead-context:trim) return 0 ;;
     lead-rotation:off | lead-rotation:auto) return 0 ;;
+    task-contract:off | task-contract:warn | task-contract:require) return 0 ;;
+    review-gate:off | review-gate:on | task-context:keep | task-context:fresh) return 0 ;;
+    clocks:off | clocks:on | autonomy:ask | autonomy:proceed) return 0 ;;
+    stop-gate:off | stop-gate:workers | stop-gate:all | memory-tidy:off | memory-tidy:daily) return 0 ;;
     # At least 60000, so that a fresh conversation fits. No leading zero, as disk-min-gb; at most
     # 8 digits, so that shell arithmetic can always compare it.
     context-budget:*)
@@ -246,6 +257,12 @@ policy_choices() {
     worker-rotation) printf 'off|ask|auto\n' ;;
     lead-context) printf 'full|trim\n' ;;
     lead-rotation) printf 'off|auto\n' ;;
+    task-contract) printf 'off|warn|require\n' ;;
+    review-gate | clocks) printf 'off|on\n' ;;
+    task-context) printf 'keep|fresh\n' ;;
+    autonomy) printf 'ask|proceed\n' ;;
+    stop-gate) printf 'off|workers|all\n' ;;
+    memory-tidy) printf 'off|daily\n' ;;
     context-budget) printf 'a whole number of tokens, at least 60000, no leading zero\n' ;;
     reader-model) printf 'off, or a Claude model (haiku, sonnet, opus, fable, claude:<model-id>)\n' ;;
     context-exclude) printf "one or more globs of instruction files ('**/rules/pack/zh/**'), or the word none\n" ;;
@@ -341,6 +358,10 @@ policy_get() {
     printf 'opus\n'
   elif [ "$key" = "lead-rotation" ] || [ "$key" = "reader-model" ]; then
     printf 'off\n' # unreadable never swaps a conversation or changes a model
+  elif [ "$key" = "task-contract" ] || [ "$key" = "review-gate" ] || [ "$key" = "clocks" ] || [ "$key" = "stop-gate" ] || [ "$key" = "memory-tidy" ]; then
+    printf 'off\n' # releases 2 to 5: unreadable is the classic behaviour
+  elif [ "$key" = "task-context" ]; then
+    printf 'keep\n'
   elif [ "$key" = "context-budget" ]; then
     printf '150000\n'
   elif [ "$key" = "restore-on-limit" ]; then
@@ -383,6 +404,12 @@ a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXC
     return 0
   fi
   policy_valid "$1" "$2" || die_usage "$1 must be one of: $(policy_choices "$1")"
+  # release 3: autonomy is the human's alone, and clocks on needs the native store
+  if declare -F authority_policy_check >/dev/null; then
+    authority_policy_check "$1" "$2"
+  elif [ "$1" = autonomy ] || [ "$1" = clocks ]; then
+    die "teamctl policy $1 is unavailable" 78
+  fi
   if [ "$1" = "orphan-steward" ] || [ "$1" = "lead-model" ] || [ "$1" = "team-memory" ]; then
     project_policy_put "policy_${1//-/_}" "$2"
     return 0
@@ -940,10 +967,17 @@ cmd_policy() {
     value="$*"
   fi
   require_tools
+  # release 4: preset is an action, not a key (lib/preset.sh)
+  if [ "$key" = "preset" ] && declare -F cmd_policy_preset >/dev/null; then
+    load_project
+    cmd_policy_preset "$value"
+    return
+  fi
   # orphan-steward and lead-model are the project's, not a team's: they are set without naming a team.
   if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ]; then load_project any; else load_project; fi
   if [ -z "$key" ]; then
     say "policy for $(short_path "$ROOT")"
+    if declare -F authority_policy_text >/dev/null; then authority_policy_text; fi
     say "  lead-permissions    $(policy_get lead-permissions)    (skip|ask)"
     say "  worker-permissions  $(policy_get worker-permissions)    (skip|lead|ask)   lead = you decide them: teamctl approvals"
     say "  browser-writes      $(policy_get browser-writes)      (ask|allow)       allow writes a Chrome-write ALLOW rule into every agent's settings"
@@ -971,6 +1005,12 @@ cmd_policy() {
     say "  context-budget      $(policy_get context-budget)    (number, tokens)  Claude only: the context size lead-rotation auto swaps at (at least 60000)"
     say "  reader-model        $(policy_get reader-model)       (off|<model>)     the cheaper Claude model reading helpers run on. Codex agents get"
     say "                      gpt-6-luna when it is set to any model; not applied to third-party providers."
+    say "  task-contract       $(policy_get task-contract)       (off|warn|require) a task needs a contract (--done, --check or --evidence). Native store only"
+    say "  review-gate         $(policy_get review-gate)       (off|on)          done runs the task's checks and moves it to review: teamctl verify, accept, reopen"
+    say "  task-context        $(policy_get task-context)      (keep|fresh)      Claude workers: a new conversation for each new task they claim"
+    say "  stop-gate           $(policy_get stop-gate)       (off|workers|all) Claude only: a turn does not end while its task has no done, blocked or ask (3 times per task)"
+    say "  memory-tidy         $(policy_get memory-tidy)       (off|daily)       the CTO team's daily tidy pass of its memory (teamctl cto tidy)"
+    say "  preset              teamctl policy preset delivery|classic   set the delivery keys at once, or back to classic"
     template="$(policy_get branch-template)"
     if [ -n "$template" ]; then
       say "  branch-template     $template     how this team names its workers' branches"
@@ -1051,6 +1091,14 @@ cmd_policy() {
     return 0
   fi
   require_manager policy
+  # releases 2 and 4: these need the native store
+  if [ "$(store_kind)" != native ]; then
+    case "$key:$value" in
+      task-contract:warn | task-contract:require | review-gate:on | stop-gate:workers | stop-gate:all)
+        die "teamctl policy $key $value needs the native store, and this project is on Beads. Move it first: teamctl store native" 78 ;;
+    esac
+  fi
+  if [ "$key" = "stop-gate" ] && declare -F stopgate_policy_check >/dev/null; then stopgate_policy_check "$value"; fi
   ensure_state_dirs
   policy_set "$key" "$value"
   event_log policy "" "$key=$value"
@@ -1065,6 +1113,11 @@ cmd_policy() {
   case "$key" in
     worker-spawn) ;;
     lead-rotation | context-budget) say "read at the lead's next turn end" ;;
+    task-contract | review-gate) say "read at the next command" ;;
+    task-context) say "read at a worker's next claim" ;;
+    clocks) say "read at the next clock check" ;;
+    stop-gate) say "read at every turn end" ;;
+    memory-tidy) say "read at the next tidy check" ;;
     *) say "applies to agents started or restarted from now on (teamctl restart <role>)" ;;
   esac
   SESSION="$(session_name_for_project)"
