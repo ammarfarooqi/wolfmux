@@ -165,7 +165,9 @@ _stopgate_lead() {
       [ -n "$since" ] || continue
       rc=0
       store_task_msg_since "$id" "$me" "$since" >/dev/null 2>&1 || rc=$?
-      [ "$rc" -eq 1 ] || continue # 0: answered; anything else: in doubt
+      # 1 is the only "not answered". 0: answered; 75: the store could not be read now (fail
+      # open: never block on a store error); 2 or anything else: in doubt, do not block either.
+      case "$rc" in 1) ;; *) continue ;; esac
     fi
     n="$(_stopgate_lead_count "$dir/$id" "$since")"
     if [ "$n" -ge "$STOPGATE_CAP" ]; then
