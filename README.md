@@ -28,6 +28,111 @@ No metered proxy, ever.**
 | **Mail, tasks and memory are teamctl's** | agents no longer need `bd`: `teamctl send`, `teamctl task`, `teamctl checkpoint` and the rest are the commands, kept in a fast native store by default or in Beads for a team already on it (`teamctl store`). A message or task reaches a Claude Code agent through its CLI's hooks, body included, at its next tool call; a Codex agent still gets the typed notice ([below](#mail-tasks-and-memory)) |
 | **A worker's conversation starts lean** | `worker-context` (default `trim`) switches off every plugin in a worker's own `~/.claude`; `lean` drops the rest of it too. Nearing its window it is told once to commit and write a checkpoint, then once to start nothing new and end its turn; at that turn end it is rotated: `teamctl rotate <role>`, a fresh conversation with a hand-over wolfmux writes |
 
+## The delivery loop
+
+The goal: work gets finished, not talked about. The delivery loop is a set of changes that
+help a team do that. We build it in small releases, and we measure first, so that we can
+see later whether a change helped.
+
+**1.28.0 ships measurement only.** Nothing changes how agents behave. No agent is stopped,
+reminded or slowed. The store records each task status change and each message to the
+human, and two commands report on it.
+
+### `teamctl metrics`
+
+```
+teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]
+```
+
+A sample, from the throwaway project of `tests/measure.sh` (two tasks, one of them reopened):
+
+```
+wolfmux metrics · all teams · measured since 2026-12-05 · from 2026-12-05 (UTC)
+
+Tasks
+  closed:       3 (failed 0)
+  accepted:     0   pending: 2   reopened within 7 days: 1
+  reopen rate:  33% (1 of 3)
+
+  week        closed  failed  accepted  pending  reopened
+  2026-W49         3       0         0        2         1
+
+  median blocked to answered:  3s (1 answered, 0 still waiting)
+
+Messages to the human
+  per closed task:        0.50 (1 messages, 2 closed tasks)
+  closed tasks with none: 50% (1 of 2), of messages that name a task
+  1 of 2 messages to the human name a task; 1 do not
+
+Tokens per closed task (estimate: tokens the assignee used while the task was in progress)
+  counted for 2 of 2 closed tasks
+
+               median        total
+  input             15           30
+  output            30           60
+  cache read        45           90
+  cache write       60          120
+
+  week of close        input       output   cache read  cache write
+  2026-W49             30           60           90          120
+
+Token use, all work
+estimate, read from Claude Code transcripts; in-process subagents are counted
+week 2026-W49: input 30, output 60, cache read 90, cache write 120
+worker: 3 calls, 100 tokens per call on average
+model claude-sonnet-5-5: 100% of calls
+```
+
+The full output ends with the lines that later releases will fill (`not measured yet`) and
+a few notes.
+
+How to read it:
+
+- **Header**: which team, the day measuring started, and the day this report counts from.
+- **closed**: every close counts, so a task closed twice counts twice. `failed` is closed as failed.
+- **accepted / pending / reopened**: a close is accepted when it was not reopened within 7 days.
+  A close younger than 7 days is still pending.
+- **reopen rate**: the share of closes that were reopened within 7 days.
+- **week table**: the same numbers per ISO week, in UTC.
+- **median blocked to answered**: from `blocked` to the next status change, or to a message to
+  the assignee that names the task. A reply without a task id is missed.
+- **Messages to the human**: only messages that name a task (`--re t5`) can be tied to one.
+  The last line says how many do not, so read the other two lines with that in mind.
+- **Tokens per closed task**: an estimate, the tokens the assignee used while the task was in
+  progress. A task is left out, and out of the count, when it cannot be measured: a Codex agent,
+  two tasks of one agent in progress at once, a changed assignee, no transcript that covers the
+  whole time, a provider that reports only zeros, or work started before the upgrade.
+- **Token use, all work**: everything the agents used since the start day, by ISO week, by lead or
+  worker, and by model. Codex agents are left out and named.
+
+Limits: it needs the native store (a Beads project gets one line saying so). The numbers start
+at the upgrade to 1.28.0; there is no older history. Messages moved in by
+`teamctl store native --migrate` after the upgrade count as sent at the time of the move.
+
+### `teamctl doctor --prompts`
+
+It reads the project's instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/commands`,
+`.claude/rules`, `.cursor`) and lists lines that tell an agent to always ask or never assume,
+paths in code marks that do not exist, and copies that differ. It changes nothing. It exits 0
+when it finds nothing and 2 when it has findings.
+
+```
+Lines to review (a rule may be intended)
+CLAUDE.md:1: Always ask before you start.
+
+prompt health: findings above (1 file(s) read; nothing was changed)
+```
+
+A finding is not an error. Such a rule may be what you want.
+
+### What comes next (planned, not shipped)
+
+- 1.29: a context budget, and reading with the cheapest model that can do it.
+- A done test and a review before a task counts as done.
+- Clocks, and a set way of asking.
+- A stop gate.
+- The CTO team.
+
 ## Quick start
 
 ```bash
@@ -276,6 +381,8 @@ run clears, never a half-deleted `node_modules` that looks installed.
 |---------|------|
 | `teamctl destroy [--worktrees] [--yes]` | end the team. Every worktree is kept; `--worktrees` also removes teammates that hold nothing, and takes the build output of all of them first |
 | `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | the lead's memory folder (team memory) stays unless `--memory` is given. `--memory` is yours alone (the pane proof: an agent gets exit 77, even with a terminal), and asks you to type the team's name. Delete the whole team and give its disk space back: shows sizes and any uncommitted or unmerged work, asks, then removes the session, worktrees, the branches teamctl created, records and its teammates' Claude Code transcripts. `--force` deletes that work too. Never touched: your checkout, other branches, Beads, other teams, the lead's own conversations |
+| `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | what happened to tasks and messages: closed, accepted, reopened, blocked time, messages to the human, tokens (an estimate). Native store only; the numbers start at the upgrade ([the delivery loop](#the-delivery-loop)) |
+| `teamctl doctor --prompts` | prompt health of the project's instruction files; report only, not together with `--probe` ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor [--probe]` | billing and credential isolation report: launchers, inherited keys, settings overrides, Keychain, logins. `--probe` also asks each provider whose key is set up whether its endpoint accepts it: one incomplete request each, nothing billed, only the HTTP status shown. Also the Beads store: its mode, journal and index size, whether it was ever compacted, and how long one bd call takes; past 1 GB of journal, 20 MB of index or 1.5 s a call it prints the compaction command (wolfmux never runs it). It warns about a `claude daemon run` process that carries an agent's identity (TEAM_ROLE, WOLFMUX_TEAM, BEADS_ACTOR; no other variable is printed), with the pid that started it and how to clear it; it never stops it |
 | `teamctl models [--json] [--refresh]` | what `fable`, `opus`, `sonnet` and `haiku` mean today: alias, model id, label ("Opus 5.5") and where the id came from (a config pin, today's probe, the built-in id), then the model each running agent runs, where that is known from (`record`, or `transcript` when its record does not vouch for it) and the restart that moves it to a newer one. `--refresh` asks Claude Code again now. See [Always the newest model](#always-the-newest-model) |
 | `teamctl version` · `teamctl help` | |
