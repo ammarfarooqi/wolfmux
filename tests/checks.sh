@@ -174,7 +174,7 @@ check "2. no TMUX*, no WOLFMUX_* identity, WOLFMUX_IN_CHECK=1" '[ $? = 0 ]'
 check "2. the caller does not get WOLFMUX_IN_CHECK" '[ -z "${WOLFMUX_IN_CHECK+x}" ]'
 
 echo "== a check that starts with - (fix 10)"
-checks_run "$G" "$(js '--version')" "$R"
+checks_run "$G" '["--version"]' "$R"
 check "10. '--version' is a command, not a bash option" '[ $? = 1 ] && [ "$(get ".[0].exit")" = 127 ]'
 
 echo "== the clean copy runs nothing of the worker's git (fix 4)"
@@ -249,7 +249,7 @@ check "a timeout is named in the report" 'checks_report "$R" | grep -q "timed ou
 checks_run "$G" "$(js true 'exit 1' true true true)" "$R"
 check "11. the report counts the checks that did not run" 'checks_report "$R" 5 | grep -q "1 of 5 passed, 3 not run"'
 check "11. without a total it counts what ran" 'checks_report "$R" | grep -q "1 of 2 passed"'
-check "an empty results file reports nothing"'echo "[]" >"$R" && [ -z "$(checks_report "$R")" ]'
+check "an empty results file reports nothing" 'echo "[]" >"$R" && [ -z "$(checks_report "$R")" ]'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
