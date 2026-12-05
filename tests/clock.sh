@@ -135,7 +135,7 @@ fresh() { # a new world, team default with clocks on
   mkdir -p "$DB"
   echo '{"clocks":[],"msgs":[],"items":[]}' >"$DB/db.json"
   : >"$DB/calls"; : >"$DB/announced"; : >"$DB/fires"
-  team_paths() { TEAM="$1" STATE_DIR="$WORK_STATE/$1"; mkdir -p "$STATE_DIR"; }
+  team_paths() { TEAM="$1" STATE_DIR="$WORK_STATE/default"; [ "$1" = default ] || STATE_DIR="$STATE_DIR/teams/$1"; mkdir -p "$STATE_DIR"; }
   team_paths default
   PROJECT_STATE="$STATE_DIR"
   clocks on
@@ -394,6 +394,28 @@ echo on >"$STATE_DIR/clocks"; WOLFMUX_CLOCKS=on clock_enabled; eq "configured de
 printf '{"policy_clocks":"on"}\n' >"$STATE_DIR/meta.json"; clock_enabled; eq "compact meta on" "$?" 0
 unset -f cto_clock_peers
 policy_get() { if [ -f "$STATE_DIR/$1" ]; then cat "$STATE_DIR/$1"; else echo off; fi; }
+
+# the dashboard: throttled by its own stamp, nothing listed when no team opted in
+fresh
+WOLFMUX_STALL_LOOK=600
+team_list() { echo list >>"$DB/list"; printf 'default\nother\n'; }
+policy_get() { echo "$TEAM" >>"$DB/policy"; cat "$STATE_DIR/$1" 2>/dev/null || echo off; }
+cand tasks blocked t1 w lead 20 40
+clocks off; clock_dashboard_tick
+eq "dashboard off: no team_list, no policy read" "$(cat "$DB/list" "$DB/policy" 2>/dev/null)" ""
+clocks on; clock_dashboard_tick
+eq "dashboard: looked" "$([ -s "$DB/calls" ] && echo y)" y
+eq "dashboard: policy read once" "$(cat "$DB/policy")" default
+: >"$DB/calls"; clock_dashboard_tick; clock_dashboard_tick
+eq "dashboard: second and third render do not scan" "$(cat "$DB/calls")" ""
+eq "dashboard: still active when throttled" "$CLOCK_DASHBOARD_ACTIVE" 1
+clock_scan_due; eq "dashboard stamp is not the tool stamp" "$?" 0
+team_paths default; clocks off
+team_paths other; clocks on; team_paths default
+clock_dashboard_tick; eq "dashboard: a named team alone is found" "$CLOCK_DASHBOARD_ACTIVE" 1
+team_list() { printf 'default\nother\n'; }
+policy_get() { if [ -f "$STATE_DIR/$1" ]; then cat "$STATE_DIR/$1"; else echo off; fi; }
+unset WOLFMUX_STALL_LOOK
 
 # recall tick
 fresh
