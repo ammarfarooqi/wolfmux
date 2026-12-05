@@ -42,7 +42,56 @@ check "WOLFMUX_PS_BIN=tests/fake-ps with a graft does not put this shell under p
   '( . "$WOLFMUX_HOME/lib/provider-env.sh"; . "$WOLFMUX_HOME/lib/common.sh"; export WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:4242"; ! identity_pid_in_tree 4242 )'
 check "no proof code reads WOLFMUX_PS_BIN (common.sh, operator.sh, policy.sh)" \
   '! /usr/bin/grep -n "\"\$WOLFMUX_PS_BIN\"" "$WOLFMUX_HOME/lib/common.sh" "$WOLFMUX_HOME/lib/operator.sh" "$WOLFMUX_HOME/lib/policy.sh"'
-check "tests/fake-ps is gone" '[ ! -e "$REPO/tests/fake-ps" ]'
+check "tests/in-pane grafts nothing: no WOLFMUX_PS_BIN, no WOLFMUX_FAKE_PS_GRAFT" \
+  '! /usr/bin/grep -q "WOLFMUX_PS_BIN=\|WOLFMUX_FAKE_PS_GRAFT=" "$REPO/tests/in-pane"'
+
+echo "== #1 the role comes from the record the tool wrote, not from @ai_role"
+# One pane, %5, of team default in project /code/p. Its process is pid 4242, an ancestor of this
+# shell; the record says w1. The pane option @ai_role says lead: `tmux set -p @ai_role lead`.
+ROOTP=/code/p
+idn() { # <records: role:pid:started ...> -- <command string>
+  ( . "$WOLFMUX_HOME/lib/provider-env.sh"; . "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/registry.sh"; . "$WOLFMUX_HOME/lib/tmuxctl.sh"
+    export WOLFMUX_DATA="$WORK/idn.$RANDOM"
+    d="$(_identity_state_dir "$ROOTP" default)" || exit 1
+    /bin/mkdir -p "$d/agents"
+    while [ "$1" != -- ]; do
+      IFS=: read -r r p s <<EOF
+$1
+EOF
+      printf "{\"role\":\"%s\",\"pane_id\":\"%%5\",\"pane_pid\":\"%s\",\"pane_started\":\"%s\"}\n" "$r" "$p" "$s" >"$d/agents/$r.json"
+      shift
+    done
+    shift
+    export TMUX="/private/tmp/tmux-1/$WOLFMUX_TMUX_SOCKET,1,0" TMUX_PANE=%5
+    # the old code read the pane with tmx and its ps through WOLFMUX_PS_BIN: both answer "lead" here
+    tmx() { case "$*" in *"@ai_role"*) printf "4242|lead|default|team-p\n" ;; *) return 1 ;; esac; }
+    export WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:4242"
+    _identity_pane_read() { printf "4242|default|%s|team-p\n" "$ROOTP"; }
+    _identity_started() { printf "Sat Dec 5 10:00:00 2026\n"; }
+    _identity_ps_table() { /bin/ps -axo pid=,ppid=; printf "%s 4242\n" "$$"; }
+    eval "$1" )
+}
+ST="Sat Dec 5 10:00:00 2026"
+check "the record's role (w1) is the caller's, whatever @ai_role says (lead)" \
+  'idn "w1:4242:$ST" -- "identity_in_own_pane \"\" && [ \"\$IDENTITY_PANE_ROLE\" = w1 ]"'
+check "@ai_role lead does not make the worker's pane the lead's" \
+  'idn "w1:4242:$ST" -- "! identity_in_own_pane lead"'
+check "a pane no record names has no role and is not proven" \
+  'idn -- "! identity_in_own_pane \"\" && [ -z \"\$IDENTITY_PANE_ROLE\" ]"'
+check "a record whose pid is not the pane's process: refused" \
+  'idn "w1:4243:$ST" -- "! identity_in_own_pane w1 && case \"\$IDENTITY_WHY\" in *\"says pid 4243\"*) ;; *) exit 1 ;; esac"'
+check "a record whose start time is not the process's: refused" \
+  'idn "w1:4242:Fri Dec 4 09:00:00 2026" -- "! identity_in_own_pane w1 && case \"\$IDENTITY_WHY\" in *\"did not start\"*) ;; *) exit 1 ;; esac"'
+check "two records naming one pane: refused" \
+  'idn "w1:4242:$ST" "lead:4242:$ST" -- "! identity_in_own_pane \"\""'
+check "a record from before pane records (no pid): refused, with the restart to run" \
+  'idn "w1::" -- "! identity_in_own_pane w1 && case \"\$IDENTITY_WHY\" in *\"restart w1 --continue\"*) ;; *) exit 1 ;; esac"'
+check "reg_bind_pane writes pane_id, the pane's pid and that process's start time" \
+  '( . "$WOLFMUX_HOME/lib/provider-env.sh"; . "$WOLFMUX_HOME/lib/common.sh"; . "$WOLFMUX_HOME/lib/registry.sh"; . "$WOLFMUX_HOME/lib/tmuxctl.sh"; . "$WOLFMUX_HOME/lib/agents.sh"
+     STATE_DIR="$WORK/bind"; /bin/mkdir -p "$STATE_DIR/agents"; printf "{\"role\":\"w1\"}\n" >"$STATE_DIR/agents/w1.json"
+     printf "#!/bin/sh\necho %s\n" "$$" >"$WORK/faketmux"; /bin/chmod +x "$WORK/faketmux"; WM_TMUX="$WORK/faketmux"
+     reg_bind_pane w1 %9 && [ "$(reg_field w1 pane_id)" = %9 ] && [ "$(reg_field w1 pane_pid)" = "$$" ] &&
+       [ "$(reg_field w1 pane_started)" = "$(_identity_started $$)" ] && [ -n "$(reg_field w1 pane_started)" ] )'
 
 echo
 echo "sec3: $passed passed, $failed failed"

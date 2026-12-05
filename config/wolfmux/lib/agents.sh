@@ -4,6 +4,20 @@
 # Model-neutral on purpose: a lead is "whatever launcher the model table names",
 # and workers neither know nor care whether the lead is Fable or Astra.
 
+# reg_bind_pane <role> <pane> — the record of the pane an agent runs in, as identity_in_own_pane
+# (lib/common.sh, t58 #1) proves it: pane_id, pane_pid (the pane's process, from the fixed tmux) and
+# pane_started (that process's start time, _identity_started), with state running. Called where a
+# pane gets a new process: start, spawn, restart (rotation restarts through cmd_restart). A pid
+# tmux does not give is recorded empty, and the agent's claim then fails closed until a restart.
+reg_bind_pane() {
+  local pid="" started=""
+  if [ -n "${WM_TMUX:-}" ]; then
+    pid="$("$WM_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$2" '#{pane_pid}' 2>/dev/null </dev/null || true)"
+  fi
+  case "$pid" in "" | *[!0-9]*) pid="" ;; *) started="$(_identity_started "$pid")" ;; esac
+  reg_set "$1" pane_id "$2" pane_pid "$pid" pane_started "$started" state running
+}
+
 WOLFMUX_NUDGE_DEBOUNCE="${WOLFMUX_NUDGE_DEBOUNCE:-3}"
 # Nothing is ever typed into a pane a human may be typing in: the notice waits.
 WOLFMUX_NUDGE_COLLISION_CHECK="${WOLFMUX_NUDGE_COLLISION_CHECK:-1}" # 0 brings back the old blind typing
@@ -557,7 +571,7 @@ cmd_start() {
     tmx kill-session -t "=$SESSION" 2>/dev/null || true
     for role in $(reg_list); do
       if [ "$(reg_field "$role" kind)" = "worker" ]; then
-        reg_set "$role" pane_id "" state stopped
+        reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
         stopped="$stopped $role"
       fi
     done
@@ -605,7 +619,7 @@ cmd_start() {
     reg_delete "$WOLFMUX_LEAD_ROLE"
     die "could not configure tmux session '$SESSION'; it was rolled back"
   fi
-  reg_set "$WOLFMUX_LEAD_ROLE" pane_id "$pane" state running
+  reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane"
   # founder: kept beside the records, because a plain `teamctl destroy` deletes the lead's (team_founder)
   meta_put root "$ROOT" session "$SESSION" lead_model "$model" team "$TEAM" founder "$(reg_field "$WOLFMUX_LEAD_ROLE" spawned_by)"
   lead_session_remember "$WOLFMUX_LEAD_ROLE"
@@ -834,7 +848,7 @@ cmd_spawn() {
     die "could not create a tmux pane for '$role' (window too small? attach and enlarge the terminal, then retry)."
   fi
   tm_tag "$pane" "$role" "$MODEL_LABEL"
-  reg_set "$role" pane_id "$pane" state running
+  reg_bind_pane "$role" "$pane"
   layout_apply
   if [ -n "$from_tree" ]; then
     event_log from-worktree "$role" "$from_tree handed its worktree over; branch $old_branch kept"
@@ -1402,7 +1416,7 @@ cmd_stop() {
     tmx kill-pane -t "$pane" 2>/dev/null || true
     layout_apply
   fi
-  reg_set "$role" pane_id "" state stopped
+  reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
   # A stopped lane keeps its worktree for as long as the role is on the books, which is where
   # the disk went (issue #11). Until v1.17.0 only the build CACHES went here and node_modules
   # stayed, so that `teamctl restart` would be the cheap thing it looks like — and the result
@@ -1598,7 +1612,7 @@ cmd_restart() {
     pane="$(tm_split "$target" "$workdir" "${AGENT_CMD[@]}")" || restart_undone "$role" "$was_session" "$was_kept" "could not create a tmux pane for '$role'"
   fi
   tm_tag "$pane" "$role" "$(reg_field "$role" label)"
-  reg_set "$role" pane_id "$pane" state running
+  reg_bind_pane "$role" "$pane"
   layout_apply
   if [ "$resume" -eq 1 ]; then
     conversation="$(reg_field "$role" session_id)"
@@ -2240,7 +2254,7 @@ cmd_destroy() {
     say "no running tmux session for this project."
   fi
   for role in $(reg_list); do
-    reg_set "$role" pane_id "" state stopped
+    reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
   done
   if [ "$remove_worktrees" -eq 1 ]; then
     for role in $(reg_list); do

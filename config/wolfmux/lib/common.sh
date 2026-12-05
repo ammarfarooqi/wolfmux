@@ -517,37 +517,125 @@ identity_pid_in_tree() {
     }'
 }
 
+# --- the record the tool wrote (t58 #1) ---------------------------------------------------------
+# The role used to be the pane option @ai_role, which any tmux client of the same user can set
+# (`tmux set -p @ai_role lead` from a worker's pane, or from a check through the Wolfmux socket).
+# Now the role is what the registry says: the record that spawn, start or restart wrote for that
+# pane (lib/agents.sh reg_bind_pane: pane_id, pane_pid, and pane_started, the start time of the
+# pane's process as ps prints it). A pane no record names has no role. Two records naming one
+# pane, a record whose pid is not the pane's process now, or whose start time is not that
+# process's, are refused. restart (and so rotation, which restarts through cmd_restart) writes the
+# new pid and start time, because respawn-pane starts a new process in the same pane; stop clears
+# them. A record written before this has no pane_pid: that agent is restarted once. Same user, not
+# a sandbox: a process that writes ~/.wolfmux can still forge the registry (a documented limit);
+# what is gone is the one tmux command.
+
+# _identity_pane_read <pane> — "<pane pid>|<@wolfmux_team>|<@wolfmux_root>|<session>": ONE read,
+# from the fixed tmux (WM_TMUX) on the team's socket. A function: the suites override it.
+_identity_pane_read() {
+  [ -n "${WM_TMUX:-}" ] || return 1
+  "$WM_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$1" '#{pane_pid}|#{@wolfmux_team}|#{@wolfmux_root}|#{session_name}' 2>/dev/null </dev/null
+}
+
+# _identity_started <pid> — that process's start time as `ps -o lstart=` prints it, spaces
+# squeezed; empty when there is no such process. reg_bind_pane writes the same form.
+_identity_started() {
+  local s
+  case "${1:-}" in "" | *[!0-9]*) return 0 ;; esac
+  s="$(LC_ALL=C "${WM_PS:-/bin/ps}" -o lstart= -p "$1" 2>/dev/null)" || s=""
+  set -f
+  # shellcheck disable=SC2086
+  set -- $s
+  set +f
+  printf '%s\n' "$*"
+}
+
+# _identity_state_dir <root> <team> — the team's state directory under WOLFMUX_DATA, named the way
+# load_project and team_paths name it, with the fixed tools only
+_identity_state_dir() {
+  local base hash team="${2:-$WOLFMUX_DEFAULT_TEAM}"
+  [ -n "$1" ] && [ -n "${WM_SHASUM:-}" ] || return 1
+  valid_team_name "$team" || return 1
+  base="$(printf '%s' "${1##*/}" | LC_ALL=C /usr/bin/tr -c 'A-Za-z0-9_-' '-' | /usr/bin/sed -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')"
+  hash="$(printf '%s' "$1" | "$WM_SHASUM" -a 256)"
+  hash="${hash:0:6}"
+  if [ "$team" = "$WOLFMUX_DEFAULT_TEAM" ]; then
+    printf '%s/state/%s-%s\n' "$WOLFMUX_DATA" "${base:-project}" "$hash"
+  else
+    printf '%s/state/%s-%s/teams/%s\n' "$WOLFMUX_DATA" "${base:-project}" "$hash" "$team"
+  fi
+}
+
+# _identity_records <state dir> <pane> — "<role>|<pane_pid>|<pane_started>" per record of that
+# team whose pane_id is <pane>; nothing when none is (or there are no records)
+_identity_records() {
+  local f any=0
+  [ -n "${WM_JQ:-}" ] || return 1
+  for f in "$1"/agents/*.json; do
+    if [ -f "$f" ]; then any=1 && break; fi
+  done
+  [ "$any" = 1 ] || return 0
+  "$WM_JQ" -r --arg p "$2" 'select(type == "object" and .pane_id == $p and $p != "")
+    | "\(input_filename | split("/") | last | rtrimstr(".json"))|\(.pane_pid // "")|\(.pane_started // "")"' "$1"/agents/*.json 2>/dev/null
+}
+
 # identity_in_own_pane <role> [<session>] — 0 when this process runs inside <role>'s own pane:
 #   · $TMUX_PANE is set and is a pane of the team's tmux server (tm_inside_team_server),
-#   · ONE read of that pane gives its pid, its @ai_role and its session: the role matches (an
-#     empty <role>: whichever agent's pane it is, as long as it is one), and so does the
-#     session when one is given (the team's session),
-#   · and the pane's process is this process or one of its ancestors (identity_pid_in_tree).
-# Says why in IDENTITY_WHY when it answers 1. What the read found stays in IDENTITY_PANE_ROLE,
-# IDENTITY_SESSION and IDENTITY_TEAM (the session's @wolfmux_team), for a caller that needs it.
+#   · ONE read of that pane gives its pid, its team, its project root and its session; exactly
+#     one record of that team names this pane and gives the role (an empty <role>: whichever
+#     agent's it is), and the session matches when one is given (the team's session),
+#   · the pane's process is the one the record names: same pid, same start time (t58 #1),
+#   · and that process is this process or one of its ancestors (identity_pid_in_tree).
+# @ai_role is not read: it is a label for the views, anybody's to set. Says why in IDENTITY_WHY
+# when it answers 1. What the read found stays in IDENTITY_PANE_ROLE (the record's role; empty
+# when no record names the pane), IDENTITY_SESSION and IDENTITY_TEAM (the session's @wolfmux_team).
 identity_in_own_pane() {
-  local role="${1:-}" want_session="${2:-}" got pid
+  local role="${1:-}" want_session="${2:-}" got pid root dir recs n rec_pid rec_started
   IDENTITY_WHY="" IDENTITY_PANE_ROLE="" IDENTITY_SESSION="" IDENTITY_TEAM=""
   if [ -z "${TMUX_PANE:-}" ]; then
     IDENTITY_WHY="no TMUX_PANE"
     return 1
   fi
-  if [ -z "$TMUX_BIN" ] || ! tm_inside_team_server; then
+  if [ -z "${WM_TMUX:-}" ] || ! tm_inside_team_server; then
     IDENTITY_WHY="TMUX_PANE $TMUX_PANE is not a pane of the team's tmux server"
     return 1
   fi
-  # "|" and not a tab: a tab is IFS white space, so an empty @ai_role would vanish and shift the
-  # rest. Role and team names cannot hold "|"; the session name, which can, comes last.
-  got="$(tmx display-message -p -t "$TMUX_PANE" '#{pane_pid}|#{@ai_role}|#{@wolfmux_team}|#{session_name}' 2>/dev/null || true)"
+  # "|" and not a tab: a tab is IFS white space, so an empty field would vanish and shift the
+  # rest. Team names cannot hold "|"; the session name, which can, comes last.
+  got="$(_identity_pane_read "$TMUX_PANE" || true)"
   if [ -z "$got" ]; then
     IDENTITY_WHY="pane $TMUX_PANE is gone"
     return 1
   fi
-  IFS='|' read -r pid IDENTITY_PANE_ROLE IDENTITY_TEAM IDENTITY_SESSION <<EOF
+  IFS='|' read -r pid IDENTITY_TEAM root IDENTITY_SESSION <<EOF
 $got
 EOF
-  if [ -z "$IDENTITY_PANE_ROLE" ]; then
-    IDENTITY_WHY="pane $TMUX_PANE is no agent's pane"
+  dir="$(_identity_state_dir "$root" "${IDENTITY_TEAM:-$WOLFMUX_DEFAULT_TEAM}")" || dir=""
+  recs=""
+  [ -z "$dir" ] || recs="$(_identity_records "$dir" "$TMUX_PANE")" || recs=""
+  n=0
+  [ -z "$recs" ] || n="$(printf '%s\n' "$recs" | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
+  if [ "$n" = 0 ]; then
+    IDENTITY_WHY="pane $TMUX_PANE is no agent's pane (no record of team ${IDENTITY_TEAM:-$WOLFMUX_DEFAULT_TEAM} names it)"
+    return 1
+  fi
+  if [ "$n" != 1 ]; then
+    IDENTITY_WHY="pane $TMUX_PANE is named by $n records of team ${IDENTITY_TEAM:-$WOLFMUX_DEFAULT_TEAM}; refused until one of them is restarted"
+    return 1
+  fi
+  IFS='|' read -r IDENTITY_PANE_ROLE rec_pid rec_started <<EOF
+$recs
+EOF
+  if [ -z "$rec_pid" ] || [ -z "$rec_started" ]; then
+    IDENTITY_WHY="the record of $IDENTITY_PANE_ROLE names pane $TMUX_PANE but not its process (written before pane records): restart it once (teamctl restart $IDENTITY_PANE_ROLE --continue)"
+    return 1
+  fi
+  if [ "$rec_pid" != "$pid" ]; then
+    IDENTITY_WHY="pane $TMUX_PANE runs pid ${pid:-?}, and the record of $IDENTITY_PANE_ROLE says pid $rec_pid"
+    return 1
+  fi
+  if [ "$(_identity_started "$pid")" != "$rec_started" ]; then
+    IDENTITY_WHY="pane $TMUX_PANE's process $pid did not start when the record of $IDENTITY_PANE_ROLE says ($rec_started)"
     return 1
   fi
   if [ -n "$role" ] && [ "$IDENTITY_PANE_ROLE" != "$role" ]; then
