@@ -418,20 +418,23 @@ check "a tmux error on who is watching: read as watched, so silent, and the noti
 check "a tmux error: and the same hook with tmux answering continues the turn as before" 'hook_in "$AUX_PANE" aux _inbox-stop | stop_body | grep -q "tmuxerr-1" && delivered_of aux tmuxerr-1 true'
 /bin/rm -f "$INBOX/.stop.aux"
 WOLFMUX_NUDGE_TYPE=off teamctl nudge aux --id lookup-1 >/dev/null 2>&1
-# The pane proof reads the pane once (display-message). When that read fails, the hook cannot
-# tell whose pane it is: it is given nothing and nothing is taken. It never falls back to
-# looking the pane up by role (list-panes): that is how an inherited environment found the
-# real agent's pane.
+# The pane proof reads the pane once (display-message) with the FIXED tmux (t58 #2: WM_TMUX, not
+# the caller's PATH), so a tmux first on PATH that fails it does not reach the proof: the hook
+# still knows the pane and continues the turn. (When the read itself fails there is no proof and
+# nothing is taken: the in-process block below, "is gone".) It never falls back to looking the
+# pane up by role (list-panes): that is how an inherited environment found the real agent's pane.
 LOOKUP_OUT="$(
   export PATH="$FAKE_TMUX_DIR:$PATH" FAKE_TMUX_FAIL=display-message
   hook_in "$AUX_PANE" aux _inbox-stop
 )"
-check "the pane read fails (tmux fails display-message): no proof, silent, nothing taken" '[ -z "$LOOKUP_OUT" ] && delivered_of aux lookup-1 false'
+check "a tmux on PATH that fails display-message does not reach the pane proof: the turn continues" 'printf "%s" "$LOOKUP_OUT" | stop_body | grep -q "lookup-1" && delivered_of aux lookup-1 true'
+/bin/rm -f "$INBOX/.stop.aux"
+WOLFMUX_NUDGE_TYPE=off teamctl nudge aux --id lookup-2 >/dev/null 2>&1
 LOOKUP_OUT="$(
   export PATH="$FAKE_TMUX_DIR:$PATH" FAKE_TMUX_FAIL=list-panes
   hook_in "$AUX_PANE" aux _inbox-stop
 )"
-check "tmux fails list-panes: the hook never needs a lookup by role, and continues the turn" 'printf "%s" "$LOOKUP_OUT" | stop_body | grep -q "lookup-1" && delivered_of aux lookup-1 true'
+check "tmux fails list-panes: the hook never needs a lookup by role, and continues the turn" 'printf "%s" "$LOOKUP_OUT" | stop_body | grep -q "lookup-2" && delivered_of aux lookup-2 true'
 # v1.22.1: policy idle too. Under idle the Stop hook still answered here, and Claude Code
 # printed it as "Stop hook error" after almost every turn of the communication lead, in the
 # pane Ammar is attached to (2026-10-26). idle decides typing; the Stop hook keeps out.
@@ -942,37 +945,53 @@ check "in use (v1.23.0): shown AND (focused or a key within WOLFMUX_WATCH_QUIET)
   tmx() {
     printf '%s\n' "$*" >>"$CALLS"
     case "$1" in
-      display-message) printf '%s\n' "$FAKE_READ" ;;
       list-clients) printf '%s\n' "$FAKE_SHOWN" ;;
       *) return 1 ;;
     esac
   }
   policy_get() { printf '%s\n' "$FAKE_POLICY"; }
   INBOX_ROLE=qa FAKE_POLICY=off FAKE_SHOWN="" SESSION=team-x
-  # The pane proof, one tmux read: "<pane pid>|<@ai_role>|<@wolfmux_team>|<session>". tests/fake-ps
-  # makes pid 4242 this shell's parent ($$ is the suite's shell here too).
-  export WOLFMUX_PS_BIN="$REPO/tests/fake-ps" WOLFMUX_FAKE_PS_GRAFT="$$:4242"
+  # The pane proof (t58 #1, #3): ONE read of the pane, "<pane pid>|<@wolfmux_team>|<root>|<session>"
+  # (_identity_pane_read, the fixed tmux), the role from the one record of the team that names the
+  # pane (pane_id, pane_pid, pane_started), and the pane's process among our parents
+  # (_identity_ps_table). The suite overrides those functions; no environment seam exists.
+  WM_TMUX=/usr/bin/true
+  _identity_pane_read() { printf 'display-message %s\n' "$1" >>"$CALLS"; printf '%s\n' "$FAKE_READ"; }
+  _identity_started() { printf 'Sat Dec 5 10:00:00 2026\n'; }
+  _identity_ps_table() { /bin/ps -axo pid=,ppid=; printf '%s 4242\n' "$$"; }
+  _identity_state_dir() { printf '%s\n' "$WORK/stop-pane.state"; }
+  /bin/mkdir -p "$WORK/stop-pane.state/agents"
+  printf '{"role":"qa","pane_id":"%%7","pane_pid":"4242","pane_started":"Sat Dec 5 10:00:00 2026"}\n' >"$WORK/stop-pane.state/agents/qa.json"
+  printf '{"role":"lead","pane_id":"%%8","pane_pid":"4242","pane_started":"Sat Dec 5 10:00:00 2026"}\n' >"$WORK/stop-pane.state/agents/lead.json"
+  printf '{"role":"aux","pane_id":"%%6","pane_pid":"4243","pane_started":"Sat Dec 5 10:00:00 2026"}\n' >"$WORK/stop-pane.state/agents/aux.json"
   # 1. TMUX_PANE, a pane of the team's server, this role, this session, its process among our parents
-  TMUX="/tmp/tmux-1/$WOLFMUX_TMUX_SOCKET,1,0" TMUX_PANE=%7 FAKE_READ="4242|qa|default|team-x"
+  TMUX="/tmp/tmux-1/$WOLFMUX_TMUX_SOCKET,1,0" TMUX_PANE=%7 FAKE_READ="4242|default|$PROJECT|team-x"
   identity_in_own_pane qa team-x || exit 1
   [ "$IDENTITY_PANE_ROLE" = "qa" ] && [ "$IDENTITY_SESSION" = "team-x" ] && [ "$IDENTITY_TEAM" = "default" ] || exit 1
   [ "$(grep -c display-message "$CALLS")" = "1" ] || exit 1 # ONE read
   # 2. another role's pane, no agent's pane, another session, another pane's process: no
-  FAKE_READ="4242|lead|default|team-x"
+  TMUX_PANE=%8
   identity_in_own_pane qa team-x && exit 1
   case "$IDENTITY_WHY" in *"lead's, not qa's"*) ;; *) exit 1 ;; esac
-  FAKE_READ="4242||default|team-x"
+  TMUX_PANE=%9
   identity_in_own_pane qa team-x && exit 1
   case "$IDENTITY_WHY" in *"no agent's pane"*) ;; *) exit 1 ;; esac
-  FAKE_READ="4242|qa|default|team-y"
+  TMUX_PANE=%7 FAKE_READ="4242|default|$PROJECT|team-y"
   identity_in_own_pane qa team-x && exit 1
   case "$IDENTITY_WHY" in *"session team-y"*) ;; *) exit 1 ;; esac
-  FAKE_READ="4243|qa|default|team-x"
+  FAKE_READ="4243|default|$PROJECT|team-x"
   identity_in_own_pane qa team-x && exit 1
+  case "$IDENTITY_WHY" in *"says pid 4242"*) ;; *) exit 1 ;; esac
+  TMUX_PANE=%6
+  identity_in_own_pane aux team-x && exit 1
   case "$IDENTITY_WHY" in *"not among its parents"*) ;; *) exit 1 ;; esac
+  # the pane read fails (tmux cannot display the pane): no proof, and no lookup by role
+  TMUX_PANE=%7 FAKE_READ=""
+  identity_in_own_pane qa team-x && exit 1
+  case "$IDENTITY_WHY" in *"is gone"*) ;; *) exit 1 ;; esac
   # 3. a pane of ANOTHER tmux server is not even read, and neither is a missing TMUX_PANE
   : >"$CALLS"
-  TMUX="/tmp/tmux-1/default,1,0" FAKE_READ="4242|qa|default|team-x"
+  TMUX="/tmp/tmux-1/default,1,0" FAKE_READ="4242|default|$PROJECT|team-x"
   identity_in_own_pane qa team-x && exit 1
   TMUX="/tmp/tmux-1/$WOLFMUX_TMUX_SOCKET,1,0"
   unset TMUX_PANE
