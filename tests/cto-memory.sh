@@ -183,7 +183,7 @@ cto_tidy_run >/dev/null 2>&1
 check "a fenced answer is read" 'archive_text shop-fe | /usr/bin/grep -q "staging is down"'
 
 fresh_page
-printf '%s\n' '{"merge":[{"page":"shop-fe","keep":2,"drop":[3,2,99,1]},{"page":"shop-fe","keep":3,"drop":[2]},{"page":"../x","keep":1,"drop":[2]}],"stale":[{"page":"shop-fe","line":1},{"page":"shop-fe","line":2},{"page":"nope","line":1}]}' >"$WORK/odd.json"
+printf '%s\n' '{"merge":[{"page":"shop-fe","keep":2,"drop":[3,2,99,1]},{"page":"shop-fe","keep":3,"drop":[2]},{"page":"shop-fe","keep":5,"drop":[2]},{"page":"../x","keep":1,"drop":[2]}],"stale":[{"page":"shop-fe","line":1},{"page":"shop-fe","line":2},{"page":"nope","line":1}]}' >"$WORK/odd.json"
 stub "$WORK/odd.json"
 cto_tidy_run >/dev/null 2>&1
 check "headings, kept lines and unknown references are left alone" '[ "$(/bin/cat "$MEM/projects/shop-fe.md")" = "$(sed 3d "$WORK/t.md")" ]'
@@ -217,6 +217,25 @@ as worker1 cto_cmd_tidy >/dev/null 2>&1
 RC=$?
 check "cto tidy is for the CTO lead or the human" '[ "$RC" -eq 77 ] && [ "$(calls)" = 0 ]'
 check "cto tidy --dry-run as the lead" 'as lead cto_cmd_tidy --dry-run | /usr/bin/grep -q "staging is down"'
+
+# bin/teamctl runs with set -euo pipefail: a script of its own, so errexit is really on
+fresh_page
+stub "$WORK/good.json"
+cat >"$WORK/strict.sh" <<EOF
+set -euo pipefail
+for module in provider-env common registry tmuxctl worktree beads policy approvals agents store memory cto-memory; do . "$WOLFMUX_HOME/lib/\$module.sh"; done
+$(declare -f cto_home cto_exists caller_resolve memory_team memory_lead_dir policy_get)
+MEM="$MEM"
+TEAM_ROLE=lead
+cto_cmd_page shop-fe --set "$WORK/t.md"
+cto_cmd_page shop-fe >/dev/null
+cto_cmd_page --find pnpm >/dev/null
+cto_cmd_tidy --dry-run >/dev/null
+cto_tidy_due
+cto_cmd_tidy
+echo done
+EOF
+check "the whole flow works under set -euo pipefail" '[ "$(/bin/bash "$WORK/strict.sh")" = done ] && ! /usr/bin/grep -q "staging is down" "$MEM/projects/shop-fe.md"'
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
