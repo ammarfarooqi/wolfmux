@@ -268,7 +268,7 @@ cto_digest_text() {
   local now since rc=0 body
   _cto_present || return 1
   now="$(now_iso)"
-  since="$(_cto_since "$now" "$@")" || exit $?
+  since="$(_cto_since "$now" "$@")" || return $?
   body="$(_cto_digest_build "$since" "$now")" || rc=$?
   case "$rc" in
     0) printf '%s\n' "$body" ;;
@@ -301,7 +301,7 @@ cto_digest_send() {
   local now since rc=0 body id file
   _cto_present || return 1
   now="$(now_iso)"
-  since="$(_cto_since "$now" "$@")" || exit $?
+  since="$(_cto_since "$now" "$@")" || return $?
   body="$(_cto_digest_build "$since" "$now")" || rc=$?
   case "$rc" in
     0) ;;

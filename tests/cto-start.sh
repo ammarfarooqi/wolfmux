@@ -79,6 +79,8 @@ case "$1" in
     [ "${STUB_FAIL_SPAWN:-}" != "$2" ] || exit 1
     mkdir -p "$state/agents"
     echo '{}' >"$state/agents/$2.json"
+    # recorded, then the start is cut off
+    [ "${STUB_CUT_SPAWN:-}" != "$2" ] || exit 1
     ;;
 esac
 exit 0
@@ -172,6 +174,37 @@ unset STUB_FAIL_SPAWN
 RUNNING="lead comms"
 check "an unfinished setup is finished even with the lead running" 'run start && [ "$(calls "^--team cto spawn checker sonnet|")" = 1 ] && [ "$(calls "^--team cto task checker ")" = 1 ] && [ "$(calls "task comms")" = 0 ] && [ "$(calls " start ")" = 0 ] && [ "$(calls "restart lead")" = 0 ]'
 
+fresh
+STUB_CUT_SPAWN=checker
+export STUB_CUT_SPAWN
+run start
+unset STUB_CUT_SPAWN
+: >"$STUB_LOG"
+RUNNING="lead comms checker"
+check "cut off after the agent was recorded: the next start still gives the task" 'run start && [ "$(calls " spawn ")" = 0 ] && [ "$(calls "^--team cto task checker ")" = 1 ]'
+
+echo "== the home repository"
+fresh
+printf '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /usr/bin/false\n[core]\n\thooksPath = %s/hooks\n' "$WORK" >"$HOME/.gitconfig"
+/bin/mkdir -p "$WORK/hooks"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/hooks/pre-commit"
+/bin/cp "$WORK/hooks/pre-commit" "$WORK/hooks/prepare-commit-msg"
+/bin/chmod +x "$WORK/hooks"/*
+check "global gpgsign and hooks do not stop the first commit" 'run start && [ "$(git -C "$WOLFMUX_DATA/cto/home" rev-list --count HEAD)" = 1 ]'
+/bin/rm -f "$HOME/.gitconfig"
+
+fresh
+/bin/mkdir -p "$WOLFMUX_DATA/cto/home/.git/objects"
+check "a broken .git with no commits is initialised again" 'run start && [ "$(git -C "$WOLFMUX_DATA/cto/home" rev-list --count HEAD)" = 1 ]'
+
+/bin/rm -f "$WOLFMUX_DATA/cto/home/.git/HEAD"
+check "a broken .git that holds commits is left alone" '! run start && [ ! -e "$WOLFMUX_DATA/cto/home/.git/HEAD" ] && [ -n "$(find "$WOLFMUX_DATA/cto/home/.git/refs" -type f)" ]'
+
+fresh
+git init -q "$WOLFMUX_DATA"
+/bin/mkdir -p "$WOLFMUX_DATA/cto/home"
+check "a repository above the home is not taken for the home" 'run start && [ -d "$WOLFMUX_DATA/cto/home/.git" ]'
+
 echo "== two starts at once"
 fresh
 STUB_SLOW=1
@@ -182,6 +215,26 @@ wait
 unset STUB_SLOW
 check "exactly one start" '[ "$(calls "^--team cto start")" = 1 ]'
 check "exactly one spawn of each teammate" '[ "$(calls " spawn comms ")" = 1 ] && [ "$(calls " spawn checker ")" = 1 ]'
+
+fresh
+/bin/mkdir -p "$WOLFMUX_DATA/cto/.start-lock"
+echo 999999 >"$WOLFMUX_DATA/cto/.start-lock/pid"
+check "a dead holder's lock is taken over, nothing left beside it" '(_cto_start_lock; [ "$(cat "$WOLFMUX_DATA/cto/.start-lock/pid")" = "$$" ]) && [ "$(ls -A "$WOLFMUX_DATA/cto")" = .start-lock ]'
+# another waiter takes the dead lock over between our look at it and our takeover
+echo 999999 >"$WOLFMUX_DATA/cto/.start-lock/pid"
+(
+  WOLFMUX_CTO_START_WAIT=1
+  kill() {
+    if [ "$2" = 999999 ]; then
+      echo 424242 >"$WOLFMUX_DATA/cto/.start-lock/pid"
+      return 1
+    fi
+    return 0 # the new holder is alive
+  }
+  _cto_start_lock
+) >"$WORK/out" 2>&1
+rc=$?
+check "a lock another waiter just took is not removed" '[ "$rc" != 0 ] && [ "$(cat "$WOLFMUX_DATA/cto/.start-lock/pid")" = 424242 ] && [ "$(ls -A "$WOLFMUX_DATA/cto")" = .start-lock ]'
 
 echo "== bad words"
 fresh

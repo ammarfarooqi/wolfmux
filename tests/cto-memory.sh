@@ -118,6 +118,7 @@ check "find by name and several words" 'as lead cto_cmd_page shop-fe --find frid
 check "all words must be on one line" '! as lead cto_cmd_page --find zebra pnpm'
 check "find in another project finds nothing" '! as lead cto_cmd_page other --find zebra'
 check "bad usage is 64" '(as lead cto_cmd_page shop-fe --bogus) >/dev/null 2>&1; [ $? -eq 64 ]'
+check "the usage line says who may --set" '(as lead cto_cmd_page shop-fe --bogus) 2>&1 | /usr/bin/grep -q -- "--set: the CTO lead or the human"'
 check "mem check does not flag the pages or the archive" 'MEM_ROOT="$MEM" "$MEM/bin/mem" check'
 
 # --- tidy due ------------------------------------------------------------------
@@ -211,6 +212,22 @@ check "an old lock is cleared" '[ "$(calls)" = 1 ] && [ ! -e "$MEM/.meta/tidy.lo
 reset_day
 cto_tidy_run >/dev/null 2>&1
 check "no pages: no model call, stamp written" '[ "$(calls)" = 0 ] && [ -f "$MEM/.meta/tidy-$TODAY" ]'
+
+# pages edited by hand can be any size: the cap of --set does not bound them
+fresh_page
+stub "$WORK/good.json"
+awk 'BEGIN { s = "- "; while (length(s) < 12000) s = s "x"; print s }' >"$MEM/projects/huge.md"
+cto_tidy_run >/dev/null 2>&1
+check "a page over twice the cap is not sent, and the log says so" '! /usr/bin/grep -q "page huge" "$WORK/stdin" && /usr/bin/grep -q "page shop-fe" "$WORK/stdin" && /usr/bin/grep -q "huge: .*skipped" "$MEM/.meta/tidy.log"'
+reset_day
+check "a dry run says so too" 'cto_tidy_run --dry-run | /usr/bin/grep -q "huge: .*skipped"'
+
+fresh_page
+stub "$WORK/good.json"
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do /bin/cp "$WORK/max.md" "$MEM/projects/p$n.md"; done
+cto_tidy_run >/dev/null 2>&1
+check "the whole prompt is capped" '[ "$(wc -c <"$WORK/stdin")" -le 60000 ] && /usr/bin/grep -q "page p01" "$WORK/stdin" && /usr/bin/grep -q "p12: .*skipped" "$MEM/.meta/tidy.log"'
+check "a page that still fits is taken after one that did not" '/usr/bin/grep -q "page shop-fe" "$WORK/stdin"'
 
 fresh_page
 as worker1 cto_cmd_tidy >/dev/null 2>&1
