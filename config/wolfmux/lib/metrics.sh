@@ -158,7 +158,7 @@ _metrics_tokens() { # <params>
 
 _metrics_usage() { # <since-iso> <team>
   local out=""
-  printf '\nToken use, all work\n'
+  printf '\nToken use, all work (Claude only)\n'
   if [ "$(type -t tokens_usage_lines)" = function ]; then
     if [ -n "$2" ]; then
       out="$(tokens_usage_lines "$1" "$2" 2>/dev/null </dev/null)" || out=""
@@ -167,6 +167,56 @@ _metrics_usage() { # <since-iso> <team>
     fi
   fi
   printf '%s\n' "${out:-  not measured yet}"
+}
+
+# lead_rotated events per ISO week, then the refused ones: those are in each team's
+# events.jsonl (lib/rotate.sh _rotate_lead_refused), not in the store.
+_metrics_rotations() { # <params> <since-iso> <team>
+  local out="" refused="" file t
+  printf '\nLead rotations (Claude only)\n'
+  out="$(_sq "SELECT strftime('%Y',date(at,'-3 days','weekday 4'))||'-W'||substr('0'||((strftime('%j',date(at,'-3 days','weekday 4'))-1)/7+1),-2) AS week, SUM(detail->>'result'='ok'), SUM(detail->>'result'='failed') FROM event WHERE kind='lead_rotated' AND at>=(SELECT j->>'since' FROM p) AND $(_metrics_team actor) GROUP BY week ORDER BY week;" "$1" 2>/dev/null)" || out=""
+  for file in "$PROJECT_STATE"/events.jsonl "$PROJECT_STATE"/teams/*/events.jsonl; do
+    [ -f "$file" ] || continue
+    case "$file" in
+      "$PROJECT_STATE"/teams/*) t="${file#"$PROJECT_STATE"/teams/}" t="${t%%/*}" ;;
+      *) t="$WOLFMUX_DEFAULT_TEAM" ;;
+    esac
+    [ -z "$3" ] || [ "$t" = "$3" ] || continue
+    # the part in brackets is a count or a state of that moment: left off, so reasons add up
+    refused="$refused$("$JQ_BIN" -Rr --arg since "$2" 'fromjson? | objects
+      | select(.type == "lead-rotate-refused" and (.ts // "") >= $since)
+      | .detail // "" | sub(" \\(.*\\)$"; "") | gsub("[[:cntrl:]]"; " ")' "$file" 2>/dev/null)"$'\n'
+  done
+  refused="$(printf '%s' "$refused" | /usr/bin/sed '/^$/d' | LC_ALL=C sort | /usr/bin/uniq -c | LC_ALL=C sort -k1,1nr -k2)"
+  if [ -z "$out" ] && [ -z "$refused" ]; then
+    printf '  not measured yet\n'
+    return 0
+  fi
+  if [ -n "$out" ]; then
+    printf '  week       ok  failed\n'
+    printf '%s\n' "$out" | /usr/bin/awk -F '|' '{ printf "  %s %4d %7d\n", $1, $2, $3 }'
+  fi
+  if [ -n "$refused" ]; then
+    printf '  refused, by reason:\n'
+    printf '%s\n' "$refused" | /usr/bin/awk '{ n = $1; sub(/^ *[0-9]+ /, ""); printf "  %5d  %s\n", n, $0 }'
+  fi
+}
+
+# The size of the team memory's card; its text is never read.
+_metrics_card() { # <team>
+  local team="" card=""
+  printf '\nTeam memory card (Claude only)\n'
+  if [ "$(type -t memory_dir_for)" = function ]; then
+    team="$(policy_get team-memory 2>/dev/null)" || team=""
+  fi
+  case "$team" in '' | off) team="" ;; esac
+  [ -z "$1" ] || [ "$1" = "$team" ] || team=""
+  [ -z "$team" ] || card="$(memory_dir_for "$team")/core/card.md"
+  if [ -n "$card" ] && [ -f "$card" ]; then
+    printf '  team %s: %s bytes\n' "$team" "$(memory_bytes "$card")"
+  else
+    printf '  not measured yet\n'
+  fi
 }
 
 # cmd_metrics [--since <YYYY-MM-DD>] [--team <name>] — read-only; anyone may run it.
@@ -227,6 +277,8 @@ cmd_metrics() {
   _metrics_human "$params"
   _metrics_tokens "$params"
   _metrics_usage "$since" "$team"
+  _metrics_rotations "$params" "$since" "$team"
+  _metrics_card "$team"
 
   printf '\nLater releases\n'
   local line
