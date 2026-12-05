@@ -157,7 +157,9 @@ if ! declare -F store_task_review >/dev/null; then
     if [ -z "${3:-}" ] && [ "$(_s_field "$1" '.checks | length')" -gt 0 ]; then
       store_task_checks_json "$1" | "$JQ_BIN" -e --arg s "$sha" 'any(.[]; .kind == "verify" and .sha == $s and .passed)' >/dev/null || return 6
     fi
-    store_native_task_close "$1" accepted "" "$2" || return 1
+    # The real accept closes in its own statement; the store's close refuses a task in review (t53 #8).
+    _sqx "UPDATE task SET status='closed', close_reason='accepted' WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p);" \
+      "$("$JQ_BIN" -cn --arg num "$(_store_native_num t "$1")" '{num:$num}')" >/dev/null || return 1
     _s_get "$1" extra "$_s_extra_default" | "$JQ_BIN" -c --arg a "$2" --arg o "${3:-}" '.accepted_by = $a | .accepted_at = "2026-12-05T00:00:00Z" | .accept_override = $o' | _s_put "$1" extra
   }
   store_task_reopen() { # <id> <actor> <why>

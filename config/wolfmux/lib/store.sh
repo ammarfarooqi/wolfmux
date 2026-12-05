@@ -735,19 +735,21 @@ SELECT 'rc=5' FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND 
   [ "$out" != "rc=5" ] || return 5
 }
 
-# A task in review (schema 3) is not closed by its own assignee: exit 4. Leaving review is the
-# reviewer's (accept, reopen) or another actor's close, such as the lead's teamctl close.
+# A task in review (schema 3) is not closed here by anybody, the lead's force included: exit 8, the
+# task stays in review (t53 #8). It leaves review by store_task_accept (with or without an override)
+# or by store_task_reopen, after which a close works again. A team with review-gate off never puts a
+# task in review, so its closes are unchanged.
 store_native_task_close() {
   local num failed=0 out
   num="$(_store_native_num t "$1")" || return 1
   [ "${3:-}" = "failed" ] && failed=1
   out="$(_sqx "
 UPDATE task SET status='closed', close_reason=(SELECT j->>'reason' FROM p), failed=(SELECT CAST(j->>'failed' AS INTEGER) FROM p), updated_at=(SELECT j->>'now' FROM p)
-  WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND NOT (status='review' AND assignee<>'' AND assignee=(SELECT j->>'actor' FROM p));
+  WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND status<>'review';
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), (SELECT j->>'actor' FROM p), 'task_close', 't'||(SELECT j->>'num' FROM p), (SELECT j->>'reason' FROM p) FROM p WHERE changes()=1;
-SELECT 'rc=4' FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND status='review' AND assignee<>'' AND assignee=(SELECT j->>'actor' FROM p);" \
+SELECT 'rc=8' FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND status='review';" \
     "$("$JQ_BIN" -cn --arg num "$num" --arg reason "$2" --arg failed "$failed" --arg actor "${4:-}" --arg now "$(now_iso)" '{num:$num,reason:$reason,failed:$failed,actor:$actor,now:$now}')")" || return 1
-  [ "$out" != "rc=4" ] || return 4
+  [ "$out" != "rc=8" ] || return 8
 }
 
 # store_native_task_note <id> <author> <text> — appended with author and time, in one TEXT

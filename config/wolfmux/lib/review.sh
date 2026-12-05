@@ -10,6 +10,12 @@ review_on() {
   [ "$(policy_get review-gate 2>/dev/null)" = on ]
 }
 
+# review_close_refused <id> — dies (77) with the plain answer to a close the store refused with 8
+# because <id> is in review (t53 #8): only accept or a reopen take a task out of review.
+review_close_refused() {
+  die "$1 is in review: a close does not take it out. Accept it (teamctl accept $1, or accept --override \"<why>\" $1), or reopen it (teamctl reopen $1 \"<why>\") and then close it. Nothing was done." 77
+}
+
 # _review_actor — the caller's identity; the human when there is no agent role. Never BEADS_ACTOR:
 # anybody can set it. Who may act at all is _review_require_reviewer's question.
 _review_actor() {

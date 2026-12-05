@@ -1169,10 +1169,14 @@ check "12: a verify on another sha with a shared start: still 6" '[ "$(rc_of sto
 # 13: leaving review: not by the plain setter, not by the assignee's close
 check "13: store_task_status out of review: refused, still review" \
   '[ "$(rc_of store_task_status "$f_t12c" in_progress)" != 0 ] && [ "$(item_field "$f_t12c" status)" = review ]'
-check "13: the assignee's close of its own task in review: 4, still review" \
-  '[ "$(rc_of store_task_close "$f_t12c" "done" "" bob)" = 4 ] && [ "$(item_field "$f_t12c" status)" = review ]'
-check "13: the lead's close (force) of a task in review: closed" \
-  'store_task_close "$f_t12c" "cancelled" "" lead force && [ "$(item_field "$f_t12c" status)" = closed ]'
+check "13: the assignee's close of its own task in review: 8, still review" \
+  '[ "$(rc_of store_task_close "$f_t12c" "done" "" bob)" = 8 ] && [ "$(item_field "$f_t12c" status)" = review ]'
+check "13 (t53 #8): the lead's close (force) of a task in review: 8 too, still review" \
+  '[ "$(rc_of store_task_close "$f_t12c" "cancelled" "" lead force)" = 8 ] && [ "$(item_field "$f_t12c" status)" = review ]'
+check "13 (t53 #8): ... and the human'"'"'s close: 8, still review" \
+  '[ "$(rc_of store_task_close "$f_t12c" "cancelled" "" human)" = 8 ] && [ "$(item_field "$f_t12c" status)" = review ]'
+check "13 (t53 #8): after a reopen the lead's close works" \
+  'store_task_reopen "$f_t12c" lead "cancel it" >/dev/null && store_task_close "$f_t12c" "cancelled" "" lead force && [ "$(item_field "$f_t12c" status)" = closed ]'
 check "13: with no review the assignee's close works as before" \
   'f_t13="$(store_task_create lead bob 2 "Thirteen" "x")" && store_task_claim "$f_t13" bob && store_task_close "$f_t13" "done" "" bob && [ "$(item_field "$f_t13" status)" = closed ]'
 
