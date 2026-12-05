@@ -213,16 +213,36 @@ _rotate_lock_limit() {
   esac
 }
 
+# _rotate_lock_seen <lock-dir> - what identifies this copy of the lock: its "by" and "pid" files and
+# the directory's inode, on one line. Two takers that judged the same stale lock see the same line.
+_rotate_lock_seen() {
+  printf '%s|%s|%s\n' "$(/bin/cat "$1/by" 2>/dev/null || true)" "$(/bin/cat "$1/pid" 2>/dev/null || true)" \
+    "$(/usr/bin/stat -f %i "$1" 2>/dev/null || true)"
+}
+
 # _rotate_lock_take <lock-dir> <who> - 0 with the lock taken; a lock older than
 # WOLFMUX_ROTATE_LOCK_STALE seconds (its "by" file, else the directory's mtime) is taken over. 1 when
 # it is held; ROTATE_LOCK_AGE is then its age in seconds ("" when unknown). Taken, ROTATE_LOCK_TOKEN
 # is the token written into its "by" file.
+# The takeover is an atomic rename to a unique name, as the cto start lock does (t53 #7): of two
+# takers that both judged it stale, one renames it. If what was renamed is no longer the lock that
+# was judged (the other taker already replaced it with a fresh one), it is put back and this one
+# loses; it never removes a lock somebody else just took.
 _rotate_lock_take() {
+  local seen moved
   ROTATE_LOCK_AGE="" ROTATE_LOCK_TOKEN="$$.$RANDOM$RANDOM"
   if ! /bin/mkdir "$1" 2>/dev/null; then
+    seen="$(_rotate_lock_seen "$1")"
     ROTATE_LOCK_AGE="$(_rotate_lock_age "$1")" || return 1
     rotate_lock_stale "$1" || return 1
-    /bin/rm -rf "$1" 2>/dev/null || true
+    moved="$1.stale.$$.$RANDOM$RANDOM"
+    /bin/mv "$1" "$moved" 2>/dev/null || return 1
+    if [ "$(_rotate_lock_seen "$moved")" != "$seen" ]; then
+      [ -e "$1" ] || /bin/mv "$moved" "$1" 2>/dev/null || true
+      /bin/rm -rf "$moved" 2>/dev/null || true
+      return 1
+    fi
+    /bin/rm -rf "$moved" 2>/dev/null || true
     /bin/mkdir "$1" 2>/dev/null || return 1
   fi
   printf '%s %s %s\n' "$2" "$(now_epoch)" "$ROTATE_LOCK_TOKEN" >"$1/by" 2>/dev/null || true
@@ -865,7 +885,8 @@ _rotate_lead_event() {
 _rotate_lead_pending_drop() {
   local old="" at="" tok=""
   [ -e "$1/$WOLFMUX_LEAD_SWAP_PENDING" ] || return 0
-  read -r old at tok <"$1/$WOLFMUX_LEAD_SWAP_PENDING" 2>/dev/null || true
+  # A bound marker has a fourth field (the new conversation's id): read it apart, or tok holds both.
+  read -r old at tok _ <"$1/$WOLFMUX_LEAD_SWAP_PENDING" 2>/dev/null || true
   [ -z "$tok" ] || [ -z "${2:-}" ] || [ "$tok" = "$2" ] || return 0
   /bin/rm -f "$1/$WOLFMUX_LEAD_SWAP_PENDING" 2>/dev/null || true
 }

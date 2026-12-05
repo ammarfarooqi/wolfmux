@@ -24,7 +24,7 @@ tasks_store_title() { store_item_json "$1" 2>/dev/null | "$JQ_BIN" -r '.title //
 # close; "force" is for the lead only, who closes any task of its team.
 _tasks_close() {
   local id="$1" reason="$2" actor="$3" failed="${4:-}" force="${5:-}"
-  store_task_close "$id" "$reason" "$failed" "$actor" "$force" || return 1
+  store_task_close "$id" "$reason" "$failed" "$actor" "$force" || return $?
   mail_announce close "$(store_item_json "$id")" "$actor"
 }
 
@@ -58,7 +58,20 @@ _tasks_hook_list() {
   esac
 }
 
-# _tasks_lead_exempt <role>: 0 when the caller is this team's lead and may act on any task.
+# _tasks_manager_actor — who a manager command (close, reopen) records as its actor, after
+# require_manager passed in this shell. A caller with an agent role was pane-proven there, so it is
+# that agent's identity, never BEADS_ACTOR, which anybody can set (t53 #10). With no role (the
+# human) BEADS_ACTOR is kept, as on 1.28.0.
+_tasks_manager_actor() {
+  caller_resolve
+  if [ -n "$CALLER_ROLE" ]; then
+    caller_identity
+  else
+    printf '%s\n' "${BEADS_ACTOR:-}"
+  fi
+}
+
+# _tasks_lead_exempt <role>:0 when the caller is this team's lead and may act on any task.
 # A bare TEAM_ROLE=lead is a claim, not the lead: it goes through is_manager (lib/policy.sh), the
 # check require_manager makes, which refuses (exit 77) a process that claims the lead and does not
 # run in the lead's pane. Call it in the command's own shell, never in a $(...).
@@ -666,7 +679,7 @@ cmd_reopen() {
   require_tools
   load_project
   require_manager reopen
-  me="${BEADS_ACTOR:-$(caller_role)}"
+  me="$(_tasks_manager_actor)"
   title="$(tasks_store_title "$id")"
   [ -n "$title" ] || die "no such task: $id"
   if declare -F review_applies >/dev/null && review_applies "$id"; then
@@ -703,10 +716,14 @@ cmd_close() {
   require_tools
   load_project
   require_manager close
-  me="${BEADS_ACTOR:-$(caller_role)}"
+  me="$(_tasks_manager_actor)"
   title="$(tasks_store_title "$id")"
   [ -n "$title" ] || die "no such task: $id"
-  _tasks_close "$id" "$reason" "$me" "$failed" force || die "could not close $id"
+  _tasks_close "$id" "$reason" "$me" "$failed" force || {
+    # t53 #8: the store refuses a task in review (8): accept or reopen it
+    [ $? -ne 8 ] || { declare -F review_close_refused >/dev/null && review_close_refused "$id"; die "$id is in review: accept it, accept --override, or reopen it" 77; }
+    die "could not close $id"
+  }
   say "closed: $id"
 }
 

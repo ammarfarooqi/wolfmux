@@ -427,6 +427,9 @@ check "hook rotate_lead_pending_bind: the new id becomes the marker's fourth fie
    lib_run "ROTATE_LEAD_TOKEN=tok.9 rotate_lead_pending_bind newid-1" && [ "$(cat "$RL/memory/lead-swap.pending")" = "$HUMAN 1 tok.9 newid-1" ]'
 check "hook rotate_lead_pending_ours: a bound marker is taken by that conversation only" \
   'lib_run "hook_input() { printf newid-1; }; rotate_lead_pending_ours" && ! lib_run "hook_input() { printf other-id; }; rotate_lead_pending_ours"'
+check "_rotate_lead_pending_drop: a bound marker (four fields) is dropped for its token, kept for another" \
+  'lib_run "_rotate_lead_pending_drop \"\$HOOK_RUN\" tok.8" && [ -e "$RL/memory/lead-swap.pending" ] &&
+   lib_run "_rotate_lead_pending_drop \"\$HOOK_RUN\" tok.9" && [ ! -e "$RL/memory/lead-swap.pending" ]'
 printf '%s 1 tok.9\n' "$HUMAN" >"$RL/memory/lead-swap.pending"
 check "... an unbound one only while the rotation that wrote it holds the lock" \
   'lib_run "hook_input() { printf any; }; rotate_lead_pending_ours" && printf "stop 1 tok.7\n" >"$RL/rotate.lock/by" && ! lib_run "hook_input() { printf any; }; rotate_lead_pending_ours"'

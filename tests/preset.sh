@@ -15,6 +15,9 @@ for module in provider-env common registry tmuxctl worktree beads policy approva
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
+# With no TEAM_ROLE this suite plays the human. Once a loop policy is on, "no role" must prove it
+# is the human (t53 #10, operator_is_human of lib/operator.sh, not loaded here); held at "human".
+operator_is_human() { return 0; }
 
 passed=0
 failed=0

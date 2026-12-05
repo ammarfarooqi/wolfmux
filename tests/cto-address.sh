@@ -164,6 +164,8 @@ write_registry() { # <name>=<root> ...
   if type _cto_sum_text >/dev/null 2>&1; then
     _cto_sum_text "$WOLFMUX_DATA/cto/projects.json" "$WOLFMUX_DATA/cto/granted-keys" >"$WOLFMUX_DATA/cto/registry.sum"
   fi
+  # and the change log that explains the keys (t53 fix 4): one reseal line naming them
+  printf '2026-12-05T17:00:00Z\treseal\t%s\thuman\t\n' "$(printf '%s' "$keys" | /usr/bin/tr '\n' ',')" >"$WOLFMUX_DATA/cto/changes.log"
 }
 : >"$WOLFMUX_DATA/cto/team.json"
 write_registry "p1=$P1" "pb=$PB"
@@ -399,7 +401,16 @@ as_agent cto lead
 check "as cto.lead: p1 sets WOLFMUX_ROOT" 'cto_project_arg p1 && [ "$WOLFMUX_ROOT" = "$P1" ]'
 unset WOLFMUX_ROOT
 as_human
+# t53 #10: with a CTO, no role is the human only when operator_is_human agrees (stubbed here)
+operator_is_human() { return 0; }
 check "as the human: p1 sets WOLFMUX_ROOT" 'cto_project_arg p1 && [ "$WOLFMUX_ROOT" = "$P1" ]'
+unset WOLFMUX_ROOT
+operator_is_human() { OPERATOR_WHY="it runs inside a Wolfmux pane (stub)"; return 1; }
+out="$( (cto_project_arg p1) 2>&1)"
+rc=$?
+check "t53 #10: no role, but not the human's process: exit 77, WOLFMUX_ROOT not set" '[ "$rc" -eq 77 ] && printf %s "$out" | grep -q "does not look like the human" && [ -z "${WOLFMUX_ROOT:-}" ]'
+unset -f operator_is_human
+check "t53 #10: ... and without lib/operator.sh: 77 (fail closed)" '(cto_project_arg p1) >/dev/null 2>&1; [ $? -eq 77 ]'
 unset WOLFMUX_ROOT
 as_agent fe lead
 out="$( (cto_project_arg p1) 2>&1)"

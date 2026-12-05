@@ -166,7 +166,9 @@ i=0
 : >"$WOLFMUX_DATA/cto/granted-keys"
 while [ "$i" -lt 49 ]; do printf 'filler%02d-abcdef\n' "$i" >>"$WOLFMUX_DATA/cto/granted-keys"; i=$((i + 1)); done
 project_key "$P1" >>"$WOLFMUX_DATA/cto/granted-keys"
-: >"$WOLFMUX_DATA/cto/registry.sum" # written last, as _cto_registry_write does (the badge's freshness test)
+# registry.sum lists the keys, as _cto_registry_write writes it (the badge compares contents)
+sumkeys() { /usr/bin/sed 's/^/key /' "$WOLFMUX_DATA/cto/granted-keys" >"$WOLFMUX_DATA/cto/registry.sum"; }
+sumkeys
 printf 'p1\t%s\t%s\t2026-12-05T17:00:00Z\n' "$P1" "$(project_key "$P1")" >"$WORK/projects.tsv"
 HOME_STATE="$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")"
 
@@ -221,9 +223,11 @@ check "registry broken: the CTO team is still allowed (1)" 'STUB_IN_CTO=1 cto_hu
 unset -f cto_registry_intact
 as fe lead
 check "registry intact again: the ungranted project is allowed (1)" 'cto_human_send_refused fe.lead; [ $? -eq 1 ]'
-check "the badge: granted-keys written after registry.sum reads as not granted" 'sleep 1; touch "$WOLFMUX_DATA/cto/granted-keys"; ! cto_inbox_state "$P1"'
+check "the badge: a key added to granted-keys by hand reads as not granted (t53 fix 4)" 'cp "$WOLFMUX_DATA/cto/granted-keys" "$WORK/gk.bak"; echo evil-123 >>"$WOLFMUX_DATA/cto/granted-keys"; ! cto_inbox_state "$P1"; rc=$?; cp "$WORK/gk.bak" "$WOLFMUX_DATA/cto/granted-keys"; [ $rc = 0 ]'
+check "the badge: a touch -r that makes the times look right does not help (contents, not times)" 'cp "$WOLFMUX_DATA/cto/granted-keys" "$WORK/gk.bak"; echo evil-123 >>"$WOLFMUX_DATA/cto/granted-keys"; touch -r "$WOLFMUX_DATA/cto/registry.sum" "$WOLFMUX_DATA/cto/granted-keys"; touch "$WOLFMUX_DATA/cto/registry.sum"; ! cto_inbox_state "$P1"; rc=$?; cp "$WORK/gk.bak" "$WOLFMUX_DATA/cto/granted-keys"; [ $rc = 0 ]'
+check "the badge: granted-keys newer than registry.sum, same contents: still granted" 'sleep 1; touch "$WOLFMUX_DATA/cto/granted-keys"; cto_inbox_state "$P1" | /usr/bin/grep -qx "$HOME_STATE"'
 check "the badge: registry.sum missing reads as not granted" '/bin/mv "$WOLFMUX_DATA/cto/registry.sum" "$WORK/sum.bak"; ! cto_inbox_state "$P1"; rc=$?; /bin/mv "$WORK/sum.bak" "$WOLFMUX_DATA/cto/registry.sum"; [ $rc = 0 ]'
-: >"$WOLFMUX_DATA/cto/registry.sum"
+sumkeys
 check "the badge: a fresh registry.sum reads as granted again" 'cto_inbox_state "$P1" | /usr/bin/grep -qx "$HOME_STATE"'
 in_project "$HOME_DIR"
 check "the checks wrote nothing into the home store" '[ "$(home_count)" = 0 ]'

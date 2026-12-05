@@ -71,13 +71,15 @@ check "stop-gate is workers" 'tc policy | grep -E "stop-gate +workers"'
 check "clocks are on" 'tc policy | grep -E "clocks +on"'
 
 echo "== a task with a contract"
-out="$(tc task backend "Write hello.txt" -d "a file named hello.txt" -p 1)"; rc=$?
+# The lead assigns: with the delivery policies on, "no role" counts as the human only when the
+# process tree agrees (t53 #10), and a suite started from an agent's pane is not the human.
+out="$(as lead task backend "Write hello.txt" -d "a file named hello.txt" -p 1)"; rc=$?
 check "require: a task with no contract is refused" '[ $rc -ne 0 ]'
-out="$(tc task backend "Write hello.txt" -d "a file named hello.txt" -p 1 --done "hello.txt is in the repository" --check "test -f hello.txt" --authority act)"; rc=$?
+out="$(as lead task backend "Write hello.txt" -d "a file named hello.txt" -p 1 --done "hello.txt is in the repository" --check "test -f hello.txt" --authority act)"; rc=$?
 printf '%s\n' "$out" | sed 's/^/    /'
 id="$(printf '%s\n' "$out" | sed -n -E 's/^task ([^ ]+) ->.*/\1/p' | tail -1)"
 check "the task with a contract is created" '[ $rc -eq 0 ] && [ -n "$id" ]'
-check "contract prints its check" 'tc contract "$id" | grep -q "test -f hello.txt"'
+check "contract prints its check" 'as lead contract "$id" | grep -q "test -f hello.txt"'
 
 echo "== claim, then the stop gate"
 out="$(as backend claim "$id")"; rc=$?

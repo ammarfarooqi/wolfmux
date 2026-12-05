@@ -546,12 +546,12 @@ portable() { # no gawk-only feature in the awk program, none of bash 4 around it
   local SCAN c g="$REPO/config/wolfmux/lib/guard.sh"
   SCAN="$(/bin/bash -c '. "$1" && printf "%s" "$GUARD_SCAN"' _ "$g")" && [ -n "$SCAN" ] &&
     ! printf '%s\n' "$SCAN" | grep -v '^[[:space:]]*#' | grep -qE "$GAWK_ONLY" && grep -q 'LC_ALL=C /usr/bin/awk "\$GUARD_SCAN"' "$g" &&
-    [ "$(head -1 "$REPO/bin/teamctl")" = '#!/bin/bash' ] && /bin/bash -n "$g" &&
+    [ "$(head -1 "$REPO/bin/teamctl")" = '#!/bin/bash -p' ] && /bin/bash -n "$g" &&
     ! awk '/^GUARD_SCAN=/ { s = 1 } !s && !/^[[:space:]]*#/ { print } s && /^}\047$/ { s = 0 }' "$g" | grep -qE "$BASH4_ONLY" || return 1
   for c in "${R5_PORT[@]}"; do bsdawk OK "$c" || return 1; done
   bsdawk D "cat ~/.wolfmux/memory/x" && bsdawk D "tmux ls"
 }
-check "H7: the guard runs on what every Mac has: no gawk-only feature, /usr/bin/awk reads heredocs, \$'…', groups, \$( ) and comments to the end with nothing on stderr; teamctl is #!/bin/bash, guard.sh has no bash 4 feature" \
+check "H7: the guard runs on what every Mac has: no gawk-only feature, /usr/bin/awk reads heredocs, \$'…', groups, \$( ) and comments to the end with nothing on stderr; teamctl is #!/bin/bash -p, guard.sh has no bash 4 feature" \
   'portable'
 R4_ALLOW=('grep -n "tmux" src/x.sh' "rg -n 'tmux' src" "git log -S tmux" "echo tmux" "which tmux" 'grep -rn "../utils" src/' 'rg "../lib" src'
   "git grep -n '../shared'" "$P101" "cat $SCRATCH/s1/scratchpad/notes.md" "ls /tmp/*.log")
