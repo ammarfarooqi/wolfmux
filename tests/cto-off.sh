@@ -9,7 +9,7 @@
 #
 # The old tree: $CTO_OFF_OLD_TREE (a folder with that release's files), else a git archive of
 # $CTO_OFF_OLD_REF (default release/v1.28.0; release/v1.29.0 already holds release 5, so comparing
-# with it would prove nothing). Neither available: it says so and exits 0.
+# with it would prove nothing). Neither available: it prints SKIPPED, counts 1 skipped and exits 0.
 #
 #   tests/cto-off.sh
 set -u
@@ -41,7 +41,9 @@ if [ -n "${CTO_OFF_OLD_TREE:-}" ] && [ -x "$CTO_OFF_OLD_TREE/bin/teamctl" ]; the
 elif git -C "$REPO" rev-parse --verify -q "$OLD_REF^{commit}" >/dev/null 2>&1; then
   git -C "$REPO" archive "$OLD_REF" | tar -xf - -C "$OLD" || exit 1
 else
-  echo "tests/cto-off.sh: no $OLD_REF here (set CTO_OFF_OLD_TREE); nothing compared."
+  echo "tests/cto-off.sh: no $OLD_REF here; nothing compared."
+  echo "SKIPPED: set CTO_OFF_OLD_TREE to a checkout of release/v1.28.0"
+  printf '\ncto-off: 0 passed, 0 failed, 1 skipped\n'
   exit 0
 fi
 # the shims of this tree drive both versions the same way
@@ -129,5 +131,5 @@ if [ "$failed" -gt 0 ]; then
   diff "$WORK/old.proto" "$WORK/new.proto" | head -40
 fi
 
-printf '\ncto-off: %s passed, %s failed\n' "$passed" "$failed"
+printf '\ncto-off: %s passed, %s failed, 0 skipped\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
