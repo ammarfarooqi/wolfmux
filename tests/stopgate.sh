@@ -16,7 +16,7 @@ export WOLFMUX_PROVIDERS=""
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN \
   WOLFMUX_HUMAN TMUX TMUX_PANE WOLFMUX_NOTIFY WOLFMUX_STOP_GATE WOLFMUX_INBOX_WATCHED
 
-for module in provider-env common registry tmuxctl worktree beads policy approvals agents store hooks stopgate; do
+for module in provider-env common registry tmuxctl worktree beads policy approvals agents store inbox hooks stopgate; do
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
@@ -89,6 +89,15 @@ if declare -F store_task_msg_since >/dev/null; then STUB_MSG_SINCE=""; fi
 if [ -n "$STUB_MSG_SINCE" ]; then
   # answered tasks are listed in $ANSWERED (" t3 t7 ")
   store_task_msg_since() { case " ${ANSWERED:-} " in *" $1 "*) return 0 ;; esac; return 1; }
+fi
+
+# policy keys stop-gate (hooks H4 to H7) and clocks (release 3), until they are merged
+if ! policy_valid stop-gate workers 2>/dev/null; then
+  eval "$(declare -f policy_valid | /usr/bin/sed '1s/policy_valid/_stub_real_policy_valid/')"
+  policy_valid() {
+    case "$1:$2" in stop-gate:off | stop-gate:workers | stop-gate:all | clocks:on | clocks:off) return 0 ;; esac
+    _stub_real_policy_valid "$@"
+  }
 fi
 
 # --- other seams --------------------------------------------------------------------------------
