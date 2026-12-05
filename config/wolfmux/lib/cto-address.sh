@@ -392,12 +392,13 @@ cto_start_permitted() {
 }
 
 # cto_after_start — after cmd_start founded a team for the CTO (founder cto.lead): the delivery
-# preset when release 2-4's policy_preset_apply exists (design 8a.4). 1 when not such a start.
+# preset, when lib/preset.sh's preset_apply is loaded (design 8a.4; the plan called it
+# policy_preset_apply). 1 when not such a start. A Beads project: preset_apply refuses (die).
 cto_after_start() {
   _cto_on || return 1
   [ "$(team_founder)" = "cto.lead" ] || return 1
-  type policy_preset_apply >/dev/null 2>&1 || return 0
-  policy_preset_apply delivery
+  type preset_apply >/dev/null 2>&1 || return 0
+  preset_apply delivery
 }
 
 # cto_caller_session — hook P3 in caller_resolve: the CTO team's session, when the caller claims
