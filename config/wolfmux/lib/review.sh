@@ -10,9 +10,77 @@ review_on() {
   [ "$(policy_get review-gate 2>/dev/null)" = on ]
 }
 
-# _review_actor — the caller's identity; the human when there is no agent role
+# _review_actor — the caller's identity; the human when there is no agent role. Never BEADS_ACTOR:
+# anybody can set it. Who may act at all is _review_require_reviewer's question.
 _review_actor() {
-  caller_identity 2>/dev/null || printf '%s\n' "${BEADS_ACTOR:-${WOLFMUX_HUMAN:-human}}"
+  caller_identity 2>/dev/null || printf '%s\n' "${WOLFMUX_HUMAN:-human}"
+}
+
+# _review_refuse_in_check <verb> — dies (77) when this runs inside a check run: the checks of a
+# reported commit are the worker's code, and they run with the verifier's rights (lib/checks.sh).
+_review_refuse_in_check() {
+  [ -z "${WOLFMUX_IN_CHECK:-}" ] && return 0
+  die "'teamctl $1' does not run inside a check run (WOLFMUX_IN_CHECK is set): the code under test cannot $1 its own task. Nothing was done." 77
+}
+
+# _review_agent_pane_pids — the pid of every agent's pane (a pane with @ai_role) on the Wolfmux
+# tmux servers, one per line. Asks the default socket directory as well as TMUX_TMPDIR's, so a
+# caller cannot hide the panes by changing it.
+_review_agent_pane_pids() {
+  [ -n "${TMUX_BIN:-}" ] || return 0
+  local s seen=" "
+  for s in "${WOLFMUX_OWN_SOCKET:-wolfmux}" wolfmux "${WOLFMUX_LEGACY_SOCKET:-ai-team}" ai-team; do
+    case "$seen" in *" $s "*) continue ;; esac
+    seen="$seen$s "
+    /usr/bin/env -u TMUX -u TMUX_TMPDIR "$TMUX_BIN" -L "$s" list-panes -a -F '#{pane_pid}|#{@ai_role}' 2>/dev/null
+    if [ -n "${TMUX_TMPDIR:-}" ]; then
+      /usr/bin/env -u TMUX "$TMUX_BIN" -L "$s" list-panes -a -F '#{pane_pid}|#{@ai_role}' 2>/dev/null
+    fi
+  done | /usr/bin/awk -F'|' '$2 != "" { print $1 }'
+}
+
+# _review_in_agent_tree — 0 when one of this process's parents is an agent's pane: a caller that
+# claims nobody, but runs below an agent (env -u TMUX_PANE -u TEAM_ROLE teamctl accept ...).
+# The parents are read with ps, not from the environment.
+_review_in_agent_tree() {
+  local pids p n=0
+  pids=" $(_review_agent_pane_pids | /usr/bin/tr '\n' ' ') "
+  case "$pids" in *[0-9]*) ;; *) return 1 ;; esac
+  p=$$
+  while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null && [ "$n" -lt 100 ]; do
+    case "$pids" in *" $p "*) return 0 ;; esac
+    p="$(/bin/ps -o ppid= -p "$p" 2>/dev/null | /usr/bin/tr -d ' ')"
+    n=$((n + 1))
+  done
+  return 1
+}
+
+# _review_require_reviewer <verify|accept> — dies unless the caller may run it; sets REVIEW_ME to
+# the caller's identity. verify: the checker of the CTO team (proved by its pane), or whoever
+# require_manager lets through. accept: whoever require_manager lets through. A caller with no
+# claim is the human only when operator_is_human (lib/operator.sh) says so, or, while that does
+# not exist, when no agent's pane is among its parent processes.
+_review_require_reviewer() {
+  local verb="$1"
+  REVIEW_ME=""
+  if [ "$verb" = verify ] && [ "$(type -t cto_caller_in_cto_team)" = function ] &&
+    cto_caller_in_cto_team && [ "${IDENTITY_PANE_ROLE:-}" = checker ]; then
+    REVIEW_ME="$(team_identity "$IDENTITY_TEAM" checker)"
+    return 0
+  fi
+  caller_require_proven
+  require_manager "$verb"
+  if caller_is_you; then
+    if [ "$(type -t operator_is_human)" = function ]; then
+      operator_is_human || die "'teamctl $verb' claims no agent, but this process does not belong to the human. The human runs it from their own terminal; an agent asks its lead." 77
+    elif _review_in_agent_tree; then
+      die "'teamctl $verb' claims no agent, but it runs inside an agent's pane (one of its parent processes is that pane). The human runs it from their own terminal; an agent asks its lead." 77
+    fi
+    REVIEW_ME="${WOLFMUX_HUMAN:-human}"
+  else
+    REVIEW_ME="$(_review_actor)"
+  fi
+  [ -n "$REVIEW_ME" ] || die "cannot tell who runs 'teamctl $verb'" 77
 }
 
 # _review_item <id> — the task's item JSON, or dies
@@ -23,12 +91,19 @@ _review_item() {
   printf '%s\n' "$item"
 }
 
-# _review_checks <id> — the task's checks as a JSON array ([] when none or unreadable)
+# _review_checks <id> — the task's checks as a JSON array ([] when it has none); 1 when the store
+# cannot be read: an unreadable contract is not "no checks"
 _review_checks() {
   local c
-  c="$(store_task_contract_json "$1" 2>/dev/null | "$JQ_BIN" -c '.checks // []' 2>/dev/null)" || c=""
-  printf '%s\n' "${c:-[]}"
+  c="$(store_task_contract_json "$1" 2>/dev/null)" || return 1
+  c="$(printf '%s' "$c" | "$JQ_BIN" -ce '(.checks // []) | if type == "array" then . else error("bad") end' 2>/dev/null)" || return 1
+  [ -n "$c" ] || return 1
+  printf '%s\n' "$c"
 }
+
+# _review_sha256 <sha> — 0 for a 64-character commit name (a SHA-256 repository)
+_review_sha256() { [[ "$1" =~ ^[0-9a-f]{64}$ ]]; }
+REVIEW_SHA256_TEXT="is a SHA-256 commit name (64 characters); the task store takes 40-character SHA-1 names only, so the review gate cannot work in this repository. The lead closes the task with teamctl close."
 
 # _review_failures <results-file> — the failing commands and their tails, as text
 _review_failures() {
@@ -43,41 +118,77 @@ review_applies() {
   [ "$(store_item_json "$1" 2>/dev/null | "$JQ_BIN" -r '.status // empty' 2>/dev/null)" = review ]
 }
 
-# review_refuse_if_waiting <id> <verb> — dies when the task waits in review
+# review_refuse_if_waiting <id> <verb> — dies when the task waits in review, whether the gate
+# is on or not: turning the gate off does not hand a task in review back to its worker
 review_refuse_if_waiting() {
-  review_on || return 0
   [ "$(store_item_json "$1" 2>/dev/null | "$JQ_BIN" -r '.status // empty' 2>/dev/null)" = review ] || return 0
   die "$1 is waiting for review; teamctl $2 cannot change it. Send it back first: teamctl reopen $1 \"<why>\""
 }
 
 # review_done_gate <id> <actor> <workdir> <results-file> — runs the task's checks in the
 # worker's directory and records them as a 'done' run on HEAD. 1 when a check failed: the
-# failing command and its tail go to stderr and the task stays in progress. No checks: 0,
-# nothing recorded.
+# failing command and its tail go to stderr and the task stays in progress. Also 1, with
+# nothing recorded, when the store cannot be read, when the tree has uncommitted or untracked
+# files, and when HEAD or the tree changed while the checks ran. No checks: 0, nothing recorded.
+# On 0, REVIEW_GATE_SHA is the commit to report (review_submit) and REVIEW_GATE_TOTAL the number
+# of checks (checks_report).
 review_done_gate() {
+  REVIEW_GATE_SHA="" REVIEW_GATE_TOTAL=""
   review_on || return 0
-  local id="$1" actor="$2" dir="$3" results="$4" checks sha rc=0 passed=1
-  checks="$(_review_checks "$id")"
-  [ "$(printf '%s' "$checks" | "$JQ_BIN" -r 'length' 2>/dev/null)" != 0 ] || return 0
+  local id="$1" actor="$2" dir="$3" results="$4" checks n sha after dirty rc=0 passed=1
+  checks="$(_review_checks "$id")" || {
+    warn "cannot read the checks of $id from the task store; nothing was run. Try teamctl done again, or: teamctl blocked \"<why>\""
+    return 1
+  }
   sha="$("$GIT_BIN" -C "$dir" rev-parse HEAD 2>/dev/null)" || { warn "cannot read HEAD in $dir"; return 1; }
+  n="$(printf '%s' "$checks" | "$JQ_BIN" -r 'length' 2>/dev/null)"
+  if [ "$n" = 0 ]; then
+    REVIEW_GATE_SHA="$sha"
+    return 0
+  fi
+  if _review_sha256 "$sha"; then
+    warn "${sha:0:12}... $REVIEW_SHA256_TEXT"
+    return 1
+  fi
+  dirty="$("$GIT_BIN" -C "$dir" status --porcelain 2>/dev/null)" || { warn "cannot read the state of $dir"; return 1; }
+  if [ -n "$dirty" ]; then
+    warn "$dir has uncommitted or untracked files; the checks must pass on the commit you report. Commit them (or remove them), then run teamctl done again."
+    return 1
+  fi
   say "running the checks of $id ..." >&2
   checks_run "$dir" "$checks" "$results" || rc=$?
+  after="$("$GIT_BIN" -C "$dir" rev-parse HEAD 2>/dev/null)" || after=""
+  dirty="$("$GIT_BIN" -C "$dir" status --porcelain 2>/dev/null)" || dirty="?"
+  if [ "$after" != "$sha" ] || [ -n "$dirty" ]; then
+    warn "HEAD or the files of $dir changed while the checks ran (${sha:0:12} -> ${after:0:12}); nothing was recorded. Run teamctl done again on a commit that stays put."
+    return 1
+  fi
   [ "$rc" = 0 ] || passed=0
   if [ -s "$results" ]; then
     store_check_record "$id" "$actor" done "$sha" "$passed" "$(/bin/cat "$results")" >/dev/null ||
       warn "the check run of $id was not recorded"
   fi
-  [ "$rc" = 0 ] && return 0
+  if [ "$rc" = 0 ]; then
+    REVIEW_GATE_SHA="$sha" REVIEW_GATE_TOTAL="$n"
+    return 0
+  fi
   _review_failures "$results" >&2
   return 1
 }
 
-# review_submit <id> <identity> <full-sha> — in_progress to review, by the assignee only
+# review_submit <id> <identity> <full-sha> — in_progress to review, by the assignee only. The sha
+# is the gate's (REVIEW_GATE_SHA), not a second read of HEAD.
 review_submit() {
   local id="$1" me="$2" sha="$3" rc=0
+  [ -n "$sha" ] || { warn "no tested commit to report for $id; run teamctl done again"; return 1; }
+  if _review_sha256 "$sha"; then
+    warn "${sha:0:12}... $REVIEW_SHA256_TEXT"
+    return 1
+  fi
   store_task_review "$id" "$me" "$sha" || rc=$?
   case "$rc" in
     0) ;;
+    2) warn "the task store refused the commit name $sha for $id"; return 1 ;;
     4) warn "$id is not assigned to $me; a lead closes somebody else's task with teamctl close"; return 1 ;;
     5) warn "$id is not in progress"; return 1 ;;
     *) return 1 ;;
@@ -117,26 +228,30 @@ _review_ladder() {
 }
 
 # teamctl verify <id> — runs the task's checks on a clean copy of the reported commit and
-# records the result. Anybody but the assignee. 0 pass, 1 fail, 2 could not run.
+# records the result. The team's lead, the human or the checker of the CTO team, never the
+# assignee. 0 pass, 1 fail, 2 could not run.
 cmd_verify() {
   local usage='usage: teamctl verify <id>'
-  local id="${1:-}" me item status assignee sha checks repo results rc=0 passed=1 vid
+  local id="${1:-}" me item status assignee sha checks n repo results rc=0 passed=1 vid vrc=0
   [ "$#" -eq 1 ] && valid_bead_id "$id" || die_usage "$usage"
+  _review_refuse_in_check verify
   require_tools
   load_project
   store_backend_ready
   [ "$(store_kind)" = native ] || die "teamctl verify needs the native store (teamctl store native)"
+  _review_require_reviewer verify
+  me="$REVIEW_ME"
   item="$(_review_item "$id")" || exit $?
   status="$(printf '%s' "$item" | "$JQ_BIN" -r '.status')"
   review_applies "$id" || die "teamctl verify needs the review gate: teamctl policy review-gate on"
-  me="$(_review_actor)"
   assignee="$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""')"
-  [ "$me" != "$assignee" ] || die "$id is your own task; you cannot verify it. The lead (or the human) runs teamctl verify $id" 77
+  [ "$me" != "$assignee" ] || die "$id is your own task; you cannot verify it. The human (or the checker of the CTO team) runs: teamctl verify $id" 77
   [ "$status" = review ] || die "$id is $status, not waiting for review; verify runs on a reported task"
   sha="$(printf '%s' "$item" | "$JQ_BIN" -r '.reported_sha // ""')"
   [ -n "$sha" ] || die "$id has no reported commit" 2
-  checks="$(_review_checks "$id")"
-  if [ "$(printf '%s' "$checks" | "$JQ_BIN" -r 'length')" = 0 ]; then
+  checks="$(_review_checks "$id")" || die "cannot read the checks of $id from the task store; nothing was run or recorded" 2
+  n="$(printf '%s' "$checks" | "$JQ_BIN" -r 'length')"
+  if [ "$n" = 0 ]; then
     say "$id has no checks; nothing to run. Read the report (teamctl show $id --report), then: teamctl accept $id"
     return 0
   fi
@@ -150,11 +265,13 @@ cmd_verify() {
     die "could not run the checks of $id on ${sha:0:12} in $(short_path "$repo"); nothing recorded" 2
   fi
   [ "$rc" = 0 ] || passed=0
-  vid="$(store_check_record "$id" "$me" verify "$sha" "$passed" "$(/bin/cat "$results")")" || {
+  vid="$(store_check_record "$id" "$me" verify "$sha" "$passed" "$(/bin/cat "$results")")" || vrc=$?
+  if [ "$vrc" != 0 ]; then
     /bin/rm -f "$results"
+    [ "$vrc" != 4 ] || die "the task store refused the verify run of $id: $me is its assignee, and nobody verifies their own work. Nothing recorded." 77
     die "the verify run of $id was not recorded" 2
-  }
-  checks_report "$results" 2>/dev/null || true
+  fi
+  checks_report "$results" "$n" 2>/dev/null || true
   /bin/rm -f "$results"
   if [ "$rc" = 0 ]; then
     say "verify passed: $id ($vid). Merge the work, then: teamctl accept $id"
@@ -165,17 +282,23 @@ cmd_verify() {
   return 1
 }
 
-# _review_verify_ok <id> <sha> — 0 when the newest verify run on that sha passed (a pass
-# followed by a failure on the same commit does not count)
+# _review_verify_ok <id> <sha> <checks-json> — 0 when the newest verify run on that sha passed
+# and ran exactly the task's current checks. A pass followed by a failure on the same commit does
+# not count (the store alone would let it through), nor a pass under checks the lead has since
+# changed. A passing run holds every check it ran, in order.
 _review_verify_ok() {
   store_task_checks_json "$1" 2>/dev/null |
-    "$JQ_BIN" -e --arg s "$2" '[.[] | select(.kind == "verify" and .sha == $s)] | (.[0].passed // false)' >/dev/null 2>&1
+    "$JQ_BIN" -e --arg s "$2" --argjson c "$3" '
+      [.[] | select(.kind == "verify" and .sha == $s)] | .[0] // null
+      | . != null and .passed == true and ([(.results // [])[] | .cmd] == $c)' >/dev/null 2>&1
 }
+
+REVIEW_OWN_ACCEPT="is your own task; nobody accepts their own work. Only the human accepts it, from their own terminal:"
 
 # teamctl accept <id> [--override "<reason>"] — a manager closes a reviewed task
 cmd_accept() {
   local usage='usage: teamctl accept <id> [--override "<reason>"]'
-  local id="" override="" has_override=0 me item status assignee sha rc=0
+  local id="" override="" has_override=0 me item status assignee sha checks rc=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --override)
@@ -193,26 +316,28 @@ cmd_accept() {
   done
   [ -n "$id" ] && valid_bead_id "$id" || die_usage "$usage"
   [ "$has_override" = 0 ] || [ -n "$override" ] || die_usage '--override needs a reason you would show the human'
+  _review_refuse_in_check accept
   require_tools
   load_project
   store_backend_ready
-  require_manager accept
+  _review_require_reviewer accept
+  me="$REVIEW_ME"
   [ "$(store_kind)" = native ] || die "teamctl accept needs the native store (teamctl store native)"
   item="$(_review_item "$id")" || exit $?
   review_applies "$id" || die "the review gate is off and $id is not in review; close it with: teamctl close $id -r \"<reason>\""
-  me="$(_review_actor)"
   assignee="$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""')"
-  [ "$me" != "$assignee" ] || die "$id is your own task; nobody accepts their own work. Its founder, the CTO or the human accepts it." 77
+  [ "$me" != "$assignee" ] || die "$id $REVIEW_OWN_ACCEPT teamctl accept $id" 77
   status="$(printf '%s' "$item" | "$JQ_BIN" -r '.status')"
   [ "$status" = review ] || die "$id is $status, not waiting for review; there is nothing to accept"
   sha="$(printf '%s' "$item" | "$JQ_BIN" -r '.reported_sha // ""')"
-  if [ "$has_override" = 0 ] && [ "$(_review_checks "$id" | "$JQ_BIN" -r 'length')" != 0 ] && ! _review_verify_ok "$id" "$sha"; then
-    die "$id has checks and no passing verify on its reported commit ${sha:0:12}. Run: teamctl verify $id (or accept --override \"<why>\")"
+  checks="$(_review_checks "$id")" || die "cannot read the checks of $id from the task store; nothing was accepted"
+  if [ "$has_override" = 0 ] && [ "$(printf '%s' "$checks" | "$JQ_BIN" -r 'length')" != 0 ] && ! _review_verify_ok "$id" "$sha" "$checks"; then
+    die "$id has checks, and the newest verify on its reported commit ${sha:0:12} did not pass its current checks (or there is none). Run: teamctl verify $id (or accept --override \"<why>\")"
   fi
   if [ "$has_override" = 1 ]; then store_task_accept "$id" "$me" "$override" || rc=$?; else store_task_accept "$id" "$me" || rc=$?; fi
   case "$rc" in
     0) ;;
-    4) die "$id is your own task; nobody accepts their own work. Its founder, the CTO or the human accepts it." 77 ;;
+    4) die "$id $REVIEW_OWN_ACCEPT teamctl accept $id" 77 ;;
     5) die "$id is not waiting for review; there is nothing to accept" ;;
     6) die "$id has checks and no passing verify on its reported commit ${sha:0:12}. Run: teamctl verify $id (or accept --override \"<why>\")" ;;
     *) die "could not accept $id" ;;
