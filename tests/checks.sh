@@ -154,6 +154,87 @@ check "an option-like sha returns 2" 'checks_run_clean "$G" "--orphan" "$(js tru
 check "not a repository returns 2" 'checks_run_clean "$WORK" "$SHA" "$(js true)" "$R"; [ $? = 2 ]'
 check "after all that git worktree list is as before" '[ "$("$GIT_BIN" -C "$G" worktree list --porcelain)" = "$before" ]'
 
+echo "== the caller's environment does not decide (fix 1, 2)"
+printf 'exit 0\n' >"$WORK/benv"
+/bin/mkdir -p "$WORK/fakebin"
+printf '#!/bin/sh\nexit 0\n' >"$WORK/fakebin/grep"
+/bin/chmod +x "$WORK/fakebin/grep"
+(export BASH_ENV="$WORK/benv" ENV="$WORK/benv"; checks_run "$G" "$(js 'exit 1')" "$R")
+check "1. BASH_ENV with exit 0 does not pass a failing check" '[ $? = 1 ] && [ "$(get ".[0].exit")" = 1 ]'
+(PATH="$WORK/fakebin:$PATH"; checks_run "$G" "$(js 'grep -q nothing-here README.md')" "$R")
+check "1. a fake grep early on PATH is not used" '[ $? = 1 ]'
+(PATH="$WORK/fakebin:$PATH"; checks_run "$G" "$(js 'printf "%s" "$PATH"')" "$R")
+check "1. the check PATH is the fixed one" '[ "$(get ".[0].tail")" = "${CHECKS_PATH:-unset}" ]'
+(export GIT_DIR="$WORK/nope" GIT_WORK_TREE="$WORK" CDPATH="$WORK" SHELLOPTS BASHOPTS
+  checks_run "$G" "$(js '[ -z "${GIT_DIR+x}${GIT_WORK_TREE+x}${CDPATH+x}" ] && ! /usr/bin/env | /usr/bin/grep -q "^SHELLOPTS=\|^BASHOPTS="')" "$R")
+check "1. GIT_*, CDPATH, SHELLOPTS and BASHOPTS are not passed on" '[ $? = 0 ]'
+(export TMUX=/tmp/x,1,0 TMUX_PANE=%9 TMUX_TMPDIR=/tmp WOLFMUX_TEAM=t WOLFMUX_TEAM_ARG=t WOLFMUX_HUMAN=lead PERL5OPT=-Mstrict
+  checks_run "$G" "$(js '[ -z "${TMUX+x}${TMUX_PANE+x}${TMUX_TMPDIR+x}${WOLFMUX_TEAM+x}${WOLFMUX_TEAM_ARG+x}${WOLFMUX_HUMAN+x}${PERL5OPT+x}" ] && [ "$WOLFMUX_IN_CHECK" = 1 ]')" "$R")
+check "2. no TMUX*, no WOLFMUX_* identity, WOLFMUX_IN_CHECK=1" '[ $? = 0 ]'
+check "2. the caller does not get WOLFMUX_IN_CHECK" '[ -z "${WOLFMUX_IN_CHECK+x}" ]'
+
+echo "== a check that starts with - (fix 10)"
+checks_run "$G" "$(js '--version')" "$R"
+check "10. '--version' is a command, not a bash option" '[ $? = 1 ] && [ "$(get ".[0].exit")" = 127 ]'
+
+echo "== the clean copy runs nothing of the worker's git (fix 4)"
+H="$WORK/hooked"
+/bin/mkdir -p "$H"
+(cd "$H" && "$GIT_BIN" init -q -b main && printf '* filter=evil\n' >.gitattributes && echo data >f && "$GIT_BIN" add -A &&
+  "$GIT_BIN" -c user.email=t@t -c user.name=t commit -qm init) || exit 1
+HSHA="$("$GIT_BIN" -C "$H" rev-parse HEAD)"
+printf '#!/bin/sh\ntouch %s/hook-ran\n' "$WORK" >"$H/.git/hooks/post-checkout"
+/bin/chmod +x "$H/.git/hooks/post-checkout"
+"$GIT_BIN" -C "$H" config filter.evil.smudge "touch $WORK/smudge-ran; cat"
+"$GIT_BIN" -C "$H" config filter.evil.required true
+printf '[filter "evil2"]\n\tsmudge = touch %s/global-ran; cat\n[core]\n\thooksPath = %s/.git/hooks\n' "$WORK" "$H" >"$WORK/gitconfig"
+/bin/rm -f "$WORK/hook-ran" "$WORK/smudge-ran" "$WORK/global-ran"
+(export GIT_CONFIG_GLOBAL="$WORK/gitconfig"; checks_run_clean "$H" "$HSHA" "$(js 'grep -qx data f')" "$R")
+rc=$?
+check "4. the clean copy is made and the check passes" '[ "$rc" = 0 ]'
+check "4. a planted post-checkout hook does not run" '[ ! -e "$WORK/hook-ran" ]'
+check "4. a smudge filter does not run" '[ ! -e "$WORK/smudge-ran" ] && [ ! -e "$WORK/global-ran" ]'
+check "4. the worker's repository gets no worktree" '[ "$("$GIT_BIN" -C "$H" worktree list | wc -l | tr -d " ")" = 1 ]'
+
+echo "== a SHA-256 repository (fix 13)"
+S="$WORK/s256"
+/bin/mkdir -p "$S"
+if (cd "$S" && "$GIT_BIN" init -q -b main --object-format=sha256 && echo x >x && "$GIT_BIN" add -A &&
+  "$GIT_BIN" -c user.email=t@t -c user.name=t commit -qm i) >/dev/null 2>&1; then
+  SSHA="$("$GIT_BIN" -C "$S" rev-parse HEAD)"
+  check "13. a 64-character sha runs in a clean copy" '[ "${#SSHA}" = 64 ] && checks_run_clean "$S" "$SSHA" "$(js "test -f x")" "$R"'
+fi
+
+echo "== signals: TERM at once, KILL leaves nothing for long (fix 9)"
+T="$WORK/tmp"
+/bin/mkdir -p "$T"
+vpid() { for f in "$T"/wm-verify.*/pid; do [ -f "$f" ] && /bin/cat "$f" && return 0; done; return 1; }
+(export TMPDIR="$T" WOLFMUX_CHECK_TIMEOUT=20; checks_run_clean "$G" "$SHA" "$(js 'sleep 37.4781')" "$WORK/term.json") &
+bg=$!
+i=0
+while ! alive "sleep 37.478" && [ $i -lt 100 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+p="$(vpid)"
+check "9. the copy holds the runner's pid" '[ -n "$p" ] && /bin/kill -0 "$p"'
+start=$SECONDS
+[ -z "$p" ] || /bin/kill -TERM "$p" 2>/dev/null
+wait "$bg" 2>/dev/null
+took=$((SECONDS - start))
+check "9. TERM to the runner alone ends it at once" '[ "$took" -lt 5 ]'
+check "9. and leaves no child and no copy" '! alive "sleep 37.478" && ! ls -d "$T"/wm-verify.* >/dev/null 2>&1'
+(export TMPDIR="$T" WOLFMUX_CHECK_TIMEOUT=20; checks_run_clean "$G" "$SHA" "$(js 'sleep 37.4791')" "$WORK/kill.json") &
+bg=$!
+i=0
+while ! alive "sleep 37.479" && [ $i -lt 100 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+p="$(vpid)"
+[ -z "$p" ] || /bin/kill -KILL "$p" 2>/dev/null
+wait "$bg" 2>/dev/null
+/usr/bin/pkill -f "sleep 37.479" 2>/dev/null
+i=0
+while alive "sleep 37.479" && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+check "9. SIGKILL leaves the copy behind" 'ls -d "$T"/wm-verify.* >/dev/null 2>&1'
+(export TMPDIR="$T"; checks_run_clean "$G" "$SHA" "$(js true)" "$R")
+check "9. the next verify removes it" '! ls -d "$T"/wm-verify.* >/dev/null 2>&1'
+
 echo "== checks_report"
 checks_run "$G" "$(js 'echo fine' 'echo broken; exit 2')" "$R"
 OUT="$(checks_report "$R")"
@@ -165,7 +246,10 @@ export WOLFMUX_CHECK_TIMEOUT=1
 checks_run "$G" "$(js 'sleep 37.4761')" "$R"
 unset WOLFMUX_CHECK_TIMEOUT
 check "a timeout is named in the report" 'checks_report "$R" | grep -q "timed out"'
-check "an empty results file reports nothing" 'echo "[]" >"$R" && [ -z "$(checks_report "$R")" ]'
+checks_run "$G" "$(js true 'exit 1' true true true)" "$R"
+check "11. the report counts the checks that did not run" 'checks_report "$R" 5 | grep -q "1 of 5 passed, 3 not run"'
+check "11. without a total it counts what ran" 'checks_report "$R" | grep -q "1 of 2 passed"'
+check "an empty results file reports nothing"'echo "[]" >"$R" && [ -z "$(checks_report "$R")" ]'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
