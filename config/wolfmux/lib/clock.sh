@@ -74,7 +74,25 @@ _clock_find() {
     'any(.[]; .kind == $k and .ref == $r and .owner == $o and .started_at == $s)' >/dev/null 2>&1
 }
 
-# _clock_start <candidates> <running> <tasks-read> - stop what is over, start what is new
+# _clock_ours <kind> <ref> <owner> - 0 when the running clock is this team's. A quiet or handoff
+# clock's owner is the one who holds the task; a review, blocked or question owner may be in another
+# team, so the item says whose it is (the task's holder; the question's asker, unless the human).
+_clock_ours() {
+  local who="$3" item
+  case "$1" in
+    quiet | handoff) ;;
+    *)
+      item="$(store_item_json "$2" 2>/dev/null </dev/null)" || return 1
+      who="$(printf '%s' "$item" | "$JQ_BIN" -r --arg k "$1" --arg h "${WOLFMUX_HUMAN:-human}" '
+        if $k == "question" and (.created_by // "") != $h then .created_by // "" else .assignee // "" end' 2>/dev/null)"
+      ;;
+  esac
+  case "$who" in "" | *:*) return 1 ;; esac
+  identity_split "$who"
+  [ "$ID_TEAM" = "$TEAM" ]
+}
+
+# _clock_start <candidates> <running> <tasks-read> <asks-read> - stop what is over, start what is new
 _clock_start() {
   local plan op kind ref owner up started remind escalate id
   plan="$("$JQ_BIN" -rn --argjson c "$1" --argjson run "$2" '
@@ -85,16 +103,15 @@ _clock_start() {
         elif $r.owner != $x.owner or $r.started_at != $x.started_at then ["replace", $r.id, $x.kind, $x.ref]
         else empty end
       | . + [$x.owner, ($x.up // ""), $x.started_at, ($x.remind | tostring), ($x.escalate // "" | tostring)] | row),
-    ($run[] | . as $r | select(.kind == "quiet" and ([$c[] | select(.kind == "quiet" and .ref == $r.ref)] | length) == 0)
+    ($run[] | . as $r | select(([$c[] | select(.kind == $r.kind and .ref == $r.ref)] | length) == 0)
       | ["over", .id, .kind, .ref, .owner, "", "", "", ""] | row)' 2>/dev/null)" || return 0
   while IFS=$'\037' read -r op id kind ref owner up started remind escalate; do
     case "$op" in
       over)
-        # Only this team's quiet episodes, and only when the task producer really answered.
-        [ "$3" = 1 ] || continue
-        identity_split "$owner"
-        [ "$ID_TEAM" = "$TEAM" ] || continue
-        store_clock_stop "$kind" "$ref" "quiet episode over" "$id" >/dev/null 2>&1 || true
+        # Only this team's clocks, and only when the producer of that kind really answered.
+        if [ "$kind" = question ]; then [ "$4" = 1 ] || continue; else [ "$3" = 1 ] || continue; fi
+        _clock_ours "$kind" "$ref" "$owner" || continue
+        store_clock_stop "$kind" "$ref" "$kind wait over" "$id" >/dev/null 2>&1 || true
         ;;
       start | replace)
         _clock_int "$remind" || continue
@@ -210,15 +227,15 @@ See it: teamctl show $ref"
 # clock_scan - one look over the loaded team. Prints nothing, always returns 0.
 clock_scan() {
   clock_enabled || return 0
-  local tasks asks tasks_read=1 candidates running due rows
+  local tasks asks tasks_read=1 asks_read=1 candidates running due rows
   local cid stage kind ref owner up started when match fresh
   local SESSION="${SESSION:-}" # the producers ask tmux about this team's panes
   if declare -F session_name_for_project >/dev/null 2>&1; then SESSION="$(session_name_for_project 2>/dev/null)"; fi
   running="$(store_clocks_json 2>/dev/null)" || return 0
   tasks="$(_clock_candidates clock_task_candidates_json)" || { tasks='[]' tasks_read=0; }
-  asks="$(_clock_candidates ask_clock_candidates_json)" || asks='[]'
+  asks="$(_clock_candidates ask_clock_candidates_json)" || { asks='[]' asks_read=0; }
   candidates="$("$JQ_BIN" -cn --argjson a "$tasks" --argjson b "$asks" '$a + $b' 2>/dev/null)" || return 0
-  _clock_start "$candidates" "$running" "$tasks_read"
+  _clock_start "$candidates" "$running" "$tasks_read" "$asks_read"
 
   due="$(store_clocks_due_json 2>/dev/null)" || return 0
   # Only this team's: a due row is sent when its episode is one of the candidates.
