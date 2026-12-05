@@ -83,9 +83,13 @@ _tokens_out() { # <reason> <from> <to>
   "$JQ_BIN" -cn --arg r "$1" --arg f "$2" --arg t "$3" '{unmeasured: $r, from: $f, to: $t}'
 }
 
-# a native store already at schema 2: this library never creates or upgrades one
+# a native store already at schema 2 or later: this library never creates or upgrades one
 _tokens_store_ok() {
-  [ "$(store_kind)" = native ] && [ -f "$(store_db)" ] && [ "$(_store_native_version "$(store_db)")" = 2 ]
+  local v
+  [ "$(store_kind)" = native ] && [ -f "$(store_db)" ] || return 1
+  v="$(_store_native_version "$(store_db)")"
+  case "$v" in '' | *[!0-9]*) return 1 ;; esac
+  [ "$v" -ge 2 ]
 }
 
 # tokens_prepare — optional: read every task's periods once, for the tokens_task_json calls that

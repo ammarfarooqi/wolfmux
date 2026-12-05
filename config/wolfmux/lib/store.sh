@@ -534,6 +534,9 @@ UPDATE meta SET schema_version=3, v3_since=strftime('%Y-%m-%dT%H:%M:%SZ','now');
 # read (empty when it read none). Prints nothing.
 _STORE_UPGRADE_WAIT_MS=1000
 _store_native_v() { "$SQLITE_BIN" -cmd ".timeout $_STORE_UPGRADE_WAIT_MS" "$1" 'SELECT schema_version FROM meta;' 2>/dev/null || true; }
+# _store_native_version <db> — meta.schema_version, or nothing (no file, a half-made file, busy).
+# Read by tokens.sh; never upgrades.
+_store_native_version() { _store_native_v "$1"; }
 _store_native_upgrade() {
   local db v f steps=""
   db="$(store_db)"
