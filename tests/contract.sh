@@ -138,6 +138,19 @@ out="$( (contract_precheck lead lead) 2>&1)"
 rc=$?
 check "writer is the assignee: precheck dies before create" '[ $rc -ne 0 ] && printf %s "$out" | grep -qi "own"'
 
+echo "== precheck resolves what it is not given"
+parse_all --done x --check true
+out="$( (TEAM_ROLE=lead; me=lead; contract_precheck) 2>&1)"
+rc=$?
+check "no arguments, lead is the assignee: dies before create" '[ $rc -ne 0 ] && printf %s "$out" | grep -qi "own"'
+check "no arguments, another assignee: passes" '(TEAM_ROLE=lead; me=api; contract_precheck)'
+check "no writer given: it is resolved" '! (TEAM_ROLE=lead; contract_precheck lead)'
+
+echo "== who is writing"
+check "the pane identity wins over BEADS_ACTOR" '[ "$(TEAM_ROLE=lead BEADS_ACTOR=api _contract_actor)" = lead ]'
+check "no pane identity: BEADS_ACTOR" '[ "$(TEAM_ROLE= BEADS_ACTOR=api _contract_actor)" = api ]'
+check "neither: the human" '[ "$(TEAM_ROLE= WOLFMUX_HUMAN=boss _contract_actor)" = boss ]'
+
 echo "== round trip"
 d1='say "hi" $HOME `id`'
 d2="two
@@ -189,6 +202,18 @@ out="$(contract_print "$tid2")"
 check "no contract: prints nothing" '[ -z "$out" ]'
 out="$(contract_print "$tid")"
 check "contract printed" 'printf %s "$out" | grep -q "make test" && printf %s "$out" | grep -q "propose" && printf %s "$out" | grep -q "lines"'
+
+tid5="$(new_task)"
+cr=$'\r' esc=$'\033' del=$'\177' bel=$'\007'
+parse_all --done "ab${cr}cd" --check -x --check "e${esc}[2Jf${del}g${bel}" --evidence "h${esc}i${cr}"
+contract_save "$tid5" lead
+check "--check -x is stored as a check" '[ "$(field "$tid5" ".checks[0]")" = -x ]'
+out="$(contract_print "$tid5")"
+check "--check -x is printed" 'printf "%s\n" "$out" | grep -qx -- "    - -x"'
+check "a CR is not printed" '[[ $out == *abcd* && $out != *"$cr"* ]]'
+check "an ESC byte is not printed" '[[ $out == *"e[2Jfg"* && $out != *"$esc"* && $out == *"evidence: hi"* ]]'
+check "DEL and BEL are not printed" '[[ $out != *"$del"* && $out != *"$bel"* ]]'
+
 TC=off
 out="$(contract_print "$tid")"
 check "off: prints nothing" '[ -z "$out" ]'

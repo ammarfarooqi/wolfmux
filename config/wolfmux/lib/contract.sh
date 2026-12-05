@@ -91,15 +91,19 @@ _contract_own_die() {
 
 # contract_precheck [<assignee> [<writer>]] — before a task is created. Off: dies when an
 # option was given, else says nothing. warn: one line for an incomplete contract. require:
-# dies. With the two identities it also refuses a writer who is the assignee.
+# dies. It also refuses a writer who is the assignee. A writer not given is resolved here.
+# With no argument at all the assignee is the caller's `me` (cmd_task's local, seen through
+# bash's dynamic scope): without it a refused contract would leave a task behind.
 contract_precheck() {
   local assignee="${1:-}" writer="${2:-}" missing=""
+  [ "$#" -gt 0 ] || assignee="${me:-}"
   if ! contract_on; then
     [ "$CONTRACT_GIVEN" = 1 ] || return 0
     _contract_off_die
   fi
-  if [ "$CONTRACT_GIVEN" = 1 ] && [ -n "$assignee" ] && [ "$assignee" = "$writer" ]; then
-    _contract_own_die "$assignee"
+  if [ "$CONTRACT_GIVEN" = 1 ] && [ -n "$assignee" ]; then
+    [ -n "$writer" ] || writer="$(_contract_actor)"
+    [ "$assignee" != "$writer" ] || _contract_own_die "$assignee"
   fi
   [ "${#CONTRACT_DONE[@]}" -gt 0 ] || missing="--done"
   if [ "${#CONTRACT_CHECKS[@]}" -eq 0 ] && [ -z "$CONTRACT_EVIDENCE" ]; then
@@ -142,13 +146,10 @@ _contract_collected() {
     | if $budget != "" then .budget_tokens = ($budget | tonumber) else . end'
 }
 
-# _contract_actor — who is writing; the human has no identity of their own in the environment
+# _contract_actor — who is writing. The pane-verified identity first: BEADS_ACTOR can be
+# inherited from another agent. The human has no identity of their own in the environment.
 _contract_actor() {
-  if [ -n "${BEADS_ACTOR:-}" ]; then
-    printf '%s\n' "$BEADS_ACTOR"
-  else
-    caller_identity || printf '%s\n' "${WOLFMUX_HUMAN:-human}"
-  fi
+  caller_identity || printf '%s\n' "${BEADS_ACTOR:-${WOLFMUX_HUMAN:-human}}"
 }
 
 # contract_save <id> [<writer>] — writes the collected fields. Nothing collected, or the
@@ -172,13 +173,16 @@ contract_save() {
 
 contract_json() { store_task_contract_json "$1"; }
 
-# contract_print <id> — the contract in plain text; nothing for a task that has none
+# contract_print <id> — the contract in plain text; nothing for a task that has none.
+# Control characters (all but tab and newline) are removed: the text must not drive the terminal.
 contract_print() {
   local json
   contract_on || return 0
   json="$(contract_json "$1" 2>/dev/null)" || return 0
   printf '%s' "$json" | "$JQ_BIN" -r --arg id "$1" '
+    def clean: explode | map(select(. == 9 or . == 10 or (. >= 32 and . != 127))) | implode;
     def ind: gsub("\n"; "\n      ");
+    walk(if type == "string" then clean else . end) |
     if (.contract_by // "") == "" then empty else
       "contract of \($id):",
       (if (.done_when | length) > 0 then "  done when:", (.done_when[] | "    - " + ind) else empty end),

@@ -26,7 +26,7 @@ check() { # <description> <command string>
 . "$WOLFMUX_HOME/lib/budget.sh"
 # kept for the one test of the real detach; the other tests run in the foreground
 eval "$(declare -f _budget_detach | sed '1s/_budget_detach/_budget_detach_real/')"
-_budget_detach() { ("$@"); }
+_budget_detach() { call detach; ("$@"); }
 
 # ---- stubs ----
 CALLS="$WORK/calls"
@@ -49,14 +49,19 @@ store_event_add() {
 }
 memory_store_lead_message() { call "msg to=$1 from=$2 subject=$3"; printf '%s\n' "$4" >>"$WORK/bodies"; }
 
+RUN="$WORK/state/run/api"
+meta() { printf '{\n  "policy_task_contract": "%s"\n}\n' "$1" >"$WORK/state/meta.json" 2>/dev/null || { /bin/mkdir -p "$WORK/state" && meta "$1"; }; }
+age() { touch -t 202001010000 "$1"; }
 reset() {
-  /bin/rm -rf "$WORK/run" "$WORK"/event-* "$CALLS" "$WORK/bodies"
-  /bin/mkdir -p "$WORK/run"
+  /bin/rm -rf "$RUN" "$WORK/state" "$WORK"/event-* "$CALLS" "$WORK/bodies"
+  /bin/mkdir -p "$RUN"
+  meta warn
+  unset WOLFMUX_TASK_CONTRACT
   : >"$CALLS"
   : >"$WORK/bodies"
   ON=1 FAMILY=claude T_TEAM=default TEAM="" EVENTS_RC=0 ADD_RC=0
   WOLFMUX_LEAD_ROLE=lead WOLFMUX_DEFAULT_TEAM=default
-  HOOK_ROLE=api HOOK_RUN="$WORK/run" HOOK_CONTEXT=""
+  HOOK_ROLE=api HOOK_RUN="$RUN" HOOK_CONTEXT=""
   TASKS='[{"id":"t5","status":"in_progress","budget_tokens":1000}]'
   TOKENS='{"input":100,"output":200,"cache_read":600,"cache_write":101}'
 }
@@ -65,10 +70,27 @@ count() { grep -c "^$1" "$CALLS" || true; }
 echo "== off"
 reset; ON=0; budget_hook Stop >"$WORK/out" 2>&1
 check "off: no message, no token read, no event" '[ "$(count msg)" = 0 ] && [ "$(count tokens)" = 0 ] && [ "$(count event)" = 0 ]'
-check "off: prints nothing and writes nothing in the run dir" '[ ! -s "$WORK/out" ] && [ -z "$(ls -A "$WORK/run")" ]'
+check "off: prints nothing and writes nothing in the run dir" '[ ! -s "$WORK/out" ] && [ -z "$(ls -A "$RUN")" ]'
 reset; unset -f contract_on; budget_hook Stop
 check "no contract module: nothing" '[ "$(count tokens)" = 0 ] && [ "$(count msg)" = 0 ]'
 contract_on() { [ "$ON" = 1 ]; }
+
+reset; meta off; budget_hook Stop
+check "policy off: no process started, project not loaded" '[ ! -s "$CALLS" ]'
+reset; /bin/rm "$WORK/state/meta.json"; budget_hook Stop
+check "policy never set: no process started" '[ ! -s "$CALLS" ]'
+reset; meta off; WOLFMUX_TASK_CONTRACT=require; budget_hook Stop
+check "stored off beats the environment" '[ ! -s "$CALLS" ]'
+reset; /bin/rm "$WORK/state/meta.json"; WOLFMUX_TASK_CONTRACT=warn; budget_hook Stop
+check "on by environment: it looks" '[ "$(count detach)" = 1 ]'
+reset; printf '{"policy_task_contract":"require","x":"y"}\n' >"$WORK/state/meta.json"; budget_hook Stop
+check "on in a one-line meta.json: it looks" '[ "$(count detach)" = 1 ]'
+
+echo "== at most one count per task every 2 minutes"
+reset; TOKENS='{"input":1,"output":1,"cache_read":1,"cache_write":1}'; budget_hook Stop; budget_hook Stop
+check "a second Stop at once does not read the transcript" '[ "$(count tokens)" = 1 ]'
+age "$RUN/budget/counted-t5"; budget_hook Stop
+check "after 2 minutes it counts again" '[ "$(count tokens)" = 2 ]'
 
 echo "== under budget"
 reset; TOKENS='{"input":100,"output":200,"cache_read":600,"cache_write":100}'; budget_hook Stop
@@ -84,7 +106,7 @@ check "HOOK_CONTEXT stays empty, nothing printed" '[ -z "$HOOK_CONTEXT" ] && [ !
 check "the worker is asked by its identity" 'grep -qx "tasks api in_progress" "$CALLS"'
 budget_hook Stop
 check "second Stop: no more messages, no token read" '[ "$(count msg)" = 2 ] && [ "$(count tokens)" = 1 ]'
-/bin/rm -rf "$WORK/run/budget"; budget_hook Stop
+/bin/rm -rf "$RUN/budget"; budget_hook Stop
 check "the store event alone also stops a repeat" '[ "$(count msg)" = 2 ] && [ "$(count event)" = 1 ]'
 
 echo "== team identities"
@@ -109,8 +131,14 @@ reset; EVENTS_RC=78; budget_hook Stop
 check "events cannot be read: no message" '[ "$(count msg)" = 0 ]'
 reset; ADD_RC=1; budget_hook Stop
 check "event cannot be written: no message (it would repeat)" '[ "$(count msg)" = 0 ]'
-reset; /bin/mkdir -p "$WORK/run/budget/lock-t5"; budget_hook Stop
+reset; /bin/mkdir -p "$RUN/budget/lock-t5"; budget_hook Stop
 check "another run holds the task: no message" '[ "$(count msg)" = 0 ]'
+
+reset; /bin/mkdir -p "$RUN/budget/lock-t5"; age "$RUN/budget/lock-t5"; budget_hook Stop
+check "a lock older than 10 minutes is replaced" '[ "$(count msg)" = 2 ] && [ ! -e "$RUN/budget/lock-t5" ]'
+reset; FAMILY=""; budget_hook Stop
+check "family unknown: nothing" '[ "$(count tokens)" = 0 ]'
+check "the source does not start the detach with ((" '! grep -q "{ ((\"" "$WOLFMUX_HOME/lib/budget.sh"'
 
 echo "== two tasks"
 reset; TASKS='[{"id":"t5","budget_tokens":1000},{"id":"t7","budget_tokens":5000}]'; budget_hook Stop
