@@ -562,6 +562,12 @@ cto_cmd_grant() {
         say "skipped $(printf '%q' "$real"): its folder name holds a shell or control character"
         continue
       fi
+      # meta.json is a plain file any agent can write: its root counts only when the state folder
+      # it sits in is that root's own (project_key of the real path), as Wolfmux itself made it
+      if [ "$key" != "$(project_key "$(_cto_phys "$real")")" ]; then
+        say "skipped $(printf '%q' "$real"): the state folder $key is not that project's own (a meta.json naming another root)"
+        continue
+      fi
       if cto_is_home "$real"; then
         say "skipped $real: the CTO home is not a managed project"
         continue

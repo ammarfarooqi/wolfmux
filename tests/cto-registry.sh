@@ -184,6 +184,10 @@ mk_state "$WORK/all/two" review
 mk_state "$WORK/all/gone"
 mk_state "$WORK/plain"
 mk_state "$(cto_home)"
+new_repo "$WORK/all/victim"
+# security fix 7: a state folder of its own whose meta.json an agent pointed at another repository
+/bin/mkdir -p "$WOLFMUX_DATA/state/fake-abc123"
+"$JQ_BIN" -n --arg r "$WORK/all/victim" '{root: $r}' >"$WOLFMUX_DATA/state/fake-abc123/meta.json"
 out="$(cto_cmd_grant --all 2>&1)"
 rc=$?
 check "--all exits 0" '[ "$rc" = 0 ]'
@@ -192,6 +196,7 @@ check "--all granted a team-level meta" 'cto_granted_root "$WORK/all/two"'
 check "--all skipped the home" '! cto_granted_root "$(cto_home)"'
 check "--all skipped a missing root with one line" '[ "$(printf "%s\n" "$out" | grep -c "$WORK/all/gone")" = 1 ] && ! cto_granted_root "$WORK/all/gone"'
 check "--all skipped a non-repo" '! cto_granted_root "$WORK/plain"'
+check "--all skips a meta.json in a state folder that is not the root's own (fix 7)" '! cto_granted_root "$WORK/all/victim" && printf "%s\n" "$out" | grep -q "fake-abc123 is not that project"'
 check "--all with a path too: 64" '(cto_cmd_grant --all "$WORK/all/one"); [ $? = 64 ]'
 
 echo "== 9. the team count warning"
