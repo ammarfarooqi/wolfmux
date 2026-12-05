@@ -119,6 +119,63 @@ operator_is_human() {
   return 1
 }
 
+# --- inside a check run? (second security round, fix 1) -----------------------------------------
+#
+# The check runner (lib/checks.sh) starts each check under `/usr/bin/perl -e <code> <MARK> ...`;
+# that perl process is the check's parent for as long as the check runs, and a check cannot change
+# its parent's argv. WOLFMUX_IN_CHECK is only environment: a check drops it with `env -u`. So the
+# answer comes from the process table: any ancestor that is perl with the marker as one of its
+# arguments means "this is check code". A check that kills its perl parent or detaches is
+# re-parented to launchd and then fails the pane proof instead (it is no longer below the pane).
+OPERATOR_CHECK_MARK=WOLFMUX_CHECK_RUNNER
+
+# _op_check_walk <pid> — the ps table on stdin. Exit 0: an ancestor (or <pid> itself) is the
+# check runner; 1: none; 3: <pid> is not in the table.
+_op_check_walk() {
+  /usr/bin/awk -v self="$1" -v mark="$OPERATOR_CHECK_MARK" '
+    function base(p) { sub(/^-/, "", p); n = split(p, parts, "/"); return parts[n] }
+    {
+      pid = $1; ppid = $2
+      if (pid !~ /^[0-9]+$/ || ppid !~ /^[0-9]+$/) next
+      parent[pid] = ppid
+      runner[pid] = (base($3) ~ /^perl[0-9.]*$/ && index(" " $0 " ", " " mark " ") > 0)
+    }
+    END {
+      if (!(self in parent)) exit 3
+      cur = self
+      for (hop = 0; hop <= 64; hop++) {
+        if (!(cur in parent)) exit 1
+        if (runner[cur]) exit 0
+        if (cur + 0 <= 1) exit 1
+        cur = parent[cur]
+      }
+      exit 0
+    }'
+}
+
+# operator_in_check_run — 0 when this command runs below a check runner (or when that cannot be
+# told: the table cannot be read, or this process is not in it, or the chain loops: fail closed).
+# 1 only when the parent chain was followed to launchd without meeting the runner. The
+# environment is not read.
+operator_in_check_run() {
+  local table rc=0
+  table="$(_op_ps_table)" || table=""
+  [ -n "$table" ] || return 0
+  printf '%s\n' "$table" | _op_check_walk "$$" || rc=$?
+  [ "$rc" = 1 ] && return 1
+  return 0
+}
+
+# operator_refuse_in_check "<what>" — die 77 when operator_in_check_run says so (or WOLFMUX_IN_CHECK
+# is set). For every manager or operator command: the checks of a task are its worker's code, run
+# with the verifier's rights, and from the lead's own pane.
+operator_refuse_in_check() {
+  if [ -n "${WOLFMUX_IN_CHECK:-}" ] || operator_in_check_run; then
+    die "'teamctl ${1:-this}' does not run inside a check run (a parent process is the check runner): the code under test cannot act as its reviewer. Nothing was done." 77
+  fi
+  return 0
+}
+
 # _op_tty — the terminal operator_confirm talks to
 _op_tty() { printf '/dev/tty\n'; }
 
