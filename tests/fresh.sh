@@ -47,9 +47,17 @@ say() { printf '%s\n' "$*"; }
 cmd_rotate() { printf '%s\n' "$*" >>"$WORK/rotate.calls"; printf 'rotation started: end your turn\n'; }
 die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 
+JQ_BIN="$(command -v jq)"
+team_identity() { printf '%s\n' "$2"; }
+# INPROG: the worker's tasks in progress, as "t1 t2"
+store_tasks_json() {
+  [ "$1 $2" = "w1 in_progress" ] || return 1
+  printf '%s' "$INPROG" | "$JQ_BIN" -Rc '[splits(" +") | select(. != "") | {id: ., status: "in_progress"}]'
+}
+
 setup() {
   /bin/rm -rf "$STATE_DIR" "$WORK/rotate.calls"
-  POLICY=fresh STORE=native CALLER=w1 SID=s1 FAMILY=claude
+  POLICY=fresh STORE=native CALLER=w1 SID=s1 FAMILY=claude INPROG=""
 }
 calls() { if [ -f "$WORK/rotate.calls" ]; then /usr/bin/wc -l <"$WORK/rotate.calls" | /usr/bin/tr -d ' '; else echo 0; fi; }
 file() { /bin/cat "$STATE_DIR/run/w1/task-conversation" 2>/dev/null; }
@@ -83,7 +91,7 @@ check "second task in the same session: one rotation, told to end the turn" '
   [ "$(calls)" = 1 ] &&
   [ "$(/bin/cat "$WORK/rotate.calls")" = "w1 --reason new task t2" ] &&
   [ "$out" = "End your turn now: a fresh conversation takes t2." ] &&
-  [ "$(file)" = "s1 t2 rotated" ]'
+  [ "$(file)" = "s1 t2" ]'
 
 check "the same task again in the same session: no call" '
   setup
@@ -106,20 +114,51 @@ check "after the rotation, the fresh conversation claiming that task again: no c
   out="$(fresh_after_claim w1 t2)"
   [ -z "$out" ] && [ "$(calls)" = 1 ] && [ "$(file)" = "s2 t2" ]'
 
+check "the rotation failed later and somebody restarted by hand: no needless rotation" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  fresh_after_claim w1 t2 >/dev/null
+  SID=s9
+  out="$(fresh_after_claim w1 t3)"
+  [ -z "$out" ] && [ "$(calls)" = 1 ] && [ "$(file)" = "s9 t3" ]'
+
 check "after the rotation, the fresh conversation claiming the next task: one more rotation" '
   setup
   fresh_after_claim w1 t1 >/dev/null
   fresh_after_claim w1 t2 >/dev/null
+  /bin/mkdir -p "$STATE_DIR/run/w1/memory"; printf "s1\nnew s2\n" >"$STATE_DIR/run/w1/memory/rotated"
   SID=s2
   out="$(fresh_after_claim w1 t3)"
   [ "$(calls)" = 2 ] && [ "$out" = "End your turn now: a fresh conversation takes t3." ] &&
-  [ "$(file)" = "s2 t3 rotated" ]'
+  [ "$(file)" = "s2 t3" ]'
 
 check "a reopened task keeps its id: claiming it again in the same session does not rotate" '
   setup
   fresh_after_claim w1 t1 >/dev/null
   fresh_after_claim w1 t1 >/dev/null
   [ "$(calls)" = 0 ]'
+
+check "another task still in progress: no rotation, one line saying so" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  INPROG="t1 t2"
+  out="$(fresh_after_claim w1 t2)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(calls)" = 0 ] &&
+  [ "$out" = "not rotated for t2: t1 is still in progress under your name. The claim stands." ]'
+
+check "only the claimed task in progress: rotates" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  INPROG="t2"
+  fresh_after_claim w1 t2 >/dev/null
+  [ "$(calls)" = 1 ]'
+
+check "the tasks cannot be read: no rotation" '
+  setup
+  fresh_after_claim w1 t1 >/dev/null
+  store_tasks_json() { return 1; }
+  out="$(fresh_after_claim w1 t2)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ "$out" = "not rotated for t2: your tasks could not be read. The claim stands." ]'
 
 check "the lead: nothing" '
   setup; CALLER=lead
@@ -158,14 +197,6 @@ check "a rotation that dies with no output still says one line" '
   out="$(fresh_after_claim w1 t2)"; rc=$?
   [ "$rc" = 0 ] && [ "$out" = "not rotated for t2: the rotation gave no reason. The claim stands." ]'
 
-check "a refused rotation keeps a rotation still pending in that session" '
-  setup
-  fresh_after_claim w1 t1 >/dev/null
-  fresh_after_claim w1 t2 >/dev/null
-  cmd_rotate() { die "a rotation of w1 is already under way"; }
-  fresh_after_claim w1 t3 >/dev/null
-  [ "$(file)" = "s1 t3 rotated" ]'
-
 check "an unreadable or odd file: treated as no file" '
   setup
   /bin/mkdir -p "$STATE_DIR/run/w1"; printf "\n" >"$STATE_DIR/run/w1/task-conversation"
@@ -180,6 +211,16 @@ check "fresh_after_claim never makes the caller fail under set -e" '
   setup
   cmd_rotate() { exit 9; }
   (set -e; fresh_after_claim w1 t1 >/dev/null; fresh_after_claim w1 t2 >/dev/null; echo reached) | /usr/bin/grep -qx reached'
+
+# Run outside check: bash ignores set -e inside an if condition, so check could not see it.
+setup
+fresh_after_claim w1 t1 >/dev/null
+/bin/chmod 500 "$STATE_DIR/run/w1" # the rotation's output file cannot be written
+(set -e; fresh_after_claim w1 t2; echo reached) >"$WORK/errexit.out" 2>/dev/null
+/bin/chmod 700 "$STATE_DIR/run/w1"
+check "a failed redirect under set -e does not end the claim" '
+  /usr/bin/grep -qx reached "$WORK/errexit.out" &&
+  /usr/bin/grep -qx "not rotated for t2: the rotation gave no reason. The claim stands." "$WORK/errexit.out"'
 
 # --- the real cmd_rotate and its loop guard ----------------------------------------------------
 # lib/rotate.sh:142 holds back a conversation that a rotation started, unless the context watch saw

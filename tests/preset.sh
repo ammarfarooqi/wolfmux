@@ -125,12 +125,17 @@ echo "== classic"
 out="$( (cmd_policy_preset classic) 2>&1)"
 rc=$?
 check "returns 0" '[ $rc -eq 0 ]'
-check "puts every key back to its default" 'holds 3'
-check "the same as policy_default" '(while read -r k _; do [ "$(stored "$k")" = "$(policy_default "$k")" ] || exit 1; done <<<"$TABLE")'
+check "stores no value for any key" 'all_unset'
+reads() { local k rest; while read -r k rest; do printf '%s=%s\n' "$k" "$(policy_get "$k")"; done <<<"$TABLE"; }
 reset
-export WOLFMUX_LEAD_ROTATION=nonsense
+never="$(reads)"
+(preset_apply delivery) >/dev/null 2>&1
 (preset_apply classic) >/dev/null 2>&1
-check "a broken configured default still turns the key off" '[ "$(stored lead-rotation)" = off ]'
+check "every key reads as on a team that never set it" '[ "$(reads)" = "$never" ]'
+export WOLFMUX_LEAD_ROTATION=auto
+check "a later config change reaches the team" '[ "$(policy_get lead-rotation)" = auto ]'
+export WOLFMUX_LEAD_ROTATION=nonsense
+check "a broken configured default does not turn the key on" '[ "$(policy_get lead-rotation)" != auto ]'
 unset WOLFMUX_LEAD_ROTATION
 
 echo "== notices"
@@ -158,12 +163,21 @@ for k in lead-rotation clocks stop-gate; do
   check "an invalid $k: delivery dies and names it" 'dies 1 preset_apply delivery && grep -q "$k" "$WORK/die.out"'
   check "an invalid $k: nothing written" 'all_unset && [ ! -f "$STATE_DIR/events.jsonl" ] && [ ! -f "$WORK/notices" ]'
 done
+
+echo "== a refusal by the authority check"
+authority_policy_check() { [ "$1" != "${REFUSE:-}" ] || die "refused for the test" 78; }
 reset
-REJECT=clocks
-out="$( (preset_apply classic) 2>&1)"
-rc=$?
-check "classic skips a key that is not there, and says so" \
-  '[ $rc -eq 0 ] && [ -z "$(stored clocks)" ] && [ "$(stored stop-gate)" = off ] && printf %s "$out" | grep -q "clocks.*skipped"'
+REFUSE=clocks
+check "delivery dies (78) and names the key" 'dies 78 preset_apply delivery && grep -q "clocks" "$WORK/die.out"'
+check "nothing written, no event, no notice" 'all_unset && [ ! -f "$STATE_DIR/events.jsonl" ] && [ ! -f "$WORK/notices" ]'
+REFUSE=""
+reset
+eval "real_$(declare -f meta_put)"
+meta_put() { printf '%s\n' "$#" >>"$WORK/puts"; real_meta_put "$@"; }
+(preset_apply delivery) >/dev/null 2>&1
+check "every key is written by one meta_put call" '[ "$(cat "$WORK/puts")" = 14 ] && holds 2'
+eval "$(declare -f real_meta_put | /usr/bin/sed '1s/real_meta_put/meta_put/')"
+unset -f authority_policy_check
 
 echo "== beads"
 reset
@@ -172,7 +186,7 @@ check "delivery is refused and names the migration command" \
   'dies 1 preset_apply delivery && grep -q "teamctl store native" "$WORK/die.out"'
 check "nothing written" 'all_unset'
 (preset_apply classic) >/dev/null 2>&1
-check "classic works on beads" 'holds 3'
+check "classic works on beads" 'all_unset && [ "$(events)" = 7 ]'
 
 echo "== usage"
 reset

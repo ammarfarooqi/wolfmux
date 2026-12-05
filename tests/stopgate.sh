@@ -177,6 +177,27 @@ stop
 eval "$_saved_sq"
 check "policy off: no sqlite3 call" '[ "$sqlite_calls" = 0 ]'
 
+echo "worker gate: off starts no process"
+REAL_JQ="$JQ_BIN"
+printf '#!/bin/sh\necho x >>"%s"\nexec "%s" "$@"\n' "$WORK/jq-calls" "$REAL_JQ" >"$WORK/jq-count"
+/bin/chmod +x "$WORK/jq-count"
+jq_calls_of_a_stop() {
+  /bin/rm -f "$WORK/jq-calls"
+  JQ_BIN="$WORK/jq-count"
+  stop
+  JQ_BIN="$REAL_JQ"
+  if [ -f "$WORK/jq-calls" ]; then /usr/bin/wc -l <"$WORK/jq-calls" | /usr/bin/tr -d ' '; else printf 0; fi
+}
+meta_put policy_stop_gate off
+check "stored off: no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+meta_put policy_stop_gate ""
+check "stored empty (preset classic): no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+/bin/rm -f "$STATE_DIR/meta.json"
+meta_put policy_other x
+check "key not in meta.json: no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+/bin/rm -f "$STATE_DIR/meta.json"
+check "no meta.json: no process" '[ "$(jq_calls_of_a_stop)" = 0 ]'
+
 echo "worker gate: workers"
 set_policy workers
 stop
@@ -272,6 +293,10 @@ check "scheduled wake-up: silent" '[ -z "$OUT" ]'
 stop
 check "rotate-due: silent" '[ -z "$OUT" ]'
 /bin/rm -f "$HOOK_RUN/memory/rotate-due"
+/bin/mkdir -p "$HOOK_RUN/rotate.lock" # the lead's `teamctl rotate`: no rotate-due, it waits for idle
+stop
+check "rotate.lock held: silent" '[ -z "$OUT" ] && [ -z "$SPOKE" ]'
+/bin/rmdir "$HOOK_RUN/rotate.lock"
 stop '{"agent_id":"sub1"}'
 check "subagent (agent_id): silent" '[ -z "$OUT" ]'
 WOLFMUX_STOP_GATE=off
@@ -439,6 +464,21 @@ named="$(printf '%s' "$OUT" | /usr/bin/grep -o 't[0-9][0-9]*' | /usr/bin/sort -u
 check "lead: names at most 5 tasks" '[ "$named" = 5 ]'
 check "lead: only named tasks have counters" '[ "$(/bin/ls "$HOOK_RUN/stopgate" | /usr/bin/wc -l | /usr/bin/tr -d " ")" = 5 ]'
 
+echo "lead gate: empty status_since"
+new_native_repo l3
+TEAM_STATE="$STATE_DIR"
+set_policy all
+as_role backend
+E1="$(mk_task backend "No since")"
+claim "$E1" backend
+db "UPDATE task SET status='review' WHERE id=${E1#t};"
+db "UPDATE task SET status_since='' WHERE id=${E1#t};"
+as_role lead
+stop; stop; stop
+check "empty since: third reminder still speaks" '[ -n "$SPOKE" ] && has "In review: $E1."'
+stop
+check "empty since: the cap of 3 applies" '[ -z "$OUT" ]'
+
 echo "metrics lines"
 new_native_repo m1
 OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
@@ -464,7 +504,15 @@ else
 fi
 OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
 check "metrics: blocks per task" 'has "stop gate blocks per task: 2.0 (4 blocks, 2 tasks)"'
-check "metrics: caps reached" 'has "stop gate caps reached: 1"'
+check "metrics: a third reminder alone is not a reached cap" 'has "stop gate caps reached: 0"'
+event_log stop-cap backend "t1: 3 reminders, turn ended (worker)"
+printf '{"ts":"2025-01-01T00:00:00Z","type":"stop-cap","role":"backend","by":"backend","detail":"t9"}\n' >>"$STATE_DIR/events.jsonl"
+OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
+check "metrics: caps reached counts the stop-cap events since then" 'has "stop gate caps reached: 1"'
+new_native_repo m3
+event_log stop-cap lead "t2: 3 reminders, turn ended (lead)"
+OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
+check "metrics: a lead cap with no stop_block event is still reported" 'has "stop gate caps reached: 1" && ! has "blocks per task"'
 
 printf '\nstopgate: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
