@@ -183,6 +183,28 @@ unset STUB_CUT_SPAWN
 RUNNING="lead comms checker"
 check "cut off after the agent was recorded: the next start still gives the task" 'run start && [ "$(calls " spawn ")" = 0 ] && [ "$(calls "^--team cto task checker ")" = 1 ]'
 
+echo "== the home repository"
+fresh
+printf '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /usr/bin/false\n[core]\n\thooksPath = %s/hooks\n' "$WORK" >"$HOME/.gitconfig"
+/bin/mkdir -p "$WORK/hooks"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/hooks/pre-commit"
+/bin/cp "$WORK/hooks/pre-commit" "$WORK/hooks/prepare-commit-msg"
+/bin/chmod +x "$WORK/hooks"/*
+check "global gpgsign and hooks do not stop the first commit" 'run start && [ "$(git -C "$WOLFMUX_DATA/cto/home" rev-list --count HEAD)" = 1 ]'
+/bin/rm -f "$HOME/.gitconfig"
+
+fresh
+/bin/mkdir -p "$WOLFMUX_DATA/cto/home/.git/objects"
+check "a broken .git with no commits is initialised again" 'run start && [ "$(git -C "$WOLFMUX_DATA/cto/home" rev-list --count HEAD)" = 1 ]'
+
+/bin/rm -f "$WOLFMUX_DATA/cto/home/.git/HEAD"
+check "a broken .git that holds commits is left alone" '! run start && [ ! -e "$WOLFMUX_DATA/cto/home/.git/HEAD" ] && [ -n "$(find "$WOLFMUX_DATA/cto/home/.git/refs" -type f)" ]'
+
+fresh
+git init -q "$WOLFMUX_DATA"
+/bin/mkdir -p "$WOLFMUX_DATA/cto/home"
+check "a repository above the home is not taken for the home" 'run start && [ -d "$WOLFMUX_DATA/cto/home/.git" ]'
+
 echo "== two starts at once"
 fresh
 STUB_SLOW=1
