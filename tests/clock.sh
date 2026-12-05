@@ -417,6 +417,20 @@ team_list() { printf 'default\nother\n'; }
 policy_get() { if [ -f "$STATE_DIR/$1" ]; then cat "$STATE_DIR/$1"; else echo off; fi; }
 unset WOLFMUX_STALL_LOOK
 
+# a relayed notice carries its key; a crash before the fire does not send it twice
+fresh
+clock_remote_notice() { echo "$1 $2" >>"$DB/relay"; printf '%s\n' "$5" >"$DB/body"; return "$RELAY_RC"; }
+eval "real_$(declare -f store_clock_fire)"
+store_clock_fire() { [ ! -e "$DB/crash" ] || return 1; real_store_clock_fire "$@"; }
+cand tasks blocked t1 lead "" 20 40
+at 12:20:00; scan; RELAY_RC=0; : >"$DB/crash"; at 12:40:00; scan
+eq "crash: key in the notice" "$(grep -c '^Key: clock c1 stage 2$' "$DB/body")" 1
+rm "$DB/crash"; scan
+eq "crash: relayed once" "$(grep -c . "$DB/relay")" 1
+eq "crash: then fired" "$(grep -c . "$DB/fires")" 2
+eval "$(declare -f real_store_clock_fire | sed 's/^real_//')"
+unset -f clock_remote_notice
+
 # recall tick
 fresh
 WOLFMUX_HOOK_EVERY=10 WOLFMUX_STALL_LOOK=0

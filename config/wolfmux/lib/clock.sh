@@ -166,6 +166,21 @@ _clock_announce() { # <message ids, one per line>
   done
 }
 
+# clock_remote_once <key> <command...> - the dedupe of a relayed notice: a key already seen is
+# dropped (0, nothing run). The key is marked BEFORE the send and unmarked when the send reports a
+# failure, so a crash after the send cannot send it again. The price: a crash between the mark and
+# the send loses that one notice (at most once).
+clock_remote_once() {
+  local dir="$STATE_DIR/clock/sent" key="$1" rc=0
+  shift
+  /bin/mkdir -p "$dir" 2>/dev/null || return 1
+  [ ! -e "$dir/$key" ] || return 0
+  (set -o noclobber && : >"$dir/$key") 2>/dev/null || return 1
+  "$@" || rc=$?
+  [ "$rc" -eq 0 ] || /bin/rm -f "$dir/$key"
+  return "$rc"
+}
+
 # clock_dispatch <c-id> <stage> <kind> <ref> <owner> <up> <started-at> <due> - one due stage
 clock_dispatch() {
   local cid="$1" stage="$2" kind="$3" ref="$4" owner="$5" up="$6" started="$7" due="$8"
@@ -227,7 +242,10 @@ See it: teamctl show $ref"
     rc=2
     if declare -F clock_remote_notice >/dev/null 2>&1; then
       rc=0
-      clock_remote_notice "$cid" "$stage" "${route:-$to}" "$subject" "$body" "$ref" >/dev/null 2>&1 || rc=$?
+      # `started` is in the key so that a store that numbers its clocks anew cannot hit an old one.
+      clock_remote_once "$cid-$stage-${started//[!0-9]/}" clock_remote_notice "$cid" "$stage" "${route:-$to}" \
+        "$subject" "$body
+Key: clock $cid stage $stage" "$ref" >/dev/null 2>&1 || rc=$?
     fi
     case "$rc" in
       0)
