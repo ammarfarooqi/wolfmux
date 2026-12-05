@@ -1,0 +1,28 @@
+# tests/in-pane-server — sourced by a stub that stands for an agent in a pane (tests/stub-agent,
+# the lead stub of tests/lead-rotate.sh) just before it execs its long-running process.
+# The request server of tests/in-pane (t58 #3): a suite's `TEAM_ROLE=qa teamctl ...` is run HERE,
+# below this pane's process, so the pane proof teamctl makes is the real one. One fifo per pane,
+# named after the socket and the pane id; each request is a directory whose cmd file is run with
+# its own environment (env -i: the suite's, written there by in-pane), stdin from its in fifo, and
+# out, err and rc written back. It ends when this process does (checked every 2 s).
+if [ -n "${TMUX_PANE:-}" ] && [ -n "${TMUX:-}" ] && [ -z "${STUB_NO_SERVER:-}" ]; then
+  _sdir="/tmp/wm-inpane-$UID"
+  /bin/mkdir -p "$_sdir" 2>/dev/null
+  _fifo="$_sdir/$(printf '%s' "${TMUX%%,*}$TMUX_PANE" | /usr/bin/shasum | /usr/bin/cut -c1-16)"
+  /bin/rm -f "$_fifo"
+  if /usr/bin/mkfifo "$_fifo" 2>/dev/null; then
+    _owner=$$
+    (
+      exec 3<>"$_fifo"
+      while :; do
+        if IFS= read -r -t 2 _req <&3; then
+          [ -f "$_req/cmd" ] || continue
+          (/usr/bin/env -i /bin/bash "$_req/cmd" <"$_req/in" >"$_req/out" 2>"$_req/err"
+            printf '%s\n' "$?" >"$_req/rc.tmp" && /bin/mv -f "$_req/rc.tmp" "$_req/rc") &
+        elif ! kill -0 "$_owner" 2>/dev/null; then
+          exit 0
+        fi
+      done
+    ) </dev/null >/dev/null 2>&1 &
+  fi
+fi

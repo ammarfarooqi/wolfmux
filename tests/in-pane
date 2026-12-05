@@ -50,7 +50,10 @@ EOF
       if [ -t 0 ]; then
         /bin/cat </dev/null >"$req/in" &
       else
-        /bin/cat >"$req/in" &
+        # through fd 3: a plain `cat &` in a non-interactive shell reads /dev/null, not our stdin
+        exec 3<&0
+        /bin/cat <&3 >"$req/in" &
+        exec 3<&-
       fi
       feeder=$!
       # the server holds the fifo open for reading; when it is gone the write blocks: give up then
