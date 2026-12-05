@@ -398,6 +398,31 @@ unset -f _op_ps_table _op_pane_pids operator_confirm
 operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
 operator_confirm() { [ "$STUB_YES" = 1 ]; }
 
+echo "== 16. folder names that would run code when pasted (security fix 5)"
+as_human
+EVIL1="$WORK/code/x\$(touch $WORK/pwned)"
+EVIL2="$WORK/code/y\`touch $WORK/pwned\`"
+EVIL3="$WORK/code/z\";touch $WORK/pwned;\""
+new_repo "$EVIL1"
+new_repo "$EVIL2"
+new_repo "$EVIL3"
+for e in "$EVIL1" "$EVIL2" "$EVIL3"; do
+  check "grant refuses $(basename "$e") (64)" '(cto_cmd_grant "$e"); [ $? = 64 ] && ! cto_granted_root "$e"'
+done
+check "the refusal shows the name quoted with %q" '(cto_cmd_grant "$EVIL1" 2>&1) | grep -qF "$(printf "%q" "$EVIL1")"'
+check "a newline in the name is refused" 'nl="$WORK/code/n
+l"; new_repo "$nl"; (cto_cmd_grant "$nl"); [ $? = 64 ]'
+check "spaces and non-ASCII letters are fine" '_cto_root_safe "$WORK/code/shop fe" && _cto_root_safe "$WORK/code/café"'
+: >"$MSGLOG"
+as_agent cto lead
+check "request refuses it too (64), and files nothing" '(cto_cmd_request "$EVIL1" "why"); [ $? = 64 ] && [ ! -s "$MSGLOG" ]'
+new_repo "$WORK/code/plain one"
+cto_cmd_request "$WORK/code/plain one" "why" >/dev/null 2>&1
+check "the command printed for the human is quoted with %q" 'grep -qF "teamctl cto grant $(printf "%q" "$WORK/code/plain one")" "$MSGLOG"'
+as_human
+check "nothing ran" '[ ! -e "$WORK/pwned" ]'
+check "_cto_root_safe: each shell character is refused" 'for c in "\$" "\`" "\\" "\"" "!" ";" "&" "|" "<" ">" "(" ")" "{" "}" "[" "]" "*" "?" "#" "~" "'"'"'"; do _cto_root_safe "/a/b${c}c" && ok=0; done; [ "${ok:-1}" = 1 ]'
+
 echo
 echo "cto-registry: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
