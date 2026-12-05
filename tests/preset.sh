@@ -115,7 +115,7 @@ out="$( (cmd_policy_preset delivery) 2>&1)"
 rc=$?
 check "returns 0" '[ $rc -eq 0 ]'
 check "sets every key of the table" 'holds 2'
-check "one line per key" 'while read -r k v _; do printf %s "$out" | grep -qx "policy: $k = $v" || exit 1; done <<<"$TABLE"'
+check "one line per key" '(while read -r k v _; do printf %s "$out" | grep -qx "policy: $k = $v" || exit 1; done <<<"$TABLE")'
 check "one event per key" '[ "$(events)" = 7 ] && grep -q "stop-gate=workers" "$STATE_DIR/events.jsonl"'
 check "autonomy, context-budget and worker-rotation are untouched" \
   '[ -z "$(stored autonomy)$(stored context-budget)$(stored worker-rotation)" ]'
@@ -126,7 +126,7 @@ out="$( (cmd_policy_preset classic) 2>&1)"
 rc=$?
 check "returns 0" '[ $rc -eq 0 ]'
 check "puts every key back to its default" 'holds 3'
-check "the same as policy_default" 'while read -r k _; do [ "$(stored "$k")" = "$(policy_default "$k")" ] || exit 1; done <<<"$TABLE"'
+check "the same as policy_default" '(while read -r k _; do [ "$(stored "$k")" = "$(policy_default "$k")" ] || exit 1; done <<<"$TABLE")'
 reset
 export WOLFMUX_LEAD_ROTATION=nonsense
 (preset_apply classic) >/dev/null 2>&1
