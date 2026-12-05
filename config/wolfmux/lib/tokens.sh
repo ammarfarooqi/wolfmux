@@ -273,7 +273,9 @@ tokens_usage_lines() {
   (
     set +e +u
     set +o pipefail
-    _tokens_usage "$@" 2>/dev/null || printf 'token use could not be read\n'
+    # captured first: a reader that closes the pipe early must not stop the temp folder's removal
+    out="$(_tokens_usage "$@" 2>/dev/null)" || out="token use could not be read"
+    printf '%s\n' "$out"
   )
   return 0
 }
