@@ -143,6 +143,47 @@ check "review-gate on, the proven human: sent as the human, whatever BEADS_ACTOR
 check "everything off and no CTO: sent with BEADS_ACTOR as on 1.28.0" \
   'snd - 1 -- "BEADS_ACTOR=someone cmd_send lead hi" 2>&1 | grep -qx "SENT:someone"'
 
+echo "== #7 ps unreadable is not 'a check run'; the installed teamctl's pin is quiet and cheap"
+ckr() { # <proof on 0|1> -- <command string>: ps gives nothing
+  ( for m in provider-env common registry policy operator; do . "$WOLFMUX_HOME/lib/$m.sh"; done
+    unset WOLFMUX_IN_CHECK
+    on="$1"; shift 2
+    _op_ps_table() { return 1; }
+    _policy_human_proof_on() { return "$on"; }
+    eval "$1" )
+}
+check "ps unreadable, no delivery policy and no CTO: a manager command is not refused" \
+  'ckr 1 -- "_policy_refuse_in_check close"'
+check "ps unreadable, a delivery policy on: refused (77) with its own message, not 'inside a check run'" \
+  'out="$(ckr 0 -- "_policy_refuse_in_check close" 2>&1)"; [ $? -eq 77 ] && printf %s "$out" | grep -q "process table cannot be read" && ! printf %s "$out" | grep -q "inside a check run"'
+check "operator_refuse_in_check says the same for ps unreadable" \
+  'out="$(ckr 0 -- "operator_refuse_in_check accept" 2>&1)"; [ $? -eq 77 ] && printf %s "$out" | grep -q "process table cannot be read"'
+# The install layout <home>/bin/teamctl + <home>/.config/wolfmux, whose operator.sh says when the
+# tree check runs, and whose provider-env.sh says which data folder teamctl got.
+/bin/mkdir -p "$WORK/h/bin" "$WORK/h/.config/wolfmux" "$WORK/otherhome"
+/bin/cp "$REPO/bin/teamctl" "$WORK/h/bin/teamctl"
+/bin/cp -R "$REPO/config/wolfmux/lib" "$WORK/h/.config/wolfmux/lib"
+printf '\noperator_is_human() { echo TREECHECK >>"%s/tree.log"; return 1; }\n' "$WORK" >>"$WORK/h/.config/wolfmux/lib/operator.sh"
+printf '\n[ -z "${SEC3_SHOW_DATA:-}" ] || echo "DATA=$WOLFMUX_DATA" >&2\n' >>"$WORK/h/.config/wolfmux/lib/provider-env.sh"
+HP="$(cd "$WORK/h" && pwd -P)"
+inst() { /bin/rm -f "$WORK/tree.log"; env -u WOLFMUX_HOME -u WOLFMUX_DATA -u WOLFMUX_PIN_WARNED "$@"; [ ! -f "$WORK/tree.log" ] || echo TREECHECK; }
+check "another HOME, nothing asked: no process-tree check" \
+  'out="$(inst HOME="$WORK/otherhome" "$WORK/h/bin/teamctl" version 2>&1)"; ! printf %s "$out" | grep -q TREECHECK && printf %s "$out" | grep -q "^teamctl "'
+check "... it says so once, and not again in a teamctl it starts (WOLFMUX_PIN_WARNED)" \
+  '[ "$(inst HOME="$WORK/otherhome" "$WORK/h/bin/teamctl" version 2>&1 | grep -c "is not used")" = 1 ] && [ "$(inst HOME="$WORK/otherhome" WOLFMUX_PIN_WARNED=1 "$WORK/h/bin/teamctl" version 2>&1 | grep -c "is not used")" = 0 ]'
+check "WOLFMUX_HOME asked for: the tree check decides" \
+  'inst WOLFMUX_HOME="$WORK/otherhome" "$WORK/h/bin/teamctl" version 2>&1 | grep -q TREECHECK'
+check "the pinned home itself: no tree check, no word" \
+  'out="$(inst HOME="$HP" "$WORK/h/bin/teamctl" version 2>&1)"; ! printf %s "$out" | grep -q -e TREECHECK -e "is not used"'
+
+echo "== #8 WOLFMUX_DATA is pinned like WOLFMUX_HOME"
+check "WOLFMUX_DATA=<empty folder>, not the human: refused with a word, the pinned data is used" \
+  '/bin/mkdir -p "$WORK/emptydata"; out="$(inst WOLFMUX_DATA="$WORK/emptydata" SEC3_SHOW_DATA=1 "$WORK/h/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -q "WOLFMUX_DATA=$WORK/emptydata.*is not used" && printf %s "$out" | grep -qx "DATA=$HP/.wolfmux"'
+check "another HOME: the data folder is the pinned one, not HOME/.wolfmux" \
+  'inst HOME="$WORK/otherhome" SEC3_SHOW_DATA=1 "$WORK/h/bin/teamctl" version 2>&1 | grep -qx "DATA=$HP/.wolfmux"'
+check "WOLFMUX_DATA set to the pinned one: kept, no tree check" \
+  'out="$(inst HOME="$HP" WOLFMUX_DATA="$HP/.wolfmux" SEC3_SHOW_DATA=1 "$WORK/h/bin/teamctl" version 2>&1)"; printf %s "$out" | grep -qx "DATA=$HP/.wolfmux" && ! printf %s "$out" | grep -q TREECHECK'
+
 echo
 echo "sec3: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
