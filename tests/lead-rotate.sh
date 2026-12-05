@@ -117,11 +117,14 @@ tr_of() { printf '%s/claude-projects/stub/%s.jsonl' "$WORK" "$1"; }
 tokens() { # <session> <n>: the conversation's last answer saw <n> tokens
   printf '{"type":"assistant","message":{"usage":{"input_tokens":%s,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n' "$2" >>"$(tr_of "$1")"
 }
-stop() { # [session]: the lead's turn ends (the Stop hook from its pane)
-  local s="${1:-$(sid)}"
-  printf '{"session_id":"%s","transcript_path":"%s"}' "$s" "$(tr_of "$s")" |
+stop_json() { # <hook-json>: the lead's Stop hook from its pane, with this input
+  printf '%s' "$1" |
     PATH="$WORK/bin:$PATH" TEAM_ROLE=lead BEADS_ACTOR=lead WOLFMUX_TEAM=default WOLFMUX_INBOX_CLIENTS=0 WOLFMUX_ROOT="$PROJ" \
       WOLFMUX_RUN_DIR="$RL" WOLFMUX_MODEL=glm53 "$REPO/tests/in-pane" _hook Stop
+}
+stop() { # [session]: the lead's turn ends (the Stop hook from its pane)
+  local s="${1:-$(sid)}"
+  stop_json "$(printf '{"session_id":"%s","transcript_path":"%s"}' "$s" "$(tr_of "$s")")"
 }
 settled() { poll "[ ! -e \"$RL/rotate.lock\" ]"; }
 started() { grep -c "mode=ok\|mode=delay" "$WORK/stub.log" 2>/dev/null || echo 0; }
@@ -173,6 +176,12 @@ echo "== under budget, a worker, a Codex lead =="
 teamctl policy lead-rotation auto >/dev/null 2>&1
 teamctl policy context-budget 100000 >/dev/null 2>&1
 check "the policies are set" '[ "$(meta policy_lead_rotation)" = auto ] && [ "$(meta policy_context_budget)" = 100000 ]'
+BEFORE="$(started)"
+stop_json "{\"session_id\":\"\",\"transcript_path\":\"$(tr_of "$S0")\"}" >/dev/null
+stop_json "{\"transcript_path\":\"$(tr_of "$S0")\"}" >/dev/null
+stop_json "{\"session_id\":\"0f0f0f0f-0000-4000-8000-000000000000\",\"transcript_path\":\"$(tr_of "$S0")\"}" >/dev/null
+check "over budget, but the hook input names no conversation or another one: nothing starts (t47 #4)" \
+  'sleep 2; [ "$(sid)" = "$S0" ] && [ ! -e "$RL/rotate.lock" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 0 ]'
 tokens "$S0" 50000
 stop >/dev/null
 check "auto, under budget: no rotation, and the conversation is marked as seen under it" \
