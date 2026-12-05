@@ -2720,6 +2720,24 @@ agent behaves differently.
 Found while writing that test: `teamctl claim` does not take a blocked task. That is how it
 was before; `teamctl done` closes a blocked task.
 
+## 52. The delivery loop and the CTO team (v1.29.0)
+
+Releases 1b to 5 of the design of 2026-12-04 (ADR-0042). Everything is off until switched on.
+
+- Fewer tokens: `lead-rotation`, `context-budget`, `reader-model`; token and rotation lines in
+  `teamctl metrics`.
+- The native store moves to schema 3: task contracts, check runs, review and acceptance
+  (`lib/contract.sh`, `checks.sh`, `review.sh`, `budget.sh`, `fresh.sh`).
+- `teamctl contract`, `verify`, `accept`; `done` runs the checks; `reopen` counts rounds.
+- Clocks and `teamctl ask` (`lib/clock*.sh`, `ask.sh`), authority tiers and `autonomy`
+  (`authority.sh`), the stop gate (`stopgate.sh`).
+- `teamctl policy preset delivery|classic` (`preset.sh`).
+- The CTO team: `teamctl cto ...` (`lib/cto*.sh`, `operator.sh`), project addresses, one voice
+  to the human, memory pages and the daily tidy.
+
+Honest limit, from the security reviews: agents run as the same macOS user as the human. The
+guards stop mistakes, not an agent that tampers on purpose.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |
