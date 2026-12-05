@@ -54,6 +54,22 @@ if [ "${1:-}" = "_offload-pre" ]; then
   fi
   exit 0
 fi
+# t58 #2: `bash ~/bin/teamctl ...` runs this file without the shebang's -p, and then an exported
+# function (BASH_FUNC_awk%%=...) replaces a tool the proofs call. So, once the hot paths above are
+# done (they decide nothing about who the caller is), a shell without -p starts this file again
+# under /bin/bash -p, once: WOLFMUX_PEXEC marks the second start, and a shell that has the mark
+# and still no -p (someone set it by hand) is refused instead of looping. Same user, not a
+# sandbox: this closes one plain command, as the rest of the proofs do.
+case "$-" in
+  *p*) unset WOLFMUX_PEXEC ;;
+  *)
+    if [ -n "${WOLFMUX_PEXEC:-}" ]; then
+      echo "teamctl: started again under /bin/bash -p and still without -p; refusing to run" >&2
+      exit 1
+    fi
+    WOLFMUX_PEXEC=1 exec /bin/bash -p "$0" "$@"
+    ;;
+esac
 TEAMCTL_SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
 # t53 #11: the code teamctl loads. The installed teamctl (no checkout's config/wolfmux beside it)

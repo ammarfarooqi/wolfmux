@@ -76,6 +76,36 @@ find_tool() {
   return 1
 }
 
+# --- the tools the proofs depend on (t58 #2) ------------------------------------------------
+# find_tool above follows the caller's PATH: right for running git or a fake tmux in a suite, wrong
+# for a proof, where `PATH=<dir with a fake tmux or awk>:$PATH teamctl accept ...` would answer the
+# proof's questions. Every tool a proof calls (the pane proof here, lib/operator.sh, lib/policy.sh)
+# is the absolute path found ONCE in this fixed list of directories, never the caller's PATH. The
+# list is assigned here, not taken from the environment. Same user, not a sandbox: what this stops
+# is one environment variable, not a program that rewrites these files.
+WOLFMUX_FIXED_PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+# _wm_fixed <var> <tool> — sets <var> to the first <dir>/<tool> of WOLFMUX_FIXED_PATH that is an
+# executable file, empty when none is. No fork (printf -v).
+_wm_fixed() {
+  local d IFS=:
+  printf -v "$1" '%s' ""
+  for d in $WOLFMUX_FIXED_PATH; do
+    if [ -f "$d/$2" ] && [ -x "$d/$2" ]; then
+      printf -v "$1" '%s' "$d/$2"
+      return 0
+    fi
+  done
+  return 1
+}
+_wm_fixed WM_AWK awk || true
+_wm_fixed WM_PS ps || true
+_wm_fixed WM_JQ jq || true
+_wm_fixed WM_TMUX tmux || true
+_wm_fixed WM_SQLITE3 sqlite3 || true
+_wm_fixed WM_PERL perl || true
+_wm_fixed WM_STAT stat || true
+_wm_fixed WM_SHASUM shasum || true
+
 TMUX_BIN="$(find_tool tmux /opt/homebrew/bin/tmux /usr/local/bin/tmux || true)"
 GIT_BIN="$(find_tool git /usr/bin/git /opt/homebrew/bin/git || true)"
 JQ_BIN="$(find_tool jq /usr/bin/jq /opt/homebrew/bin/jq || true)"
@@ -455,16 +485,27 @@ caller_team() {
 #
 # Like caller_role, this is a cooperative check and not a security boundary (every agent is your
 # macOS user). It stops a chat that inherited an identity by accident from acting on it.
-WOLFMUX_PS_BIN="${WOLFMUX_PS_BIN:-/bin/ps}" # test seam: tests/fake-ps
+#
+# t58 #3: no proof reads WOLFMUX_PS_BIN any more. That variable, with tests/fake-ps on disk, let one
+# environment variable graft a process tree. It is kept for the views only (teamctl status, doctor,
+# memory status), which decide nothing. The proof's process table comes from _identity_ps_table, a
+# function: a suite that loads the libraries overrides it, as lib/operator.sh's seams are; a
+# separate teamctl process cannot be given one (bin/teamctl runs under bash -p, which does not
+# import exported functions).
+WOLFMUX_PS_BIN="${WOLFMUX_PS_BIN:-/bin/ps}" # views only (see above): never a proof
+
+# _identity_ps_table — "<pid> <ppid>" for every process, from the fixed ps
+_identity_ps_table() { "${WM_PS:-/bin/ps}" -axo pid=,ppid= 2>/dev/null; }
 
 # identity_pid_in_tree <pid> — 0 when <pid> is this process or one of its ancestors. ONE ps call
 # for the whole table, walked in awk, at most 64 hops, stopping at pid 1.
 identity_pid_in_tree() {
   local table
   case "${1:-}" in "" | *[!0-9]*) return 1 ;; esac
-  table="$("$WOLFMUX_PS_BIN" -axo pid=,ppid= 2>/dev/null)" || true
+  [ -n "${WM_AWK:-}" ] || return 1
+  table="$(_identity_ps_table)" || true
   [ -n "$table" ] || return 1
-  printf '%s\n' "$table" | awk -v cur="$$" -v want="$1" '
+  printf '%s\n' "$table" | "$WM_AWK" -v cur="$$" -v want="$1" '
     NF >= 2 { parent[$1] = $2 }
     END {
       for (hop = 0; hop <= 64; hop++) {
