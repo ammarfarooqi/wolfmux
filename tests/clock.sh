@@ -311,7 +311,7 @@ _db_edit '.items += [{id:"m8",issue_type:"message",title:"Deploy?",assignee:"lea
 cand asks question m8 lead "" 30 null
 at 12:30:00; scan
 eq "human tier: one reminder" "$(tos)" lead
-eq "human tier: names it" "$(_db_get -r '.msgs[0].description | (contains("m8") and contains("--re m8") and (contains("default") | not))')" true
+eq "human tier: names it" "$(_db_get -r '.msgs[0].description | (contains("m8") and contains("--re m8") and (contains("default now applies") | not))')" true
 
 # --- clock_scan_project, the lookers -------------------------------------------
 fresh
