@@ -165,6 +165,21 @@ rc=$?
 check "classic skips a key that is not there, and says so" \
   '[ $rc -eq 0 ] && [ -z "$(stored clocks)" ] && [ "$(stored stop-gate)" = off ] && printf %s "$out" | grep -q "clocks.*skipped"'
 
+echo "== a refusal by the authority check"
+authority_policy_check() { [ "$1" != "${REFUSE:-}" ] || die "refused for the test" 78; }
+reset
+REFUSE=clocks
+check "delivery dies (78) and names the key" 'dies 78 preset_apply delivery && grep -q "clocks" "$WORK/die.out"'
+check "nothing written, no event, no notice" 'all_unset && [ ! -f "$STATE_DIR/events.jsonl" ] && [ ! -f "$WORK/notices" ]'
+REFUSE=""
+reset
+eval "real_$(declare -f meta_put)"
+meta_put() { printf '%s\n' "$#" >>"$WORK/puts"; real_meta_put "$@"; }
+(preset_apply delivery) >/dev/null 2>&1
+check "every key is written by one meta_put call" '[ "$(cat "$WORK/puts")" = 14 ] && holds 2'
+eval "$(declare -f real_meta_put | /usr/bin/sed '1s/real_meta_put/meta_put/')"
+unset -f authority_policy_check
+
 echo "== beads"
 reset
 store_set_kind beads
