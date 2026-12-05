@@ -5,6 +5,8 @@
 # (tokens_task_json, tokens_usage_lines) are called only when they exist.
 #
 # Status history is ordered by event.rowid, never by `at`: stamps have one-second resolution.
+# A failed query is silent: its line says "not measured yet" and the report goes on.
+# The only write the command may cause is lib/tokens.sh caching a task_tokens event.
 # The SQL text is built from constants only; every value travels in the _sq params.
 
 # _metrics_team <column> — SQL: is the identity in <column> part of p.j->>'team'? ('' = all)
@@ -12,9 +14,12 @@ _metrics_team() {
   printf "((SELECT j->>'team' FROM p)='' OR ((SELECT j->>'team' FROM p)='default' AND instr(%s,'.')=0) OR substr(%s,1,length((SELECT j->>'team' FROM p))+1)=(SELECT j->>'team' FROM p)||'.')" "$1" "$1"
 }
 
-# _metrics_closed — a CTE "c": each task closed in the period, once, at its last close
+# _metrics_closed — CTEs: "k" is every close in the period (team: the assignee as the closing
+# event recorded it); "c" is each closed task once, at its last close of those. Weeks are ISO
+# weeks, named by their Thursday (SQLite may lack %G). task.failed speaks only for the last
+# close a task ever had, so earlier closes do not count as failed.
 _metrics_closed() {
-  printf ", c AS (SELECT e.ref AS ref, e.rowid AS rid, e.at AS at, strftime('%%Y-W%%W',e.at) AS week, t.failed AS failed FROM event e JOIN task t ON t.id=CAST(substr(e.ref,2) AS INTEGER) WHERE e.rowid IN (SELECT MAX(rowid) FROM event WHERE kind='status' AND detail->>'to'='closed' GROUP BY ref) AND e.at>=(SELECT j->>'since' FROM p) AND %s) " "$(_metrics_team t.assignee)"
+  printf ", k0 AS (SELECT e.ref AS ref, e.rowid AS rid, e.at AS at, date(e.at,'-3 days','weekday 4') AS thu, CASE WHEN e.rowid=(SELECT MAX(z.rowid) FROM event z WHERE z.kind='status' AND z.ref=e.ref AND z.detail->>'to'='closed') THEN COALESCE((SELECT t.failed FROM task t WHERE t.id=CAST(substr(e.ref,2) AS INTEGER)),0) ELSE 0 END AS failed FROM event e WHERE e.kind='status' AND e.detail->>'to'='closed' AND e.at>=(SELECT j->>'since' FROM p) AND %s), k AS (SELECT ref, rid, at, failed, printf('%%s-W%%02d', strftime('%%Y',thu), (strftime('%%j',thu)-1)/7+1) AS week FROM k0), c AS (SELECT ref, rid, week FROM k WHERE rid IN (SELECT MAX(rid) FROM k GROUP BY ref)) " "$(_metrics_team "e.detail->>'assignee'")"
 }
 
 _metrics_duration() { # <seconds>
@@ -30,31 +35,31 @@ _metrics_duration() { # <seconds>
   fi
 }
 
-# closed, accepted, reopened. `state` judges the LAST close: undone by a reopen within 7 days,
-# else pending while it is younger than 7 days, else accepted.
+# Each close is judged by the next reopen after it: undone when that came within 7 days, else
+# pending while the close is younger than 7 days, else accepted.
 _metrics_tasks() { # <params>
-  local rows total failed accepted pending undone reopened week
-  rows="$(_sq "$(_metrics_closed), s AS (SELECT c.week, c.failed,
-  EXISTS(SELECT 1 FROM event x WHERE x.kind='status' AND x.ref=c.ref AND x.detail->>'from'='closed') AS reopened,
-  CASE WHEN EXISTS(SELECT 1 FROM event x WHERE x.kind='status' AND x.ref=c.ref AND x.rowid>c.rid AND x.detail->>'from'='closed' AND unixepoch(x.at)-unixepoch(c.at)<=604800) THEN 'undone'
-       WHEN unixepoch((SELECT j->>'now' FROM p))-unixepoch(c.at)<604800 THEN 'pending'
-       ELSE 'accepted' END AS state FROM c)
-SELECT week, COUNT(*), SUM(failed<>0), SUM(state='accepted'), SUM(state='pending'), SUM(state='undone'), SUM(reopened) FROM s GROUP BY week ORDER BY week;" "$1")"
-  total=0 failed=0 accepted=0 pending=0 undone=0 reopened=0
-  local w n f a q u r table=""
-  while IFS='|' read -r w n f a q u r; do
+  local rows total=0 failed=0 accepted=0 pending=0 undone=0 w n f a q u line table=""
+  printf '\nTasks\n'
+  if ! rows="$(_sq "$(_metrics_closed), s AS (SELECT k.week, k.failed,
+  CASE WHEN unixepoch((SELECT x.at FROM event x WHERE x.kind='status' AND x.ref=k.ref AND x.rowid>k.rid AND x.detail->>'from'='closed' ORDER BY x.rowid LIMIT 1))-unixepoch(k.at)<=604800 THEN 'undone'
+       WHEN unixepoch((SELECT j->>'now' FROM p))-unixepoch(k.at)<604800 THEN 'pending'
+       ELSE 'accepted' END AS state FROM k)
+SELECT week, COUNT(*), SUM(failed<>0), SUM(state='accepted'), SUM(state='pending'), SUM(state='undone') AS undone FROM s GROUP BY week ORDER BY week;" "$1" 2>/dev/null)"; then
+    printf '  closed:       not measured yet\n  accepted:     not measured yet\n  reopen rate:  not measured yet\n'
+    return 0
+  fi
+  while IFS='|' read -r w n f a q u; do
     [ -n "$w" ] || continue
     total=$((total + n)) failed=$((failed + f)) accepted=$((accepted + a))
-    pending=$((pending + q)) undone=$((undone + u)) reopened=$((reopened + r))
-    week="$(printf '  %-10s %7s %7s %9s %8s %9s' "$w" "$n" "$f" "$a" "$q" "$u")"
-    table="$table$week"$'\n'
+    pending=$((pending + q)) undone=$((undone + u))
+    line="$(printf '  %-10s %7s %7s %9s %8s %9s' "$w" "$n" "$f" "$a" "$q" "$u")"
+    table="$table$line"$'\n'
   done <<<"$rows"
 
-  printf '\nTasks\n'
   printf '  closed:       %s (failed %s)\n' "$total" "$failed"
   printf '  accepted:     %s   pending: %s   reopened within 7 days: %s\n' "$accepted" "$pending" "$undone"
   if [ "$total" -gt 0 ]; then
-    printf '  reopen rate:  %s%% (%s of %s)\n' "$(((reopened * 100 + total / 2) / total))" "$reopened" "$total"
+    printf '  reopen rate:  %s%% (%s of %s)\n' "$(((undone * 100 + total / 2) / total))" "$undone" "$total"
     printf '\n  %-10s %7s %7s %9s %8s %9s\n' week closed failed accepted pending reopened
     printf '%s' "$table"
   else
@@ -66,12 +71,15 @@ SELECT week, COUNT(*), SUM(failed<>0), SUM(state='accepted'), SUM(state='pending
 # task's next status change, or a message to its assignee that names the task.
 _metrics_blocked() { # <params>
   local out n median waiting
-  out="$(_sq ", b AS (SELECT rowid AS rid, at, ref, detail->>'assignee' AS who FROM event WHERE kind='status' AND detail->>'to'='blocked' AND at>=(SELECT j->>'since' FROM p) AND $(_metrics_team "detail->>'assignee'")),
+  if ! out="$(_sq ", b AS (SELECT rowid AS rid, at, ref, detail->>'assignee' AS who FROM event WHERE kind='status' AND detail->>'to'='blocked' AND at>=(SELECT j->>'since' FROM p) AND $(_metrics_team "detail->>'assignee'")),
  a AS (SELECT b.at AS at, (SELECT x.at FROM event x WHERE x.rowid>b.rid AND ((x.kind='status' AND x.ref=b.ref) OR (x.kind='msg_create' AND EXISTS(SELECT 1 FROM msg m WHERE m.id=CAST(substr(x.ref,2) AS INTEGER) AND m.recipient=b.who AND m.task_id=CAST(substr(b.ref,2) AS INTEGER)))) ORDER BY x.rowid LIMIT 1) AS done FROM b),
  v AS (SELECT unixepoch(done)-unixepoch(at) AS secs FROM a WHERE done IS NOT NULL)
 SELECT (SELECT COUNT(*) FROM v),
  (SELECT CAST(AVG(secs) AS INTEGER) FROM (SELECT secs FROM v ORDER BY secs LIMIT 2-(SELECT COUNT(*) FROM v)%2 OFFSET (SELECT (COUNT(*)-1)/2 FROM v))),
- (SELECT COUNT(*) FROM a WHERE done IS NULL);" "$1")"
+ (SELECT COUNT(*) FROM a WHERE done IS NULL);" "$1" 2>/dev/null)"; then
+    printf '\n  median blocked to answered:  not measured yet\n'
+    return 0
+  fi
   IFS='|' read -r n median waiting <<<"$out"
   if [ "${n:-0}" -gt 0 ]; then
     median="$(_metrics_duration "$median")"
@@ -82,23 +90,27 @@ SELECT (SELECT COUNT(*) FROM v),
 }
 
 _metrics_human() { # <params>
-  local out closed msgs none named all
-  out="$(_sq "$(_metrics_closed), h AS (SELECT detail AS ref FROM event WHERE kind='msg_human' AND detail IN (SELECT ref FROM c))
-SELECT (SELECT COUNT(*) FROM c), (SELECT COUNT(*) FROM h), (SELECT COUNT(*) FROM c WHERE ref NOT IN (SELECT ref FROM h));" "$1")"
-  IFS='|' read -r closed msgs none <<<"$out"
-  out="$(_sq "SELECT COUNT(*), COALESCE(SUM(detail<>''),0) FROM event WHERE kind='msg_human' AND at>=(SELECT j->>'since' FROM p) AND $(_metrics_team actor);" "$1")"
-  IFS='|' read -r all named <<<"$out"
-
+  local out closed="" msgs="" none="" named="" all=""
   printf '\nMessages to the human\n'
-  if [ "$closed" -gt 0 ]; then
-    printf '  per closed task:        %s (%s messages, %s closed tasks)\n' \
-      "$(/usr/bin/awk -v m="$msgs" -v c="$closed" 'BEGIN { printf "%.2f", m / c }')" "$msgs" "$closed"
-    printf '  closed tasks with none: %s%% (%s of %s), of messages that name a task\n' "$(((none * 100 + closed / 2) / closed))" "$none" "$closed"
+  if out="$(_sq "$(_metrics_closed), h AS (SELECT detail AS ref FROM event WHERE kind='msg_human' AND detail IN (SELECT ref FROM c))
+SELECT (SELECT COUNT(*) FROM c), (SELECT COUNT(*) FROM h), (SELECT COUNT(*) FROM c WHERE ref NOT IN (SELECT ref FROM h));" "$1" 2>/dev/null)"; then
+    IFS='|' read -r closed msgs none <<<"$out"
+    if [ "${closed:-0}" -gt 0 ]; then
+      printf '  per closed task:        %s (%s messages, %s closed tasks)\n' \
+        "$(/usr/bin/awk -v m="$msgs" -v c="$closed" 'BEGIN { printf "%.2f", m / c }')" "$msgs" "$closed"
+      printf '  closed tasks with none: %s%% (%s of %s), of messages that name a task\n' "$(((none * 100 + closed / 2) / closed))" "$none" "$closed"
+    else
+      printf '  per closed task:        n/a\n  closed tasks with none: n/a\n'
+    fi
   else
-    printf '  per closed task:        n/a\n'
-    printf '  closed tasks with none: n/a\n'
+    printf '  per closed task:        not measured yet\n  closed tasks with none: not measured yet\n'
   fi
-  printf '  %s of %s messages to the human name a task; %s do not\n' "$named" "$all" "$((all - named))"
+  if out="$(_sq "SELECT COUNT(*), COALESCE(SUM(detail<>''),0) FROM event WHERE kind='msg_human' AND at>=(SELECT j->>'since' FROM p) AND $(_metrics_team actor);" "$1" 2>/dev/null)"; then
+    IFS='|' read -r all named <<<"$out"
+    printf '  %s of %s messages to the human name a task; %s do not\n' "${named:-0}" "${all:-0}" "$((${all:-0} - ${named:-0}))"
+  else
+    printf '  messages naming a task: not measured yet\n'
+  fi
 }
 
 # Tokens per closed task. lib/tokens.sh decides what can be measured; a task it cannot
@@ -110,7 +122,10 @@ _metrics_tokens() { # <params>
     printf '  not measured yet\n'
     return 0
   fi
-  refs="$(_sq "$(_metrics_closed) SELECT ref, week FROM c ORDER BY week, rid;" "$params")"
+  if ! refs="$(_sq "$(_metrics_closed) SELECT ref, week FROM c ORDER BY week, rid;" "$params" 2>/dev/null)"; then
+    printf '  not measured yet\n'
+    return 0
+  fi
   while IFS='|' read -r ref week; do
     [ -n "$ref" ] || continue
     total=$((total + 1))
@@ -134,7 +149,7 @@ _metrics_tokens() { # <params>
         "", "  week of close        input       output   cache read  cache write",
         ($rows | group_by(.week)[] | . as $w
           | "  \($w[0].week)   " + ([four[] as $k | [$w[] | num($k)] | add | pad(12)] | join(" ")))
-      end)'
+      end)' 2>/dev/null || printf '  not measured yet\n'
 }
 
 _metrics_usage() { # <since-iso> <team>
@@ -185,7 +200,7 @@ cmd_metrics() {
   fi
   measured="$(_sq "SELECT measured_since FROM meta;" '{}' 2>/dev/null)" || measured=""
   if [ -z "$measured" ]; then
-    printf 'nothing is measured yet\n'
+    printf 'not measured yet\n'
     return 0
   fi
 
@@ -216,6 +231,7 @@ cmd_metrics() {
   done
 
   printf '\nNotes\n'
+  printf '  A task closed twice counts as two closes; only its last close can show as failed.\n'
   printf '  Closed counts every close. A cancelled task not marked failed cannot be told apart.\n'
   printf '  Answered means the next status change, or a message to the assignee naming the task;\n'
   printf '  a reply without a task id is missed.\n'
