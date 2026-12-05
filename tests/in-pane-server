@@ -12,13 +12,26 @@ if [ -n "${TMUX_PANE:-}" ] && [ -n "${TMUX:-}" ] && [ -z "${STUB_NO_SERVER:-}" ]
   /bin/rm -f "$_fifo"
   if /usr/bin/mkfifo "$_fifo" 2>/dev/null; then
     _owner=$$
+    # whose server this is: tests/in-pane waits for the one of the pane's CURRENT process (a
+    # restarted pane's old server may still hold the fifo for up to 2 s)
+    printf '%s\n' "$_owner" >"$_fifo.owner"
     (
       exec 3<>"$_fifo"
       while :; do
         if IFS= read -r -t 2 _req <&3; then
           [ -f "$_req/cmd" ] || continue
-          (/usr/bin/env -i /bin/bash "$_req/cmd" <"$_req/in" >"$_req/out" 2>"$_req/err"
-            printf '%s\n' "$?" >"$_req/rc.tmp" && /bin/mv -f "$_req/rc.tmp" "$_req/rc") &
+          if ! kill -0 "$_owner" 2>/dev/null; then # this pane's process is gone: answer, never run
+            printf 'tests/in-pane-server: the pane process %s is gone\n' "$_owner" >"$_req/err"
+            : >"$_req/out"
+            printf '125\n' >"$_req/rc.tmp" && /bin/mv -f "$_req/rc.tmp" "$_req/rc"
+            exit 0
+          fi
+          # in a session of its own (setsid): a command that stops or restarts this very pane
+          # (teamctl stop lead from the lead's pane) gets no SIGHUP from the pane's end, so it
+          # finishes and its rc is written; it stays below the pane's process until then.
+          /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127' /bin/bash -c '
+            /usr/bin/env -i /bin/bash "$1/cmd" <"$1/in" >"$1/out" 2>"$1/err"
+            printf "%s\n" "$?" >"$1/rc.tmp" && /bin/mv -f "$1/rc.tmp" "$1/rc"' in-pane-req "$_req" &
         elif ! kill -0 "$_owner" 2>/dev/null; then
           exit 0
         fi
