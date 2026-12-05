@@ -447,6 +447,17 @@ if [ -n "$STUB_MSG_SINCE" ]; then
   check "lead: without store_task_msg_since blocked tasks are not counted" 'has "$R1" && ! has "Blocked and not answered"'
   eval "$_saved_ms"
 fi
+# a store that cannot be read now: the real store function (sqlite3 failing), or the stub's 75
+_saved_ms="$(declare -f store_task_msg_since)"
+if [ -n "$STUB_MSG_SINCE" ]; then
+  store_task_msg_since() { return 75; }
+else
+  store_task_msg_since() { SQLITE_BIN=/usr/bin/false _store_v3 task_msg_since "$@"; }
+fi
+/bin/rm -rf "$HOOK_RUN/stopgate"
+stop
+check "lead: a store error on the blocked check fails open (the blocked task is not named)" 'has "$R1" && ! has "Blocked and not answered"'
+eval "$_saved_ms"
 
 echo "lead gate: at most 5 tasks"
 new_native_repo l2

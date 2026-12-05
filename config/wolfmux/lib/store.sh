@@ -1431,15 +1431,18 @@ SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
 }
 
 # --- 7.6a reads for the stop gate ------------------------------------------------------
-# store_native_task_msg_since <t-id> <sender> <iso-time> — 0 when such a message exists, else 1
+# store_native_task_msg_since <t-id> <sender> <iso-time> — 0 when such a message exists, 1 when
+# none, 75 when the store could not be read (busy, locked, not upgraded): a caller that blocks on
+# "none" must not block on 75. Inside the script "none" is 3, so a failed run (1) cannot pass for it.
 store_native_task_msg_since() {
-  local num
+  local num rc=0
   num="$(_store_native_num t "${1:-}")" || return 2
   [ -n "${2:-}" ] && _s3_iso "${3:-}" || return 2
   _s3r "
 CREATE TEMP TABLE r AS SELECT CASE WHEN EXISTS(SELECT 1 FROM msg WHERE task_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p)
-  AND sender=(SELECT j->>'sender' FROM p) AND created_at>=(SELECT j->>'since' FROM p)) THEN 0 ELSE 1 END AS c;" \
-    "$("$JQ_BIN" -cn --arg num "$num" --arg sender "$2" --arg since "$3" '{num:$num,sender:$sender,since:$since}')"
+  AND sender=(SELECT j->>'sender' FROM p) AND created_at>=(SELECT j->>'since' FROM p)) THEN 0 ELSE 3 END AS c;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg sender "$2" --arg since "$3" '{num:$num,sender:$sender,since:$since}')" || rc=$?
+  case "$rc" in 0) return 0 ;; 3) return 1 ;; *) return 75 ;; esac
 }
 
 # =======================================================================================
