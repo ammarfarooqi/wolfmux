@@ -579,7 +579,7 @@ WOLFMUX_LEAD_SWAP_WAIT="${WOLFMUX_LEAD_SWAP_WAIT:-90}"        # seconds for the 
 # default) the lead's Stop starts no process here at all.
 _rotate_lead_policy() {
   local files=() answer meta="" re='"policy_lead_rotation"[[:space:]]*:[[:space:]]*"([^"]*)"'
-  RL_POLICY="" RL_BUDGET="" RL_FAMILY=""
+  RL_POLICY="" RL_BUDGET="" RL_FAMILY="" RL_SESSION="" RL_PANE=""
   if [ -r "$1/meta.json" ]; then IFS= read -r -d '' meta <"$1/meta.json" || true; fi
   if [[ $meta =~ $re ]]; then RL_POLICY="${BASH_REMATCH[1]}"; fi
   [ -n "$RL_POLICY" ] || RL_POLICY="${WOLFMUX_LEAD_ROTATION:-off}"
@@ -589,15 +589,18 @@ _rotate_lead_policy() {
   fi
   [ ! -r "$1/meta.json" ] || files+=("$1/meta.json")
   [ ! -r "$1/agents/${WOLFMUX_LEAD_ROLE:-lead}.json" ] || files+=("$1/agents/${WOLFMUX_LEAD_ROLE:-lead}.json")
-  answer="  "
+  answer="    "
   if [ "${#files[@]}" -gt 0 ]; then
     answer="$("$JQ_BIN" -rn 'reduce inputs as $o ({}; if (input_filename | endswith("/meta.json"))
       then .p = ($o.policy_lead_rotation // "") | .b = ($o.policy_context_budget // "" | tostring)
-      else .f = ($o.family // "") end) | "\(.p // "") \(.b // "") \(.f // "")"' "${files[@]}" 2>/dev/null)" || answer="  "
+      else .f = ($o.family // "") | .s = ($o.session_id // "") | .w = ($o.pane_id // "") end)
+      | "\(.p // "") \(.b // "") \(.f // "") \(.s // "") \(.w // "")"' "${files[@]}" 2>/dev/null)" || answer="    "
   fi
   # by position: read would drop an empty field
   RL_POLICY="${answer%% *}" answer="${answer#* }"
-  RL_BUDGET="${answer%% *}" RL_FAMILY="${answer#* }"
+  RL_BUDGET="${answer%% *}" answer="${answer#* }"
+  RL_FAMILY="${answer%% *}" answer="${answer#* }"
+  RL_SESSION="${answer%% *}" RL_PANE="${answer#* }"
   [ -n "$RL_POLICY" ] || RL_POLICY="${WOLFMUX_LEAD_ROTATION:-off}"
   [ "$RL_POLICY" = "auto" ] || RL_POLICY="off"
   [ -n "$RL_BUDGET" ] || RL_BUDGET="${WOLFMUX_CONTEXT_BUDGET:-150000}"
@@ -625,6 +628,9 @@ _rotate_lead_at_stop() {
   tokens="$(_rotate_lead_tokens)"
   _rotate_num "$tokens" || return 0
   session="$(hook_input .session_id)"
+  # Malformed hook input (no id), or a turn end of a conversation that is not the lead's on record
+  # (an old pane's late hook, a chat that inherited the lead's environment): nothing at all.
+  [ -n "$session" ] && [ "$session" = "$RL_SESSION" ] || return 0
   if [ "$tokens" -le "$RL_BUDGET" ]; then
     : >"$HOOK_RUN/memory/below-seen" 2>/dev/null || true
     return 0
