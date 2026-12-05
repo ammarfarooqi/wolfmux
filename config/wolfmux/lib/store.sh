@@ -10,6 +10,8 @@
 #    created_by, created_at, updated_at, reply_to, notes}
 # (status of a message: open = unread, closed = read; notes: text, "" when none;
 # reply_to: id or ""; a task ITEM also carries blocked_by: array of unclosed blocker ids.)
+# The native backend adds two keys: a task ITEM's status_since (when its status last changed)
+# and a message ITEM's task_id (the task it is about, "t<n>", or "").
 #
 # Dispatch: a public store_* function validates what is cheap to validate the same way for
 # both backends, then calls store_native_<name> or store_beads_<name>, named after store_kind.
@@ -180,8 +182,7 @@ _store_sqlite_ok() {
 _sq() {
   local hex
   hex="$(printf '%s' "$2" | /usr/bin/xxd -p | tr -d '\n')"
-  printf "WITH p(j) AS (SELECT CAST(x'%s' AS TEXT)) %s\n" "$hex" "$1" \
-    | "$SQLITE_BIN" -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys=ON;' "$(store_db)"
+  _store_native_exec "$(printf "WITH p(j) AS (SELECT CAST(x'%s' AS TEXT)) %s\n" "$hex" "$1")"
 }
 
 # _sqx '<SQL statements>' '<json params>' — several statements, atomic (BEGIN IMMEDIATE ...
@@ -191,16 +192,74 @@ _sq() {
 _sqx() {
   local hex
   hex="$(printf '%s' "$2" | /usr/bin/xxd -p | tr -d '\n')"
-  { printf "BEGIN IMMEDIATE;\nCREATE TEMP TABLE p AS SELECT CAST(x'%s' AS TEXT) AS j;\n" "$hex"
-    printf '%s\n' "$1"
-    printf 'COMMIT;\n'
-  } | "$SQLITE_BIN" -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys=ON;' "$(store_db)"
+  _store_native_exec "$(printf "BEGIN IMMEDIATE;\nCREATE TEMP TABLE p AS SELECT CAST(x'%s' AS TEXT) AS j;\n%s\nCOMMIT;\n" "$hex" "$1")"
+}
+
+# _store_native_run <script> — one sqlite3 run on this project's file. Its stdout goes
+# through; its stderr is kept in _STORE_ERR (not printed); returns sqlite3's status.
+_store_native_run() {
+  local rc
+  { _STORE_ERR="$(printf '%s\n' "$1" | "$SQLITE_BIN" -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys=ON;' "$(store_db)" 2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
+  return "$rc"
+}
+
+# _store_native_exec <script> — runs a script written for schema 2, in ONE sqlite3 run on a
+# version 2 file (the same number of runs as before schema 2 existed). The script is preceded
+# by a probe that names a schema 2 column under .bail on: on a version 1 file the probe fails
+# before anything else runs, and only then is the upgrade tried, once per process. If it
+# cannot be done now (the write lock is held, see _STORE_UPGRADE_WAIT_MS), the file is left at
+# version 1 and this process uses the version 1 form of every script (_store_native_v1_sql):
+# the same reads and writes as before, without the new keys. A failed measurement is silent.
+_STORE_PROBE="SELECT measured_since FROM meta WHERE 0;"
+_store_native_exec() {
+  local script="$1" rc v1flag="$PROJECT_STATE/store.v1.$$"
+  if [ -f "$v1flag" ]; then
+    _store_native_run "$(_store_native_v1_sql "$script")"
+    rc=$?
+  else
+    _store_native_run "$(printf '.bail on\n%s\n.bail off\n%s' "$_STORE_PROBE" "$script")"
+    rc=$?
+    case "$_STORE_ERR" in
+      *"no such column: measured_since"*)
+        if _store_native_upgrade; then
+          _store_native_run "$script"
+        else
+          : >"$v1flag" 2>/dev/null
+          _store_native_run "$(_store_native_v1_sql "$script")"
+        fi
+        rc=$?
+        ;;
+      *"no such table: meta"*) # not a store (yet): run the script as it was always run
+        _store_native_run "$script"
+        rc=$?
+        ;;
+    esac
+  fi
+  [ -z "$_STORE_ERR" ] || printf '%s\n' "$_STORE_ERR" >&2
+  return "$rc"
+}
+
+# _store_native_v1_sql <script> — the version 1 form: the new JSON keys removed, and every
+# line that ends in " -- v2" (a statement that only writes schema 2 data) dropped.
+_store_native_v1_sql() {
+  local sql="$1" line out=""
+  sql="${sql//"$_STORE_TASK_V2_KEY"/}"
+  sql="${sql//"$_STORE_MSG_V2_KEY"/}"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in *" -- v2") ;; *) out="$out$line"$'\n' ;; esac
+  done <<EOF
+$sql
+EOF
+  printf '%s' "$out"
 }
 
 # json_object fragments shared by every query that reads a task or a message row. The
 # surrounding query must alias the table "task" or "msg".
-_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at,'reply_to','','notes',task.notes,'blocked_by',(SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id)))"
-_STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,''),'notes','')"
+# The schema 2 keys are kept apart, so _store_native_v1_sql can take them out again.
+_STORE_TASK_V2_KEY=",'status_since',task.status_since"
+_STORE_MSG_V2_KEY=",'task_id',COALESCE('t'||msg.task_id,'')"
+_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at${_STORE_TASK_V2_KEY},'reply_to','','notes',task.notes,'blocked_by',(SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id)))"
+_STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,'')${_STORE_MSG_V2_KEY},'notes','')"
 
 _STORE_SCHEMA_SQL="
 PRAGMA journal_mode=WAL;
@@ -254,17 +313,87 @@ CREATE INDEX IF NOT EXISTS idx_msg_recipient_status ON msg(recipient, status);
 COMMIT;
 "
 
+# Schema 2 (release 1, measure). The version 1 text above stays as it is: a new store is
+# created as version 1 and then upgraded, so every store takes the one same path.
+#
+# The two triggers write one `status` event for every change of a task's status, whoever
+# makes it (this code, the Beads-to-native migration, or an older release still running on
+# the upgraded file), and keep task.status_since. Event `at` has one-second resolution
+# (now_iso), so several events of one task often share it: every reader of status history
+# must order by event.rowid, never by `at`. A status written again unchanged (a claim of a
+# task already held, a close of a closed task) adds no event and does not move status_since.
+# changes() and last_insert_rowid() in the callers still report their own statement: rows
+# written by a trigger count in neither.
+_STORE_V2_SQL="
+BEGIN IMMEDIATE;
+ALTER TABLE task ADD COLUMN status_since TEXT NOT NULL DEFAULT '';
+ALTER TABLE msg ADD COLUMN task_id INTEGER;
+ALTER TABLE meta ADD COLUMN measured_since TEXT NOT NULL DEFAULT '';
+UPDATE task SET status_since=COALESCE((SELECT MAX(at) FROM event WHERE ref='t'||task.id AND kind IN ('task_claim','task_status','task_close')), created_at);
+CREATE TRIGGER trg_task_new AFTER INSERT ON task BEGIN
+  UPDATE task SET status_since=NEW.created_at WHERE id=NEW.id;
+  INSERT INTO event(at,actor,kind,ref,detail) VALUES(NEW.created_at,'','status','t'||NEW.id,json_object('from','','to',NEW.status,'assignee',NEW.assignee));
+END;
+CREATE TRIGGER trg_task_status AFTER UPDATE OF status ON task WHEN OLD.status<>NEW.status BEGIN
+  UPDATE task SET status_since=NEW.updated_at WHERE id=NEW.id;
+  INSERT INTO event(at,actor,kind,ref,detail) VALUES(NEW.updated_at,'','status','t'||NEW.id,json_object('from',OLD.status,'to',NEW.status,'assignee',NEW.assignee));
+END;
+CREATE INDEX idx_event_kind_ref ON event(kind, ref);
+UPDATE meta SET schema_version=2, measured_since=strftime('%Y-%m-%dT%H:%M:%SZ','now');
+COMMIT;
+"
+
+# _store_native_upgrade — schema 1 to 2. Called only when a script's probe (see
+# _store_native_exec) or store_native_ensure has just found a version 1 file, so a version 2
+# store never comes here and is never written by it. There is no marker file: one can outlive
+# the file it speaks for (a version 1 file restored next to it); the probe asks the file itself.
+# Two processes upgrading at once: BEGIN IMMEDIATE lets one in; the other then fails on its
+# first ALTER, -bail ends it, its whole transaction rolls back, and it reads version 2. The
+# write lock is waited for _STORE_UPGRADE_WAIT_MS at most, not the usual 5 s: an upgrade that
+# cannot run now is not worth slowing a call for. Returns 0 when the file is version 2 or
+# later afterwards, else 1 (busy, or not a store yet). Prints nothing.
+_STORE_UPGRADE_WAIT_MS=1000
+_store_native_upgrade() {
+  local db v f
+  db="$(store_db)"
+  printf '%s\n' "$_STORE_V2_SQL" | "$SQLITE_BIN" -bail -cmd ".timeout $_STORE_UPGRADE_WAIT_MS" "$db" >/dev/null 2>&1 || true
+  v="$("$SQLITE_BIN" -cmd ".timeout $_STORE_UPGRADE_WAIT_MS" "$db" 'SELECT schema_version FROM meta;' 2>/dev/null || true)"
+  case "$v" in '' | *[!0-9]*) return 1 ;; esac
+  [ "$v" -ge 2 ] || return 1
+  # processes that could not upgrade earlier: their "use version 1" flags are stale now
+  for f in "$PROJECT_STATE"/store.v1.*; do
+    [ ! -e "$f" ] || /bin/rm -f "$f" 2>/dev/null || true
+  done
+  return 0
+}
+
 # store_native_ensure — create the file and schema; idempotent. Several processes doing
 # this at once on a brand-new file can still race the one-time WAL conversion itself
 # ("database is locked", not covered by .timeout the way an ordinary busy wait is), so a
-# failure here is retried rather than trusted as real on the first try.
+# failure here is retried rather than trusted as real on the first try. The schema 2 probe
+# runs last in the same sqlite3 run; only a version 1 file costs more (the upgrade). An
+# upgrade that cannot run now leaves a usable version 1 store; the next call tries again.
 store_native_ensure() {
   _store_sqlite_ok || die "store: sqlite3 ${WOLFMUX_SQLITE_MIN_MINOR:+3.$WOLFMUX_SQLITE_MIN_MINOR}+ required for the native store (found: ${SQLITE_BIN:-none}); the other backend is WOLFMUX_STORE=beads"
   /bin/mkdir -p "$PROJECT_STATE"
-  local tries=0 err
+  local tries=0 err v1flag="$PROJECT_STATE/store.v1.$$"
+  [ ! -f "$v1flag" ] || /bin/rm -f "$v1flag" 2>/dev/null || true
   while :; do
-    err="$(printf '%s\n' "$_STORE_SCHEMA_SQL" | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" 2>&1 >/dev/null)"
-    [ -z "$err" ] && return 0
+    err="$(printf '%s\n%s\n' "$_STORE_SCHEMA_SQL" "$_STORE_PROBE" | "$SQLITE_BIN" -cmd '.timeout 5000' "$(store_db)" 2>&1 >/dev/null)"
+    case "$err" in
+      "") return 0 ;;
+      *"no such column: measured_since"*)
+        # sqlite3 names the line of every error it reports ("Parse error near line 52: ...",
+        # "Runtime error near line 3: ..."): a second "near line" is a second error
+        case "${err#*near line}" in
+          *"near line"*) ;; # another error besides the probe's: retry as for any failure
+          *) # the probe's error is the only one: the schema is in place, at version 1
+            _store_native_upgrade || : >"$v1flag" 2>/dev/null || true
+            return 0
+            ;;
+        esac
+        ;;
+    esac
     tries=$((tries + 1))
     if [ "$tries" -ge 20 ]; then
       printf '%s\n' "$err" >&2
@@ -394,21 +523,39 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), (S
     "$("$JQ_BIN" -cn --arg num "$num" --arg line "$line" --arg author "$2" --arg now "$(now_iso)" '{num:$num,line:$line,author:$author,now:$now}')" >/dev/null
 }
 
+# store_native_msg_create <sender> <recipient> <subject> <body> [reply_to] — reply_to may name
+# a message (m<n>: threaded under it, and it inherits that message's task id) or a TASK (t<n>:
+# a worker's report replies to the task it is about; the message is linked to the task when
+# that task exists, and threads under nothing). Anything else is dropped rather than failing
+# the whole send. A message to the human also writes one msg_human event in the same
+# transaction, naming the task id or "" — unless the 6th argument is "migrated" (a message
+# brought over from Beads by _store_migrate_messages was not sent now, so it is not counted).
 store_native_msg_create() {
-  local sender="$1" recipient="$2" subject="$3" body="$4" reply_to="${5:-}" rnum="" out
-  # A caller may legitimately name a TASK here (a worker's report replies to the task it
-  # is about): the schema can only thread a message under another message, so a reply_to
-  # that is not one is dropped rather than failing the whole send.
-  if [ -n "$reply_to" ]; then rnum="$(_store_native_num m "$reply_to" 2>/dev/null)" || rnum=""; fi
+  local sender="$1" recipient="$2" subject="$3" body="$4" reply_to="${5:-}" rnum="" tnum="" out human to_human=0
+  if [ -n "$reply_to" ]; then
+    rnum="$(_store_native_num m "$reply_to" 2>/dev/null)" || rnum=""
+    tnum="$(_store_native_num t "$reply_to" 2>/dev/null)" || tnum=""
+  fi
+  # The human is recognised as the rest of wolfmux does: WOLFMUX_HUMAN, normalised by the same
+  # rule as lib/inbox.sh:136-138 (which applies it in place when inbox.sh is loaded).
+  human="${WOLFMUX_HUMAN:-human}"
+  case "$human" in "" | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._-]* | -*) human="human" ;; esac
+  [ "$recipient" != "$human" ] || [ "${6:-}" = migrated ] || to_human=1
+  # The new message's id is kept in a TEMP TABLE at once: last_insert_rowid() moves with
+  # every later insert of this transaction. Lines ending in " -- v2" only write schema 2 data
+  # (see _store_native_v1_sql) and must each stay one line.
   out="$(_sqx "
 INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at)
 SELECT j->>'sender', j->>'recipient', j->>'subject', j->>'body', 'open',
        (CASE WHEN (SELECT j->>'reply_to' FROM p)='' THEN NULL ELSE CAST(j->>'reply_to' AS INTEGER) END),
        j->>'now', j->>'now' FROM p;
-SELECT 'm'||last_insert_rowid();
-INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'sender', 'msg_create', 'm'||last_insert_rowid(), '' FROM p;" \
-    "$("$JQ_BIN" -cn --arg sender "$sender" --arg recipient "$recipient" --arg subject "$subject" --arg body "$body" --arg reply_to "$rnum" --arg now "$(now_iso)" \
-      '{sender:$sender,recipient:$recipient,subject:$subject,body:$body,reply_to:$reply_to,now:$now}')")"
+CREATE TEMP TABLE nm AS SELECT last_insert_rowid() AS id;
+UPDATE msg SET task_id=COALESCE((SELECT t.id FROM task t WHERE (SELECT j->>'tnum' FROM p)<>'' AND t.id=CAST((SELECT j->>'tnum' FROM p) AS INTEGER)), (SELECT m.task_id FROM msg m WHERE (SELECT j->>'reply_to' FROM p)<>'' AND m.id=CAST((SELECT j->>'reply_to' FROM p) AS INTEGER))) WHERE id=(SELECT id FROM nm); -- v2
+SELECT 'm'||id FROM nm;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'sender', 'msg_create', 'm'||(SELECT id FROM nm), '' FROM p;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'sender', 'msg_human', 'm'||(SELECT id FROM nm), (SELECT COALESCE('t'||task_id,'') FROM msg WHERE id=(SELECT id FROM nm)) FROM p WHERE j->>'to_human'='1'; -- v2" \
+    "$("$JQ_BIN" -cn --arg sender "$sender" --arg recipient "$recipient" --arg subject "$subject" --arg body "$body" --arg reply_to "$rnum" --arg tnum "$tnum" --arg to_human "$to_human" --arg now "$(now_iso)" \
+      '{sender:$sender,recipient:$recipient,subject:$subject,body:$body,reply_to:$reply_to,tnum:$tnum,to_human:$to_human,now:$now}')")"
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
@@ -658,6 +805,15 @@ _store_migrated_new_id() {
   _sq "SELECT COALESCE((SELECT new_id FROM migrated WHERE old_id=(SELECT j->>'old' FROM p)), '');" "$("$JQ_BIN" -cn --arg old "$1" '{old:$old}')"
 }
 
+# _store_native_set_status_since <id> <time> — any time SQLite can read (an offset is turned
+# into UTC); one it cannot read changes nothing. Schema 2 only; silent.
+_store_native_set_status_since() {
+  local num
+  num="$(_store_native_num t "$1")" || return 0
+  _sqx "UPDATE task SET status_since=COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', (SELECT j->>'at' FROM p)), status_since) WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p); -- v2" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg at "$2" '{num:$num,at:$at}')" >/dev/null 2>&1 || true
+}
+
 _store_migrate_record() {
   _sqx "INSERT OR IGNORE INTO migrated(old_id,new_id,kind,migrated_at) SELECT j->>'old', j->>'new', j->>'kind', j->>'now' FROM p;" \
     "$("$JQ_BIN" -cn --arg old "$1" --arg new "$2" --arg kind "$3" --arg now "$(now_iso)" '{old:$old,new:$new,kind:$kind,now:$now}')" >/dev/null
@@ -672,7 +828,7 @@ _mig_fail() { _MIG_FAILED="${_MIG_FAILED}  $1"$'\n'; }
 # _store_migrate_tasks — pass 1: every non-closed task with its status (open, in_progress,
 # blocked), assignee, creator, priority and notes; new ids recorded in `migrated`.
 _store_migrate_tasks() {
-  local list ids old_id item title desc assignee prio created_by status notes new_id
+  local list ids old_id item title desc assignee prio created_by status notes updated_at new_id
   _MIG_TASKS_SEEN=0
   _MIG_TASKS_WRITTEN=0
   list="$(_store_bd list --type task --all --include-infra --json --limit 0 2>/dev/null)" &&
@@ -697,6 +853,7 @@ _store_migrate_tasks() {
     created_by="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].created_by // ""')"
     status="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].status // "open"')"
     notes="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].notes // ""')"
+    updated_at="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].updated_at // ""')"
     new_id="$(store_native_task_create "$created_by" "$assignee" "$prio" "$title" "$desc")" && [ -n "$new_id" ] || {
       _mig_fail "task $old_id: could not write it to the native store"
       continue
@@ -711,6 +868,9 @@ _store_migrate_tasks() {
         ;;
       *) store_native_task_note "$new_id" migrate "status in Beads was $status; it is open here" ;;
     esac
+    # status_since: Beads' updated_at (the best "since when" Beads keeps), not the migration
+    # time. The status events themselves stay stamped at migration time.
+    [ -z "$updated_at" ] || _store_native_set_status_since "$new_id" "$updated_at"
     [ -z "$notes" ] || store_native_task_note "$new_id" migrate "notes from Beads: $notes"
     store_native_task_note "$new_id" migrate "migrated from $old_id"
     _store_migrate_record "$old_id" "$new_id" task || {
@@ -773,7 +933,7 @@ _store_migrate_messages() {
     sender="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].created_by // ""')"
     recipient="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].assignee // ""')"
     body="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].description // ""')"
-    new_id="$(store_native_msg_create "$sender" "$recipient" "$subject" "$(printf 'migrated from %s\n\n%s' "$old_id" "$body")")" && [ -n "$new_id" ] || {
+    new_id="$(store_native_msg_create "$sender" "$recipient" "$subject" "$(printf 'migrated from %s\n\n%s' "$old_id" "$body")" "" migrated)" && [ -n "$new_id" ] || {
       _mig_fail "message $old_id: could not write it to the native store"
       continue
     }
