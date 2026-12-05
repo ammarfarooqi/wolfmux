@@ -44,6 +44,7 @@ new_native_repo() {
 }
 db() { "$SQLITE_BIN" "$(store_db)" "$@"; }
 # strict mode inside, as bin/teamctl runs it
+dump() { db .dump | /usr/bin/grep -v "'task_tokens'"; }
 run() { OUT="$( (set -euo pipefail; cmd_metrics "$@") 2>&1)"; RC=$?; }
 has() { printf '%s\n' "$OUT" | /usr/bin/grep -qF -- "$1"; }
 row() { printf '%s\n' "$OUT" | /usr/bin/grep -qE -- "$1"; }
@@ -128,17 +129,17 @@ human qa t4 2026-03-10T11:00:00Z
 human review.lead "" 2026-03-10T11:00:00Z
 human backend t6 2026-03-10T11:00:00Z
 
-before="$(db .dump)"
+before="$(dump)"
 run
 check "fixture is a version 2 store" '[ "$(db "SELECT schema_version FROM meta;")" = 2 ]'
 check "exit 0" '[ "$RC" -eq 0 ]'
-check "database unchanged" '[ "$(db .dump)" = "$before" ]'
+check "database unchanged except task_tokens events" '[ "$(dump)" = "$before" ]'
 check "header prints measured since" 'has "measured since 2026-01-01"'
 check "closed total, failed apart" 'row "^  closed: +5 \(failed 1\)"'
-check "week 09" 'row "^  2026-W09 +3 +0 +2 +0 +1$"'
-check "week 10" 'row "^  2026-W10 +2 +1 +2 +0 +0$"'
+check "first week" 'row "^  2026-W10 +3 +0 +2 +0 +1$"'
+check "second week" 'row "^  2026-W11 +2 +1 +2 +0 +0$"'
 check "accepted: day 6 reopen is not, day 8 reopen is" 'row "^  accepted: +4 +pending: 0 +reopened within 7 days: 1"'
-check "reopen rate" 'row "^  reopen rate: +40% \(2 of 5\)"'
+check "reopen rate" 'row "^  reopen rate: +20% \(1 of 5\)"'
 check "median, odd number of values; waiting apart" 'row "^  median blocked to answered: +30m 0s \(3 answered, 1 still waiting\)"'
 check "messages per closed task" 'row "^  per closed task: +0\.60 \(3 messages, 5 closed tasks\)"'
 check "closed tasks with none" 'row "^  closed tasks with none: +60% \(3 of 5\), of messages that name a task"'
@@ -157,12 +158,13 @@ check "global --team: messages" 'has "0 of 1 messages to the human name a task; 
 check "header names the team" 'has "team review"'
 
 run --since 2026-03-09
-check "--since narrows" 'row "^  closed: +2 " && ! has "2026-W09"'
+check "--since narrows" 'row "^  closed: +2 " && ! has "2026-W10"'
 run --since=2025-01-01
 check "--since before measuring started is moved up and said" '[ "$RC" -eq 0 ] && has "2025-01-01 is before" && row "^  closed: +5 "'
 
 echo "metrics: tokens"
 tokens_task_json() {
+  db "INSERT INTO event(at,kind,ref) VALUES('2026-03-20T00:00:00Z','task_tokens','$1');"
   case "$1" in
     t1) echo '{"input":100,"output":10,"cache_read":1000,"cache_write":5,"from":"a","to":"b"}' ;;
     t2) echo '{"unmeasured":"overlap","from":"a","to":"b"}' ;;
@@ -172,10 +174,12 @@ tokens_task_json() {
   esac
 }
 tokens_usage_lines() { printf '  usage since=%s team=%s\n' "$1" "${2:-all}"; }
+before="$(dump)"
 run
 check "tokens counted for N of M" 'has "counted for 3 of 5 closed tasks"'
 check "tokens median and total" 'row "^  input +300 +900$" && row "^  output +30 +90$" && row "^  cache read +3000 +9000$" && row "^  cache write +15 +45$"'
-check "tokens per week of close" 'row "^  2026-W09 +400 +40 +4000 +20$" && row "^  2026-W10 +500 +50 +5000 +25$"'
+check "tokens per week of close" 'row "^  2026-W10 +400 +40 +4000 +20$" && row "^  2026-W11 +500 +50 +5000 +25$"'
+check "no write besides the cache" '[ "$(dump)" = "$before" ]'
 check "tokens are called an estimate" 'has "estimate"'
 check "usage lines, all teams" 'has "usage since=2026-01-01T00:00:00Z team=all"'
 run --team default --since 2026-03-02
@@ -184,7 +188,46 @@ check "tokens, even median" 'has "counted for 2 of 4 closed tasks" && row "^  in
 tokens_task_json() { return 1; }
 run
 check "nothing counted: not measured yet" 'has "counted for 0 of 5 closed tasks" && row "^  not measured yet"'
+tokens_task_json() { :; }
+tokens_usage_lines() { :; }
+run
+check "token functions print nothing: not measured yet, twice" '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 2 ]'
+tokens_task_json() { echo junk; return 1; }
+tokens_usage_lines() { echo "half a line"; return 1; }
+run
+check "token functions fail: not measured yet, twice" '[ "$RC" -eq 0 ] && ! has "half a line" && [ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "^  not measured yet")" -eq 2 ]'
 unset -f tokens_task_json tokens_usage_lines
+
+echo "metrics: sqlite fails"
+real_sqlite="$SQLITE_BIN"
+cat >"$WORK/sqlite-fail" <<SH
+#!/bin/bash
+sql="\$(/bin/cat)"
+case "\$sql" in *"\$(/bin/cat "$WORK/fail-on")"*) echo "Error: boom" >&2; exit 1 ;; esac
+printf '%s\n' "\$sql" | "$real_sqlite" "\$@"
+SH
+/bin/chmod +x "$WORK/sqlite-fail"
+broken() { # <text of the query that fails>
+  printf '%s' "$1" >"$WORK/fail-on"
+  SQLITE_BIN="$WORK/sqlite-fail"
+  run </dev/null
+  SQLITE_BIN="$real_sqlite"
+}
+quiet() { [ "$RC" -eq 0 ] && has "Notes" && ! has "Error" && ! has "integer expression" && ! has "unbound"; }
+tokens_task_json() { echo '{"input":1,"output":1,"cache_read":1,"cache_write":1}'; }
+broken "AS undone"
+check "closes query fails: that line only" 'quiet && row "^  closed: +not measured yet" && row "^  per closed task: +0\.60"'
+broken "'blocked'"
+check "blocked query fails" 'quiet && row "median blocked to answered: +not measured yet" && row "^  closed: +5 "'
+broken "msg_human"
+check "human queries fail" 'quiet && row "^  per closed task: +not measured yet" && row "messages naming a task: +not measured yet"'
+broken "ORDER BY week, rid"
+check "token list query fails" 'quiet && row "^  not measured yet" && ! has "counted for"'
+broken "FROM event"
+check "every event query fails: exit 0, report still printed" 'quiet && row "^  closed: +not measured yet"'
+broken "measured_since FROM meta"
+check "first query fails: exit 0" '[ "$RC" -eq 0 ] && has "not measured yet" && ! has "Error"'
+unset -f tokens_task_json
 
 echo "metrics: pending, and order by rowid"
 new_native_repo pend
@@ -197,8 +240,37 @@ st 2 open closed "$now" a
 st 2 closed open "$now" a
 st 2 open closed "$now" a
 run
-check "young closes are pending" 'row "^  accepted: +0 +pending: 2 +reopened within 7 days: 0"'
-check "a reopen before the last close does not undo it" 'row "^  reopen rate: +50% \(1 of 2\)"'
+check "young closes are pending" 'row "^  accepted: +0 +pending: 2 +reopened within 7 days: 1"'
+check "a reopen before the last close does not undo it" 'row "^  reopen rate: +33% \(1 of 3\)"'
+
+echo "metrics: closed twice, teams, year boundary"
+new_native_repo twice
+task 1 zzz 1
+db "DELETE FROM event; UPDATE meta SET measured_since='2020-01-01T00:00:00Z';"
+st 1 open closed 2026-03-02T10:00:00Z qa
+st 1 closed open 2026-03-03T10:00:00Z qa
+st 1 open closed 2026-03-20T10:00:00Z review.qa
+run
+check "closed twice: two closes, one undone, last accepted" 'row "^  closed: +2 \(failed 1\)" && row "^  accepted: +1 +pending: 0 +reopened within 7 days: 1" && row "^  reopen rate: +50% \(1 of 2\)"'
+check "closed twice: each close keeps its week; failed is the last one" 'row "^  2026-W10 +1 +0 +0 +0 +1$" && row "^  2026-W12 +1 +1 +1 +0 +0$"'
+check "closed twice: one closed task" 'row "closed tasks with none: +100% \(1 of 1\)"'
+run --team review
+check "team of a close is the closing event assignee" 'row "^  closed: +1 " && has "2026-W12"'
+run --team default
+check "default team: only the close without a dot" 'row "^  closed: +1 " && has "2026-W10"'
+run --team rev
+check "a team name does not match as a prefix" 'row "^  closed: +0 "'
+run --team review.qa
+check "team name with a dot: usage error" '[ "$RC" -eq 64 ]'
+
+new_native_repo year
+task 1 a; task 2 a; task 3 a
+db "DELETE FROM event; UPDATE meta SET measured_since='2020-01-01T00:00:00Z';"
+st 1 open closed 2026-12-28T10:00:00Z a
+st 2 open closed 2027-01-03T23:00:00Z a
+st 3 open closed 2027-01-04T00:00:00Z a
+run
+check "year boundary: Dec 28 to Jan 3 is one ISO week" 'row "^  2026-W53 +2 " && row "^  2027-W01 +1 "'
 
 echo "metrics: a store the real code wrote"
 new_native_repo real
