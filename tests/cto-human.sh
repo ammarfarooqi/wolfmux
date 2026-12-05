@@ -92,7 +92,10 @@ stub_address() {
 # --- release 3's clock scan ---------------------------------------------------------------------
 clock_scan_project() {
   printf '%s\n' "$PROJECT_STATE" >>"$WORK/scan.log"
-  cto_clock_peers # a nested call must not scan again
+  # a nested call must not scan again; the depth cap only keeps a broken guard from looping forever
+  SCAN_DEPTH=$((${SCAN_DEPTH:-0} + 1))
+  [ "$SCAN_DEPTH" -gt 2 ] || cto_clock_peers
+  SCAN_DEPTH=$((SCAN_DEPTH - 1))
 }
 unstub_all() {
   unset -f cto_dir cto_home cto_granted_keys_file cto_exists cto_is_home cto_granted_root cto_projects_tsv \
@@ -263,6 +266,11 @@ check "in the CTO team: exit 0" '[ "$rc" -eq 0 ]'
 check "each granted project scanned once, nested calls did not scan" '[ "$(/usr/bin/sort "$WORK/scan.log" | tr "\n" " ")" = "$(printf "%s\n%s\n" "$WOLFMUX_DATA/state/$(project_key "$P1")" "$WOLFMUX_DATA/state/$(project_key "$P2")" | /usr/bin/sort | tr "\n" " ")" ]'
 check "PROJECT_STATE and ROOT restored" '[ "$PROJECT_STATE" = "$before" ] && [ "$ROOT" = "$HOME_DIR" ]'
 check "the guard variable is cleared" '[ -z "${CTO_CLOCK_PEERS_RUNNING:-}" ]'
+eval "saved_leave() $(type cto_leave | sed 1,2d)"
+cto_leave() { :; }
+cto_clock_peers
+check "restored even when cto_leave leaves the globals switched" '[ "$PROJECT_STATE" = "$before" ] && [ "$ROOT" = "$HOME_DIR" ] && [ "$PROJECT_KEY" = "$(project_key "$HOME_DIR")" ]'
+eval "cto_leave() $(type saved_leave | sed 1,2d)"
 : >"$WORK/scan.log"
 check "already running: 0 at once, no scan" 'CTO_CLOCK_PEERS_RUNNING=1 cto_clock_peers && [ ! -s "$WORK/scan.log" ]'
 STUB_IN_CTO=0
