@@ -160,6 +160,10 @@ write_registry() { # <name>=<root> ...
   done
   printf '%s\n' "$json" >"$WOLFMUX_DATA/cto/projects.json"
   printf '%s' "$keys" >"$WOLFMUX_DATA/cto/granted-keys"
+  # the checksum only _cto_registry_write keeps (lib/cto-registry.sh); a stubbed A has none
+  if type _cto_sum_text >/dev/null 2>&1; then
+    _cto_sum_text "$WOLFMUX_DATA/cto/projects.json" "$WOLFMUX_DATA/cto/granted-keys" >"$WOLFMUX_DATA/cto/registry.sum"
+  fi
 }
 : >"$WOLFMUX_DATA/cto/team.json"
 write_registry "p1=$P1" "pb=$PB"
@@ -376,6 +380,13 @@ echo "== 6c. cto_caller_session and cto_managed_targets"
 load_at "$P1" fe
 CALLER_TEAM=cto
 check "the CTO team: the CTO session" '[ "$(cto_caller_session)" = wolfmux-cto ]'
+load_at "$P2" fe
+CALLER_TEAM=cto
+check "the CTO team in p2 (not granted): empty (fix 8)" '[ -z "$(cto_caller_session)" ] && ! cto_caller_session'
+load_at "$HOME_DIR" cto
+CALLER_TEAM=cto
+check "the CTO team in its home: the CTO session" '[ "$(cto_caller_session)" = wolfmux-cto ]'
+load_at "$P1" fe
 CALLER_TEAM=fe
 check "another team: empty" '[ -z "$(cto_caller_session)" ]'
 check "managed targets: one line per granted project" '[ "$(cto_managed_targets)" = "p1	$P1
@@ -415,6 +426,9 @@ check "cto_leave: back to the home" 'cto_leave && [ "$PROJECT_STATE" = "$home_st
 check "cto_leave again: 1" '! cto_leave'
 check "cto_enter of an unknown name: 1" '! cto_enter nope'
 check "cto_enter of a bad name: 1" '! cto_enter "../x"'
+check "the project name cto is reserved (fix 10)" '! _cto_valid_project cto && ! cto_enter cto'
+/bin/ln -s "$P1" "$WORK/p1-link"
+check "cto_enter loads the real path of a symlinked root (fix 10)" '( cto_project_root() { printf "%s\n" "$WORK/p1-link"; }; cto_enter p1 fe && [ "$ROOT" = "$P1" ] && [ "$PROJECT_KEY" = "$(project_key "$P1")" ] )'
 cto_enter pb fe >/dev/null 2>&1
 rc=$?
 check "cto_enter of a Beads project: 78, and switched back" '[ "$rc" -eq 78 ] && [ "$PROJECT_STATE" = "$home_state" ]'
