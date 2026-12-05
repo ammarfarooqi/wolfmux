@@ -947,6 +947,10 @@ build_role_prompt() {
   # Releases 2 to 4: a sentence for each policy that is on; nothing at all with every one off.
   _role_policy_protocol "$kind"
   if declare -F authority_protocol >/dev/null; then authority_protocol "$kind"; fi
+  # Release 5: the lead of a project granted to a running machine's CTO reports up to it
+  if [ "$kind" = "lead" ] && [ "$TEAM" != cto ] && type cto_exists cto_granted_root >/dev/null 2>&1 && cto_exists && cto_granted_root "$ROOT"; then
+    printf '\n\n## Managed by the CTO\n\nYour team is managed by the CTO. Report up to `cto`, not to the human. A task from `cto` is your contract: split it into tasks for your workers with `--parent <id>`, merge, then run `teamctl done` on the CTO'"'"'s task from your main checkout.\n'
+  fi
   # The lead of the memory team, and nobody else: its folder, the rules and its card (lib/memory.sh)
   if [ "$kind" = "lead" ] && memdir="$(memory_lead_dir "$role")"; then
     printf '\n\n'
