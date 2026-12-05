@@ -9,7 +9,9 @@
 # nothing else in this file knows a bead's JSON shape beyond id, title and status.
 
 # tasks_store_create <creator> <assignee> <priority> <title> [<description>] — prints the new id.
-tasks_store_create() { store_task_create "$1" "$2" "$3" "$4" "${5:-}"; }
+tasks_store_create() {
+  if [ -n "${6:-}" ]; then store_task_create "$1" "$2" "$3" "$4" "${5:-}" "$6"; else store_task_create "$1" "$2" "$3" "$4" "${5:-}"; fi
+}
 
 # tasks_store_add_dependency <id> <blocker-id> — <id> cannot start before <blocker-id> is closed.
 tasks_store_add_dependency() { store_task_dep_add "$1" "$2"; }
@@ -108,7 +110,7 @@ _tasks_commit_report() {
 
 # teamctl task <role> "<title>" [-d "<text>" | --body-file <file> | -] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]
 cmd_task() {
-  local role="" title="" desc="" body_file="" priority="2" spawn_model="" after=() positional=0 id me creator blocker
+  local role="" title="" desc="" body_file="" priority="2" spawn_model="" after=() positional=0 id me creator blocker parent="" _o
   # Release 2: contract options (lib/contract.sh) are only collected here; contract_precheck refuses them.
   if declare -F contract_reset >/dev/null; then contract_reset; fi
   while [ "$#" -gt 0 ]; do
@@ -139,6 +141,12 @@ cmd_task() {
         after+=("$2")
         shift
         ;;
+      --parent) # release 5: link to the CTO's task (t<n> or <project>:t<n>)
+        [ "$#" -ge 2 ] || die_usage "--parent needs a task id"
+        valid_bead_id "${2#*:}" || die_usage "invalid --parent '$2'"
+        parent="$2"
+        shift
+        ;;
       --spawn)
         [ "$#" -ge 2 ] || die_usage "--spawn needs a model"
         spawn_model="$2"
@@ -158,6 +166,13 @@ cmd_task() {
   done
   [ -n "$role" ] && [ -n "$title" ] ||
     die_usage 'usage: teamctl task <role> "<title>" [-d "<text>" | --body-file <file> | -] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]'
+  # release 5 (P9, t28): a task for another project goes through the CTO's routing
+  if type cto_route_target >/dev/null 2>&1 && cto_route_target "$role"; then
+    if [ "$body_file" = "-" ]; then desc="$(/bin/cat)"; elif [ -n "$body_file" ]; then desc="$(/bin/cat "$body_file" 2>/dev/null)" || die "cannot read --body-file: $body_file"; fi
+    _o="$(cto_task_remote "$role" "${BEADS_ACTOR:-${TEAM_ROLE:-}}" "$priority" "$title" "$desc" "$parent")" || exit $?
+    say "$_o"
+    return 0
+  fi
   require_role_arg "$role"
   case "$priority" in [0-4]) ;; *) die_usage "-p must be 0-4" ;; esac
   require_tools
@@ -172,7 +187,11 @@ cmd_task() {
     desc="$(/bin/cat "$body_file" 2>/dev/null)" || die "cannot read --body-file: $body_file"
   fi
   if declare -F contract_precheck >/dev/null; then contract_precheck "$me" "$(_contract_actor)"; fi
-  id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc")" || die "could not create the task"
+  if [ -n "$parent" ]; then
+    id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc" "$("$JQ_BIN" -cn --arg p "$parent" '{parent:$p}')")" || die "could not create the task (--parent needs the native store and an existing task)"
+  else
+    id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc")" || die "could not create the task"
+  fi
   id="$(printf '%s' "$id" | tr -d '[:space:]')"
   [ -n "$id" ] || die "task creation produced no id"
   for blocker in "${after[@]:-}"; do
