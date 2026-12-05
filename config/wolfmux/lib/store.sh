@@ -1111,7 +1111,296 @@ CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 ELSE 0 END AS c ${_S
 UPDATE task SET stop_blocks=0 WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND stop_blocks<>0 AND (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg num "$num" '{num:$num}')"
 }
-#S3PART2
+
+# --- 7.4 questions ---------------------------------------------------------------------
+# A question is a message (mail, threads and the inbox work unchanged) plus one ask row.
+# A ROW "a" that always exists, joined to the ask (a) named by p.num: a.msg_id is NULL when
+# there is no such question.
+_S3_A="FROM (SELECT 1) x LEFT JOIN ask a ON a.msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p)"
+
+# store_native_ask_create <asker> <to> <question> <tier> <default> <within-minutes> [<task-id>]
+store_native_ask_create() {
+  local asker="${1:-}" to="${2:-}" q="${3:-}" tier="${4:-}" def="${5:-}" within="${6:-}" tnum="" subject to_human=0 wj=null
+  [ -n "$asker" ] && [ -n "$to" ] && [ -n "$q" ] || return 2
+  [ "$(_s3_bytes "$q")" -le 65536 ] || return 2
+  case "$tier" in
+    propose)
+      [ -n "$def" ] && _s3_int "$within" 1 10080 || return 2
+      [ "$(_s3_bytes "$def")" -le 65536 ] || return 2
+      wj="$((10#$within))"
+      ;;
+    human) [ -z "$def" ] && [ -z "$within" ] || return 2 ;;
+    *) return 2 ;;
+  esac
+  if [ -n "${7:-}" ]; then tnum="$(_store_native_num t "$7")" || return 2; fi
+  subject="${q%%$'\n'*}"
+  subject="${subject:0:120}"
+  ! _s3_human "$to" || to_human=1
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN (SELECT j->>'tnum' FROM p)<>'' AND NOT EXISTS(SELECT 1 FROM task WHERE id=CAST((SELECT j->>'tnum' FROM p) AS INTEGER)) THEN 2 ELSE 0 END AS c;
+INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id)
+  SELECT j->>'asker', j->>'to', j->>'subject', j->>'q', 'open', NULL, j->>'now', j->>'now', (CASE WHEN j->>'tnum'='' THEN NULL ELSE CAST(j->>'tnum' AS INTEGER) END) FROM p WHERE (SELECT c FROM r)=0;
+CREATE TEMP TABLE nm AS SELECT last_insert_rowid() AS id;
+INSERT INTO ask(msg_id,asker,recipient,task_id,tier,default_text,within_min,due_at)
+  SELECT (SELECT id FROM nm), j->>'asker', j->>'to', (CASE WHEN j->>'tnum'='' THEN NULL ELSE CAST(j->>'tnum' AS INTEGER) END), j->>'tier', j->>'def', j->>'within',
+    (CASE WHEN j->>'tier'='propose' THEN strftime('%Y-%m-%dT%H:%M:%SZ', j->>'now', '+'||(j->>'within')||' minutes') ELSE '' END) FROM p WHERE (SELECT c FROM r)=0;
+SELECT 'm'||id FROM nm WHERE (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'asker', 'msg_create', 'm'||(SELECT id FROM nm), '' FROM p WHERE (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'asker', 'msg_human', 'm'||(SELECT id FROM nm), COALESCE('t'||NULLIF(j->>'tnum',''),'') FROM p WHERE (SELECT c FROM r)=0 AND j->>'to_human'='1';
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'asker', 'ask_create', 'm'||a.msg_id,
+  json_object('to',a.recipient,'tier',a.tier,'task',COALESCE('t'||a.task_id,''),'due_at',a.due_at) FROM p, ask a WHERE a.msg_id=(SELECT id FROM nm) AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg asker "$asker" --arg to "$to" --arg q "$q" --arg subject "$subject" --arg tier "$tier" --arg def "$def" --argjson within "$wj" \
+      --arg tnum "$tnum" --arg to_human "$to_human" --arg now "$(now_iso)" \
+      '{asker:$asker,to:$to,q:$q,subject:$subject,tier:$tier,def:$def,within:$within,tnum:$tnum,to_human:$to_human,now:$now}')"
+}
+
+# store_native_ask_answer <m-id> <identity> <reply-m-id>
+store_native_ask_answer() {
+  local num rnum
+  num="$(_store_native_num m "$1")" || return 2
+  rnum="$(_store_native_num m "${3:-}")" || return 2
+  [ -n "${2:-}" ] || return 2
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1 WHEN a.recipient<>(SELECT j->>'who' FROM p) THEN 4 WHEN a.state<>'open' THEN 3
+  WHEN NOT EXISTS(SELECT 1 FROM msg WHERE id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p)) THEN 2 ELSE 0 END AS c ${_S3_A};
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'ask_answer', 'm'||(j->>'num'), json_object('reply','m'||(j->>'rnum')) FROM p WHERE (SELECT c FROM r)=0;
+UPDATE ask SET state='answered', answer_msg_id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p), answered_by=(SELECT j->>'who' FROM p), answered_at=(SELECT j->>'now' FROM p)
+  WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg rnum "$rnum" --arg who "$2" --arg now "$(now_iso)" '{num:$num,rnum:$rnum,who:$who,now:$now}')"
+}
+
+# store_native_ask_default <m-id> — prints the default text; 3 unless open, propose, due
+store_native_ask_default() {
+  local num
+  num="$(_store_native_num m "$1")" || return 2
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1
+  WHEN a.state<>'open' OR a.tier<>'propose' OR a.due_at='' OR a.due_at>(SELECT j->>'now' FROM p) THEN 3 ELSE 0 END AS c ${_S3_A};
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', '', 'ask_default', 'm'||a.msg_id, json_object('default',a.default_text) FROM p, ask a
+  WHERE a.msg_id=CAST(j->>'num' AS INTEGER) AND (SELECT c FROM r)=0;
+UPDATE ask SET state='defaulted', defaulted_at=(SELECT j->>'now' FROM p) WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
+SELECT default_text FROM ask WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg now "$(now_iso)" '{num:$num,now:$now}')"
+}
+
+# store_native_ask_withdraw <m-id> <identity> — the asker only
+store_native_ask_withdraw() {
+  local num
+  num="$(_store_native_num m "$1")" || return 2
+  [ -n "${2:-}" ] || return 2
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1 WHEN a.asker<>(SELECT j->>'who' FROM p) THEN 4 WHEN a.state<>'open' THEN 3 ELSE 0 END AS c ${_S3_A};
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'ask_withdraw', 'm'||(j->>'num'), '{}' FROM p WHERE (SELECT c FROM r)=0;
+UPDATE ask SET state='withdrawn' WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg now "$(now_iso)" '{num:$num,who:$who,now:$now}')"
+}
+
+# store_native_asks_json [<state>] [<identity>] — oldest first; identity is asker or recipient
+store_native_asks_json() {
+  case "${1:-}" in "" | open | answered | defaulted | withdrawn) ;; *) return 2 ;; esac
+  _s3 "
+CREATE TEMP TABLE r AS SELECT 0 AS c;
+SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
+  SELECT json_patch(${_STORE_ASK_JSON}, json_object('id','m'||a.msg_id,'asker',a.asker,'recipient',a.recipient,'question',m.body,'created_at',m.created_at,'task',COALESCE('t'||a.task_id,''))) AS x
+  FROM ask a JOIN msg m ON m.id=a.msg_id
+  WHERE ((SELECT j->>'state' FROM p)='' OR a.state=(SELECT j->>'state' FROM p))
+    AND ((SELECT j->>'who' FROM p)='' OR a.asker=(SELECT j->>'who' FROM p) OR a.recipient=(SELECT j->>'who' FROM p))
+  ORDER BY a.msg_id)), '[]');" \
+    "$("$JQ_BIN" -cn --arg state "${1:-}" --arg who "${2:-}" '{state:$state,who:$who}')"
+}
+
+# --- 7.5 clocks ------------------------------------------------------------------------
+_s3_clock_ref() { # <kind> <ref> — a ref of the right form for the kind
+  case "$1" in
+    question) _store_native_num m "$2" >/dev/null 2>&1 ;;
+    review | blocked | quiet | handoff) _store_native_num t "$2" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+_S3_CLOCK_JSON="json_object('id','c'||k.id,'kind',k.kind,'ref',k.ref,'owner',k.owner,'up',k.up,'started_at',k.started_at,'stage1_at',k.stage1_at,'stage2_at',k.stage2_at,
+  'level',k.level,'fired1_at',k.fired1_at,'fired2_at',k.fired2_at,'stopped_at',k.stopped_at,'stop_why',k.stop_why)"
+
+# store_native_clock_set <kind> <ref> <owner> <stage1-min> [<stage2-min>] [<up>] [<started-at>]
+store_native_clock_set() {
+  local kind="${1:-}" ref="${2:-}" owner="${3:-}" s1="${4:-}" s2="${5:-}" up="${6:-}" started="${7:-}" now
+  _s3_clock_ref "$kind" "$ref" && [ -n "$owner" ] && _s3_int "$s1" 1 10080 || return 2
+  if [ -n "$s2" ]; then
+    _s3_int "$s2" 1 10080 && [ "$((10#$s2))" -gt "$((10#$s1))" ] || return 2
+    s2="$((10#$s2))"
+  fi
+  now="$(now_iso)"
+  if [ -n "$started" ]; then
+    _s3_iso "$started" && [[ ! "$started" > "$now" ]] || return 2
+  else
+    started="$now"
+  fi
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE
+  WHEN (SELECT j->>'kind' FROM p)='question' AND NOT EXISTS(SELECT 1 FROM ask WHERE msg_id=CAST(substr((SELECT j->>'ref' FROM p),2) AS INTEGER) AND state='open') THEN 2
+  WHEN (SELECT j->>'kind' FROM p)<>'question' AND NOT EXISTS(SELECT 1 FROM task WHERE id=CAST(substr((SELECT j->>'ref' FROM p),2) AS INTEGER)) THEN 2
+  WHEN EXISTS(SELECT 1 FROM clock WHERE kind=(SELECT j->>'kind' FROM p) AND ref=(SELECT j->>'ref' FROM p) AND stopped_at='') THEN 3 ELSE 0 END AS c;
+SELECT 'c'||id FROM clock WHERE kind=(SELECT j->>'kind' FROM p) AND ref=(SELECT j->>'ref' FROM p) AND stopped_at='' AND (SELECT c FROM r)=3;
+INSERT INTO clock(kind,ref,owner,up,started_at,stage1_at,stage2_at)
+  SELECT j->>'kind', j->>'ref', j->>'owner', j->>'up', j->>'started', strftime('%Y-%m-%dT%H:%M:%SZ', j->>'started', '+'||(j->>'s1')||' minutes'),
+    (CASE WHEN j->>'s2'='' THEN '' ELSE strftime('%Y-%m-%dT%H:%M:%SZ', j->>'started', '+'||(j->>'s2')||' minutes') END) FROM p WHERE (SELECT c FROM r)=0;
+CREATE TEMP TABLE nc AS SELECT last_insert_rowid() AS id;
+SELECT 'c'||id FROM nc WHERE (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_start', 'c'||k.id,
+  json_object('kind',k.kind,'ref',k.ref,'owner',k.owner,'stage1_at',k.stage1_at,'stage2_at',k.stage2_at) FROM clock k WHERE k.id=(SELECT id FROM nc) AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg kind "$kind" --arg ref "$ref" --arg owner "$owner" --arg up "$up" --arg started "$started" --arg s1 "$((10#$s1))" --arg s2 "$s2" --arg now "$now" \
+      '{kind:$kind,ref:$ref,owner:$owner,up:$up,started:$started,s1:$s1,s2:$s2,now:$now}')"
+}
+
+# store_native_clock_stop <kind> <ref> <why> [<c-id>]
+store_native_clock_stop() {
+  local cnum=""
+  _s3_clock_ref "${1:-}" "${2:-}" || return 2
+  if [ -n "${4:-}" ]; then cnum="$(_store_native_num c "$4")" || return 2; fi
+  _s3 "
+CREATE TEMP TABLE k1 AS SELECT id FROM clock WHERE kind=(SELECT j->>'kind' FROM p) AND ref=(SELECT j->>'ref' FROM p) AND stopped_at=''
+  AND ((SELECT j->>'cnum' FROM p)='' OR id=CAST((SELECT j->>'cnum' FROM p) AS INTEGER));
+CREATE TEMP TABLE r AS SELECT CASE WHEN EXISTS(SELECT 1 FROM k1) THEN 0 ELSE 3 END AS c;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_stop', 'c'||k.id, json_object('kind',k.kind,'ref',k.ref,'why',(SELECT j->>'why' FROM p))
+  FROM clock k WHERE k.id IN (SELECT id FROM k1);
+UPDATE clock SET stopped_at=(SELECT j->>'now' FROM p), stop_why=(SELECT j->>'why' FROM p) WHERE id IN (SELECT id FROM k1);" \
+    "$("$JQ_BIN" -cn --arg kind "$1" --arg ref "$2" --arg why "${3:-}" --arg cnum "$cnum" --arg now "$(now_iso)" '{kind:$kind,ref:$ref,why:$why,cnum:$cnum,now:$now}')"
+}
+
+# store_native_clocks_due_json [<now>] — running clocks whose first unfired stage is due
+store_native_clocks_due_json() {
+  local now="${1:-}"
+  if [ -n "$now" ]; then _s3_iso "$now" || return 2; else now="$(now_iso)"; fi
+  _s3 "
+CREATE TEMP TABLE r AS SELECT 0 AS c;
+SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
+  SELECT json_object('id','c'||id,'kind',kind,'ref',ref,'owner',owner,'up',up,'stage',st,'due',CASE st WHEN 1 THEN stage1_at ELSE stage2_at END,'started_at',started_at) AS x
+  FROM (SELECT k.*, CASE WHEN k.fired1_at='' AND k.stage1_at<=(SELECT j->>'now' FROM p) THEN 1
+      WHEN k.fired1_at<>'' AND k.fired2_at='' AND k.stage2_at<>'' AND k.stage2_at<=(SELECT j->>'now' FROM p) THEN 2 ELSE 0 END AS st
+    FROM clock k WHERE k.stopped_at='')
+  WHERE st>0 ORDER BY id)), '[]');" \
+    "$("$JQ_BIN" -cn --arg now "$now" '{now:$now}')"
+}
+
+# store_native_clock_dispatch <c-id> <stage> <to> <subject> <body> [<also-to>] — fires a due
+# stage and writes its messages in one transaction; prints the message ids, one per line.
+store_native_clock_dispatch() {
+  local cnum h1=0 h2=0
+  cnum="$(_store_native_num c "${1:-}")" || return 2
+  case "${2:-}" in 1 | 2) ;; *) return 2 ;; esac
+  [ -n "${3:-}" ] && [ -n "${4:-}" ] || return 2
+  ! _s3_human "$3" || h1=1
+  [ -z "${6:-}" ] || ! _s3_human "$6" || h2=1
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN k.id IS NULL THEN 1
+  WHEN k.stopped_at<>'' THEN 3
+  WHEN (SELECT j->>'stage' FROM p)='1' AND (k.fired1_at<>'' OR k.stage1_at>(SELECT j->>'now' FROM p)) THEN 3
+  WHEN (SELECT j->>'stage' FROM p)='2' AND (k.fired1_at='' OR k.fired2_at<>'' OR k.stage2_at='' OR k.stage2_at>(SELECT j->>'now' FROM p)) THEN 3
+  ELSE 0 END AS c,
+  (CASE WHEN k.ref GLOB 't*' THEN CAST(substr(k.ref,2) AS INTEGER) ELSE (SELECT task_id FROM ask WHERE msg_id=CAST(substr(k.ref,2) AS INTEGER)) END) AS tid,
+  k.kind AS kind, k.ref AS ref
+  FROM (SELECT 1) x LEFT JOIN clock k ON k.id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p);
+UPDATE clock SET level=CAST((SELECT j->>'stage' FROM p) AS INTEGER),
+  fired1_at=CASE WHEN (SELECT j->>'stage' FROM p)='1' THEN (SELECT j->>'now' FROM p) ELSE fired1_at END,
+  fired2_at=CASE WHEN (SELECT j->>'stage' FROM p)='2' THEN (SELECT j->>'now' FROM p) ELSE fired2_at END
+  WHERE id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', '', 'clock_fire', 'c'||(j->>'cnum'), json_object('kind',(SELECT kind FROM r),'ref',(SELECT ref FROM r),'stage',j->'st') FROM p WHERE (SELECT c FROM r)=0;
+INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id)
+  SELECT 'wolfmux', j->>'to', j->>'subject', j->>'body', 'open', NULL, j->>'now', j->>'now', (SELECT tid FROM r) FROM p WHERE (SELECT c FROM r)=0;
+CREATE TEMP TABLE nm(n INTEGER, id INTEGER, who TEXT, human TEXT);
+INSERT INTO nm SELECT 1, last_insert_rowid(), j->>'to', j->>'h1' FROM p WHERE (SELECT c FROM r)=0;
+INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id)
+  SELECT 'wolfmux', j->>'also', j->>'subject', j->>'body', 'open', NULL, j->>'now', j->>'now', (SELECT tid FROM r) FROM p WHERE (SELECT c FROM r)=0 AND j->>'also'<>'';
+INSERT INTO nm SELECT 2, last_insert_rowid(), j->>'also', j->>'h2' FROM p WHERE (SELECT c FROM r)=0 AND j->>'also'<>'';
+SELECT 'm'||id FROM nm ORDER BY n;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), 'wolfmux', 'msg_create', 'm'||id, '' FROM nm ORDER BY n;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), 'wolfmux', 'msg_human', 'm'||id, COALESCE('t'||(SELECT tid FROM r),'') FROM nm WHERE human='1' ORDER BY n;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire_sent', 'c'||(SELECT j->>'cnum' FROM p),
+  json_object('stage',(SELECT j->'st' FROM p),'to',who,'msg','m'||id) FROM nm ORDER BY n;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'ask_default', 'm'||a.msg_id, json_object('default',a.default_text) FROM ask a
+  WHERE (SELECT kind FROM r)='question' AND a.msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND a.state='open' AND a.tier='propose' AND (SELECT c FROM r)=0;
+UPDATE ask SET state='defaulted', defaulted_at=(SELECT j->>'now' FROM p)
+  WHERE (SELECT kind FROM r)='question' AND msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND state='open' AND tier='propose' AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg cnum "$cnum" --arg stage "$2" --argjson st "$2" --arg to "$3" --arg subject "$4" --arg body "${5:-}" --arg also "${6:-}" \
+      --arg h1 "$h1" --arg h2 "$h2" --arg now "$(now_iso)" \
+      '{cnum:$cnum,stage:$stage,st:$st,to:$to,subject:$subject,body:$body,also:$also,h1:$h1,h2:$h2,now:$now}')"
+}
+
+# store_native_clock_fire <c-id> <stage> — marks a stage fired once, without a message
+store_native_clock_fire() {
+  local cnum
+  cnum="$(_store_native_num c "${1:-}")" || return 2
+  case "${2:-}" in 1 | 2) ;; *) return 2 ;; esac
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN k.id IS NULL THEN 1 WHEN k.stopped_at<>'' THEN 3
+  WHEN (SELECT j->>'stage' FROM p)='1' AND k.fired1_at<>'' THEN 3 WHEN (SELECT j->>'stage' FROM p)='2' AND k.fired2_at<>'' THEN 3 ELSE 0 END AS c
+  FROM (SELECT 1) x LEFT JOIN clock k ON k.id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p);
+UPDATE clock SET level=MAX(level, CAST((SELECT j->>'stage' FROM p) AS INTEGER)),
+  fired1_at=CASE WHEN fired1_at='' THEN (SELECT j->>'now' FROM p) ELSE fired1_at END,
+  fired2_at=CASE WHEN (SELECT j->>'stage' FROM p)='2' THEN (SELECT j->>'now' FROM p) ELSE fired2_at END
+  WHERE id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire', 'c'||k.id, json_object('kind',k.kind,'ref',k.ref,'stage',(SELECT j->'st' FROM p))
+  FROM clock k WHERE k.id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg cnum "$cnum" --arg stage "$2" --argjson st "$2" --arg now "$(now_iso)" '{cnum:$cnum,stage:$stage,st:$st,now:$now}')"
+}
+
+# store_native_clocks_json [<kind>] [<ref>] — running clocks, by id
+store_native_clocks_json() {
+  _s3 "
+CREATE TEMP TABLE r AS SELECT 0 AS c;
+SELECT COALESCE((SELECT json_group_array(json(x)) FROM (SELECT ${_S3_CLOCK_JSON} AS x FROM clock k WHERE k.stopped_at=''
+  AND ((SELECT j->>'kind' FROM p)='' OR k.kind=(SELECT j->>'kind' FROM p)) AND ((SELECT j->>'ref' FROM p)='' OR k.ref=(SELECT j->>'ref' FROM p))
+  ORDER BY k.id)), '[]');" \
+    "$("$JQ_BIN" -cn --arg kind "${1:-}" --arg ref "${2:-}" '{kind:$kind,ref:$ref}')"
+}
+
+# --- 7.6 events ------------------------------------------------------------------------
+# The details of section 8 for the kinds a caller may write; extra keys are refused.
+_STORE_EVENT_JQ='def n: type=="number" and .==floor and .>=0; def s: type=="string";
+type=="object" and (
+  if $k=="lead_rotated" then keys==["from","result","team","to","tokens","why"] and (.team|s) and (.tokens|n) and (.from|s) and (.to|s) and (.result|s and IN("ok","failed")) and (.why|s)
+  elif $k=="turn_usage" then keys==["cache_read","cache_write","calls","input","model","output","role"] and (.role|s and IN("lead","worker")) and (.model|s) and ([.calls,.input,.output,.cache_read,.cache_write]|all(n))
+  elif $k=="budget_over" then keys==["budget","tokens"] and ([.tokens,.budget]|all(n))
+  elif $k=="clock_fire_sent" then keys==["msg","stage","to"] and (.stage|IN(1,2)) and (.to|s) and (.msg|s)
+  elif $k=="task_tokens" then true
+  else false end)'
+
+# store_native_event_add <kind> <actor> <ref> <detail-json>
+store_native_event_add() {
+  local d
+  d="$(printf '%s' "${4:-}" | "$JQ_BIN" -c --arg k "${1:-}" "if $_STORE_EVENT_JQ then . else empty end" 2>/dev/null)" || return 2
+  [ -n "$d" ] || return 2
+  _s3 "
+CREATE TEMP TABLE r AS SELECT 0 AS c;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', j->>'kind', j->>'ref', json(j->'d') FROM p;" \
+    "$("$JQ_BIN" -cn --arg kind "$1" --arg actor "${2:-}" --arg ref "${3:-}" --argjson d "$d" --arg now "$(now_iso)" '{kind:$kind,actor:$actor,ref:$ref,d:$d,now:$now}')"
+}
+
+# store_native_events_json <kind> [<ref>] [<since-rowid>] — by rowid, at most 5000
+store_native_events_json() {
+  [ -n "${1:-}" ] || return 2
+  case "${3:-}" in "" | *[!0-9]*) [ -z "${3:-}" ] || return 2 ;; esac
+  _s3 "
+CREATE TEMP TABLE r AS SELECT 0 AS c;
+SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
+  SELECT json_object('rowid',rowid,'at',at,'actor',actor,'ref',ref,'detail',
+    CASE WHEN substr(detail,1,1) IN ('{','[') AND json_valid(detail) THEN json(detail) ELSE detail END) AS x
+  FROM event WHERE kind=(SELECT j->>'kind' FROM p) AND ((SELECT j->>'ref' FROM p)='' OR ref=(SELECT j->>'ref' FROM p))
+    AND rowid>CAST((SELECT j->>'since' FROM p) AS INTEGER)
+  ORDER BY rowid LIMIT 5000)), '[]');" \
+    "$("$JQ_BIN" -cn --arg kind "$1" --arg ref "${2:-}" --arg since "${3:-0}" '{kind:$kind,ref:$ref,since:$since}')"
+}
+
+# --- 7.6a reads for the stop gate ------------------------------------------------------
+# store_native_task_msg_since <t-id> <sender> <iso-time> — 0 when such a message exists, else 1
+store_native_task_msg_since() {
+  local num
+  num="$(_store_native_num t "${1:-}")" || return 2
+  [ -n "${2:-}" ] && _s3_iso "${3:-}" || return 2
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN EXISTS(SELECT 1 FROM msg WHERE task_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p)
+  AND sender=(SELECT j->>'sender' FROM p) AND created_at>=(SELECT j->>'since' FROM p)) THEN 0 ELSE 1 END AS c;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg sender "$2" --arg since "$3" '{num:$num,sender:$sender,since:$since}')"
+}
 
 # =======================================================================================
 # The beads backend: the same functions over bd. teamctl's own Beads glue (lib/beads.sh)
