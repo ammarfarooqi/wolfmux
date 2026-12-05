@@ -261,6 +261,28 @@ done
 check "every subcommand reaches its cto_cmd_<name>" '[ "$reached" = 8 ]'
 for s in grant revoke request projects ledger digest page tidy; do unset -f "cto_cmd_$s"; done
 
+echo "== the typed word (first start only)"
+fresh
+(
+  # shellcheck source=/dev/null
+  . "$WOLFMUX_HOME/lib/operator.sh"
+  _op_tty() { printf '%s\n' "$WORK/no/such/tty"; }
+  cmd_cto start
+) >"$WORK/out" 2>&1
+rc=$?
+check "first start without a tty: exit 77" '[ "$rc" = 77 ] && grep -q "not confirmed" "$WORK/out"'
+check "and creates nothing" '[ ! -e "$WOLFMUX_DATA/cto" ] && [ ! -s "$STUB_LOG" ]'
+operator_confirm() {
+  echo "$1" >>"$WORK/asked$N"
+  return "${CONFIRM_RC:-0}"
+}
+check "confirmed: the first start goes on, asked once" 'run start && [ "$(cat "$WORK/asked$N")" = "teamctl cto start" ]'
+: >"$STUB_LOG"
+CONFIRM_RC=1
+check "a resume needs no word" 'run start && [ "$(wc -l <"$WORK/asked$N" | tr -d " ")" = 1 ] && [ "$(calls "^--team cto restart lead --continue|")" = 1 ]'
+unset CONFIRM_RC
+unset -f operator_confirm
+
 echo "== an agent may not start it"
 fresh
 (
