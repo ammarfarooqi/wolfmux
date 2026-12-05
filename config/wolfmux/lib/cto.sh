@@ -250,6 +250,21 @@ _cto_start_locked() { # <model or empty> — under both locks
   fi
 }
 
+# _cto_start_lock_take <lock> <dead holder> — remove a stale lock. The rename is atomic, so of two
+# waiters one gets it. If what was renamed is no longer the holder we judged (another waiter took
+# the stale one over first), it is given back. 0: the stale lock is gone.
+_cto_start_lock_take() {
+  local lock="$1" holder="$2" moved
+  moved="$lock.stale.$$.$RANDOM"
+  /bin/mv "$lock" "$moved" 2>/dev/null || return 1
+  if [ "$(/bin/cat "$moved/pid" 2>/dev/null || true)" != "$holder" ]; then
+    [ -e "$lock" ] || /bin/mv "$moved" "$lock" 2>/dev/null || true
+    /bin/rm -rf "$moved"
+    return 1
+  fi
+  /bin/rm -rf "$moved"
+}
+
 # _cto_start_lock — one `cto start` at a time, for as long as it takes. The registry lock is meant
 # for short writes, so the wait is done on this one. A holder that died is taken over.
 _cto_start_lock() {
@@ -259,8 +274,7 @@ _cto_start_lock() {
   while ! /bin/mkdir "$lock" 2>/dev/null; do
     holder="$(/bin/cat "$lock/pid" 2>/dev/null || true)"
     if { [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; } || { [ -z "$holder" ] && [ "$waited" -ge 10 ]; }; then
-      /bin/rm -rf "$lock"
-      continue
+      ! _cto_start_lock_take "$lock" "$holder" || continue
     fi
     waited=$((waited + 1))
     [ "$waited" -le $((WOLFMUX_CTO_START_WAIT * 5)) ] || die "another teamctl cto start is still running (pid ${holder:-unknown})"
