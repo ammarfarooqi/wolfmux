@@ -246,8 +246,9 @@ stopgate_policy_check() {
 
 # --- metrics ------------------------------------------------------------------------------------
 
-# stopgate_metrics_lines <since-iso> — two report lines from the stop_block events at or after
-# <since>; nothing at all when there is none, so an existing team's report does not change.
+# stopgate_metrics_lines <since-iso> — report lines from the stop_block events and the stop-cap
+# log lines at or after <since>; nothing at all when there is none, so an existing team's report
+# does not change.
 stopgate_metrics_lines() {
   local since="${1:-}" page last=0 all="[]" n
   declare -F store_events_json >/dev/null 2>&1 || return 0
@@ -260,13 +261,21 @@ stopgate_metrics_lines() {
     last="$(printf '%s' "$page" | "$JQ_BIN" -r '.[-1].rowid // empty')"
     case "$last" in '' | *[!0-9]*) break ;; esac
   done
-  printf '%s' "$all" | "$JQ_BIN" -r --arg since "$since" '
+  # a reached cap is the stop-cap event of _stopgate_cap (event log), not the third reminder
+  local caps=0 log="${STATE_DIR:-}/events.jsonl"
+  if [ -f "$log" ]; then
+    caps="$("$JQ_BIN" -Rn --arg since "$since" \
+      '[inputs | fromjson? | select(.type == "stop-cap" and (.ts // "") >= $since)] | length' "$log" 2>/dev/null)" || caps=0
+  fi
+  printf '%s' "$all" | "$JQ_BIN" -r --arg since "$since" --argjson caps "${caps:-0}" '
     map(select((.at // "") >= $since)) as $e
-    | if ($e | length) == 0 then empty else
-        ($e | map(.ref) | unique | length) as $t
-        | ($e | length) as $b
-        | (($b * 10 / $t | round) / 10 | tostring | if test("\\.") then . else . + ".0" end) as $x
-        | "  stop gate blocks per task: \($x) (\($b) blocks, \($t) tasks)",
-          "  stop gate caps reached: \($e | map(select((.detail.count? // 0) == 3)) | length)"
+    | if ($e | length) == 0 and $caps == 0 then empty else
+        (if ($e | length) == 0 then empty else
+           ($e | map(.ref) | unique | length) as $t
+           | ($e | length) as $b
+           | (($b * 10 / $t | round) / 10 | tostring | if test("\\.") then . else . + ".0" end) as $x
+           | "  stop gate blocks per task: \($x) (\($b) blocks, \($t) tasks)"
+         end),
+        "  stop gate caps reached: \($caps)"
       end' 2>/dev/null || true
 }

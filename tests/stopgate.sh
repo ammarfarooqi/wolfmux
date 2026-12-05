@@ -504,7 +504,15 @@ else
 fi
 OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
 check "metrics: blocks per task" 'has "stop gate blocks per task: 2.0 (4 blocks, 2 tasks)"'
-check "metrics: caps reached" 'has "stop gate caps reached: 1"'
+check "metrics: a third reminder alone is not a reached cap" 'has "stop gate caps reached: 0"'
+event_log stop-cap backend "t1: 3 reminders, turn ended (worker)"
+printf '{"ts":"2025-01-01T00:00:00Z","type":"stop-cap","role":"backend","by":"backend","detail":"t9"}\n' >>"$STATE_DIR/events.jsonl"
+OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
+check "metrics: caps reached counts the stop-cap events since then" 'has "stop gate caps reached: 1"'
+new_native_repo m3
+event_log stop-cap lead "t2: 3 reminders, turn ended (lead)"
+OUT="$(stopgate_metrics_lines 2026-01-01T00:00:00Z)"
+check "metrics: a lead cap with no stop_block event is still reported" 'has "stop gate caps reached: 1" && ! has "blocks per task"'
 
 printf '\nstopgate: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
