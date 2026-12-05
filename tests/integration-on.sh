@@ -34,12 +34,13 @@ check() {
   fi
 }
 
-# a date that runs ahead by $DATE_AHEAD seconds for `date +%s` (now_epoch), the real one otherwise
+# a date that runs ahead by $DATE_AHEAD seconds (now_epoch, now_iso), the real one otherwise
 /bin/mkdir -p "$WORK/shim"
 cat >"$WORK/shim/date" <<'EOF'
 #!/bin/bash
-if [ "$#" -eq 1 ] && [ "$1" = "+%s" ]; then echo $(( $(/bin/date +%s) + ${DATE_AHEAD:-0} )); exit 0; fi
-exec /bin/date "$@"
+[ -n "${DATE_AHEAD:-}" ] || exec /bin/date "$@"
+for a in "$@"; do case "$a" in -r | -j | -f | -v*) exec /bin/date "$@" ;; esac; done
+exec /bin/date -r $(( $(/bin/date +%s) + DATE_AHEAD )) "$@"
 EOF
 chmod +x "$WORK/shim/date"
 
@@ -81,8 +82,9 @@ check "contract prints its check" 'tc contract "$id" | grep -q "test -f hello.tx
 echo "== claim, then the stop gate"
 out="$(as backend claim "$id")"; rc=$?
 check "the worker claims it" '[ $rc -eq 0 ]'
-/bin/mkdir -p "$WORK/run-backend"
-stop1="$(printf '{}' | TEAM_ROLE=backend WOLFMUX_RUN_DIR="$WORK/run-backend" "$REPO/tests/in-pane" _hook Stop 2>&1)"
+RUNB="$(ls -d "$WORK"/data/state/*/run/backend 2>/dev/null | head -1)"
+check "the worker has a run folder" '[ -d "$RUNB" ]'
+stop1="$(printf '{}' | TEAM_ROLE=backend WOLFMUX_RUN_DIR="$RUNB" "$REPO/tests/in-pane" _hook Stop 2>&1)"
 printf '%s\n' "$stop1" | sed 's/^/    stop: /'
 [ -z "${ION_DEBUG:-}" ] || { tc list 2>&1 | sed 's/^/    list: /'; }
 check "a Stop with the task in progress is turned back (1 of 3)" 'printf %s "$stop1" | grep -q "Stop gate (1 of 3): $id"'
@@ -97,7 +99,7 @@ out="$(cd "$WT" && as backend done "$id" "wrote hello.txt" --tests "test -f hell
 printf '%s\n' "$out" | sed 's/^/    /'
 check "done with a passing check exits 0" '[ $rc -eq 0 ]'
 check "the task is in review" 'tc show "$id" --json | jq -e ".status == \"review\""'
-stop2="$(printf '{}' | TEAM_ROLE=backend WOLFMUX_RUN_DIR="$WORK/run-backend" "$REPO/tests/in-pane" _hook Stop 2>&1)"
+stop2="$(printf '{}' | TEAM_ROLE=backend WOLFMUX_RUN_DIR="$RUNB" "$REPO/tests/in-pane" _hook Stop 2>&1)"
 check "a Stop after done is let go" '! printf %s "$stop2" | grep -q "Stop gate"'
 
 echo "== verify, accept"
