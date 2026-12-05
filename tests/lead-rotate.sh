@@ -223,6 +223,8 @@ check "over budget with auto: a new conversation id in the same pane, lead_sessi
   'poll "[ \"\$(sid)\" != \"$S0\" ]" && settled && [ "$(record lead pane_id)" = "$LPANE" ] && [ "$(meta lead_session)" = "$(sid)" ] && [ "$(started)" = $((BEFORE + 1)) ]'
 S1="$(sid)"
 START="$WORK/start-$S1.json"
+# The hook writes lead-swap.started before it prints its answer: wait for the answer itself.
+poll 'ctx_of "$START" | grep -q "lead state"'
 check "the new conversation reported its start (lead-swap.started holds its id), the markers are gone" \
   '[ "$(cat "$RL/memory/lead-swap.started")" = "$S1" ] && [ ! -e "$RL/memory/lead-swap.pending" ]'
 check "every open task, every unread message, the pending approval come back in its first answer" \
