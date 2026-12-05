@@ -67,7 +67,8 @@ fresh_after_claim() {
   else
     case "$others" in
       "")
-        last="$(/usr/bin/awk 'NF { l = $0 } END { print l }' "$out" 2>/dev/null)"
+        # no output file (a failed redirect): `teamctl claim` runs under set -e and must go on
+        last="$(/usr/bin/awk 'NF { l = $0 } END { print l }' "$out" 2>/dev/null)" || last=""
         last="${last%.}"
         ;;
       "?") last="your tasks could not be read" ;;
