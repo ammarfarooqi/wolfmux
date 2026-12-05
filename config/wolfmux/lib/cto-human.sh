@@ -82,14 +82,23 @@ _cto_h_granted_key() {
 }
 
 # _cto_h_registry_fresh — the badge's cheap form of cto_registry_intact (lib/cto-registry.sh): no
-# process, only the shell's own file tests. 1 when registry.sum is missing, or when granted-keys
-# or projects.json was written after it (only _cto_registry_write writes the sum, and it writes
-# it last). Weaker than the checksum (a touch -r passes it); every grant decision outside the
-# badge uses the checksum.
+# process, only the shell's own reads. registry.sum lists the granted keys ("key <k>" lines,
+# written by _cto_registry_write); 1 when it is missing or when granted-keys does not hold exactly
+# those keys, in that order. Contents, not file times: a `touch -r` no longer passes it. Weaker
+# than the checksum and the change log (registry.sum is itself a plain file); every grant decision
+# outside the badge uses cto_registry_intact.
 _cto_h_registry_fresh() {
-  local d="$WOLFMUX_DATA/cto"
-  [ -f "$d/registry.sum" ] || return 1
-  [ ! "$d/granted-keys" -nt "$d/registry.sum" ] && [ ! "$d/projects.json" -nt "$d/registry.sum" ]
+  local d="$WOLFMUX_DATA/cto" line want="" have=""
+  [ -f "$d/registry.sum" ] && [ -f "$d/granted-keys" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in "key "*) want="$want${line#key }
+" ;; esac
+  done <"$d/registry.sum" || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    have="$have$line
+"
+  done <"$d/granted-keys" || return 1
+  [ "$have" = "$want" ]
 }
 
 # _cto_h_human — the human's name, normalised the way lib/inbox.sh and lib/store.sh do

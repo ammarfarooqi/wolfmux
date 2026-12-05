@@ -6,8 +6,10 @@
 #   $WOLFMUX_DATA/cto/projects.json  the registry: granted projects and the CTO's open requests
 #   $WOLFMUX_DATA/cto/granted-keys   one project key per line, rewritten from the registry on
 #                                    every write, so the 5-second badge redraw never runs jq
-#   $WOLFMUX_DATA/cto/registry.sum   sha256 of projects.json and granted-keys, written only by
-#                                    _cto_registry_write (grant, revoke, request, reseal)
+#   $WOLFMUX_DATA/cto/registry.sum   sha256 of projects.json and granted-keys, and the keys, written
+#                                    only by _cto_registry_write (grant, revoke, request, reseal)
+#   $WOLFMUX_DATA/cto/changes.log    append-only: one line per grant, revoke and reseal; the
+#                                    granted keys must be what it explains (cto_registry_explained)
 #   $WOLFMUX_DATA/cto/.lock          mkdir lock around every registry write
 #
 # Only the human grants and revokes (require_operator, then lib/operator.sh: operator_is_human
@@ -51,9 +53,74 @@ _cto_sum_of() {
   if [ -f "$1" ]; then /usr/bin/shasum -a 256 <"$1" 2>/dev/null | /usr/bin/cut -c1-64; else printf 'none\n'; fi
 }
 
-# _cto_sum_text <projects.json> <granted-keys> — what registry.sum holds for these two files
+# _cto_sum_text <projects.json> <granted-keys> — what registry.sum holds for these two files: their
+# sha256, then the granted keys themselves ("key <k>" per line), which the badge
+# (lib/cto-human.sh) compares with granted-keys using shell builtins only
 _cto_sum_text() {
+  local k
   printf 'projects %s\nkeys %s\n' "$(_cto_sum_of "$1")" "$(_cto_sum_of "$2")"
+  [ -f "$2" ] || return 0
+  while IFS= read -r k || [ -n "$k" ]; do
+    printf 'key %s\n' "$k"
+  done <"$2"
+}
+
+# --- the change log (second security round, fix 4) ----------------------------------------------
+# $WOLFMUX_DATA/cto/changes.log: one line per grant, revoke or reseal, appended (never rewritten)
+# by those commands only, after the registry write:
+#   <UTC time> TAB <grant|revoke|reseal> TAB <key, or for reseal the kept keys joined by ,>
+#   TAB <who: "human" when operator_is_human said so, else "unproven: <why>"> TAB <root>
+# registry.sum is a plain sha256 that one line of shell recomputes; the log is the second record:
+# the granted keys must be exactly what replaying the log gives, or every read fails closed and
+# `teamctl cto projects` and `teamctl doctor` say what differs. Honest limit: a process running as
+# the same macOS user can still rewrite the registry, the sum AND the log consistently. The guard
+# (lib/guard.sh, guard_private: $WOLFMUX_DATA/cto) keeps guarded agents' tools out of the folder;
+# what is left is a deliberate forgery, not one plain command.
+cto_changes_file() { printf '%s/cto/changes.log\n' "$WOLFMUX_DATA"; }
+
+# _cto_change_log <action> <key(s)> <root> — append one line. 1 when it cannot be written.
+_cto_change_log() (
+  umask 077
+  who="unproven"
+  if [ "$(type -t operator_is_human)" = function ]; then
+    if operator_is_human >/dev/null 2>&1; then who=human; else who="unproven: ${OPERATOR_WHY:-no reason}"; fi
+  fi
+  line="$(printf '%s\t%s\t%s\t%s\t%s' "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$who" "$3" | LC_ALL=C /usr/bin/tr -d '\000-\010\012-\037')"
+  printf '%s\n' "$line" >>"$WOLFMUX_DATA/cto/changes.log"
+)
+
+# _cto_log_keys — the granted keys the log explains, sorted, one per line
+_cto_log_keys() {
+  local f="$WOLFMUX_DATA/cto/changes.log"
+  [ -f "$f" ] || return 0
+  /usr/bin/awk -F'\t' '
+    $2 == "grant" { g[$3] = 1 }
+    $2 == "revoke" { delete g[$3] }
+    $2 == "reseal" { for (k in g) delete g[k]; n = split($3, ks, ","); for (i = 1; i <= n; i++) if (ks[i] != "") g[ks[i]] = 1 }
+    END { for (k in g) print k }' "$f" | LC_ALL=C /usr/bin/sort
+}
+
+# cto_registry_explained — 0 when granted-keys holds exactly the keys the change log explains.
+# 1 otherwise, with CTO_LOG_PROBLEM naming the keys that differ.
+cto_registry_explained() {
+  local keys="$WOLFMUX_DATA/cto/granted-keys" have want extra missing
+  CTO_LOG_PROBLEM=""
+  have="$( [ -f "$keys" ] && /usr/bin/grep -v '^$' "$keys" | LC_ALL=C /usr/bin/sort)"
+  want="$(_cto_log_keys)"
+  [ "$have" = "$want" ] && return 0
+  extra="$(LC_ALL=C /usr/bin/comm -23 <(printf '%s\n' "$have" | /usr/bin/grep -v '^$') <(printf '%s\n' "$want" | /usr/bin/grep -v '^$') | /usr/bin/tr '\n' ' ')"
+  missing="$(LC_ALL=C /usr/bin/comm -13 <(printf '%s\n' "$have" | /usr/bin/grep -v '^$') <(printf '%s\n' "$want" | /usr/bin/grep -v '^$') | /usr/bin/tr '\n' ' ')"
+  CTO_LOG_PROBLEM="the CTO registry differs from its change log ($WOLFMUX_DATA/cto/changes.log)"
+  [ -z "$extra" ] || CTO_LOG_PROBLEM="$CTO_LOG_PROBLEM: granted but never granted in the log: ${extra% }"
+  [ -z "$missing" ] || CTO_LOG_PROBLEM="$CTO_LOG_PROBLEM; in the log but not granted: ${missing% }"
+  return 1
+}
+
+# cto_changes_tail [<n>] — the last <n> (default 5) log lines, for cto projects and doctor
+cto_changes_tail() {
+  local f="$WOLFMUX_DATA/cto/changes.log"
+  [ -f "$f" ] || return 0
+  /usr/bin/tail -n "${1:-5}" "$f" | /usr/bin/awk -F'\t' '{ printf "  %s  %-7s %s  by %s\n", $1, $2, ($5 != "" ? $5 : $3), $4 }'
 }
 
 # cto_registry_intact — 0 when projects.json and granted-keys are what the last grant, revoke,
@@ -75,6 +142,11 @@ cto_registry_intact() {
     CTO_REGISTRY_PROBLEM="the CTO registry was changed outside teamctl ($dir/projects.json or granted-keys does not match registry.sum)"
     return 1
   fi
+  # the checksum is one line to recompute: the granted keys must also be what the log explains
+  if ! cto_registry_explained; then
+    CTO_REGISTRY_PROBLEM="$CTO_LOG_PROBLEM"
+    return 1
+  fi
   return 0
 }
 
@@ -90,10 +162,12 @@ cto_registry_doctor() {
   local line
   if line="$(cto_registry_problem_line)"; then
     printf 'cto registry: BROKEN: %s\n' "$line"
+    cto_changes_tail 3
     return 1
   fi
   [ -e "$WOLFMUX_DATA/cto/projects.json" ] || return 0
-  printf 'cto registry: ok (matches registry.sum)\n'
+  printf 'cto registry: ok (matches registry.sum and its change log)\n'
+  cto_changes_tail 3
 }
 
 # cto_granted_root <root> — 0 when <root> is granted and the registry is intact. One grep, no jq.
@@ -379,6 +453,7 @@ _cto_grant_one() {
       cto_registry_unlock
       die "could not write the CTO registry: $(cto_registry_file)"
     fi
+    _cto_change_log grant "$key" "$root" || warn "could not append to $(cto_changes_file); the registry now reads as broken until: teamctl cto grant --reseal"
     cto_registry_unlock
     say "granted: $name ($root)"
     count="$(_cto_team_count)"
@@ -508,6 +583,9 @@ EOF
     cto_registry_unlock
     die "could not write the CTO registry: $(cto_registry_file)"
   fi
+  # the reseal is a log entry too: the kept keys become what the log explains from here on
+  _cto_change_log reseal "$(printf '%s' "$raw" | "$JQ_BIN" -r '[.projects[].key] | join(",")')" "" ||
+    warn "could not append to $(cto_changes_file); the registry still reads as broken"
   cto_registry_unlock
   say "resealed: $n project(s) granted"
 }
@@ -620,12 +698,21 @@ cto_cmd_revoke() {
     cto_registry_unlock
     die "not granted: $arg (teamctl cto projects lists what is)"
   fi
+  local gonekeys gk
+  gonekeys="$(printf '%s' "$json" | "$JQ_BIN" -r --arg k "$key" --arg r "$root" --arg n "$arg" \
+    '.projects[] | select(.key == $k or .root == $r or .name == $n) | .key')"
   json="$(printf '%s' "$json" | "$JQ_BIN" -c --arg k "$key" --arg r "$root" --arg n "$arg" \
     '.projects = [.projects[] | select((.key == $k or .root == $r or .name == $n) | not)]')"
   if ! _cto_registry_write "$json"; then
     cto_registry_unlock
     die "could not write the CTO registry: $(cto_registry_file)"
   fi
+  while IFS= read -r gk; do
+    [ -n "$gk" ] || continue
+    _cto_change_log revoke "$gk" "$root" || warn "could not append to $(cto_changes_file); the registry now reads as broken until: teamctl cto grant --reseal"
+  done <<EOF
+$gonekeys
+EOF
   cto_registry_unlock
   say "revoked: $gone ($root). Its teams and store are untouched."
 }
@@ -716,10 +803,14 @@ EOF
   fi
   if [ -z "$rows" ]; then
     say "no projects granted (the human grants one: teamctl cto grant <path>)"
-    return 0
+  else
+    printf '%-20s %-50s %-20s %5s %s\n' NAME ROOT GRANTED TEAMS STORE
+    printf '%s' "$rows" | while IFS="$tab" read -r name root key at teams store; do
+      printf '%-20s %-50s %-20s %5s %s\n' "$name" "$(short_path "$root")" "$at" "$teams" "$store"
+    done
   fi
-  printf '%-20s %-50s %-20s %5s %s\n' NAME ROOT GRANTED TEAMS STORE
-  printf '%s' "$rows" | while IFS="$tab" read -r name root key at teams store; do
-    printf '%-20s %-50s %-20s %5s %s\n' "$name" "$(short_path "$root")" "$at" "$teams" "$store"
-  done
+  if [ -f "$(cto_changes_file)" ]; then
+    printf 'last changes (%s):\n' "$(short_path "$(cto_changes_file)")"
+    cto_changes_tail 5
+  fi
 }
