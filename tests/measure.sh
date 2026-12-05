@@ -20,6 +20,9 @@ export WOLFMUX_TMUX_SOCKET="wolfmux-measure-$$"
 export WOLFMUX_CLAUDE_PROJECTS="$TOP/claude-projects"
 export WOLFMUX_CODEX_SESSIONS="$TOP/codex-sessions"
 export WOLFMUX_STORE=native
+# nothing teamctl or a lane writes may land in the real home
+export HOME="$TOP/home"
+/bin/mkdir -p "$HOME"
 JQ="$(command -v jq)"
 SQLITE=/usr/bin/sqlite3
 teamctl() { "$REPO/bin/teamctl" "$@"; }
@@ -73,7 +76,14 @@ check "setup: a worker lane and a native store" '[ -d "$LANE" ] && [ -f "$DB" ]'
 
 echo "== a few tasks and messages"
 new_task() { teamctl task backend "$1" -d "body" | tail -1 | sed -E 's/^task ([^ ]+) ->.*/\1/'; }
-step() { "$@" >"$TOP/step.out" 2>&1 || { printf "  setup step failed: %s\n" "$*"; cat "$TOP/step.out"; }; sleep 1; }
+step() { # a setup command that fails is a failure of the suite
+  "$@" >"$TOP/step.out" 2>&1 || {
+    failed=$((failed + 1))
+    printf '  FAIL  setup step: %s\n' "$*"
+    cat "$TOP/step.out"
+  }
+  sleep 1
+}
 T1="$(new_task "first")"
 step as backend claim "$T1"
 step as backend blocked "$T1" "need an answer"
@@ -142,6 +152,9 @@ OUT="$(teamctl metrics --team default 2>&1)"
 RC=$?
 check "--team default: exit 0 and the same numbers" \
   '[ "$RC" -eq 0 ] && has "wolfmux metrics · team default" && row "^  closed: +3 " && has "counted for 2 of 2 closed tasks"'
+SINCE="$("$SQLITE" "$DB" "SELECT substr(measured_since,1,10) FROM meta;")"
+OUT="$(teamctl metrics --since "$SINCE" 2>&1)"
+check "--since the first measured day: all three closes" 'has "from $SINCE (UTC)" && row "^  closed: +3 "'
 OUT="$(teamctl metrics --since 2999-01-01 2>&1)"
 check "--since in the future: nothing closed" 'row "^  closed: +0 "'
 
@@ -150,7 +163,7 @@ OUT="$(teamctl doctor --prompts 2>&1)"
 RC=$?
 [ -z "${MEASURE_SHOW:-}" ] || printf '%s\n' "$OUT"
 check "prompts: a finding gives exit 2" '[ "$RC" -eq 2 ]'
-check "prompts: names the file" 'has "CLAUDE.md" && has "prompt health: findings above"'
+check "prompts: names the file" 'has "CLAUDE.md:1:" && has "prompt health: findings above"'
 OUT="$(teamctl doctor --prompts --probe 2>&1)"
 RC=$?
 check "prompts with --probe: usage error" '[ "$RC" -eq 64 ]'
