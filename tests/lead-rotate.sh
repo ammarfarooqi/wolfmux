@@ -26,6 +26,7 @@ unset WOLFMUX_WORKER_ROTATION WOLFMUX_CONTEXT_ROTATE WOLFMUX_CONTEXT_WARN WOLFMU
 unset WOLFMUX_INBOX_CLIENT_LIST
 export WOLFMUX_NOTIFY=off WOLFMUX_SPLASH=off WOLFMUX_NUDGE_TYPE=off
 export WOLFMUX_LEAD_ROTATE_SETTLE=1 WOLFMUX_LEAD_SWAP_WAIT=8 WOLFMUX_ROTATE_WAIT=6
+export WOLFMUX_LEAD_ROTATE_BACKOFF=0 # no wait after refusals in a row, but where a check sets one
 teamctl() { "$REPO/bin/teamctl" "$@"; }
 JQ="$(command -v jq)"
 REALTMUX="$(command -v tmux)"
@@ -70,6 +71,7 @@ case "\$mode" in
   exit) exit 3 ;;
   silent | resumed) exec /bin/cat ;;
   delay) sleep 3 ;;
+  slow) sleep 12 ;;
 esac
 if [ -n "\$sid" ]; then
   t="$WORK/claude-projects/stub/\$sid.jsonl"
@@ -89,7 +91,12 @@ case " \$* " in
   *" respawn-pane "*)
     [ ! -e "$WORK/fault/respawn" ] || exit 1
     [ ! -e "$WORK/fault/noop" ] || exit 0
+    if [ -e "$WORK/fault/respawn2" ]; then # the first respawn goes through, every later one fails
+      [ ! -e "$WORK/fault/respawn2.used" ] || exit 1
+      : >"$WORK/fault/respawn2.used"
+    fi
     ;;
+  *" #{pane_pid} "*) [ ! -e "$WORK/fault/nopid" ] || exit 1 ;;
 esac
 exec "$REALTMUX" "\$@"
 EOF
@@ -117,11 +124,14 @@ tr_of() { printf '%s/claude-projects/stub/%s.jsonl' "$WORK" "$1"; }
 tokens() { # <session> <n>: the conversation's last answer saw <n> tokens
   printf '{"type":"assistant","message":{"usage":{"input_tokens":%s,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n' "$2" >>"$(tr_of "$1")"
 }
-stop() { # [session]: the lead's turn ends (the Stop hook from its pane)
-  local s="${1:-$(sid)}"
-  printf '{"session_id":"%s","transcript_path":"%s"}' "$s" "$(tr_of "$s")" |
+stop_json() { # <hook-json>: the lead's Stop hook from its pane, with this input
+  printf '%s' "$1" |
     PATH="$WORK/bin:$PATH" TEAM_ROLE=lead BEADS_ACTOR=lead WOLFMUX_TEAM=default WOLFMUX_INBOX_CLIENTS=0 WOLFMUX_ROOT="$PROJ" \
       WOLFMUX_RUN_DIR="$RL" WOLFMUX_MODEL=glm53 "$REPO/tests/in-pane" _hook Stop
+}
+stop() { # [session]: the lead's turn ends (the Stop hook from its pane)
+  local s="${1:-$(sid)}"
+  stop_json "$(printf '{"session_id":"%s","transcript_path":"%s"}' "$s" "$(tr_of "$s")")"
 }
 settled() { poll "[ ! -e \"$RL/rotate.lock\" ]"; }
 started() { grep -c "mode=ok\|mode=delay" "$WORK/stub.log" 2>/dev/null || echo 0; }
@@ -135,6 +145,7 @@ send_lead() { teamctl send lead "$1" "$2" 2>/dev/null | grep -oE 'm[0-9]+' | hea
 new_task() { teamctl task w1 "$1" -d "body of $1" 2>/dev/null | tail -1 | sed -E 's/^task ([^ ]+) ->.*/\1/'; }
 sum() { /sbin/md5 -q "$1" 2>/dev/null || md5 -q "$1"; }
 refusals() { grep -c . "$RL/memory/lead-rotate-refused" 2>/dev/null || echo 0; }
+mark() { R0="$(refusals)"; B0="$(started)"; C0="$(sid)"; } # before a step: what a refusal leaves alone
 rotated_events() { grep -c "\"type\":\"lead-rotated\".*\"detail\":\"ok" "$STATE/events.jsonl" 2>/dev/null || echo 0; }
 
 echo "== setup =="
@@ -147,11 +158,38 @@ tokens "$S0" 400000
 stop >/dev/null
 check "policy lead-rotation off (the default): a turn end far over budget changes nothing" \
   'sleep 2; [ "$(sid)" = "$S0" ] && [ ! -e "$RL/rotate.lock" ] && [ ! -e "$RL/memory/lead-swap.pending" ] && [ "$(started)" = 1 ]'
+# A jq in front of the real one that counts its starts (review t47 #9).
+/bin/mkdir -p "$WORK/jqbin"
+/bin/cat >"$WORK/jqbin/jq" <<EOF
+#!/bin/bash
+echo x >>"$WORK/jq.calls"
+exec "$JQ" "\$@"
+EOF
+/bin/chmod 755 "$WORK/jqbin/jq"
+lead_stop_check() { # <policy>: _rotate_lead_at_stop alone on a scratch state dir, the counting jq first on PATH
+  /bin/rm -rf "$WORK/jq.calls" "$WORK/fake"
+  /bin/mkdir -p "$WORK/fake/run/lead/memory"
+  printf '{\n  "team": "default",\n  "policy_lead_rotation": "%s"\n}\n' "$1" >"$WORK/fake/meta.json"
+  (export PATH="$WORK/jqbin:$PATH" WOLFMUX_CONTEXT_BUDGET=999999999
+    for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done
+    . "$WOLFMUX_HOME/lib/rotate.sh"
+    WOLFMUX_LEAD_ROLE=lead HOOK_RUN="$WORK/fake/run/lead" HOOK_ROLE=lead HOOK_TRANSCRIPT="$(tr_of "$S0")"
+    _rotate_lead_at_stop) >/dev/null 2>&1
+  grep -c . "$WORK/jq.calls" 2>/dev/null || echo 0
+}
+check "policy off: the lead's Stop check starts no jq (meta.json read with the read builtin)" '[ "$(lead_stop_check off)" = 0 ]'
+check "... the counting jq is the one used: with auto it is started" '[ "$(lead_stop_check auto)" -gt 0 ]'
 
 echo "== under budget, a worker, a Codex lead =="
 teamctl policy lead-rotation auto >/dev/null 2>&1
 teamctl policy context-budget 100000 >/dev/null 2>&1
 check "the policies are set" '[ "$(meta policy_lead_rotation)" = auto ] && [ "$(meta policy_context_budget)" = 100000 ]'
+BEFORE="$(started)"
+stop_json "{\"session_id\":\"\",\"transcript_path\":\"$(tr_of "$S0")\"}" >/dev/null
+stop_json "{\"transcript_path\":\"$(tr_of "$S0")\"}" >/dev/null
+stop_json "{\"session_id\":\"0f0f0f0f-0000-4000-8000-000000000000\",\"transcript_path\":\"$(tr_of "$S0")\"}" >/dev/null
+check "over budget, but the hook input names no conversation or another one: nothing starts (t47 #4)" \
+  'sleep 2; [ "$(sid)" = "$S0" ] && [ ! -e "$RL/rotate.lock" ] && [ "$(started)" = "$BEFORE" ] && [ "$(refusals)" = 0 ]'
 tokens "$S0" 50000
 stop >/dev/null
 check "auto, under budget: no rotation, and the conversation is marked as seen under it" \
@@ -181,22 +219,67 @@ check "the refusal is an event with its reason" 'grep -q "lead-rotate-refused" "
 approval A1 approved
 LPANE="$(record lead pane_id)"
 printf 'idle\n' >"$RL/state"
+mark
 WOLFMUX_INBOX_CLIENT_LIST="$LPANE|focused|$(date +%s)" stop >/dev/null
-check "the lead's pane in use (a focused client, a key just now): refused" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(refusals)" = 2 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "in use"'
+AT_STOP="lock=$([ -e "$RL/rotate.lock" ] && echo yes || echo no) refusals=$(refusals)"
+settled
+check "the lead's pane in use (a focused client, a key just now): refused by the Stop itself, no lock, no detached run (t47 #5)" \
+  '[ "$AT_STOP" = "lock=no refusals=$((R0 + 1))" ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "in use" && [ "$(sid)" = "$C0" ]'
 "$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" send-keys -t "$LPANE" -l "a half typed draft"
 sleep 0.5
 printf 'idle\n' >"$RL/state"
+mark
 stop >/dev/null
 check "a half-typed line in the lead's pane: refused (tm_pane_human_busy, the nudge test)" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(refusals)" = 3 ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "input line"'
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "input line"'
 "$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" send-keys -t "$LPANE" C-u
 sleep 0.5
 printf 'busy\n' >"$RL/state"
+mark
 WOLFMUX_ROTATE_WAIT=2 stop >/dev/null
 printf 'busy\n' >"$RL/state"
 check "the turn did not stay ended (busy again): refused" \
-  'settled && [ "$(sid)" = "$S0" ] && [ "$(refusals)" = 4 ]'
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(refusals)" = $((R0 + 1)) ]'
+: >"$WORK/fault/nopid"
+printf 'idle\n' >"$RL/state"
+mark
+stop >/dev/null
+check "tmux does not tell the pane's process: refused before the restart (t47 #10)" \
+  'settled && /bin/rm -f "$WORK/fault/nopid" && [ "$(sid)" = "$C0" ] && [ "$(started)" = "$B0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "which process"'
+/bin/rm -f "$WORK/fault/nopid"
+approval A0 pending
+/bin/chmod 000 "$STATE/approvals/A0.json"
+printf 'idle\n' >"$RL/state"
+mark
+stop >/dev/null
+check "an approval request that cannot be read: refused (t47 #6)" \
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(started)" = "$B0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "could not be read"'
+/bin/rm -f "$STATE/approvals/A0.json"
+printf 'idle\n' >"$RL/state"
+mark
+stop >/dev/null
+tokens "$(sid)" 400000 # the turn went on: an inbox Stop beside this one handed notices over, no stamp seen
+check "the transcript grew after the turn end (no state change, no inbox stamp): refused (t47 #1)" \
+  'settled && [ "$(sid)" = "$C0" ] && [ "$(started)" = "$B0" ] && [ "$(refusals)" = $((R0 + 1)) ] && tail -1 "$RL/memory/lead-rotate-refused" | grep -q "transcript grew"'
+printf '3 0\n' >"$RL/memory/lead-rotate-backoff" # three in a row, their wait over
+approval A0 pending
+printf 'idle\n' >"$RL/state"
+mark
+WOLFMUX_LEAD_ROTATE_BACKOFF=60 stop >/dev/null
+check "a fourth refusal in a row: the next try waits 120 s (60, doubled once) (t47 #5)" \
+  'settled && [ "$(refusals)" = $((R0 + 1)) ] && read -r n u <"$RL/memory/lead-rotate-backoff" && [ "$n" = 4 ] && w=$((u - $(date +%s))) && [ "$w" -gt 110 ] && [ "$w" -le 120 ]'
+printf 'idle\n' >"$RL/state"
+mark
+stop >/dev/null
+check "... a turn end inside that wait starts nothing, not even a refusal" \
+  'AT="$([ -e "$RL/rotate.lock" ] && echo held)"; settled; [ -z "$AT" ] && sleep 2 && [ ! -e "$RL/rotate.lock" ] && [ "$(refusals)" = "$R0" ] && [ "$(sid)" = "$C0" ]'
+check "... and the wait is capped at 30 minutes" \
+  '(for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    /bin/mkdir -p "$WORK/fake2/memory"; printf "20 0\n" >"$WORK/fake2/memory/lead-rotate-backoff"
+    WOLFMUX_LEAD_ROTATE_BACKOFF=60 _rotate_lead_backoff_bump "$WORK/fake2"
+    read -r n u <"$WORK/fake2/memory/lead-rotate-backoff"; w=$((u - $(date +%s))); [ "$n" = 21 ] && [ "$w" -gt 1790 ] && [ "$w" -le 1800 ])'
+/bin/rm -f "$STATE/approvals/A0.json"
+printf '4 0\n' >"$RL/memory/lead-rotate-backoff" # the wait is over
 
 echo "== a real swap: everything comes back =="
 TA="$(new_task "alpha thing")"
@@ -217,6 +300,8 @@ BEFORE="$(started)"
 printf 'idle\n' >"$RL/state"
 stop >/dev/null
 sleep 3 # past the checks, while the new conversation is starting
+LOCKPID="$(cat "$RL/rotate.lock/pid" 2>/dev/null)"
+LOCKPID_ALIVE=no; kill -0 "${LOCKPID:-0}" 2>/dev/null && LOCKPID_ALIVE=yes
 approval A4 pending
 M4="$(send_lead "late note" "created during the swap")"
 check "over budget with auto: a new conversation id in the same pane, lead_session updated" \
@@ -231,6 +316,8 @@ check "every open task, every unread message, the pending approval come back in 
   'C="$(ctx_of "$START")"; for i in $TA $TB $TC $M1 $M2 $M3 A4 $M4; do printf "%s" "$C" | grep -q "$i" || { echo "missing $i"; exit 1; }; done'
 check "an approval and a message created between the checks and the start are in the new state" \
   'ctx_of "$START" | grep -q "A4" && ctx_of "$START" | grep -q "$M4"'
+check "the rotation wrote its own live pid into the lock (t47 #8)" '_rotate_num() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; }; _rotate_num "$LOCKPID" && [ "$LOCKPID_ALIVE" = yes ]'
+check "a rotation that went through ends the run of refusals (no backoff file)" '[ ! -e "$RL/memory/lead-rotate-backoff" ]'
 check "the old transcript is kept, unchanged" '[ "$(sum "$(tr_of "$S0")")" = "$OLDSUM" ]'
 check "one lead_rotated event, ok, from the old id to the new one" \
   '[ "$(rotated_events)" = 1 ] && grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "$S0" && [ "$(record lead rotated_from)" = "$S0" ]'
@@ -284,7 +371,82 @@ check "respawn fails: the old process was never replaced" '! grep -q "resumed=" 
 failure_case "a step after the respawn fails (the pane still runs the old process)" ': >"$WORK/fault/noop"'
 failure_case "the new conversation exits at start" 'printf "exit\n" >"$WORK/stub-mode"'
 check "... and the lead is started again on its old conversation (--resume)" 'grep -q "mode=resumed" "$WORK/stub.log"'
-failure_case "the new conversation never reports a start" 'printf "silent\n" >"$WORK/stub-mode"'
+
+long_settled() { local i; for i in $(seq 1 120); do [ ! -e "$RL/rotate.lock" ] && return 0; sleep 0.25; done; return 1; }
+resumed_count() { grep -c "mode=resumed" "$WORK/stub.log" 2>/dev/null || echo 0; }
+prepare() { # the current conversation, seen under the budget, then over it
+  CUR="$(sid)"
+  tokens "$CUR" 50000
+  stop >/dev/null
+  tokens "$CUR" 300000
+  RES0="$(resumed_count)"
+}
+
+echo "== a slow new conversation is kept, not killed (t47 #3) =="
+prepare
+printf 'slow\n' >"$WORK/stub-mode"
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+check "no start reported within SWAP_WAIT, but it runs: the record stays on it, the old one is not resumed" \
+  'long_settled && [ "$(sid)" != "$CUR" ] && [ "$(resumed_count)" = "$RES0" ] && [ "$("$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" display -p -t "$LPANE" "#{pane_dead}")" = 0 ]'
+check "... the event says slow, the pending marker is gone, and the lead is told how to go back" \
+  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "slow from $CUR" && [ ! -e "$RL/memory/lead-swap.pending" ] && BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead teamctl mail --peek 2>/dev/null | grep -q "rotation slow"'
+poll '[ -e "$WORK/start-$(sid).json" ]' # its late start
+printf 'ok\n' >"$WORK/stub-mode"
+
+echo "== a human restarts the lead during the rotation (t47 #2) =="
+prepare
+printf 'silent\n' >"$WORK/stub-mode"
+printf 'idle\n' >"$RL/state"
+stop >/dev/null
+poll '[ "$(sid)" != "$CUR" ] && grep -q "sid=$(sid) .*mode=silent" "$WORK/stub.log"'
+ROT="$(sid)"
+printf 'ok\n' >"$WORK/stub-mode"
+teamctl restart lead >/dev/null 2>&1
+HUMAN="$(sid)"
+check "the human's restart stands: the rotation gives up, puts nothing back and resumes nothing" \
+  'long_settled && sleep 1 && [ "$HUMAN" != "$ROT" ] && [ "$(sid)" = "$HUMAN" ] && [ "$(resumed_count)" = "$RES0" ] && [ "$("$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" display -p -t "$LPANE" "#{pane_dead}")" = 0 ]'
+check "... a failed event that names the other restart, the lead told, no marker left" \
+  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "somebody else" && [ ! -e "$RL/memory/lead-swap.pending" ] && BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead teamctl mail --peek 2>/dev/null | grep -q "rotation given up"'
+lib_run() { # <commands>: in a shell with the libraries a hook has
+  (for m in provider-env common registry ledger; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    STATE_DIR="$STATE" WOLFMUX_LEAD_ROLE=lead HOOK_RUN="$RL"
+    run_dir() { printf '%s/run/%s\n' "$STATE" "$1"; }
+    eval "$1")
+}
+/bin/mkdir -p "$RL/rotate.lock"
+printf 'stop %s tok.9\n' "$(date +%s)" >"$RL/rotate.lock/by"
+printf '%s 1 tok.9\n' "$HUMAN" >"$RL/memory/lead-swap.pending"
+check "hook rotate_lead_restart_guard: passes while the record and the lock are the rotation's" \
+  'lib_run "ROTATE_LEAD_EXPECT=$HUMAN ROTATE_LEAD_TOKEN=tok.9 rotate_lead_restart_guard"'
+check "... refuses when the record changed, or the lock is no longer the rotation's" \
+  '! lib_run "ROTATE_LEAD_EXPECT=$ROT ROTATE_LEAD_TOKEN=tok.9 rotate_lead_restart_guard" && ! lib_run "ROTATE_LEAD_EXPECT=$HUMAN ROTATE_LEAD_TOKEN=tok.8 rotate_lead_restart_guard"'
+check "... and a restart that is no rotation's is never refused" 'lib_run "rotate_lead_restart_guard"'
+check "hook rotate_lead_pending_bind: the new id becomes the marker's fourth field, for its token only" \
+  'lib_run "ROTATE_LEAD_TOKEN=tok.8 rotate_lead_pending_bind newid-x" && ! grep -q newid "$RL/memory/lead-swap.pending" &&
+   lib_run "ROTATE_LEAD_TOKEN=tok.9 rotate_lead_pending_bind newid-1" && [ "$(cat "$RL/memory/lead-swap.pending")" = "$HUMAN 1 tok.9 newid-1" ]'
+check "hook rotate_lead_pending_ours: a bound marker is taken by that conversation only" \
+  'lib_run "hook_input() { printf newid-1; }; rotate_lead_pending_ours" && ! lib_run "hook_input() { printf other-id; }; rotate_lead_pending_ours"'
+printf '%s 1 tok.9\n' "$HUMAN" >"$RL/memory/lead-swap.pending"
+check "... an unbound one only while the rotation that wrote it holds the lock" \
+  'lib_run "hook_input() { printf any; }; rotate_lead_pending_ours" && printf "stop 1 tok.7\n" >"$RL/rotate.lock/by" && ! lib_run "hook_input() { printf any; }; rotate_lead_pending_ours"'
+/bin/rm -rf "$RL/rotate.lock" "$RL/memory/lead-swap.pending"
+
+echo "== the resume after a failure fails too: no lead (t47 #7) =="
+prepare
+: >"$WORK/fault/respawn2"
+printf 'exit\n' >"$WORK/stub-mode"
+printf 'idle\n' >"$RL/state"
+WOLFMUX_NOTIFY_TTY="$WORK/notify.tty" stop >/dev/null
+check "the new conversation died and its resume failed: lead-down is written, the human is notified" \
+  'long_settled && [ -e "$RL/memory/lead-down" ] && grep -q "NO LEAD RUNNING" "$WORK/notify.tty" && grep -q "lead-down" "$STATE/events.jsonl"'
+check "... and the status line says so" \
+  'lib_run "rotate_lead_status_line" | grep -q "NO LEAD RUNNING.*--resume $CUR"'
+/bin/rm -f "$WORK"/fault/*
+printf 'ok\n' >"$WORK/stub-mode"
+teamctl restart lead --resume "$CUR" >/dev/null 2>&1
+check "... until the lead runs again" \
+  'sleep 1; ! (for m in provider-env common registry tmuxctl; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"; STATE_DIR="$STATE"; rotate_lead_status_line) | grep -q "NO LEAD"'
 
 echo "== the inbox hooks stay out of a rotation =="
 inbox_stop() { printf '{}' | env TEAM_ROLE=lead BEADS_ACTOR=lead WOLFMUX_RUN_DIR="$RL" WOLFMUX_TEAM=default WOLFMUX_INBOX_CLIENTS=0 WOLFMUX_INBOX_STOP_COOLDOWN=0 "$REPO/tests/in-pane" _inbox-stop; }
@@ -293,8 +455,25 @@ sleep 1
 /bin/mkdir -p "$RL/rotate.lock"
 printf 'stop %s live.1\n' "$(date +%s)" >"$RL/rotate.lock/by"
 check "_inbox-stop gives the lead nothing while its rotate.lock is live" '[ -z "$(inbox_stop)" ]'
+printf '%s\n' "$$" >"$RL/rotate.lock/pid"
+check "... nor while the pid that holds it is alive" '[ -z "$(inbox_stop)" ]'
+/bin/sh -c 'exit 0' &
+DEADPID=$!
+wait "$DEADPID"
+printf '%s\n' "$DEADPID" >"$RL/rotate.lock/pid"
+check "a lock whose holder died (kill -0 fails) is no rotation: the notice is handed over at once (t47 #8)" \
+  'inbox_stop | grep -q "a notice during a rotation"'
+send_lead "a second notice during a rotation" "x" >/dev/null
+sleep 1
+/bin/rm -f "$RL/rotate.lock/pid"
+printf 'stop %s old.1\n' "$(($(date +%s) - 200))" >"$RL/rotate.lock/by"
+check "a lead's lock older than ROTATE_WAIT + SETTLE + SWAP_WAIT + 60 s (75 here, not 600) is stale (t47 #8)" \
+  'inbox_stop | grep -q "a second notice during a rotation"'
+send_lead "a third notice during a rotation" "x" >/dev/null
+sleep 1
+printf 'stop %s live.1\n' "$(date +%s)" >"$RL/rotate.lock/by"
 /bin/rm -rf "$RL/rotate.lock"
-check "... and hands the notice over once it is gone" 'inbox_stop | grep -q "a notice during a rotation"'
+check "... and hands the notice over once it is gone" 'inbox_stop | grep -q "a third notice during a rotation"'
 
 echo
 echo "lead-rotate.sh: $passed passed, $failed failed"
