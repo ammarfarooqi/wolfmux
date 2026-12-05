@@ -297,7 +297,7 @@ $extra"
   if [ -n "$gate_out" ]; then
     if [ -s "$gate_out" ]; then report="$report
 
-$(checks_report "$gate_out")"; fi
+$(checks_report "$gate_out" "${REVIEW_GATE_TOTAL:-}")"; fi
     /bin/rm -f "$gate_out"
   fi
 
@@ -307,7 +307,7 @@ $(checks_report "$gate_out")"; fi
   # The worker's Done: report below already tells the lead; the close is not announced to it
   # a second time (D7, one notice per event; lib/mail.sh reads WOLFMUX_MAIL_CLOSE_REPORTED).
   if [ "$gated" = 1 ]; then
-    review_submit "$id" "$me" "$("$GIT_BIN" -C "$path" rev-parse HEAD)" || die "could not move $id to review"
+    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" || die "could not move $id to review"
   else
     WOLFMUX_MAIL_CLOSE_REPORTED="$([ "$lead" != 1 ] && printf 1)" \
       _tasks_close "$id" "commit $short_sha; $(printf '%s' "$summary" | head -1)" "$me" "" "$force" || die "could not close $id"
