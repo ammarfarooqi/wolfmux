@@ -165,6 +165,10 @@ check "1. BASH_ENV with exit 0 does not pass a failing check" '[ $? = 1 ] && [ "
 check "1. a fake grep early on PATH is not used" '[ $? = 1 ]'
 (PATH="$WORK/fakebin:$PATH"; checks_run "$G" "$(js 'printf "%s" "$PATH"')" "$R")
 check "1. the check PATH is the fixed one" '[ "$(get ".[0].tail")" = "${CHECKS_PATH:-unset}" ]'
+check "t53 5. the check PATH is the system folders only (no Homebrew, no /usr/local)" '[ "$(get ".[0].tail")" = /usr/bin:/bin:/usr/sbin:/sbin ]'
+check "t53 5. every folder of the check PATH is root-owned and not writable by this user" 'IFS=: read -ra ds <<<"$CHECKS_PATH"; for d in "${ds[@]}"; do [ "$(/usr/bin/stat -f %u "$d")" = 0 ] && [ ! -w "$d" ] || exit 1; done'
+(checks_run "$G" "$(js 'PATH=/opt/homebrew/bin:$PATH; printf "%s" "$PATH"')" "$R")
+check "t53 5. a PATH= prefix in the check itself adds a folder, for that check" '[ "$(get ".[0].tail")" = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" ]'
 (export GIT_DIR="$WORK/nope" GIT_WORK_TREE="$WORK" CDPATH="$WORK" SHELLOPTS BASHOPTS
   checks_run "$G" "$(js '[ -z "${GIT_DIR+x}${GIT_WORK_TREE+x}${CDPATH+x}" ] && ! /usr/bin/env | /usr/bin/grep -q "^SHELLOPTS=\|^BASHOPTS="')" "$R")
 check "1. GIT_*, CDPATH, SHELLOPTS and BASHOPTS are not passed on" '[ $? = 0 ]'
