@@ -760,6 +760,18 @@ inbox_keys_recent() {
 # inbox_human_typing_off — 0 under the default: a pane a human is watching is not typed into
 inbox_human_typing_off() { [ "$(policy_get human-pane-typing 2>/dev/null || true)" != "idle" ]; }
 
+# inbox_wake_role <role> — 0 for a role that runs the wake waiter and gets the lead's delivery
+# treatment: the lead, and the team's front door (policy mail-front, issue #61, ADR-0043) once its
+# settings carry the waiter (write_agent_settings, at its spawn or restart). A front door named
+# while it ran keeps the worker's path until then: silencing its Stop hook without a waiter
+# would leave it deaf.
+inbox_wake_role() {
+  [ -n "$1" ] || return 1
+  [ "$1" = "$WOLFMUX_LEAD_ROLE" ] && return 0
+  [ "$(policy_get mail-front 2>/dev/null || true)" = "$1" ] || return 1
+  /usr/bin/grep -q '_inbox-wake' "$STATE_DIR/settings/$1.json" 2>/dev/null
+}
+
 # inbox_claude_lead_attached <role> — 0 for a Claude-family LEAD of a team a client is
 # attached to. Under human-pane-typing off NOTHING is typed into that pane, in use or not:
 # the pane is the human's conversation and he rejected typed lines there (2026-10-10,
@@ -768,7 +780,7 @@ inbox_human_typing_off() { [ "$(policy_get human-pane-typing 2>/dev/null || true
 # in full in the pane, so it is silent here too (_inbox_stop_watched). A Codex-family lead
 # has no hooks, so typing stays its one channel, gated by inbox_human_pane like a worker's.
 inbox_claude_lead_attached() {
-  [ "$1" = "$WOLFMUX_LEAD_ROLE" ] || return 1
+  inbox_wake_role "$1" || return 1
   [ "$(reg_field "$1" family 2>/dev/null || true)" != "codex" ] || return 1
   inbox_clients_attached "${SESSION:-}"
 }
@@ -1044,8 +1056,8 @@ $tail"
 # _inbox_lead_rotating - 0 while the lead's rotation (lib/rotate.sh, release 1b) holds a live
 # run/<lead>/rotate.lock: the stop hook and the wake waiter give the old conversation nothing then.
 _inbox_lead_rotating() {
-  [ "${INBOX_ROLE:-}" = "$WOLFMUX_LEAD_ROLE" ] && [ -d "$STATE_DIR/run/$WOLFMUX_LEAD_ROLE/rotate.lock" ] || return 1
-  ! rotate_lock_stale "$STATE_DIR/run/$WOLFMUX_LEAD_ROLE/rotate.lock"
+  inbox_wake_role "${INBOX_ROLE:-}" && [ -d "$STATE_DIR/run/$INBOX_ROLE/rotate.lock" ] || return 1
+  ! rotate_lock_stale "$STATE_DIR/run/$INBOX_ROLE/rotate.lock"
 }
 
 cmd_inbox_stop() {
@@ -1201,7 +1213,7 @@ cmd_inbox_wake() {
   owner="$PPID" # the hook command execs teamctl, so this is Claude itself
   /bin/cat >/dev/null 2>&1 || true
   _inbox_hook_ready || return 0
-  [ "$INBOX_ROLE" = "$WOLFMUX_LEAD_ROLE" ] || return 0
+  inbox_wake_role "$INBOX_ROLE" || return 0 # the lead, or the team's front door (#61)
   if [ "$(policy_get lead-wake 2>/dev/null || true)" = "off" ]; then
     inbox_wake_write "$INBOX_ROLE" off "$start" - || true
     event_log inbox-wake-off "$INBOX_ROLE" "policy lead-wake is off: not armed" 2>/dev/null || true
@@ -1242,7 +1254,8 @@ cmd_inbox_wake() {
       return $?
     fi
     stall_left=$((stall_left - WOLFMUX_WAKE_POLL))
-    if [ "$stall_left" -le 0 ] && declare -F stall_scan >/dev/null 2>&1; then
+    # The stall and clock looks are the lead's alone; a front door's waiter only delivers.
+    if [ "$stall_left" -le 0 ] && [ "$INBOX_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && declare -F stall_scan >/dev/null 2>&1; then
       case "${WOLFMUX_STALL_LOOK:-60}" in "" | *[!0-9]*) stall_left=60 ;; *) stall_left="${WOLFMUX_STALL_LOOK:-60}" ;; esac
       stall_scan >/dev/null 2>&1 || true
       if declare -F clock_tick >/dev/null; then clock_tick wake >/dev/null 2>&1 || true; fi

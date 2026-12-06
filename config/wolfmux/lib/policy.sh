@@ -1197,7 +1197,15 @@ cmd_policy() {
     [ "$value" = "off" ] || reg_exists "$value" || die_usage "mail-front: '$value' is not a role of team '$TEAM' (roles: $(reg_list | tr '\n' ' '))"
     policy_set "$key" "$value"
     event_log policy "" "$key=$value"
+    if [ "$value" = "off" ]; then
+      say "policy: $key = off   (team $TEAM: mail from other teams goes to its lead)"
+      return 0
+    fi
     say "policy: $key = $value   (team $TEAM: mail from other teams for its lead goes to $value)"
+    # Its wake waiter is in its settings from its next start (write_agent_settings); until then
+    # it gets its mail the way any worker does (inbox_wake_role).
+    /usr/bin/grep -q '_inbox-wake' "$STATE_DIR/settings/$value.json" 2>/dev/null ||
+      say "  $value gets the lead's wake waiter at its next restart: teamctl restart $value --continue"
     return 0
   fi
   if [ "$key" = "orphan-steward" ]; then

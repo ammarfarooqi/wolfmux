@@ -108,6 +108,7 @@ done
 load_at "$HOME_DIR"
 add_agent cto lead lead
 add_agent cto comms worker
+add_agent cto checker worker
 load_at "$P1"
 add_agent fe lead lead operator
 add_agent fe w1 worker
@@ -251,6 +252,45 @@ as_agent ops desk
 check "#61 guard: the front door's own mail to its lead is not redirected" '( _mail_send_target lead && [ "$MAIL_SEND_ROLE" = "lead" ] )'
 as_agent ops lead
 check "#61 guard: the lead still writes to its own front door" '( _mail_send_target desk && [ "$MAIL_SEND_ROLE" = "desk" ] )'
+# A stopped front door (its pane is not running) or one not on record: the lead gets it, logged.
+load_at "$P1" fe
+as_agent fe lead
+PANES_DOWN="%desk"
+check "#61 a stopped front door: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.lead" ] )'
+check "#61 ... and the fallback is logged in the recipient team" '/usr/bin/grep -q "\"type\":\"mail-front-fallback\".*not running" "$(state_of "$P1" ops)/events.jsonl"'
+PANES_DOWN=""
+load_at "$P1" ops
+meta_put policy_mail_front ghost
+load_at "$P1" fe
+as_agent fe lead
+check "#61 a front door not on record: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+load_at "$P1" ops
+meta_put policy_mail_front desk
+load_at "$P1" fe
+as_agent fe lead
+check "#61 guard: the human's mail to ops.lead is not redirected" '( _mail_send_target ops.lead "$WOLFMUX_HUMAN" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+check "#61 wolfmux's own clock mail for ops.lead goes to the front door" '( _mail_send_target ops.lead wolfmux && [ "$MAIL_SEND_ROLE" = "desk" ] )'
+# A reply (--re) to a message the lead itself sent goes back to that lead.
+load_at "$P1" ops
+as_agent ops lead
+lead_msg="$(_mail_send_one fe lead "question from ops" "" "" "$(team_identity ops lead)" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+check "#61 a reply to the lead's own message goes to that lead, not the front door" '[ -n "$lead_msg" ] && ( _mail_send_target ops.lead "$(team_identity fe lead)" "$lead_msg" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+check "#61 guard: without --re the same sender reaches the front door" '( _mail_send_target ops.lead "$(team_identity fe lead)" && [ "$MAIL_SEND_ROLE" = "desk" ] )'
+# Two front doors: fe names w1, ops names desk. Each hop is one step; a front door is never
+# resolved again, so nothing bounces between them.
+load_at "$P1" fe
+meta_put policy_mail_front w1
+load_at "$P1" ops
+as_agent ops desk
+check "#61 two front doors: ops.desk to fe.lead lands at fe.w1" '( _mail_send_target fe.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "fe.w1" ] )'
+load_at "$P1" fe
+as_agent fe w1
+check "#61 two front doors: fe.w1 to ops.lead lands at ops.desk" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
+check "#61 two front doors: fe.w1 to ops.desk stays at ops.desk (a front door is never re-routed)" '( _mail_send_target ops.desk && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
+load_at "$P1" fe
+meta_put policy_mail_front off
 
 echo "== #35: the wake waiter is armed at every turn boundary Claude Code reports"
 load_at "$HOME_DIR" cto
@@ -260,8 +300,14 @@ check "#35 guard: the lead's waiter is on Stop and SessionStart (asyncRewake)" '
 # Measured on Claude Code 2.1.337: Stop does not run after Esc, a UserPromptSubmit asyncRewake
 # hook outlives the Esc and its exit 2 wakes the idle session. So the prompt arms one too.
 check "#35 the lead's waiter is also on UserPromptSubmit, asyncRewake (FAILS-TODAY: Stop and SessionStart only)" '"$JQ_BIN" -e "[.hooks.UserPromptSubmit[].hooks[] | select(.command | test(\"_inbox-wake\$\"))] | length == 1 and all(.asyncRewake == true)" "$SETTINGS"'
+write_agent_settings checker >/dev/null 2>&1
+check "#35 guard: a worker gets no waiter" '! "$JQ_BIN" -e "[.. | objects | select(has(\"command\")) | .command | select(test(\"_inbox-wake\$\"))] | length > 0" "$STATE_DIR/settings/checker.json"'
+check "#61 guard: a worker that is not the front door is no wake role" '! inbox_wake_role checker'
+check "#61 a front door whose settings have no waiter yet keeps the worker path" '/bin/rm -f "$STATE_DIR/settings/comms.json"; ! inbox_wake_role comms'
 write_agent_settings comms >/dev/null 2>&1
-check "#35 guard: a worker gets no waiter" '! "$JQ_BIN" -e "[.. | objects | select(has(\"command\")) | .command | select(test(\"_inbox-wake\$\"))] | length > 0" "$STATE_DIR/settings/comms.json"'
+check "#61 the front door (cto.comms) gets the lead's waiter on Stop and SessionStart" '"$JQ_BIN" -e "[.hooks.Stop[].hooks[], .hooks.SessionStart[].hooks[]] | map(select(.command | test(\"_inbox-wake\$\"))) | length == 2 and all(.asyncRewake == true)" "$STATE_DIR/settings/comms.json"'
+check "#61 ... and is then a wake role (quiet Stop hook while attached, its own waiter)" 'inbox_wake_role comms'
+check "#61 ... and a client attached to the team keeps typed lines out of its pane" '( inbox_clients_attached() { return 0; }; inbox_claude_lead_attached comms )'
 
 # The waiter itself, in a subshell, as tests/inbox.sh runs it: the pane proof, tmux, time and
 # the agent's process stubbed; sleep moves a fake clock, on_tick runs after every sleep.

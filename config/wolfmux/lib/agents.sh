@@ -1111,7 +1111,7 @@ reader_explore_json() {
 # how it notices its agent has gone. The timeout is WOLFMUX_WAKE_TIMEOUT (a hook killed at its
 # timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms).
 write_agent_settings() {
-  local role="$1" path="$STATE_DIR/settings/$1.json" kind notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
+  local role="$1" path="$STATE_DIR/settings/$1.json" kind front="" notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
   /bin/mkdir -p "$STATE_DIR/settings"
   kind="$(reg_field "$role" kind)"
   if [ "$kind" = "worker" ]; then
@@ -1159,7 +1159,9 @@ write_agent_settings() {
   # auto-mode classifier ever runs on it (bypass mode does not switch that off).
   # The memory team's lead only (lib/memory.sh): Claude Code's auto memory is its private folder,
   #   so the MEMORY.md there is what it loads at start (measured on Claude Code 2.1.308).
-  "$JQ_BIN" -n --arg kind "$kind" --arg mode "$(reg_field "$role" permissions)" --arg memdir "$memdir" \
+  # #61 (ADR-0043): the team's front door (policy mail-front) gets the lead's waiter too.
+  if [ "$kind" = "worker" ] && [ "$(policy_get mail-front 2>/dev/null || true)" = "$role" ]; then front=1; fi
+  "$JQ_BIN" -n --arg kind "$kind" --arg front "$front" --arg mode "$(reg_field "$role" permissions)" --arg memdir "$memdir" \
     --arg permission_command "\"$TEAMCTL_SELF\" _permission-hook" --argjson timeout "$(($(approval_timeout) + 30))" \
     --arg notify_command "$notify_command" --arg silence "$(notify_silence_value)" --arg guard_command "$guard_command" \
     --arg inbox_stop "\"$TEAMCTL_SELF\" _inbox-stop" --arg inbox_prompt "\"$TEAMCTL_SELF\" _inbox-prompt" \
@@ -1181,9 +1183,9 @@ write_agent_settings() {
            (if $notify_command != "" then [{hooks: [{type: "command", command: $notify_command, timeout: 10}]}] else [] end)
            + [{hooks: [{type: "command", command: $inbox_stop, timeout: 10}]}]
            + [turn("Stop")]
-           + (if $kind == "lead" then [{hooks: [$wake]}] else [] end)),
+           + (if $kind == "lead" or $front == "1" then [{hooks: [$wake]}] else [] end)),
          UserPromptSubmit: [{hooks: [{type: "command", command: $inbox_prompt, timeout: 10}]}, turn("UserPromptSubmit")],
-         SessionStart: ([turn("SessionStart")] + (if $kind == "lead" then [{hooks: [$wake]}] else [] end)),
+         SessionStart: ([turn("SessionStart")] + (if $kind == "lead" or $front == "1" then [{hooks: [$wake]}] else [] end)),
          PostToolUse: [turn("PostToolUse")],
          PreCompact: [turn("PreCompact")]}}
     # PreToolUse is ONE array built here: `*` replaces an array, it would not add to it.
