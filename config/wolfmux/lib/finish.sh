@@ -108,15 +108,27 @@ finish_by_other_check() {
   [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ] || return 0
   p="$(finish_live_pane)"
   [ -z "$p" ] || die "'teamctl finish' was not done: pane $p of team '$TEAM' is alive, and only its own lead or you finish a team with work running. Nothing was touched." 77
+  finish_by_other_quiet_and_clear
+  finish_record_conversation
+}
+
+# finish_by_other_quiet_and_clear [locked] — die 77, nothing touched, unless the lead has been down for
+# FINISH_QUIET_MIN minutes and the dry run finds nothing that holds the team. Asked before the lock and
+# again under it (t80 r2 D): with "locked" the caller holds the team's lock, which is released before the
+# die, and the dry run (which takes the lock to note a lane's hold) runs with the lock already ours.
+finish_by_other_quiet_and_clear() {
+  local since age locked="${1:-}"
   since="$(team_lead_down_since)"
   age=$(($(now_epoch) - since))
   if [ "$age" -lt $((FINISH_QUIET_MIN * 60)) ]; then
+    [ -z "$locked" ] || lock_release
     die "'teamctl finish' was not done: the lead of team '$TEAM' has been down for $((age / 60)) of the $FINISH_QUIET_MIN minutes asked of a finish by anyone but its lead (a restart or a crash window is not an end). Nothing was touched; try again later." 77
   fi
-  if ! (reclaim_team 0 "  " >/dev/null 2>&1 && team_reason "$RECLAIM_HOLD_N" "$RECLAIM_HOLD_LIST" && [ "$TEAM_CLEAR" -eq 1 ]); then
+  if ! (if [ -n "$locked" ]; then lock_acquire() { :; }; lock_release() { :; }; fi
+    reclaim_team 0 "  " >/dev/null 2>&1 && team_reason "$RECLAIM_HOLD_N" "$RECLAIM_HOLD_LIST" && [ "$TEAM_CLEAR" -eq 1 ]); then
+    [ -z "$locked" ] || lock_release
     die "'teamctl finish' was not done: something still holds team '$TEAM' (teamctl finish --dry-run says what), and anyone but its lead finishes only a team nothing holds. Nothing was touched." 77
   fi
-  finish_record_conversation
 }
 
 # finish_record_conversation — one steward.jsonl line with the lead's conversation id, before the
@@ -570,6 +582,7 @@ cmd_finish() {
         lock_release
         die "'teamctl finish' was not done: a pane of team '$TEAM' came alive meanwhile. Nothing was touched." 77
       fi
+      finish_by_other_quiet_and_clear locked # t80 r2 D
     fi
     # First, before any pane: the record that this team was finished, and by whom. It is
     # what lets the next `teamctl reclaim --all-teams` finish the team if something still
