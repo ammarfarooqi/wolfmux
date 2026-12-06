@@ -99,7 +99,8 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
      `inbox/.wake-fail.<role>`, and the waiter does NOT hand over at the look that saw the error.
      It stays armed and waits a back-off of `WOLFMUX_WAKE_FAIL_BACKOFF` (60 s) × 2^(n-1) for the
      n-th failed turn in a row, at most 1800 s: 60, 120, 240 … 1800. Then it hands over under the
-     usual gates. A rate limit or a 400 that repeats so costs one short turn per back-off, not a
+     usual gates. The back-off holds the hand-over only: the lead's stall and clock looks go
+     on during it, so stall reports and clock escalations still come. A rate limit or a 400 that repeats so costs one short turn per back-off, not a
      loop, and nothing is left without a waiter.
    - A fresh conversation (SessionStart: restart, rotation, a killed lead) hands over again what
      was recorded and never ended well, and resets the count.
