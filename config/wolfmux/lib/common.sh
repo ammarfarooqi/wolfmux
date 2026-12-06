@@ -832,7 +832,9 @@ load_project_for() {
         t="${addr%%.*}"
         valid_team_name "$t" || die_usage "$(team_name_error "$t")"
         if ! { [ "$t" = cto ] && type cto_route_target >/dev/null 2>&1 && cto_route_target "$addr"; }; then
-          WOLFMUX_TEAM_ARG="$t" load_project
+          # TEAMCTL_COMMAND empty: the existence check is the one below (64, an address), not
+          # load_project's for a --team the caller typed (exit 1).
+          WOLFMUX_TEAM_ARG="$t" TEAMCTL_COMMAND="" load_project
           team_list | grep -qx -- "$t" ||
             die_usage "there is no team '$t' in this project, so nothing was done. Teams: $(team_list | tr '\n' ' ')"
           return 0
