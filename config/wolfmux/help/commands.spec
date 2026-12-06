@@ -405,7 +405,7 @@ command: wait
 usage: teamctl wait [--from <addr>]... [--count <n>] [--timeout <dur>]
 summary: wait for new mail; print its headers and exit
 option: --from <addr> | only mail from this sender (repeatable)
-option: --count <n> | wait for this many messages (default 1)
+option: --count <n> | wait for this many messages (default 1); fewer by the timeout exits 124, after the headers of those that came
 option: --timeout <dur> | 30s, 10m or 1h; at most 60m (default 10m)
 text: your own mail only; prints id, sender and
 text: subject, marks nothing read. The body
