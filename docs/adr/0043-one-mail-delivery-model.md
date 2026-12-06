@@ -44,10 +44,38 @@ The build is done in four steps, in this order. Each step adds its section below
 `cto-registry.sh` (`_cto_request_msg`) already runs in the loaded home project and writes to
 the human, who gets no pane notice; it needed no change.
 
-### Step 2 (#35): armed at the prompt — waiting for the lead's decision
+### Step 2 (#35): armed at the prompt, held until a turn-end marker
 
-The measurement that step 2 relied on did not hold; the lead decides the rule. See
-"Measurements" below.
+The quiet-time rule of the design did not hold: a long tool call or a long answer writes
+nothing to the transcript ("Measurements" below). The lead chose end-of-turn markers instead
+("go: markers", 2026-12-06).
+
+1. A lead (and a front door, step 4) gets a fourth waiter: `_inbox-wake prompt`, on
+   UserPromptSubmit, `asyncRewake: true`. Its token starts with `p`; a Stop or SessionStart
+   waiter's with `w`, so the record says who armed it.
+2. When it arms, it notes the size of the transcript (`transcript_path` from the hook input).
+   Only rows written after that point count.
+3. It holds while no turn-end marker is there, however long a tool call, a think or an answer
+   takes. While it holds it takes nothing from the inbox (review change 9): a lead killed or
+   rotated mid-turn gets every notice again from its next conversation.
+4. A `turn_duration` row: the turn ended normally. The waiter quits without taking anything
+   (event `inbox-wake-turn-ended`); the Stop waiter, armed at that turn end, hands the notices
+   over once.
+5. An interrupt row (`[Request interrupted by user]`, or `... for tool use]`): the human pressed
+   Esc. The Esc counts as a fresh key: the waiter waits `WOLFMUX_WAKE_KEY_QUIET` (30 s) from the
+   moment it saw the row, under every value of `lead-wake` (review change 8). Then it is an idle
+   lead's waiter like any other.
+6. A transcript it cannot read (no path, unreadable, shorter than its offset, or rows of no kind
+   it knows): it holds, logs `inbox-wake-format` once, and never wakes for a notice. Its life ends
+   with the usual "nothing to do" re-arm.
+7. **One reader of the format.** `CC_ROW_JQ` (lib/common.sh) defines the jq function `cc_row`,
+   which names a row: ended, interrupt, answer, error, user, command, meta, other.
+   `models_turn_idle`, `stall_of` and the waiter map those names; none of them reads Claude
+   Code's fields itself. Their old behaviour is unchanged (an interrupt row is "running" to
+   `models_turn_idle` and a user row to `stall_of`, as before).
+8. **The race at the prompt (review change 1).** Hooks of one event run in parallel. An agent
+   whose settings carry the prompt waiter no longer has `_inbox-prompt` write `busy`: the prompt
+   waiter's own token ends the Stop waiter. `tests/wake.sh` runs both orders.
 
 ### Step 3 (#60): `lead-wake on`, a key gate instead of a focus gate
 
