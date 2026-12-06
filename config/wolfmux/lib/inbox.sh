@@ -1575,8 +1575,16 @@ EOF
 #   <height>  of the popup, 70% or a number of lines; the width is always 90%
 # teamctl takes --team off the command line before any command sees it; it is put back on
 # the popup's command here.
+# Only the human's key bindings run it (t83 review round 2 #2): the popup's command runs below
+# the tmux server on a terminal of its own and so passes operator_is_human_reader, whoever asked
+# for it. An agent could open `mail human` or `inbox lead` there, marking the human's mail read
+# and using up the lead's notices. So a caller with an agent role, or in an agent's pane, or under
+# an agent CLI, is refused (77) before tmux is asked for anything.
 cmd_popup() {
   local socket="${1:-}" client="${2:-}" dir="${3:-}" height="${4:-}" args
+  if operator_is_agent_caller; then
+    die "'teamctl _popup' is for the human's key bindings (prefix N, prefix O), and this caller is an agent's: $OPERATOR_WHY. Its command would run as the human. An agent runs 'teamctl mail' or 'teamctl inbox' in its own pane for its own." 77
+  fi
   [ "$#" -ge 5 ] && [ -n "$socket" ] || die_usage "usage: teamctl _popup <socket> <client> <dir> <height> <command>..."
   case "$height" in "" | *[!0-9%]*) die_usage "_popup: the height is a number or a percentage, not '$height'" ;; esac
   shift 4
