@@ -235,6 +235,14 @@ cmd_wait() {
   # the notice file and a stamp of when it was last looked at (without a stamp: the rescan only)
   ifile="$(inbox_file "$CALLER_ROLE")"
   stamp="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/wolfmux-wait-stamp.XXXXXX" 2>/dev/null)" && printf x >"$stamp" || stamp=""
+  # killed or interrupted: the stamp goes too (t83 review #5); the normal ends remove it below
+  _WAIT_STAMP="$stamp"
+  trap '[ -z "$_WAIT_STAMP" ] || /bin/rm -f "$_WAIT_STAMP"; exit 130' INT
+  trap '[ -z "$_WAIT_STAMP" ] || /bin/rm -f "$_WAIT_STAMP"; exit 143' TERM
+  trap '[ -z "$_WAIT_STAMP" ] || /bin/rm -f "$_WAIT_STAMP"; exit 129' HUP
+  # a notice written in the same second as the stamp is not newer than it: look at the store on
+  # the first two rounds too, as after every later touch (Codex has no spool; t83 review #5)
+  recheck=2
   last_scan=0
   SECONDS=0
   while [ "$SECONDS" -lt "$timeout" ]; do
@@ -276,6 +284,6 @@ cmd_wait() {
   done
   [ -z "$fd" ] || exec 8<&-
   [ -z "$stamp" ] || /bin/rm -f "$stamp"
-  [ "$got" -eq 0 ] || return 0
+  # fewer than --count arrived: a timeout (124), whatever headers were printed (t83 review #5)
   return 124
 }

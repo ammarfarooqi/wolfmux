@@ -224,7 +224,7 @@ alias. The `<message-id>|<task-id>` argument of the first draft is dropped: not 
 - `--from`: the sender as stored (ADR-0043 step 4 decides recipients at send time; wait reads what
   was stored). A bare role is of the caller's team.
 - Prints HEADERS only, one line per item: `<id>  from <sender>: <subject>`. Never the body, never
-  `_mail_render_bead`. Exit 0 new mail, 124 timeout (prints nothing), 64 usage (a timeout above 60m,
+  `_mail_render_bead`. Exit 0 new mail, 124 timeout (prints nothing; with `--count n`, fewer than n by the timeout is 124 too, after the headers of those that came), 64 usage (a timeout above 60m,
   a bad duration, an unknown option; the human, who has no agent mail to wait for), 69 the store
   could not be read. Default 10m, cap 60m.
 - Never marks read, never moves a spool file, files no notice: the body still arrives ONCE, through
