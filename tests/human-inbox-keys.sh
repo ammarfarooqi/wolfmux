@@ -294,22 +294,28 @@ tmx kill-server >/dev/null 2>&1
 
 # --- 4. the log never gets in the way ------------------------------------------------------
 echo "== the log: capped, and never in the way"
+# t83: _human-inbox takes the read gate, and a pipe has no terminal, so these keys come from a
+# COPY of the tree whose operator_is_human_reader says yes (the real one is tested in mailgate.sh)
+HTREE="$WORK/htree"
+/bin/mkdir -p "$HTREE" && /bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
+printf "\noperator_is_human_reader() { return 0; }\n" >>"$HTREE/config/wolfmux/lib/operator.sh"
+piped_human() { WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@"; }
 : >"$LOG"
 i=0
 while [ "$i" -lt 250 ]; do
   printf 'old line %s\n' "$i" >>"$LOG"
   i=$((i + 1))
 done
-(cd "$PROJECT" && printf 'q' | "$TEAMCTL" _human-inbox >/dev/null 2>&1)
+(cd "$PROJECT" && printf 'q' | piped_human _human-inbox >/dev/null 2>&1)
 n="$(wc -l <"$LOG" | tr -d ' ')"
 check "cap: a log past 200 lines is cut to its last 150, then this popup's lines ($n now)" '[ "$n" -le 160 ] && [ "$n" -gt 150 ] && ! grep -q "^old line 99$" "$LOG" && grep -q "^old line 249$" "$LOG"'
 /bin/rm -f "$LOG"
 /bin/mkdir -p "$LOG" # a directory where the file should be: every write fails
-err="$( (cd "$PROJECT" && printf 'q' | "$TEAMCTL" _human-inbox 2>&1 >/dev/null); echo "rc=$?")"
+err="$( (cd "$PROJECT" && printf 'q' | piped_human _human-inbox 2>&1 >/dev/null); echo "rc=$?")"
 check "unwritable log: the popup still works, exit 0, and says nothing about it" '[ "$err" = "rc=0" ]'
 /bin/rm -rf "$LOG"
 : >"$BD_LOG"
-(cd "$PROJECT" && printf 'jrq' | "$TEAMCTL" _human-inbox >/dev/null 2>&1)
+(cd "$PROJECT" && printf 'jrq' | piped_human _human-inbox >/dev/null 2>&1)
 check "pipe input (scripts, tests) is still one key per byte: j r q marks the second one read" 'grep -qx "human|close m-1 -r read" "$BD_LOG"'
 
 echo
