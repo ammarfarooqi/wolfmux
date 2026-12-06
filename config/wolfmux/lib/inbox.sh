@@ -1166,6 +1166,11 @@ cmd_inbox_prompt() {
   [ "$(inbox_count_undelivered "$INBOX_ROLE")" != "0" ] || return 0
   notices="$(inbox_take_undelivered "$INBOX_ROLE")"
   [ -n "$notices" ] || return 0
+  # Round 3 item 2: where a waiter is armed at the prompt, it watches this turn; a turn that
+  # fails puts these back as undelivered (cmd_inbox_wake, _inbox_wake_failed_turn).
+  if /usr/bin/grep -q '_inbox-wake prompt' "$STATE_DIR/settings/$INBOX_ROLE.json" 2>/dev/null; then
+    _inbox_wake_sent_add "$INBOX_ROLE" "$notices" || true
+  fi
   if inbox_hook_body "$INBOX_IDENTITY" "$notices" "$(inbox_count_undelivered "$INBOX_ROLE")"; then
     event_log inbox-prompt "$INBOX_ROLE" "handed over $(printf '%s\n' "$notices" | wc -l | tr -d ' ') notice(s)" 2>/dev/null || true
   else
@@ -1213,7 +1218,7 @@ cmd_inbox_prompt() {
 # Every outcome is one event: inbox-wake, -superseded, -gone, -off, -rearm, -failed.
 cmd_inbox_wake() {
   local start owner token life notices left count stall_left wake_pol
-  local mode="${1:-stop}" input transcript="" offset=0 esc_at="" told="" kq
+  local mode="${1:-stop}" input transcript="" offset=0 esc_at="" told="" kq fail_until=""
   set +e # a long-running loop: one read that fails in passing must not end it
   # A write to a Claude that has just gone fails with an error rather than killing this
   # process mid-hand-over, so the notices it took are put back (inbox_requeue)
@@ -1230,6 +1235,18 @@ cmd_inbox_wake() {
     transcript="$(printf '%s' "$input" | "$JQ_BIN" -r '.transcript_path // ""' 2>/dev/null)" || transcript=""
     offset="$(/usr/bin/stat -f %z "$transcript" 2>/dev/null || printf 0)"
     case "$offset" in "" | *[!0-9]*) offset=0 ;; esac
+  else
+    # Round 3 item 2: only a turn that ended well runs Stop, so what was handed over before it
+    # is delivered. A fresh conversation (SessionStart: a restart, a rotation, a kill) never saw
+    # a wake whose turn did not end well: those notices are handed over again.
+    case "$(printf '%s' "$input" | "$JQ_BIN" -r '.hook_event_name // ""' 2>/dev/null)" in
+      SessionStart)
+        _inbox_wake_requeue_sent "$INBOX_ROLE"
+        /bin/rm -f "$(_inbox_wake_fail_file "$INBOX_ROLE")" 2>/dev/null || true
+        [ "$WAKE_REQUEUED" = 0 ] || event_log inbox-wake-requeued "$INBOX_ROLE" "a new conversation: $WAKE_REQUEUED notice(s) of a wake whose turn never ended well are waiting again" 2>/dev/null || true
+        ;;
+      *) _inbox_wake_good_end "$INBOX_ROLE" ;;
+    esac
   fi
   kq="${WOLFMUX_WAKE_KEY_QUIET:-30}"
   case "$kq" in "" | *[!0-9]*) kq=30 ;; esac
@@ -1280,19 +1297,26 @@ cmd_inbox_wake() {
       inbox_turn_mark "$transcript" "$offset"
       case "$TURN_MARK" in
         ended)
+          _inbox_wake_good_end "$INBOX_ROLE"
           event_log inbox-wake-turn-ended "$INBOX_ROLE" "the turn ended after $(($(now_epoch) - start))s; the Stop waiter takes over" 2>/dev/null || true
           return 0
           ;;
         interrupt)
           esc_at="$(now_epoch)"
+          _inbox_wake_good_end "$INBOX_ROLE" # the human stopped a turn that showed them
           event_log inbox-wake-esc "$INBOX_ROLE" "the turn was stopped (Esc) after $(($(now_epoch) - start))s; no wake for ${kq}s" 2>/dev/null || true
           ;;
         failed)
           # An API error ended the turn: Claude Code writes an isApiErrorMessage row, no
           # turn_duration, and runs StopFailure instead of Stop, whose exit code it ignores (so
-          # no waiter armed there could wake). This waiter becomes the idle waiter.
+          # no waiter armed there could wake). This waiter becomes the idle waiter. Round 3
+          # item 2: a wake turn fires UserPromptSubmit too (measured on 2.1.337), so this is also
+          # how a failed WAKE turn ends. What was handed over counts as undelivered again, and
+          # nothing is handed over before a back-off: a wake right after an error likely fails.
           mode=stop
-          event_log inbox-wake-turn-failed "$INBOX_ROLE" "the turn ended on an API error after $(($(now_epoch) - start))s; this waiter now wakes the agent" 2>/dev/null || true
+          _inbox_wake_failed_turn "$INBOX_ROLE"
+          fail_until=$(($(now_epoch) + WAKE_BACKOFF))
+          event_log inbox-wake-turn-failed "$INBOX_ROLE" "the turn ended on an API error after $(($(now_epoch) - start))s; $WAKE_REQUEUED notice(s) waiting again; this waiter wakes the agent after ${WAKE_BACKOFF}s" 2>/dev/null || true
           ;;
         none) continue ;;
         *)
@@ -1303,6 +1327,7 @@ cmd_inbox_wake() {
       esac
     fi
     if [ -n "$esc_at" ] && [ $(($(now_epoch) - esc_at)) -lt "$kq" ]; then continue; fi
+    if [ -n "$fail_until" ] && [ "$(now_epoch)" -lt "$fail_until" ]; then continue; fi
     stall_left=$((stall_left - WOLFMUX_WAKE_POLL))
     # The stall and clock looks are the lead's alone; a front door's waiter only delivers.
     if [ "$stall_left" -le 0 ] && [ "$INBOX_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && declare -F stall_scan >/dev/null 2>&1; then
@@ -1337,6 +1362,8 @@ cmd_inbox_wake() {
       return 0
     fi
     left="$(inbox_count_undelivered "$INBOX_ROLE")"
+    # Recorded before the hand-over: delivered only once a turn after it ends well (item 2).
+    _inbox_wake_sent_add "$INBOX_ROLE" "$notices" || event_log inbox-wake-failed "$INBOX_ROLE" "could not record the notices handed over; a failed wake turn will not hand them over again" 2>/dev/null || true
     if inbox_hook_body "$INBOX_IDENTITY" "$notices" "$left"; then
       inbox_wake_write "$INBOX_ROLE" busy "$(now_epoch)" - || true # the wake turn is a turn
       event_log inbox-wake "$INBOX_ROLE" "woke the agent with $(printf '%s\n' "$notices" | wc -l | tr -d ' ') notice(s) after $(($(now_epoch) - start))s idle" 2>/dev/null || true
@@ -1349,6 +1376,61 @@ cmd_inbox_wake() {
     fi
     return 0
   done
+}
+
+# Round 3 item 2 (ADR-0043 step 2 point 6): a notice handed over by a wake or a prompt counts as
+# delivered only once a turn after it ended well. Two files per role in the inbox folder:
+#   .wake-sent.<role>  the notice lines handed over since the last good end, one per line
+#   .wake-fail.<role>  how many turns in a row ended on an API error
+# A good end (a turn_duration or Esc seen by a prompt waiter, or a Stop) removes both. A failed
+# turn puts the sent notices back as undelivered and makes the waiter wait a back-off of
+# WOLFMUX_WAKE_FAIL_BACKOFF (60) s × 2^(n-1), at most 1800 s, before it hands anything over.
+_inbox_wake_sent_file() { printf '%s/.wake-sent.%s\n' "$(inbox_dir)" "$1"; }
+_inbox_wake_fail_file() { printf '%s/.wake-fail.%s\n' "$(inbox_dir)" "$1"; }
+
+# _inbox_wake_sent_add <role> <notice lines> — record what was just handed over.
+_inbox_wake_sent_add() {
+  [ -n "${2:-}" ] || return 0
+  printf '%s\n' "$2" >>"$(_inbox_wake_sent_file "$1")" 2>/dev/null || return 1
+}
+
+# _inbox_wake_good_end <role> — a turn ended well: what was handed over is delivered.
+_inbox_wake_good_end() {
+  /bin/rm -f "$(_inbox_wake_sent_file "$1")" "$(_inbox_wake_fail_file "$1")" 2>/dev/null || true
+}
+
+# _inbox_wake_requeue_sent <role> — put the recorded notices back as undelivered (a failed turn,
+# or a fresh conversation that never saw them end well). Sets WAKE_REQUEUED to how many it put
+# back; the record is removed either way (a requeue that fails leaves them delivered, as before).
+_inbox_wake_requeue_sent() {
+  local f texts
+  WAKE_REQUEUED=0
+  f="$(_inbox_wake_sent_file "$1")"
+  texts="$(/usr/bin/sort -u "$f" 2>/dev/null)" || texts=""
+  if [ -n "$texts" ] && inbox_requeue "$1" "$texts"; then
+    WAKE_REQUEUED="$(printf '%s\n' "$texts" | /usr/bin/wc -l | tr -d ' ')"
+  fi
+  /bin/rm -f "$f" 2>/dev/null || true
+}
+
+# _inbox_wake_failed_turn <role> — a turn ended on an API error: count it, put the sent notices
+# back (WAKE_REQUEUED), and set WAKE_BACKOFF to the seconds to wait before a hand-over.
+_inbox_wake_failed_turn() {
+  local f n base
+  f="$(_inbox_wake_fail_file "$1")"
+  n="$(/bin/cat "$f" 2>/dev/null)" || n=0
+  case "$n" in "" | *[!0-9]*) n=0 ;; esac
+  n=$((n + 1))
+  printf '%s\n' "$n" >"$f" 2>/dev/null || true
+  base="${WOLFMUX_WAKE_FAIL_BACKOFF:-60}"
+  case "$base" in "" | *[!0-9]* | 0) base=60 ;; esac
+  WAKE_BACKOFF="$base"
+  while [ "$n" -gt 1 ] && [ "$WAKE_BACKOFF" -lt 1800 ]; do
+    WAKE_BACKOFF=$((WAKE_BACKOFF * 2))
+    n=$((n - 1))
+  done
+  [ "$WAKE_BACKOFF" -le 1800 ] || WAKE_BACKOFF=1800
+  _inbox_wake_requeue_sent "$1"
 }
 
 # _inbox_wake_life — how long a waiter may wait: WOLFMUX_WAKE_TIMEOUT - 300 s, so it ends
