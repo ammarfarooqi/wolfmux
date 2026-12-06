@@ -767,7 +767,7 @@ team_lead_process_in_session() {
   # t80 r2 C, r3 #1: a ps that gives a table but hides environments (a sandbox) would hide the lead's as
   # well, and "no lead seen" would read as "not running". So it is asked first, of the machine, whether
   # ps shows environments here at all (ps_shows_environments); if not: running.
-  ps_shows_environments "$table" || return 0
+  ps_shows_environments || return 0
   printf '%s\n' "$table" | awk -v roots="$pids" -v me="$me" -v role="$WOLFMUX_LEAD_ROLE" '
     BEGIN { n = split(roots, r, /[ \n]+/); for (i = 1; i <= n; i++) if (r[i] != "") live[r[i]] = 1 }
     { par[$1] = $2; line = $0 " "
@@ -785,14 +785,25 @@ team_lead_process_in_session() {
 # line is its plain command line (lead_ps_plain) plus more, so a command line that holds " PATH=x" is not
 # taken for one. Asked of the machine, not of the team's panes: macOS never shows the environment of a
 # system binary (a plain zsh, sleep), and a team whose panes run only those is still read normally.
+#
+# t80 r4 #1: it takes its own tables, in this order: plain, -E, plain again. A process counts only when
+# both plain reads give the same command line (one that changes between the reads, as a script that
+# execs itself with an argument fewer or more, is skipped), and what the -E line adds begins with an
+# environment entry (" NAME=").
 ps_shows_environments() {
-  local plain
+  local plain table plain2
   plain="$(lead_ps_plain)" && [ -n "$plain" ] || return 1
-  { printf '%s\n' "$plain"; printf -- '--wolfmux-ps-E--\n'; printf '%s\n' "$1"; } | awk -v self="$$" '
-    $0 == "--wolfmux-ps-E--" { second = 1; next }
-    !second { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); plain[$1] = line; par[$1] = $2; next }
+  table="$(lead_ps_table)" && [ -n "$table" ] || return 1
+  plain2="$(lead_ps_plain)" && [ -n "$plain2" ] || return 1
+  { printf '%s\n' "$plain"; printf -- '--wolfmux-ps-2--\n'; printf '%s\n' "$plain2"; printf -- '--wolfmux-ps-E--\n'; printf '%s\n' "$table"; } | awk -v self="$$" '
+    $0 == "--wolfmux-ps-2--" { stage = 1; next }
+    $0 == "--wolfmux-ps-E--" { stage = 2; next }
+    stage == 0 { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); plain[$1] = line; par[$1] = $2; next }
+    stage == 1 { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); if (($1 in plain) && plain[$1] == line) steady[$1] = 1; next }
     { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line)
-      if (($1 in plain) && length(line) > length(plain[$1]) && substr(line, 1, length(plain[$1])) == plain[$1]) env[$1] = 1 }
+      if (!($1 in steady)) next
+      n = length(plain[$1])
+      if (length(line) > n && substr(line, 1, n) == plain[$1] && substr(line, n + 1) ~ /^ [A-Za-z_][A-Za-z0-9_]*=/) env[$1] = 1 }
     END {
       q = self; for (d = 0; d < 64 && q != "" && q != "0"; d++) { mine[q] = 1; q = par[q] }
       for (x in env) {
