@@ -477,15 +477,22 @@ load_at "$P1" ops
 as_agent ops desk
 ( operator_send_guard() { OPERATOR_SENDER=ops.desk; }; WOLFMUX_TEAM_ARG=ops cmd_send fe.lead "Answer" "db2" --re "$ask2" ) >/dev/null 2>&1
 check "round 2.3 ops.desk's answer closes the ask" '[ -n "$ask2" ] && [ "$(store_item_json "$ask2" | "$JQ_BIN" -r ".ask.state")" = answered ]'
-# Who answers: the ask's recipient is the front door, so a reply from ops' lead itself is an
-# ordinary message and the ask stays open (the store's trg_ask_answer: recipient to asker).
+# Who answers (the lead, m315): an ask the front door received in the lead's place is answered by
+# the front door OR by that lead; nobody else of the team. Only such asks.
 load_at "$P1" fe
 as_agent fe lead
 ask3="$( _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask ops.lead "Which zone?" --default eu --within 30 2>/dev/null | tail -1 )"
+ask4="$( _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask ops.lead "Which disk?" --default ssd --within 30 2>/dev/null | tail -1 )"
+ask5="$( _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask ops.desk "Which rack?" --default r1 --within 30 2>/dev/null | tail -1 )"
 load_at "$P1" ops
+as_agent ops w9
+( operator_send_guard() { OPERATOR_SENDER=ops.w9; }; WOLFMUX_TEAM_ARG=ops cmd_send fe.lead "Answer" "hdd" --re "$ask4" ) >/dev/null 2>&1
+check "round 2.3 guard: another worker of ops does not answer an ask its front door holds" '[ -n "$ask4" ] && [ "$(store_item_json "$ask4" | "$JQ_BIN" -r ".ask.state")" = open ]'
 as_agent ops lead
 ( operator_send_guard() { OPERATOR_SENDER=ops.lead; }; WOLFMUX_TEAM_ARG=ops cmd_send fe.lead "Answer" "us" --re "$ask3" ) >/dev/null 2>&1
-check "round 2.3 guard: ops.lead's own reply does not answer an ask held by its front door" '[ -n "$ask3" ] && [ "$(store_item_json "$ask3" | "$JQ_BIN" -r ".ask.state")" = open ]'
+check "round 2.3 ops.lead's own reply answers an ask its front door received in its place" '[ -n "$ask3" ] && [ "$(store_item_json "$ask3" | "$JQ_BIN" -r ".ask.state")" = answered ] && [ "$(store_item_json "$ask3" | "$JQ_BIN" -r ".ask.answered_by // empty")" != ops.desk ]'
+( operator_send_guard() { OPERATOR_SENDER=ops.lead; }; WOLFMUX_TEAM_ARG=ops cmd_send fe.lead "Answer" "r2" --re "$ask5" ) >/dev/null 2>&1
+check "round 2.3 guard: ops.lead does not answer an ask put to ops.desk itself" '[ -n "$ask5" ] && [ "$(store_item_json "$ask5" | "$JQ_BIN" -r ".ask.state")" = open ]'
 
 echo "== #35: the wake waiter is armed at every turn boundary Claude Code reports"
 load_at "$HOME_DIR" cto
