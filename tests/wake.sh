@@ -461,6 +461,31 @@ r2_cid3="$(store_clock_set blocked "$r2_task3" fe.lead 20 40 human 2026-12-06T10
 ) >/dev/null 2>&1
 : >"$WOLFMUX_DATA/cto/team.json"
 check "round 2.2 a clock escalation up to the CTO lands at the CTO's front door cto.comms" '[ -n "$r2_cid3" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ] && "$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")/store.db" "SELECT subject FROM msg ORDER BY id DESC LIMIT 1;" | /usr/bin/grep -q "$r2_task3: escalation"'
+# Review round 2 point 3 (the lead's decision): teamctl ask from another team reaches the front
+# door; its clock follows it there; the front door's answer closes the ask. ops' front door is desk.
+load_at "$P1" fe
+as_agent fe lead
+p1_db="$WOLFMUX_DATA/state/$(project_key "$P1")/store.db"
+ask1="$( _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask ops.lead "Which port?" --default 8080 --within 30 2>/dev/null | tail -1 )"
+check "round 2.3 fe.lead's ask to ops.lead lands at ops' front door ops.desk" '[ -n "$ask1" ] && [ "$("$SQLITE_BIN" "$p1_db" "SELECT recipient FROM msg WHERE id=${ask1#m};")" = "ops.desk" ]'
+check "round 2.3 ... and its clock is owned by ops.desk" '[ -n "$ask1" ] && ask_clock_candidates_json | "$JQ_BIN" -e --arg r "$ask1" "any(.[]; .ref == \$r and .owner == \"ops.desk\")" >/dev/null'
+ask1_cid="$(store_clock_set question "$ask1" ops.desk 30 "" "" 2026-12-06T10:00:00Z 2>/dev/null)"
+( clock_dispatch "$ask1_cid" 1 question "$ask1" ops.desk "" 2026-12-06T10:00:00Z 2026-12-06T10:30:00Z ) >/dev/null 2>&1
+check "round 2.3 ... and the clock's default-applied mail goes to ops.desk (and back to the asker)" '[ -n "$ask1_cid" ] && [ "$("$SQLITE_BIN" "$p1_db" "SELECT group_concat(recipient, \",\") FROM (SELECT recipient FROM msg WHERE subject=\"$ask1: default applied\" ORDER BY recipient);")" = "fe.lead,ops.desk" ]'
+ask2="$( _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask ops.lead "Which host?" --default db1 --within 30 2>/dev/null | tail -1 )"
+load_at "$P1" ops
+as_agent ops desk
+( operator_send_guard() { OPERATOR_SENDER=ops.desk; }; WOLFMUX_TEAM_ARG=ops cmd_send fe.lead "Answer" "db2" --re "$ask2" ) >/dev/null 2>&1
+check "round 2.3 ops.desk's answer closes the ask" '[ -n "$ask2" ] && [ "$(store_item_json "$ask2" | "$JQ_BIN" -r ".ask.state")" = answered ]'
+# Who answers: the ask's recipient is the front door, so a reply from ops' lead itself is an
+# ordinary message and the ask stays open (the store's trg_ask_answer: recipient to asker).
+load_at "$P1" fe
+as_agent fe lead
+ask3="$( _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask ops.lead "Which zone?" --default eu --within 30 2>/dev/null | tail -1 )"
+load_at "$P1" ops
+as_agent ops lead
+( operator_send_guard() { OPERATOR_SENDER=ops.lead; }; WOLFMUX_TEAM_ARG=ops cmd_send fe.lead "Answer" "us" --re "$ask3" ) >/dev/null 2>&1
+check "round 2.3 guard: ops.lead's own reply does not answer an ask held by its front door" '[ -n "$ask3" ] && [ "$(store_item_json "$ask3" | "$JQ_BIN" -r ".ask.state")" = open ]'
 
 echo "== #35: the wake waiter is armed at every turn boundary Claude Code reports"
 load_at "$HOME_DIR" cto
