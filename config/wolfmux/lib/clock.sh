@@ -242,6 +242,21 @@ Reply: teamctl send $asker \"Answer\" \"<answer>\" --re $ref"
 Task: $title
 Reminded first: $owner
 See it: teamctl show $ref"
+    # A blocked task says what it is stuck on (t79 step 4): the reason its worker gave
+    # (`teamctl blocked` writes it as the task's last note) and the tasks it waits on.
+    if [ "$kind" = blocked ] && [ -n "$item" ]; then
+      local why blockers bid btitle
+      why="$(printf '%s' "$item" | "$JQ_BIN" -r '(.notes // "") | split("\n") | map(select(length > 0)) | last // ""' 2>/dev/null)"
+      [ -z "$why" ] || body="$body
+Why: $why"
+      blockers=""
+      for bid in $(printf '%s' "$item" | "$JQ_BIN" -r '.blocked_by[]?' 2>/dev/null); do
+        btitle="$(store_item_json "$bid" 2>/dev/null | "$JQ_BIN" -r '.title // ""' 2>/dev/null)"
+        blockers="$blockers${blockers:+; }$bid${btitle:+ ($btitle)}"
+      done
+      [ -z "$blockers" ] || body="$body
+Blocked by: $blockers"
+    fi
   fi
 
   # Never a question: a relay only fires the stage, and a propose question's default is applied by
