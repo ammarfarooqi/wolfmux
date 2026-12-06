@@ -65,7 +65,20 @@ unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_NOTIFY WOLFMUX_SPLASH TMUX TMUX
 unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL
 unset WOLFMUX_NUDGE_TYPE WOLFMUX_INBOX_CLIENTS WOLFMUX_INBOX_STALL_NOTIFY WOLFMUX_HUMAN_PANE_TYPING WOLFMUX_INBOX_WATCHED
 unset WOLFMUX_INBOX_APPROVAL_TYPE WOLFMUX_INBOX_STOP_COOLDOWN WOLFMUX_INBOX_MARK
-teamctl() { "$REPO/bin/teamctl" "$@"; }
+# `teamctl inbox` with no agent role is the human reading the notices. Since t83 that needs the
+# human proven (operator_is_human), which a detached suite is not; so that one command runs from a
+# COPY of the tree whose operator.sh says yes (as tests/mailgate.sh and tests/anywhere.sh do).
+HTREE="$WORK/htree"
+/bin/mkdir -p "$HTREE"
+/bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
+printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
+teamctl() {
+  if { [ "${1:-}" = inbox ] || [ "${1:-}" = notices ] || [ "${1:-}" = _human-inbox ]; } && [ -z "${TEAM_ROLE:-}" ]; then
+    WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@"
+  else
+    "$REPO/bin/teamctl" "$@"
+  fi
+}
 tmx() { tmux -L "$WOLFMUX_TMUX_SOCKET" "$@"; }
 
 passed=0
@@ -1330,6 +1343,12 @@ check "F7: a Stop hook whose answer fails re-queues the notices instead of eatin
   . "$WOLFMUX_HOME/lib/tmuxctl.sh"
   . "$WOLFMUX_HOME/lib/notify.sh"
   . "$WOLFMUX_HOME/lib/inbox.sh"
+  # t83: cmd_inbox is gated (lib/mailwait.sh); this fixture is the human, proven
+  . "$WOLFMUX_HOME/lib/policy.sh"
+  . "$WOLFMUX_HOME/lib/operator.sh"
+  . "$WOLFMUX_HOME/lib/mailwait.sh"
+  operator_is_human() { return 0; }
+  operator_is_human_reader() { return 0; }
   STATE_DIR="$WORK/f5"
   /bin/mkdir -p "$STATE_DIR/inbox"
   inbox_add lead approval "Permission request A7 from backend"
@@ -1394,6 +1413,12 @@ check "F8: three teams inside one window ring ONCE, not once each" '[ "$F8_STATU
   . "$WOLFMUX_HOME/lib/brand.sh"
   . "$WOLFMUX_HOME/lib/inbox.sh"
   . "$WOLFMUX_HOME/lib/agents.sh"
+  # t83: cmd_inbox is gated (lib/mailwait.sh); this fixture is the human, proven
+  . "$WOLFMUX_HOME/lib/policy.sh"
+  . "$WOLFMUX_HOME/lib/operator.sh"
+  . "$WOLFMUX_HOME/lib/mailwait.sh"
+  operator_is_human() { return 0; }
+  operator_is_human_reader() { return 0; }
   STATE_DIR="$WORK/f5a"
   /bin/mkdir -p "$STATE_DIR/inbox"
   WOLFMUX_INBOX_APPROVAL_GRACE=3
@@ -1857,7 +1882,9 @@ for c in "stop qa" "spawn idn flash --no-kickoff" "policy worker-spawn on" "rest
 done
 check "daemon chat: stop, spawn, policy, restart, approve, remove, model, finish and start all refuse with exit 77 and the brief's sentence" '(for f in "$WORK"/idn-*.out; do grep -q "^77|" "$f" && grep -qF "$CLAIMS" "$f" || exit 1; done)'
 check "daemon chat: and nothing happened (qa still runs, no new role, the policy unchanged)" '[ "$(teamctl status --json | jq -r ".agents[] | select(.role == \"qa\") | .state")" = "running" ] && ! teamctl status --json | jq -e ".agents[] | select(.role == \"idn\")" && [ "$(teamctl status --json | jq -c .policy)" = "$IDN_POLICY_BEFORE" ]'
-check "daemon chat: status, teams, inbox, version and approvals still work (they only read)" 'as_daemon_chat status >/dev/null && as_daemon_chat teams >/dev/null && as_daemon_chat inbox lead --keep >/dev/null && as_daemon_chat version >/dev/null && as_daemon_chat approvals >/dev/null'
+check "daemon chat: status, teams, version and approvals still work (they only read)" 'as_daemon_chat status >/dev/null && as_daemon_chat teams >/dev/null && as_daemon_chat version >/dev/null && as_daemon_chat approvals >/dev/null'
+# t83: notices are private like mail: a claim it cannot prove reads nobody's, not even with --keep
+check "daemon chat: inbox lead --keep is refused (exit 77): an unproven claim reads no notices" 'as_daemon_chat inbox lead --keep >/dev/null 2>&1; [ $? -eq 77 ]'
 check "daemon chat: status --json is still JSON" 'as_daemon_chat status --json | jq -e .agents'
 IN_PANE_APPROVE="$(as_lead_in_pane approve NOPE)"
 check "the lead in its own pane: past the identity gate (approve of an unknown id fails for THAT reason, not 77)" '! printf "%s" "$IN_PANE_APPROVE" | grep -qF "does not run in its pane" && printf "%s" "$IN_PANE_APPROVE" | grep -qi "NOPE"'
