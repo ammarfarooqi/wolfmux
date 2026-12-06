@@ -233,6 +233,8 @@ check "[keep] the refusal is exit 77" '[ "$RC" = 77 ]'
 check "[#56] it says the lead of pr is not running" 'printf "%s" "$OUT" | grep -q "not running"'
 check "[#56] it does not tell you to ask that lead" '! printf "%s" "$OUT" | grep -q "Ask that lead"'
 check "[#56] it names who may act (the human)" 'printf "%s" "$OUT" | grep -q "the human"'
+check "[#56] it names the founder and the CTO lead" 'printf "%s" "$OUT" | grep -q "release.lead (its founder)" && printf "%s" "$OUT" | grep -q "cto.lead"'
+check "[#56] a worker is sent to its own lead" 'printf "%s" "$OUT" | grep -qF "teamctl send fe.lead"'
 RUNNING_TEAM=pr
 gate finish
 check "[keep] while pr's lead runs, the refusal still says: ask that lead" 'printf "%s" "$OUT" | grep -q "Ask that lead"'
@@ -313,6 +315,8 @@ RC=$?
 check "[#55] orphan-steward cto in a granted project: not 'not a team of this project'" '! printf "%s" "$OUT" | grep -q "is not a team of this project"'
 check "[#55] ...it says the CTO already looks after this project's orphans" 'printf "%s" "$OUT" | grep -q "CTO"'
 check "[#55] ...and no word was asked for a setting that changes nothing" '[ ! -s "$CONFIRM_LOG" ]'
+check "[#55] ...exit 64: nothing was set (0 would read as set)" '[ "$RC" = 64 ]'
+check "[#55] ...and nothing was written" '[ "$(cd "$P1" && WOLFMUX_TEAM_ARG=fe load_project && policy_get orphan-steward)" != cto ]'
 cd "$P2"
 : >"$CONFIRM_LOG"
 OUT="$( (cmd_policy orphan-steward cto) 2>&1)"
