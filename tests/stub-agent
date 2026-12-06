@@ -7,6 +7,7 @@ codexnotify=false
 name=""
 newsession=""
 resumed=""
+codexresume=""
 sources=""
 previous=""
 for arg in "$@"; do
@@ -17,6 +18,7 @@ for arg in "$@"; do
   if [ "$previous" = "--model" ]; then modelarg="$arg"; fi
   if [ "$previous" = "--session-id" ]; then newsession="$arg"; fi
   if [ "$previous" = "--resume" ]; then resumed="$arg"; fi
+  if [ "$previous" = "resume" ]; then codexresume="$arg"; fi
   if [ "$previous" = "--setting-sources" ]; then sources="$arg"; fi
   case "$arg" in notify=*_notify*) codexnotify=true ;; esac
   previous="$arg"
@@ -53,6 +55,7 @@ echo "STUB beadsdir=${BEADS_DIR:-none}"
 echo "STUB name=${name:-none}"
 echo "STUB session_id=${newsession:-none}"
 echo "STUB resumed=${resumed:-none}"
+echo "STUB resumecodex=${codexresume:-none}"
 last=""
 for arg in "$@"; do last="$arg"; done
 echo "STUB lastarg=$(printf '%s' "$last" | tr '\n' ' ' | cut -c1-200)"
