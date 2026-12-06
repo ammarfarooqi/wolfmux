@@ -1051,8 +1051,8 @@ cmd_prompt() {
   require_role_arg "${1:-}"
   require_tools
   load_project
-  reg_exists "$1" || die "no such agent: $1"
-  build_role_prompt "$1"
+  reg_exists "$ROLE_ARG" || die "no such agent: $ROLE_ARG"
+  build_role_prompt "$ROLE_ARG"
 }
 
 # --- reader-model (lib/policy.sh) --------------------------------------------------------
@@ -1401,6 +1401,7 @@ report_files() {
 cmd_stop() {
   local role="${1:-}" pane freed=""
   require_role_arg "$role"
+  role="$ROLE_ARG"
   require_tools
   load_project
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
@@ -1535,6 +1536,7 @@ cmd_restart() {
     shift
   done
   require_role_arg "$role"
+  role="$ROLE_ARG"
   if [ -n "$new_model" ]; then
     model_info "$new_model"
     require_metered_ok
@@ -1667,6 +1669,7 @@ cmd_model() {
   done
   [ -n "$role" ] && [ -n "$model" ] || die_usage "usage: teamctl model <role> <model> [--now]   (models: $WOLFMUX_MODEL_KEYS)"
   require_role_arg "$role"
+  role="$ROLE_ARG"
   model_info "$model" || die_usage "unknown model '$model' (known: $WOLFMUX_MODEL_KEYS)"
   require_metered_ok
   require_tools
@@ -1760,7 +1763,7 @@ cmd_remove() {
       -*) die_usage "unknown option for remove: $1" ;;
       *)
         require_role_arg "$1"
-        roles="$roles $1"
+        roles="$roles $ROLE_ARG"
         ;;
     esac
     shift
@@ -2817,6 +2820,7 @@ cmd_nudge() {
     reg_exists "$role" || return 0
   else
     require_role_arg "$role"
+    role="$ROLE_ARG"
     reg_exists "$role" || die "no such agent: $role"
   fi
   _nudge_one "$role" "$bead" || failed=$?

@@ -419,6 +419,15 @@ finish_park_all() {
   done
 }
 
+# finish_who_line <hint> — the dry run's last word. The dry run is open to anyone, the real command
+# is not: it is reserved for the lead of the team (require_manager finish; while that lead is not
+# running also its founder, the orphan steward and the CTO team). The line says so and does NOT ask
+# the gate whether THIS caller may: the gate has no read-only form (an unproven caller's refusal
+# writes an identity-refused stamp and an event), and a dry run changes nothing (#74).
+finish_who_line() {
+  printf "to take it: teamctl finish%s, run by the lead of team '%s' (when that lead is not running: its founder, the orphan steward or the CTO team). This dry run is open to anyone; the real command is not.\n" "$1" "$TEAM"
+}
+
 # --- teamctl finish [--dry-run] --------------------------------------------------------
 FINISH_TAKES="every lane that passes the eight gates of teamctl reclaim; then the team itself (records, state directory, session) once no lane is left and no task of it is open. Never a transcript"
 
@@ -473,10 +482,11 @@ cmd_finish() {
   if [ "$dry" -eq 1 ]; then
     if [ "$TEAM_CLEAR" -eq 1 ]; then
       say "would finish: team '$TEAM' — $TEAM_WHY"
-      say "  take it: teamctl finish$hint"
+      say "  $(finish_who_line "$hint")"
     else
       say "would keep: team '$TEAM', holding $(human_size "$RECLAIM_HOLD_KB"): $TEAM_WHY"
       say "  teamctl finish$hint would still end its session; the next teamctl reclaim --all-teams would finish it once nothing holds it"
+      say "  $(finish_who_line "$hint")"
     fi
     return 0
   fi

@@ -409,6 +409,8 @@ check "anyone may look: finish --dry-run judges the team, says what it would do,
 teamctl restart g1 --team guard >/dev/null 2>&1
 check "a worker of the team cannot finish it (exit 77, nothing touched)" \
   'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && listed guard && [ ! -e "$(state_of guard)/lead-end.json" ]'
+check "#74 the dry run does not say \"take it\" to anyone: it names the lead of the team as the one who runs the real command" \
+  'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "^  take it:" && printf "%s" "$out" | grep -q "run by the lead of team .guard." && printf "%s" "$out" | grep -q "open to anyone; the real command is not"'
 teamctl stop g1 --team guard >/dev/null 2>&1
 teamctl start fable --team outsider --no-attach --skip-beads >/dev/null 2>&1
 remember_session outsider
