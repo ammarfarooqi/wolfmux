@@ -607,6 +607,9 @@ check "#35 cc_row: turn_duration ended, both interrupt rows interrupt, a /model 
 
 echo "== #60 / #47: an idle lead wakes while a human only watches its pane"
 check "#60 policy lead-wake takes 'on' (FAILS-TODAY: unwatched|off only)" 'policy_valid lead-wake on'
+# Review round 2 point 6: lead-wake's two lines stay together, mail-front follows them.
+POLICY_TEXT="$(cd "$P1" && WOLFMUX_TEAM_ARG=fe cmd_policy 2>/dev/null)"
+check "round 2.6 policy: lead-wake's second line follows it, then mail-front" 'printf "%s\n" "$POLICY_TEXT" | /usr/bin/grep -A2 "^  lead-wake " | /usr/bin/sed -n "2p;3p" | /usr/bin/awk "NR==1 && /no focus, no key/ {a=1} NR==2 && /^  mail-front / {b=1} END {exit !(a && b)}"'
 check "#60 guard: lead-wake unwatched still holds a notice while the pane is focused" '[ "$(wake_result guard-unwatched)" = ok ]'
 check "#60 lead-wake on: the waiter wakes an idle lead whose pane is focused but untouched (FAILS-TODAY: held until the next prompt)" '[ "$(wake_result on-focused)" = ok ]'
 check "#60 lead-wake on: no wake while the human typed in the last 30 s, a wake once the keyboard is quiet (FAILS-TODAY)" '[ "$(wake_result on-typing)" = ok ]'
