@@ -105,10 +105,13 @@ mail_thread_gate() {
   fi
   [ "$CALLER_ROLE" != "$WOLFMUX_LEAD_ROLE" ] || lead=1
   # seen: the caller is the message's sender or addressee, or (a lead) one of them, not the
-  # human, is in its team. A plain name is the default team's (identity_split).
+  # human, is in its team. A plain name is the default team's (identity_split), except two that
+  # belong to no team of this project (t83 review round 2 #1): the bare "cto" the CTO lead writes
+  # as in a managed store (_cto_out_sender), and any name with ":" (a party in another project,
+  # "<project>:<team>.<role>"). Their team is null, which equals no team.
   MAIL_THREAD_SHOWN="$(printf '%s' "$thread" | "$JQ_BIN" -c --arg me "$me" --argjson lead "$lead" \
     --arg team "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" --arg dteam "$WOLFMUX_DEFAULT_TEAM" --arg human "${WOLFMUX_HUMAN:-human}" '
-    def team_of: if test("[.]") then sub("[.].*$"; "") else $dteam end;
+    def team_of: if test(":") or . == "cto" then null elif test("[.]") then sub("[.].*$"; "") else $dteam end;
     def seen: [.created_by // empty, .assignee // empty] as $p
       | ($p | any(.[]; . == $me))
         or ($lead == 1 and ($p | any(.[]; . != $human and team_of == $team)));
