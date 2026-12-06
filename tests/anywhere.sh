@@ -127,7 +127,7 @@ check "policy preset delivery: ready lines carry the whole command" 'printf "%s"
 i=0
 while [ "$i" -lt 10 ]; do
   new_repo "$WORK/many/p$i"
-  (cto_cmd_grant "$WORK/many/p$i") >/dev/null 2>&1
+  (cto_cmd_grant "$WORK/many/p$i") >"$WORK/many.log" 2>&1 || { echo "grant p$i failed:" >&2; cat "$WORK/many.log" >&2; }
   i=$((i + 1))
 done
 tc "$PLAIN" status
