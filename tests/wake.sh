@@ -222,6 +222,19 @@ clock_remote_once k59 _clock_announce "$clock_id"
 rc=$?
 FAIL_DELIVER=0
 check "#59 clock: a notice it could not file keeps the key, exit 0, event logged" '[ -n "$clock_id" ] && [ "$rc" -eq 0 ] && [ -e "$STATE_DIR/clock/sent/k59" ] && grep -q "mail-notice-failed.*$clock_id" "$STATE_DIR/events.jsonl"'
+# The clock's mail about a blocked task names what it is stuck on: the reason and the blockers.
+blocker_id="$(store_task_create fe.lead fe.w1 2 "Schema migration lands" "" 2>/dev/null)"
+stuck_id="$(store_task_create fe.lead fe.w1 2 "Wire the new table" "" 2>/dev/null)"
+store_task_dep_add "$stuck_id" "$blocker_id" >/dev/null 2>&1
+store_task_note "$stuck_id" fe.w1 "the migration is not merged yet" >/dev/null 2>&1
+CLOCK_BODY="$WORK/clock-body"
+(
+  _clock_qualified() { return 1; }
+  store_clock_dispatch() { printf '%s\n' "$5" >"$CLOCK_BODY"; return 3; }
+  clock_dispatch c1 1 blocked "$stuck_id" fe.w1 fe.lead 2026-12-06T10:00:00Z 2026-12-06T10:20:00Z
+)
+check "#61 clock: mail about a blocked task names its blocker by id and title" '[ -n "$blocker_id" ] && grep -q "^Blocked by: $blocker_id (Schema migration lands)" "$CLOCK_BODY"'
+check "#61 clock: ... and the reason its worker gave" 'grep -q "^Why: .*the migration is not merged yet" "$CLOCK_BODY"'
 # Same-project mail is not changed by the fix (the path that works today).
 load_at "$P1" fe
 as_agent fe w1
