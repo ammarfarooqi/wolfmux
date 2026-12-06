@@ -183,6 +183,8 @@ store_task_stop_block() { _store_v3 task_stop_block "$@"; }
 store_task_stop_reset() { _store_v3 task_stop_reset "$@"; }
 store_ask_create() { _store_v3 ask_create "$@"; }
 store_ask_answer() { _store_v3 ask_answer "$@"; }
+store_ask_front_mark() { _store_v3 ask_front_mark "$@"; }
+store_ask_lead_answer() { _store_v3 ask_lead_answer "$@"; }
 store_ask_default() { _store_v3 ask_default "$@"; }
 store_ask_withdraw() { _store_v3 ask_withdraw "$@"; }
 store_asks_json() { _store_v3 asks_json "$@"; }
@@ -1251,6 +1253,38 @@ CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1 WHEN a.recipient
   WHEN NOT EXISTS(SELECT 1 FROM msg WHERE id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p) AND sender=a.recipient AND recipient=a.asker) THEN 2
   ELSE 0 END AS c ${_S3_A};
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'ask_answer', 'm'||(j->>'num'), json_object('reply','m'||(j->>'rnum')) FROM p WHERE (SELECT c FROM r)=0;
+UPDATE ask SET state='answered', answer_msg_id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p), answered_by=(SELECT j->>'who' FROM p), answered_at=(SELECT j->>'now' FROM p)
+  WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg rnum "$rnum" --arg who "$2" --arg now "$(now_iso)" '{num:$num,rnum:$rnum,who:$who,now:$now}')"
+}
+
+# store_native_ask_front_mark <m-id> <lead-identity> — records that the question <m-id> went to a
+# team's front door in that lead's place (event ask_front, ADR-0043 step 4 point 10), so the lead
+# may answer it too (store_native_ask_lead_answer). Nobody else gains anything by it.
+store_native_ask_front_mark() {
+  local num
+  num="$(_store_native_num m "$1")" || return 2
+  [ -n "${2:-}" ] || return 2
+  _sqx "INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', '', 'ask_front', 'm'||(j->>'num'), json_object('lead',j->>'lead')
+  FROM p WHERE EXISTS(SELECT 1 FROM ask WHERE msg_id=CAST(j->>'num' AS INTEGER));" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg lead "$2" --arg now "$(now_iso)" '{num:$num,lead:$lead,now:$now}')" >/dev/null
+}
+
+# store_native_ask_lead_answer <m-id> <identity> <reply-m-id> — the lead's reply answers a question
+# its front door received in its place: 0 answered; 3 not open; 4 not that lead (no ask_front
+# event names <identity>); 2 the reply is not <identity>'s to the asker for <m-id>; 1 no such ask.
+store_native_ask_lead_answer() {
+  local num rnum
+  num="$(_store_native_num m "$1")" || return 2
+  rnum="$(_store_native_num m "${3:-}")" || return 2
+  [ -n "${2:-}" ] || return 2
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1
+  WHEN NOT EXISTS(SELECT 1 FROM event WHERE kind='ask_front' AND ref='m'||a.msg_id AND detail->>'lead'=(SELECT j->>'who' FROM p)) THEN 4
+  WHEN a.state<>'open' THEN 3
+  WHEN NOT EXISTS(SELECT 1 FROM msg WHERE id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p) AND sender=(SELECT j->>'who' FROM p) AND recipient=a.asker AND reply_to=a.msg_id) THEN 2
+  ELSE 0 END AS c ${_S3_A};
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'ask_answer', 'm'||(j->>'num'), json_object('reply','m'||(j->>'rnum'),'for','front door') FROM p WHERE (SELECT c FROM r)=0;
 UPDATE ask SET state='answered', answer_msg_id=(SELECT CAST(j->>'rnum' AS INTEGER) FROM p), answered_by=(SELECT j->>'who' FROM p), answered_at=(SELECT j->>'now' FROM p)
   WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg num "$num" --arg rnum "$rnum" --arg who "$2" --arg now "$(now_iso)" '{num:$num,rnum:$rnum,who:$who,now:$now}')"
