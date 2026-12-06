@@ -756,7 +756,7 @@ team_lead_running() {
 # project, and cto.lead (cto_lead_running). TEAM, STATE_DIR and WORKTREES_DIR are put back, as
 # team_list does.
 team_founder_answers() {
-  local founder ft rc keep_team="${TEAM:-}" keep_state="${STATE_DIR:-}" keep_trees="${WORKTREES_DIR:-}"
+  local founder ft rc fsess keep_team="${TEAM:-}" keep_state="${STATE_DIR:-}" keep_trees="${WORKTREES_DIR:-}"
   founder="$(team_founder)"
   case "$founder" in
     operator) return 1 ;;
@@ -773,11 +773,16 @@ team_founder_answers() {
     *) return 0 ;;
   esac
   [ -n "${PROJECT_STATE:-}" ] || return 0
+  fsess="$(meta_get founder_session 2>/dev/null || true)"
   team_paths "$ft"
   # A founder name carries no project: "<team>.lead" with no such team here may be a lead of another
   # project, running there. No record of that team in this project: it answers (fails closed).
   if [ ! -f "$STATE_DIR/agents/$WOLFMUX_LEAD_ROLE.json" ] && [ ! -f "$STATE_DIR/meta.json" ]; then
     rc=0
+  elif [ -n "$fsess" ] && [ "$(session_name_for_project 2>/dev/null)" != "$fsess" ]; then
+    # t80 review r1 #6: this project's team of that name is not the one that founded the team (its session
+    # differs from the founder's): the founder answers while the session it ran in is alive (fails closed).
+    if tm_session_exists "$fsess"; then rc=0; else rc=1; fi
   elif team_lead_running; then rc=0; else rc=1; fi
   TEAM="$keep_team" STATE_DIR="$keep_state" WORKTREES_DIR="$keep_trees"
   return "$rc"
@@ -802,7 +807,19 @@ is_founder() {
   caller_require_proven
   [ "$(caller_role)" = "$WOLFMUX_LEAD_ROLE" ] || return 1
   founder="$(team_founder)"
-  [ "$founder" != "operator" ] && [ "$founder" = "$(caller_identity)" ]
+  [ "$founder" != "operator" ] && [ "$founder" = "$(caller_identity)" ] || return 1
+  founder_session_is_callers
+}
+
+# founder_session_is_callers — t80 review r1 #6: no founder session on record (a team founded before it was
+# kept, or by the CTO lead): 0. Else 0 only when the caller's team's session here is the one the founder
+# ran in: a lead of this project that only shares the founder's team name is not the founder.
+founder_session_is_callers() {
+  local fsess own
+  fsess="$(meta_get founder_session 2>/dev/null || true)"
+  [ -n "$fsess" ] || return 0
+  own="$(caller_team)"
+  [ "$(team_paths "${own:-$WOLFMUX_DEFAULT_TEAM}" && session_name_for_project 2>/dev/null)" = "$fsess" ]
 }
 
 # founder_may_act: is_founder, and the loaded team has no running lead to conflict with

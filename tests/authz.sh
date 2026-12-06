@@ -687,6 +687,21 @@ RC=$?
 check "[r1#3] control: the founder's model change of r3's worker, nobody back: 0, recorded" '[ "$RC" = 0 ] && [ "$(load_at "$P1" r3; reg_field w3 model)" = sonnet ]'
 as_human
 
+echo "== r1#6: a founder name carries no project: the founder's session is kept and compared"
+check "[r1#6] release.lead founding newt kept the session it ran in (s-release)" '[ "$(load_at "$P1" newt; meta_get founder_session)" = s-release ]'
+(load_at "$P1" release && add_agent xo lead lead && add_agent yf lead lead xo.lead && team_paths yf && meta_put founder_session s-elsewhere \
+  && add_agent zf lead lead xo.lead && team_paths zf && meta_put founder_session s-xo) || echo "r1#6 setup failed"
+running
+check "[r1#6] yf (founded by an xo.lead that ran in s-elsewhere), that session gone: nobody answers" '(load_at "$P1" yf; team_unanswered)'
+printf 's-elsewhere %%else lead 0\n' >"$PANES"
+check "[r1#6] ...s-elsewhere alive, this project's own team xo stopped: the founder answers (fails closed)" '(load_at "$P1" yf; ! team_unanswered)'
+running
+as_agent xo lead
+check "[r1#6] this project's xo.lead only shares the name: not yf's founder" '(load_at "$P1" yf; ! is_founder)'
+check "[r1#6] control: zf, founded from s-xo: this project's xo.lead is its founder" '(load_at "$P1" zf; is_founder)'
+check "[r1#6] control: a team with no founder session on record keeps the old rule (pr, founded by release.lead)" '(as_agent release lead; load_at "$P1" pr; is_founder)'
+as_human
+
 # --- review round 1 #2: permission flags never come in from the environment ---
 FLAGS_LINE="$(grep -E '^WOLFMUX_INTERNAL_FLAGS=' "$REPO/bin/teamctl" | head -1)"
 check "[r1#2] CTO_ACTING and CTO_RECORDED are in bin/teamctl's drop list" \
