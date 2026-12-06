@@ -2373,7 +2373,8 @@ notify_lead() {
   # v1.23.0: the question is whether a human is USING the pane (inbox_human_pane), and for a
   # Claude-family lead the answer stays "never typed" while any client is attached
   # (INBOX_KEEP_OFF=lead); its wake waiter hands an approval over once nobody is using it.
-  # A Codex-family lead has no hooks, so it falls through to the typed path when not in use.
+  # A Codex-family lead gets no Wolfmux hooks (and no Codex hook starts an idle turn), so it
+  # falls through to the typed path when not in use.
   if inbox_keep_off_human_pane "$WOLFMUX_LEAD_ROLE" "$pane"; then
     inbox_held_words "$WOLFMUX_LEAD_ROLE" "$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
     event_log inbox-filed "$WOLFMUX_LEAD_ROLE" "$kind (human-pane-typing=off: $INBOX_HUMAN_REASON; $INBOX_HELD_WHY)"

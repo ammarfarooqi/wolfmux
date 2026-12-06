@@ -79,7 +79,7 @@
 #                                           nothing in a watched pane (v1.22.1).
 #                                           Only you may change it, never an agent: it is about
 #                                           your own screen (require_operator).
-#   lead-wake           unwatched | off     DEFAULT unwatched (v1.23.0, issue #34). May an IDLE
+#   lead-wake           unwatched|off|on    DEFAULT unwatched (v1.23.0, issue #34). May an IDLE
 #                                           Claude-family lead wake ITSELF when a notice arrives
 #                                           and nobody is using its pane (not focused, no key for
 #                                           WOLFMUX_WATCH_QUIET seconds)? unwatched = yes: a waiter
@@ -90,7 +90,8 @@
 #                                           while you are attached, focused or not: held only while
 #                                           a key was pressed in the last WOLFMUX_WAKE_KEY_QUIET
 #                                           seconds (30); nothing is ever typed (ADR-0043). A Codex
-#                                           lead has no hooks: `on` changes nothing for it. Only you
+#                                           lead gets no Wolfmux hooks, and no Codex hook can start
+#                                           a turn while it is idle: `on` changes nothing for it. Only you
 #                                           may change it, never an agent (require_operator).
 #   orphan-steward      <team> | off        DEFAULT off. The one team of this project whose LEAD may
 #                                           bring back a team YOU founded while that team's lead is

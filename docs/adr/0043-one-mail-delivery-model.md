@@ -27,7 +27,12 @@ The build is done in four steps, in this order. Each step adds its section below
 1. `mail_quiet_route <role> [<root>]` takes the recipient's project root. `mail_announce` passes
    the root loaded now (`$ROOT`): after `cto_enter` that is the recipient's project, not the
    folder the sender stands in. Only `cmd_deliver` (the hook that runs inside an agent's own
-   folder) still finds the project from where it runs.
+   folder) still finds the project from where it runs. `teamctl nudge --quiet` (`cmd_nudge`) is
+   the second such place, for the same reason: it is its own `teamctl` process, started from a
+   folder with no project loaded and nobody to hand it a root, so the folder (or a global
+   `--project`/`-C`, which `resolve_root` reads) is the only answer it has. Nothing in Wolfmux
+   calls it any more (`hooks/beads-nudge` runs `_deliver`); it stays for older hooks and scripts.
+   It never runs after a `cto_enter`, where the folder would be the wrong project.
 2. A bare store identity (`lead`, `wake`) is a role of the **default team** of the recipient's
    project. The sender's `WOLFMUX_TEAM_ARG` (its `--team`) no longer decides it: that word
    names a team of the sender's project, not the recipient's.
@@ -38,6 +43,14 @@ The build is done in four steps, in this order. Each step adds its section below
    it with teamctl mail`), logs the event `mail-notice-failed`, and exits **0**. The clock does
    the same (`_clock_announce`, event `mail-notice-failed`, actor `wolfmux`). A failure exit
    would make the clock unmark its dedupe key and store the escalation a second time.
+   Review m261 widened this to every way a notice can be lost after the store write: a notice
+   the inbox cannot write (`inbox_add` returns 1 on a failed folder or append, `_nudge_one`
+   returns 5 and types nothing, `_mail_deliver_to` keeps the reason in `MAIL_DELIVER_ERR`); a
+   stored message that cannot be read back (`store_item_json` fails); the escalation route
+   (`cto_escalate`, whose subshell now hands the reason out on a second line). Each is said once
+   by `mail_notice_report`, and the event is logged in the **sender's** team: the clock puts its
+   own team back after `mail_announce` switched to the recipient's, before it logs. A Beads
+   hook (`cmd_deliver`) has no sender, so it logs in the recipient's team.
 5. "The team is not running" is not an error: the agent reads its mail when it starts. Only a
    recipient that names no team on record in that project is reported.
 
@@ -98,8 +111,9 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
    blocking"). A Stop hook that blocks continues the turn it ends (`core/src/session/turn.rs`).
    No hook starts a turn in an idle session. Only the SDK's `ExternalMessage` does ("It starts
    a turn when the thread is idle", `sdk/python/docs/api-reference.md`), and Wolfmux runs the
-   TUI, not the SDK. `teamctl status` says under a Codex lead with held notices: "a Codex lead
-   has no hooks, so nothing wakes it".
+   TUI, not the SDK. Wolfmux installs no hooks for a Codex agent either. `teamctl status` says
+   under a Codex lead with held notices: "no Codex hook can start a turn while the lead is idle
+   (Wolfmux installs none for Codex), so nothing wakes it".
 
 ### Step 4 (#61): a team's front door, `policy mail-front <role>|off`
 

@@ -217,6 +217,9 @@
 # ever, and so does a tab attached in the background until you first visit it. Set this
 # (for example 600) if a lead in such a tab should still wake itself.
 #WOLFMUX_WATCH_FOCUS_MAX=600
+# Under lead-wake on only: how long, in seconds, the keyboard has to be quiet in an attached
+# client that shows the lead before its waiter wakes it. Default 30. An Esc counts as a key.
+#WOLFMUX_WAKE_KEY_QUIET=30
 # Under idle only: how quiet the LEAD's pane has to be first, in seconds, with no keystroke
 # in it for this long. Default 300. Only the keystroke check uses it; a half-typed line or
 # copy mode is busy at any setting.

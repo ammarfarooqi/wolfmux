@@ -468,7 +468,7 @@ inbox_held_line() {
         wake="it wakes itself when nobody is using its pane (idle since $(inbox_hhmmz "${since:-0}"))"
       fi
       ;;
-    codex) wake="a Codex lead has no hooks, so nothing wakes it: they wait for a typed notice or its next prompt" ;;
+    codex) wake="no Codex hook can start a turn while the lead is idle (Wolfmux installs none for Codex), so nothing wakes it: they wait for a typed notice or its next prompt" ;;
     turn) wake="its Stop hook hands them over when its turn ends (in a turn since $(inbox_hhmmz "${since:-0}"))" ;;
     off) wake="lead-wake is off: they wait for its next turn end or prompt" ;;
     front-down) wake="the front door is not running: they wait for it, and new mail from other teams goes to the lead" ;;
