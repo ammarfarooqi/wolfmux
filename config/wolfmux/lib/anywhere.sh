@@ -69,12 +69,15 @@ anywhere_is_path() {
 # 64 and the list of known names for one that matches nothing; 77 for a caller who may not choose.
 anywhere_project_arg() {
   local value="$1" force_path="${2:-}" root="" name=""
-  case "$value" in "~"*) value="$HOME${value#\~}" ;; esac
+  [ -n "$value" ] || die_usage "--project and -C need a value: a project name or a folder"
+  # who may choose is asked FIRST: a caller who may not learns nothing about which names or folders exist
+  if ! _anywhere_gate; then die "--project / -C: $ANYWHERE_WHY (nothing was run)" 77; fi
+  # only a bare ~ or ~/... is the home folder; ~bob/x stays as typed
+  case "$value" in "~") value="$HOME" ;; "~/"*) value="$HOME/${value#\~/}" ;; esac
   if [ -n "$force_path" ] || anywhere_is_path "$value"; then
     [ -d "$value" ] || die_usage "no such folder: $value"
-    root="$(repo_root_of "$(cd -P "$value" && pwd -P)")" ||
+    root="$(repo_root_of "$(cd -P -- "$value" && pwd -P)")" ||
       die_usage "$value is not inside a git repository (known projects: $(anywhere_names))"
-    if ! _anywhere_gate; then die "--project <path> / -C: $ANYWHERE_WHY (nothing was run)" 77; fi
     # the CTO team reaches only the home and granted projects, not any path
     if ! caller_is_you; then
       if cto_is_home "$root" || cto_granted_root "$root"; then :; else
@@ -84,7 +87,6 @@ anywhere_project_arg() {
   else
     if [ "$value" = cto ]; then
       type cto_exists >/dev/null 2>&1 && cto_exists || die_usage "no CTO on this machine: no project 'cto' (teamctl cto start). Known projects: $(anywhere_names)"
-      if ! _anywhere_gate; then die "--project cto: $ANYWHERE_WHY (nothing was run)" 77; fi
       root="$(cto_home)"
       [ -d "$root" ] || die "the CTO home is gone: $root"
       name=cto
@@ -154,7 +156,12 @@ EOF
 # anywhere_no_repo_die — what load_project says outside a repository with no --project.
 # The exit code is the old one (1); the text names what is missing and gives ready lines.
 anywhere_no_repo_die() {
-  local lines name root n=0 msg typed="${TEAMCTL_ARGS:-}"
+  local lines name root n=0 msg typed="" word
+  # the command as typed, from the real argument array (set by main), each word quoted for the shell
+  if [ -n "${WOLFMUX_TEAM_ARG:-}" ]; then typed="--team $(printf '%q' "$WOLFMUX_TEAM_ARG")"; fi
+  for word in ${TEAMCTL_REST[@]+"${TEAMCTL_REST[@]}"}; do
+    typed="$typed${typed:+ }$(printf '%q' "$word")"
+  done
   msg="not inside a git repository (teams need git worktrees). cd into your project first."
   lines="$(anywhere_projects 2>/dev/null)" || lines=""
   if [ -z "$lines" ]; then

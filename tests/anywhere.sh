@@ -207,6 +207,38 @@ check "cto attach with no CTO: says there is no CTO team (exit 1)" '[ "$RC" = 1 
 /bin/mv "$WORK/team.json.off" "$WOLFMUX_DATA/cto/team.json"
 check "cto is a known subcommand in the completion lists" 'grep -q "tidy attach" "$WOLFMUX_HOME/lib/completion.sh"'
 
+echo "== 7. review round 1"
+tc "$WORK/code/shop-fe" run -- echo hello --project x
+check "run -- echo hello --project x: the words are the command's (exit 0, printed)" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "hello --project x"'
+tc "$WORK/code/shop-fe" run -- git -C "$WORK/elsewhere/other" rev-parse --show-toplevel
+check "run -- git -C <dir> ...: -C reaches git, the project does not change" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "elsewhere/other"'
+tc "$WORK/code/shop-fe" --team default run echo a --team b
+check "a global option before run still works; after the run word it is the command's" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "a --team b"'
+tc "$PLAIN" --project api teams --
+check "options are read up to --: --project before it still counts" '[ "$RC" = 0 ] || [ "$RC" = 64 ]'
+tc "$PLAIN" send lead "two words" "a; echo PWNED"
+check "ready lines quote every word (two\\ words, a\\;\\ echo\\ PWNED)" 'printf "%s" "$OUT" | grep -qF "teamctl --project api send lead two\\ words a\\;\\ echo\\ PWNED"'
+check "...and never carry the raw text" '! printf "%s" "$OUT" | grep -qF "send lead two words a; echo PWNED"'
+tc "$PLAIN" --team review send lead hi
+check "...a --team typed is kept in the line" 'printf "%s" "$OUT" | grep -qF "teamctl --project api --team review send lead hi"'
+tc "$PLAIN" --project= teams
+check "--project= (empty): 64" '[ "$RC" = 64 ]'
+tc "$PLAIN" --project "" teams
+check "--project \"\" (empty): 64" '[ "$RC" = 64 ]'
+tc "$PLAIN" -C "" teams
+check "-C \"\" (empty): 64" '[ "$RC" = 64 ]'
+tc "$PLAIN" -C "~bob/x" teams
+check "-C ~bob/x is not \$HOME/bob/x: no such folder: ~bob/x" '[ "$RC" = 64 ] && printf "%s" "$OUT" | grep -qF "no such folder: ~bob/x"'
+/bin/mkdir -p "$HOME/hp"
+(cd "$HOME/hp" && "$GIT_BIN" init -q -b main)
+tc "$PLAIN" -C "~/hp" teams
+check "-C ~/hp is the home folder's hp" '[ "$RC" = 0 ]'
+STUB_TREE=human
+as_agent default worker
+check "a worker learns nothing: an unknown name is 77, as a known one" '(anywhere_project_arg nosuch-name) >/dev/null 2>&1; [ $? = 77 ]'
+check "...an unknown folder is 77, as a known one" '(anywhere_project_arg "$WORK/nope/at/all") >/dev/null 2>&1; [ $? = 77 ]'
+as_human
+
 echo
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
