@@ -30,7 +30,7 @@ for module in provider-env common registry tmuxctl worktree beads policy approva
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
-for module in cto-registry disk reclaim finish mail; do
+for module in cto-registry disk reclaim finish mail ask tasks; do
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
@@ -557,6 +557,34 @@ check "[keep] --team fe with a ui.lead address still reaches ui (0)" '[ "$RC" = 
 OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_send nosuch.lead "subject" "body") 2>&1)"
 RC=$?
 check "[keep] send to a team that does not exist: refused, nothing queued (64)" '[ "$RC" = 64 ]'
+inbox_has() { # <identity> <text> — the P1 store holds an open message for <identity> with <text>
+  (load_at "$P1" fe && store_inbox_json "$1" | grep -q -- "$2")
+}
+(cd "$P1" && unset WOLFMUX_TEAM_ARG && cmd_send fe.lead "s57-to-fe" "body") >/dev/null 2>&1
+check "[#57] the store holds the message for fe.lead" 'inbox_has fe.lead s57-to-fe'
+check "[#57] ...and not for the default team's lead or ui.lead" '! inbox_has lead s57-to-fe && ! inbox_has ui.lead s57-to-fe'
+(cd "$P1" && unset WOLFMUX_TEAM_ARG && cmd_send nosuch.lead "s57-nosuch" "body") >/dev/null 2>&1
+check "[#57] ...a team that does not exist: nothing in the store for anyone" '[ "$(load_at "$P1" fe && _sqr "SELECT count(*) FROM msg WHERE subject=(SELECT j->>'"'"'s'"'"' FROM p);" "{\"s\":\"s57-nosuch\"}")" = 0 ]'
+(load_at "$P1" fe && authority_policy_check() { :; } && policy_set clocks on) >/dev/null 2>&1 # store native: what the real check asks
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_ask fe.lead "q57-fe") 2>&1)"
+RC=$?
+check "[#57] ask fe.lead from the human, no --team: asked (0), fe's clocks policy read" '[ "$RC" = 0 ]'
+check "[#57] ...the question is in the store for fe.lead" 'inbox_has fe.lead q57-fe'
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_ask ui.lead "q57-ui") 2>&1)"
+RC=$?
+check "[#57] ask ui.lead: ui's own clocks policy (off) decides, not another team's (78)" '[ "$RC" = 78 ] && printf "%s" "$OUT" | grep -q "team ui"'
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_ask nosuch.lead "q57-x") 2>&1)"
+RC=$?
+check "[#57] ask a team that does not exist: refused (64)" '[ "$RC" = 64 ]'
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_tasks fe.lead) 2>&1)"
+RC=$?
+check "[#57] tasks fe.lead from the human, no --team: listed (0), not 'say which one'" '[ "$RC" = 0 ] && ! printf "%s" "$OUT" | grep -q "say which one"'
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_tasks nosuch.lead) 2>&1)"
+RC=$?
+check "[#57] tasks nosuch.lead: refused (64)" '[ "$RC" = 64 ]'
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_tasks) 2>&1)"
+RC=$?
+check "[keep] tasks with no address in a project of several teams still asks which team (64)" '[ "$RC" = 64 ]'
 
 echo "== 7. #57: start --handover-file writes the handover into the new team's store"
 as_human
