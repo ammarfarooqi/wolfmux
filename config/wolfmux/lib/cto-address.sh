@@ -245,8 +245,8 @@ $body}"
         cto_leave
         die_usage "no such agent '$word'; roles of team '$CTO_A_TEAM' in '$name': ${role:-none}"
       fi
-      MAIL_ADDR_ROLE="$CTO_A_ROLE" # the front door (#61):
-      ! type mail_address >/dev/null 2>&1 || mail_address "$CTO_A_TEAM" "$CTO_A_ROLE" "$sender" "$CTO_RE"
+      MAIL_ADDR_ROLE="$CTO_A_ROLE" # the front door (#61); the sender is in another project ("-"):
+      ! type mail_address >/dev/null 2>&1 || mail_address "$CTO_A_TEAM" "$CTO_A_ROLE" "$sender" "$CTO_RE" -
       recipient="$(team_identity "$CTO_A_TEAM" "$MAIL_ADDR_ROLE")"
       ;;
     *)

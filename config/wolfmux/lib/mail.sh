@@ -679,7 +679,11 @@ _mail_send_target() {
   MAIL_SEND_TEAM="$team" MAIL_SEND_ROLE="$MAIL_ADDR_ROLE"
 }
 
-# mail_address <team> <role> <sender-identity> [<re-id>] — the front door (issue #61, ADR-0043).
+# mail_address <team> <role> <sender-identity> [<re-id>] [<sender-team>] — the front door (issue
+# #61, ADR-0043). <sender-team> is the team the sender really is in, when the caller knows it: "-"
+# for a sender in another project (the CTO team writing in: its lead signs as plain "cto", which by
+# its shape would read as a member of team default). Without it the sender's identity is read the
+# way this project names its own agents (a bare role is team default).
 # The recipient's team is the one loaded ($STATE_DIR): its own policy mail-front is read, never
 # the caller's. Sets MAIL_ADDR_ROLE: <role>, or the team's front door when ALL of these hold:
 #   - the message is for that team's lead (tasks never come here: they keep their assignee);
@@ -690,15 +694,18 @@ _mail_send_target() {
 # One step only: the front door's address is never resolved again, so two front doors cannot
 # pass a message back and forth.
 mail_address() {
-  local team="$1" role="$2" sender="$3" re="${4:-}" front pane lead_id from
+  local team="$1" role="$2" sender="$3" re="${4:-}" sender_team="${5:-}" front pane lead_id from
   MAIL_ADDR_ROLE="$role" MAIL_ADDR_WHY=""
   [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 0
   case "$sender" in
     "$WOLFMUX_HUMAN" | *:"$WOLFMUX_HUMAN" | "") return 0 ;;
     wolfmux | *:*) ;;
     *)
-      identity_split "$sender"
-      [ "$ID_TEAM" != "$team" ] || return 0
+      if [ -z "$sender_team" ]; then
+        identity_split "$sender"
+        sender_team="$ID_TEAM"
+      fi
+      [ "$sender_team" != "$team" ] || return 0
       ;;
   esac
   front="$(meta_get policy_mail_front 2>/dev/null || true)"
