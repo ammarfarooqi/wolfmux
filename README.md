@@ -618,7 +618,8 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | Command | Does |
 |---------|------|
 | `teamctl send <role>\|<team>.<role>\|--all "<subject>" ["<body>"] [--body-file <file>\|-] [--re <bead-id>]` | message an agent, every agent of this team, or reply to a bead |
-| `teamctl mail [<role>] [--peek] [--json]` | your (or that role's) unread mail and open tasks; marks what it shows as read unless `--peek` |
+| `teamctl mail [<role>] [--peek] [--json]` | your unread mail and open tasks; marks what it shows as read unless `--peek`. An agent reads only its own mail; a lead may look (read-only) at its own team's roles; the human reads anyone's |
+| `teamctl wait [--from <addr>]… [--count <n>] [--timeout <dur>]` | wait for your new mail, print one header line per message and exit (0 mail, 124 timeout); marks nothing read, the body still comes by the hook. Also `teamctl mail --wait` |
 | `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn <model>]` | assign work; `--after` adds a dependency, `--spawn` starts the role if it is not already running |
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
 | `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | report and close a task: the full report (summary, tests, commits, diff stat, `--body-file`) goes to a file, `<state>/reports/<id>.md`; the lead gets a notice of at most 600 characters, already marked read. With no id it takes the one task you have, if that one is claimed; with more than one open task it refuses and lists them (`--task <id>` names one) |
