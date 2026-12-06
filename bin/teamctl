@@ -144,7 +144,7 @@ if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
 fi
 unset _wm_home_given _wm_data_given
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -646,6 +646,7 @@ main() {
     cto) cmd_cto "$@" ;;
     ask) cmd_ask "$@" ;;
     mail) cmd_mail "$@" ;;
+    wait) cmd_wait "$@" ;;
     checkpoint) cmd_checkpoint "$@" ;;
     rotate) cmd_rotate "$@" ;;
     _rotate-auto) cmd_rotate_auto "$@" ;;

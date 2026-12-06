@@ -591,6 +591,9 @@ cmd_show() {
   if [ "$type" = "message" ]; then
     thread="$(store_thread_json "$id" 2>/dev/null)"
     [ -n "$thread" ] || thread="$(printf '%s' "$item" | "$JQ_BIN" -c '[.]')"
+    # t83: a message is private to the parties of its thread (lib/mailwait.sh); tasks stay open
+    # to the whole team, as teamctl tasks shows them
+    mail_thread_gate "$thread"
     if [ "$asjson" -eq 1 ]; then
       printf '%s\n' "$thread"
       return 0
@@ -628,10 +631,14 @@ _show_report_lines() {
 # _show_mark_shown <item-json> <id> — D7: whatever shows an item to its addressee marks it
 # delivered (lib/mail.sh mail_item_shown; a no-op before that function exists).
 _show_mark_shown() {
-  [ -n "${BEADS_ACTOR:-}" ] || return 0
-  [ "$(printf '%s' "$1" | "$JQ_BIN" -r '.assignee // ""')" = "$BEADS_ACTOR" ] || return 0
+  local me
+  # t83: the proven caller, not BEADS_ACTOR (anybody can set it and mark another agent's item shown)
+  caller_resolve
+  [ -n "$CALLER_ROLE" ] && [ -z "$CALLER_NOT_HERE" ] || return 0
+  me="$(team_identity "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$CALLER_ROLE")"
+  [ "$(printf '%s' "$1" | "$JQ_BIN" -r '.assignee // ""')" = "$me" ] || return 0
   declare -F mail_item_shown >/dev/null 2>&1 || return 0
-  mail_item_shown "$(caller_role)" "$BEADS_ACTOR" "$2" || true
+  mail_item_shown "$(caller_role)" "$me" "$2" || true
 }
 
 # teamctl note <id> "<text>" — a durable note on a task. Notifies nobody.
