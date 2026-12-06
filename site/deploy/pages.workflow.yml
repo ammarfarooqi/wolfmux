@@ -1,5 +1,7 @@
-# Builds site/ and publishes it with GitHub Pages.
-# Needs: Settings > Pages > Source = "GitHub Actions".
+# Builds site/ and publishes it with GitHub Pages on every push to main.
+# Not active here. To switch from site/deploy/publish.sh to automatic publishing:
+# copy this file to .github/workflows/pages.yml (the push needs a credential with
+# the `workflow` scope) and set Settings > Pages > Source to "GitHub Actions".
 name: Publish site
 
 on:
