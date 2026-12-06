@@ -894,6 +894,18 @@ process; `claude-glm` then sets that provider's endpoint and model ids, for that
 process only. Plain `claude` and `codex` keep their login, endpoint and model:
 nothing global points anywhere.
 
+## The memory map
+
+Team memory (`teamctl memory`) keeps a map so the lead finds a note in one step. Each note may
+carry a `hub:` (a project, a person, a theme). `mem map` writes `map/index.md` (one line per hub)
+and `map/<hub>.md` (one line per note), both generated and capped in size. `mem link <a> <b>` links
+two notes both ways. `mem map --suggest` proposes hubs and links from shared keywords and applies
+nothing. `mem recall <words>` answers from a full-text index, `.meta/index.db`, and returns each hit
+with its linked notes and its hub neighbours. `mem erase` and `purge` rebuild all of it in the same
+run. To upgrade an existing folder: run `install.sh`, then `teamctl memory enable <team>` again; it
+puts in the new `bin/mem` (the old one is backed up) and runs `mem check`, which builds the map and
+the index. Details: [docs/USAGE.md](docs/USAGE.md#the-memory-map).
+
 ## What is in this repository
 
 | Path | What |
