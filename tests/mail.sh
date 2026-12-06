@@ -22,7 +22,10 @@ export WOLFMUX_CODEX_SESSIONS="$WORK/codex-sessions"
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_NOTIFY WOLFMUX_SPLASH WOLFMUX_METERED TMUX TMUX_PANE
 unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL WOLFMUX_EXTRA_SETTINGS
 unset WOLFMUX_MAIL_BODY_MAX WOLFMUX_INBOX_CLIENTS
-teamctl() { "$REPO/bin/teamctl" "$@"; }
+# An agent's call (TEAM_ROLE set) runs inside that role's own pane (tests/in-pane), because since t83
+# a role is proven by its pane, not by BEADS_ACTOR: `BEADS_ACTOR=x teamctl mail` from this shell is
+# refused (exit 77). Without TEAM_ROLE, or with no pane for it, in-pane runs bin/teamctl as before.
+teamctl() { "$REPO/tests/in-pane" "$@"; }
 
 passed=0
 failed=0
