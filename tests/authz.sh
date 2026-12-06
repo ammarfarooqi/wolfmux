@@ -481,6 +481,14 @@ fin old
 check "[t80#3] the CTO's finish of a team whose lead crashed just now: 77" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has been down for 0 of the 10 minutes"'
 check "[t80#3] ...and the time it was first found down is written (lead-down.json)" '(load_at "$P1" old; [ "$("$JQ_BIN" -r .seen_by "$STATE_DIR/lead-down.json")" = cto.lead ])'
 check "[t80#3] ...and nothing was touched (the lane is still on record)" '(load_at "$P1" old; reg_exists w1)'
+# r2 B: the quiet time is not the caller's to lower: neither WOLFMUX_FINISH_QUIET_MIN nor FINISH_QUIET_MIN
+# in the environment of teamctl changes it (finish.sh is loaded again here, as teamctl would load it)
+(load_at "$P1" old; /bin/rm -f "$STATE_DIR/lead-down.json")
+OUT="$( (export WOLFMUX_FINISH_QUIET_MIN=0 FINISH_QUIET_MIN=0; . "$WOLFMUX_HOME/lib/finish.sh"
+  load_at "$P1" old; export WOLFMUX_TEAM_ARG=old; cmd_finish) 2>&1)"
+RC=$?
+check "[r2 B] WOLFMUX_FINISH_QUIET_MIN=0 FINISH_QUIET_MIN=0 from the caller: still 77, down 0 of the 10 minutes" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has been down for 0 of the 10 minutes"'
+check "[r2 B] ...and nothing was touched" '(load_at "$P1" old; reg_exists w1)'
 (load_at "$P1" old; printf '{"ts":"%s","how":"stop","by":"old.lead"}\n' "$(now_iso)" >"$STATE_DIR/lead-end.json")
 fin old
 check "[t80#3] a lead stopped just now (lead-end.json): 77 too" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "minutes"'

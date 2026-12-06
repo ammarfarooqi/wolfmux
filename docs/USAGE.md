@@ -813,7 +813,7 @@ is taken, so a restart in between is not taken for an orphan.
 A `finish` by anyone but the team's own lead or you has stricter rules, because it closes every
 pane and deletes the lead's record. No pane of the team may be alive, `teamctl finish --dry-run`
 must find nothing that holds it, and the lead must have been down at least 10 minutes
-(`WOLFMUX_FINISH_QUIET_MIN`). The lead's conversation id is written to `steward.jsonl` first, so
+(fixed; no setting lowers it). The lead's conversation id is written to `steward.jsonl` first, so
 `teamctl restart lead --resume <id>` can still bring that conversation back. Every time the founder
 acts you get a notification, and the event log records it with the founder's Beads name
 (`by`). Another team's lead and any worker stay refused. A team you started yourself has no

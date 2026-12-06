@@ -43,7 +43,7 @@ steward does not reach the CTO by itself.
 
 **The finish rules** (anyone who is not the team's own lead and not the human): no pane of the team's session
 is alive; a dry run finds nothing that holds the team; the lead has been down at least 10 minutes
-(`WOLFMUX_FINISH_QUIET_MIN`; the stop time is `lead-end.json`, written by stop, destroy and finish, else the
+(a fixed constant, `FINISH_QUIET_MIN` in `lib/finish.sh`: no environment variable lowers it; the stop time is `lead-end.json`, written by stop, destroy and finish, else the
 first time a finish found the lead down, `lead-down.json`); the lead's conversation id is written to
 `steward.jsonl` before anything is deleted. Each attempt checks every rule again: a first attempt that
 started the clock waives nothing for a later one (no live pane and a clean dry run are asked every time).
