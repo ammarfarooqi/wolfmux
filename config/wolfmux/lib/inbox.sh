@@ -1287,6 +1287,13 @@ cmd_inbox_wake() {
           esc_at="$(now_epoch)"
           event_log inbox-wake-esc "$INBOX_ROLE" "the turn was stopped (Esc) after $(($(now_epoch) - start))s; no wake for ${kq}s" 2>/dev/null || true
           ;;
+        failed)
+          # An API error ended the turn: Claude Code writes an isApiErrorMessage row, no
+          # turn_duration, and runs StopFailure instead of Stop, whose exit code it ignores (so
+          # no waiter armed there could wake). This waiter becomes the idle waiter.
+          mode=stop
+          event_log inbox-wake-turn-failed "$INBOX_ROLE" "the turn ended on an API error after $(($(now_epoch) - start))s; this waiter now wakes the agent" 2>/dev/null || true
+          ;;
         none) continue ;;
         *)
           [ -n "$told" ] || event_log inbox-wake-format "$INBOX_ROLE" "the transcript cannot be read as Claude Code's ($TURN_MARK: ${transcript:-no transcript_path}); holding, never waking" 2>/dev/null || true
@@ -1348,7 +1355,8 @@ cmd_inbox_wake() {
 # itself before Claude Code kills it (a killed hook wakes nobody). A timeout of 600 s or less
 # (a test) halves instead.
 # inbox_turn_mark <transcript> <offset> — how the turn that began at <offset> bytes stands, in
-# TURN_MARK: ended (a turn_duration row after it), interrupt (an Esc row after it), none (no
+# TURN_MARK: ended (a turn_duration row after it), interrupt (an Esc row after it), failed (an
+# API error row after it: isApiErrorMessage, the turn is over), none (no
 # marker yet: the turn runs, a long tool call or answer writes nothing until it ends), or why
 # the transcript cannot be read: unreadable, shrunk, unknown (rows after it, none of a kind
 # cc_row knows). The rows are read by cc_row (CC_ROW_JQ, lib/common.sh) and nowhere else.
@@ -1364,9 +1372,10 @@ inbox_turn_mark() {
   TURN_MARK=none
   [ -n "$kinds" ] || return 0
   # The last marker wins; rows that are all of an unknown kind mean the format changed.
-  case "$(printf '%s\n' "$kinds" | /usr/bin/grep -E '^(ended|interrupt)$' | /usr/bin/tail -n 1)" in
+  case "$(printf '%s\n' "$kinds" | /usr/bin/grep -E '^(ended|interrupt|error)$' | /usr/bin/tail -n 1)" in
     ended) TURN_MARK=ended ;;
     interrupt) TURN_MARK=interrupt ;;
+    error) TURN_MARK=failed ;;
     *) printf '%s\n' "$kinds" | /usr/bin/grep -qv '^other$' || TURN_MARK=unknown ;;
   esac
   return 0
