@@ -252,7 +252,7 @@ check "200 topics and 30 rules: check exits 0, MEMORY.md stays within 80 lines a
 check "the overflow is a WARN per cut region, naming how many are listed" \
   'printf "%s" "$OUT" | grep -q "^WARN .*MEMORY.md lists [0-9]* of 200 live topics (the index caps); mem recall finds the rest" && printf "%s" "$OUT" | grep -q "^WARN .*MEMORY.md lists [0-9]* of 30 live rules"'
 check "a cut region ends with ONE line: N more <region>: mem recall <words>" \
-  '[ "$(grep -c "^- [0-9]* more topics: mem recall <words>$" "$T/MEMORY.md")" -eq 1 ] && [ "$(grep -c "^- 17 more rules: mem recall <words>$" "$T/MEMORY.md")" -eq 1 ] && n="$(grep -c "(topics/filler-" "$T/MEMORY.md")" && grep -q "^- $((200 - n)) more topics:" "$T/MEMORY.md"'
+  '[ "$(grep -c "^- [0-9]* more topics: mem recall <words>; see map/index.md$" "$T/MEMORY.md")" -eq 1 ] && [ "$(grep -c "^- 17 more rules: mem recall <words>; see map/index.md$" "$T/MEMORY.md")" -eq 1 ] && n="$(grep -c "(topics/filler-" "$T/MEMORY.md")" && grep -q "^- $((200 - n)) more topics:" "$T/MEMORY.md"'
 check "listed topics are the most important first, then the most recently confirmed" \
   'python3 -I - "$T" <<'"'"'EOF'"'"'
 import re, sys
@@ -331,7 +331,7 @@ EOF
     '[ "$RC" -eq 0 ] && [ "$(wc -c <"$S/MEMORY.md")" -le 5000 ] && [ "$(wc -l <"$S/MEMORY.md")" -le 80 ] && ! printf "%s" "$OUT" | grep -q PROBLEM && grep -q "(rules/rules-" "$S/MEMORY.md"'
 done
 check "a region with one live file gives way too: the topic becomes ONE line, 1 more topics" \
-  'grep -qx -- "- 1 more topics: mem recall <words>" "$S/MEMORY.md" && ! grep -q "(topics/topics-01.md)" "$S/MEMORY.md" && printf "%s" "$OUT" | grep -q "^WARN .*MEMORY.md lists 0 of 1 live topics"'
+  'grep -qx -- "- 1 more topics: mem recall <words>; see map/index.md" "$S/MEMORY.md" && ! grep -q "(topics/topics-01.md)" "$S/MEMORY.md" && printf "%s" "$OUT" | grep -q "^WARN .*MEMORY.md lists 0 of 1 live topics"'
 check "with every region at its floor (rules 1, the rest 0) the shrink stops and WARNs the bytes still over" \
   'within 60 python3 -I - "$S" <<'"'"'EOF'"'"'
 import sys

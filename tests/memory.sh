@@ -191,6 +191,37 @@ echo "my note" >"$DIR/MEMORY.md"
 teamctl memory enable mem >/dev/null 2>&1
 check "enable again: the existing folder is kept, never overwritten (mem init runs again, it is idempotent)" \
   '[ "$(cat "$DIR/MEMORY.md")" = "my note" ] && [ "$(grep -c init "$DIR/.inits")" = 2 ]'
+check "  ... and an unchanged tool is left alone: no backup, no 'tool:' line" \
+  '[ -z "$(ls "$DIR/.meta/backups" 2>/dev/null)" ] && ! teamctl memory enable mem 2>&1 | grep -q "^tool:"'
+# A newer installed skeleton (install.sh after an update): the folder's tool follows it, its notes do not.
+OLD_MEM="$(cat "$SKEL/bin/mem")"
+{ printf '#!/bin/bash\n# mem-tool-version: 2\n[ "${1:-}" = check ] && echo check >>"${MEM_ROOT:?}/.checks"\n'; tail -n +2 "$SKEL/bin/mem"; } >"$SKEL/bin/mem.v2"
+/bin/mv "$SKEL/bin/mem.v2" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
+printf 'schema v2\n' >"$SKEL/.meta/schema.md"
+OUT="$(teamctl memory enable mem 2>&1)"
+check "enable on an existing folder with a newer skeleton: bin/mem (700) and .meta/schema.md (600) are replaced, the old ones backed up" \
+  'cmp -s "$SKEL/bin/mem" "$DIR/bin/mem" && [ "$(stat -f %Lp "$DIR/bin/mem")" = 700 ] && [ "$(cat "$DIR/.meta/schema.md")" = "schema v2" ] &&
+   [ "$(stat -f %Lp "$DIR/.meta/schema.md")" = 600 ] && [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] &&
+   [ "$(cat "$DIR/.meta/backups"/mem.*)" = "$OLD_MEM" ] && ls "$DIR/.meta/backups" | grep -q "^schema\.md\."'
+check "  ... the notes are untouched, the new tool ran mem check once, and the output says so" \
+  '[ "$(cat "$DIR/MEMORY.md")" = "my note" ] && [ "$(grep -c check "$DIR/.checks")" = 1 ] &&
+   printf "%s" "$OUT" | grep -q "^tool: .*bin/mem, .meta/schema.md updated" && printf "%s" "$OUT" | grep -q "mem check ran"'
+# An older skeleton (an older install.sh, or a hand-edited copy without a higher number) never downgrades.
+V2_MEM="$(cat "$DIR/bin/mem")"
+{ printf '#!/bin/bash\n# mem-tool-version: 1\n'; tail -n +3 "$DIR/bin/mem"; } >"$SKEL/bin/mem.v1"
+/bin/mv "$SKEL/bin/mem.v1" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
+printf 'schema v1\n' >"$SKEL/.meta/schema.md"
+OUT="$(teamctl memory enable mem 2>&1)"
+check "enable with an OLDER skeleton (mem-tool-version 1 < 2): nothing is replaced, no backup, no 'tool:' line" \
+  '[ "$(cat "$DIR/bin/mem")" = "$V2_MEM" ] && [ "$(cat "$DIR/.meta/schema.md")" = "schema v2" ] &&
+   [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] && ! printf "%s" "$OUT" | grep -q "^tool:"'
+# A version line too long for bash's integers (more than 9 digits) is malformed: it counts as 0, with no bash error.
+{ printf '#!/bin/bash\n# mem-tool-version: 12345678901234567890123\n'; tail -n +3 "$DIR/bin/mem"; } >"$SKEL/bin/mem.vlong"
+/bin/mv "$SKEL/bin/mem.vlong" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
+ERR="$(teamctl memory enable mem 2>&1 >/dev/null)"
+check "enable with a 23-digit mem-tool-version: counted as 0, nothing replaced, no bash error on stderr" \
+  '[ "$(cat "$DIR/bin/mem")" = "$V2_MEM" ] && [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] &&
+   ! printf "%s" "$ERR" | grep -qE "\[:|integer"'
 check "teamctl memory path prints the folder" '[ "$(teamctl memory path)" = "$DIR" ]'
 
 echo "== the prompt block, the setting and the boot prompt: the mem lead, nobody else"
