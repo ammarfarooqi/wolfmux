@@ -803,10 +803,18 @@ teamctl remove tidy --team review --force --yes          # take a stopped teamma
 teamctl destroy --team review --purge --force            # or delete the whole team
 ```
 
-That is `restart`, `model`, `stop`, `remove` and `destroy` in every form, and `teamctl start <model>
---team review --continue`; never `policy`, `approve` or `deny`. It holds only while the
-team's lead is not running (its pane exited or is gone, or there is no tmux session at all);
-while that lead runs, the founder is refused (exit 77) and told so. Every time the founder
+That is `restart`, `model`, `stop`, `remove`, `destroy`, `prune`, `reclaim` and `finish` in every
+form, and `teamctl start <model> --team review --continue`; never `policy`, `approve` or `deny`. It
+holds only while the team's lead is not running. Wolfmux reads that from the lead's record (its
+pane, pid and start time), not from a pane's `lead` tag, which any agent can set. While that lead
+runs, the founder is refused (exit 77) and told so. The right is asked again once the team's lock
+is taken, so a restart in between is not taken for an orphan.
+
+A `finish` by anyone but the team's own lead or you has stricter rules, because it closes every
+pane and deletes the lead's record. No pane of the team may be alive, `teamctl finish --dry-run`
+must find nothing that holds it, and the lead must have been down at least 10 minutes
+(`WOLFMUX_FINISH_QUIET_MIN`). The lead's conversation id is written to `steward.jsonl` first, so
+`teamctl restart lead --resume <id>` can still bring that conversation back. Every time the founder
 acts you get a notification, and the event log records it with the founder's Beads name
 (`by`). Another team's lead and any worker stay refused. A team you started yourself has no
 founder but you. A restart without a session keeps the founder, the handover and the
@@ -821,14 +829,25 @@ teamctl policy orphan-steward communication-management    # or WOLFMUX_ORPHAN_ST
 
 Its lead, and nobody else in that team, may then run `teamctl restart lead --team <name>`
 (also `--continue` and `--resume <id>`), `teamctl model lead <model> --team <name>`, and
-`teamctl stop <role> --team <name>` on a team you
-founded whose lead is not running. Nothing else: not `remove`, `destroy`, `start`, `policy`,
+`teamctl stop <role> --team <name>`, `teamctl prune --team <name>` and `teamctl reclaim --team <name>`
+on a team you founded whose lead is not running. Nothing else: not `remove`, `destroy`, `finish`, `start`, `policy`,
 `approve`, `deny` or `spawn`, and nothing on a team another lead founded. Each act is written
 to `~/.wolfmux/state/<project>/steward.jsonl` before it happens (no line, no act), you get a
 notification, and the event log names the steward. An agent cannot set the key (exit 77); a
 name that is not a team of the project is refused. `teamctl teams` then names it beside you:
 `may act: you, communication-management.lead (steward)`. In an agent's pane it says "the
 human" where it says "you" to you.
+
+**The CTO lead.** In a project granted to the CTO team, the CTO lead looks after a team that
+nobody running answers for: its lead is not running, and its founder is you or is not running
+either. It may `prune`, `reclaim` and `finish` such a team (`finish` with the rules above), and
+on a team you founded also `restart lead`, `model lead` and `stop`. It has its own list of
+commands, never the steward's, and each act gets its own `steward.jsonl` line (kind `cto`).
+Because the CTO already does this, `teamctl policy orphan-steward cto` writes nothing (exit 64).
+
+`teamctl prune --all-teams --dry-run` and `teamctl reclaim --all-teams --dry-run` are open to
+leads too, but scoped: a lead sees its own project, the CTO lead its granted projects, you every
+project. Workers and check runs are refused. The form without `--dry-run` stays yours alone.
 
 ## Team memory: one lead's private notes
 
