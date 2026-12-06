@@ -410,9 +410,15 @@ agent_adopt_live() {
 }
 
 # --- teamctl start <fable|astra> ------------------------------------------------
+# start_team_exists — t80 step 8: the loaded team is not new: it has a record of any agent, or a
+# tmux session (running or ended). --handover-file is only for a team where both are absent.
+start_team_exists() {
+  [ -n "$(reg_list 2>/dev/null)" ] || tm_session_exists "$(session_name_for_project)" 2>/dev/null
+}
+
 cmd_start() {
   local model="" attach=1 beads="ask" pane branch opt_lead="" opt_worker="" opt_spawn="" resume=0 role stopped="" previous previous_model="" previous_session="" previous_kept="" handover="" founder="operator" ticket="" pin=""
-  local prior_created="" prior_handover="" prior_by=""
+  local prior_created="" prior_handover="" prior_by="" hfile="" hbody="" hsender="" hmsg=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --no-attach | -d) attach=0 ;;
@@ -428,6 +434,17 @@ cmd_start() {
         [ "$#" -ge 2 ] || die_usage "--handover needs the id of the bead that holds the handover"
         valid_bead_id "$2" || die_usage "--handover: '$2' is not a bead id"
         handover="$2"
+        shift
+        ;;
+      --handover-file)
+        # t80 step 8 (#57): the handover's text, read once here, is written as a message into the
+        # NEW team's own store under the lock (a bead id of another project's store means nothing here).
+        [ "$#" -ge 2 ] || die_usage "--handover-file needs the path of a file that holds the handover"
+        [ -z "$hfile" ] || die_usage "--handover-file is given once"
+        hfile="$2"
+        [ -f "$hfile" ] && [ -r "$hfile" ] || die_usage "--handover-file: cannot read '$hfile'; nothing was made"
+        hbody="$(/bin/cat -- "$hfile")" || die_usage "--handover-file: cannot read '$hfile'; nothing was made"
+        [ -n "$hbody" ] || die_usage "--handover-file: '$hfile' is empty; nothing was made"
         shift
         ;;
       --ticket)
@@ -453,6 +470,10 @@ cmd_start() {
     esac
     shift
   done
+  if [ -n "$hfile" ]; then
+    [ "$resume" -eq 0 ] || die_usage "--handover-file starts a new team; it does not go with --continue or --resume"
+    [ -z "$handover" ] || die_usage "--handover-file and --handover: name one handover"
+  fi
   [ -z "$model" ] || model_info "$model" ||
     die_usage "usage: teamctl start [<opus|fable|astra|…>] [--no-attach] [--continue] [--resume <session-id>] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]   (models: $WOLFMUX_MODEL_KEYS)"
   require_tools
@@ -473,6 +494,14 @@ cmd_start() {
   # Here, in this shell: start_permitted runs in a substitution, where a refusal would only end the subshell.
   caller_require_proven
   founder="$(start_permitted)" || exit 77
+  if [ -n "$hfile" ]; then
+    # Only a team that is truly new: an existing one returns early or is restarted below, and a
+    # steward recovery is a restart. The sender is the PROVEN caller, never "the founder" (which is
+    # "operator" in a steward recovery and would write as the human).
+    [ -z "${LEAD_RESTART:-}" ] && ! start_team_exists ||
+      die_usage "--handover-file is only for a new team; team '$TEAM' already exists, so nothing was done. Send the handover: teamctl send $TEAM.$WOLFMUX_LEAD_ROLE \"<subject>\" --body-file $hfile"
+    if [ -n "${CALLER_ROLE:-}" ]; then hsender="$(team_identity "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$CALLER_ROLE")"; else hsender="$WOLFMUX_HUMAN"; fi
+  fi
   # The conversation --continue would reopen, as the paths below find it: the lead's record, else what the team kept.
   previous_session="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
   [ -n "$previous_session" ] || previous_session="$(meta_get lead_session 2>/dev/null || true)"
@@ -510,6 +539,11 @@ cmd_start() {
   esac
   models_refresh "$model" # as in spawn: at most one probe a day, outside the lock
   lock_acquire
+  # t80 step 8: asked again under the lock, where nothing can make the team in between.
+  if [ -n "$hfile" ] && start_team_exists; then
+    lock_release
+    die_usage "--handover-file is only for a new team; team '$TEAM' was made meanwhile, so nothing was done"
+  fi
   # What the lead record says about the team's beginnings, before anything below rewrites it.
   if reg_exists "$WOLFMUX_LEAD_ROLE"; then
     prior_created="$(reg_field "$WOLFMUX_LEAD_ROLE" created_at || true)"
@@ -607,6 +641,14 @@ cmd_start() {
   new_record "$WOLFMUX_LEAD_ROLE" lead "$model" "$ROOT" "$branch" "$branch" "$(gitr rev-parse HEAD)" 0 "$founder" "" 0
   lead_restore "$prior_created" "$prior_handover" "$prior_by"
   if [ -n "$handover" ]; then reg_set "$WOLFMUX_LEAD_ROLE" handover "$handover"; fi
+  if [ -n "$hfile" ]; then
+    hmsg="$(store_msg_create "$hsender" "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" "Handover for team $TEAM" "$hbody" "")" && [ -n "$hmsg" ] || {
+      reg_delete "$WOLFMUX_LEAD_ROLE"
+      lock_release
+      die "the handover could not be written to the store; nothing was started"
+    }
+    reg_set "$WOLFMUX_LEAD_ROLE" handover "$hmsg"
+  fi
   # Which conversation: the one you name; with --continue the one this lead had. With --continue and none on
   # record (a first start, a team from before conversation ids, a team that was purged) NO id is stored: the
   # CLI refuses to resume an id it never used, so --continue is then what it always was, the newest
@@ -621,6 +663,7 @@ cmd_start() {
   if [ "$resume" -eq 1 ]; then agent_command "$WOLFMUX_LEAD_ROLE" --continue; else agent_command "$WOLFMUX_LEAD_ROLE"; fi
   pane="$(tm_new_session "$SESSION" "$ROOT" "${AGENT_CMD[@]}")" || {
     reg_delete "$WOLFMUX_LEAD_ROLE"
+    [ -z "$hmsg" ] || store_msg_delete "$hmsg" || warn "the handover message $hmsg could not be deleted"
     die "could not create tmux session '$SESSION'"
   }
   # A half-configured session would be invisible to every later command: roll back.
@@ -633,6 +676,7 @@ cmd_start() {
   if ! { tm_set_session_root "$SESSION" "$ROOT" && tm_set_session_team "$SESSION" "$TEAM" && tm_tag "$pane" "$WOLFMUX_LEAD_ROLE" "$MODEL_LABEL"; }; then
     tmx kill-session -t "=$SESSION" 2>/dev/null || true
     reg_delete "$WOLFMUX_LEAD_ROLE"
+    [ -z "$hmsg" ] || store_msg_delete "$hmsg" || warn "the handover message $hmsg could not be deleted"
     die "could not configure tmux session '$SESSION'; it was rolled back"
   fi
   reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane"

@@ -145,6 +145,16 @@ store_task_close() {
 
 store_task_note() { "store_$(store_kind)_task_note" "$@"; }
 store_msg_create() { "store_$(store_kind)_msg_create" "$@"; }
+# store_msg_delete <id> — t80 step 8: takes back a message nobody has seen yet (start's
+# --handover-file when the start rolls back). Not a command: nothing else deletes mail.
+store_msg_delete() { "store_$(store_kind)_msg_delete" "$@"; }
+store_native_msg_delete() {
+  local num
+  num="$(_store_native_num m "$1")" || return 1
+  _sqx "DELETE FROM msg WHERE id=CAST((SELECT j->>'n' FROM p) AS INTEGER);
+DELETE FROM event WHERE ref=('m'||(SELECT j->>'n' FROM p));" "$("$JQ_BIN" -cn --arg n "$num" '{n:$n}')" >/dev/null
+}
+store_beads_msg_delete() { _store_bd delete "$1" --force >/dev/null 2>&1; }
 store_inbox_json() { "store_$(store_kind)_inbox_json" "$@"; }
 store_msg_read() { "store_$(store_kind)_msg_read" "$@"; }
 store_thread_json() { "store_$(store_kind)_thread_json" "$@"; }
