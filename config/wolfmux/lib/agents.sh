@@ -1913,6 +1913,7 @@ cmd_remove() {
   done
 
   lock_acquire
+  acting_recheck remove # t80 r3 #3: a founder's, steward's or CTO's right, asked again under the lock
   # What counts as "still holds work" here is disk_work_dirty_count, not wt_dirty_count: an
   # untracked entry that is only build output is not work. Two of those are this tool's own
   # doing — the node_modules symlink --link-node-modules puts in a lane, and the trash an
@@ -2363,6 +2364,7 @@ cmd_destroy() {
     fi
     ensure_state_dirs
     lock_acquire
+    acting_recheck "destroy --purge" # t80 r3 #3: asked again under the lock, before anything goes
     _purge_team
     lock_release
     if [ "$purge_memory" -eq 1 ]; then memory_purge "$TEAM"; fi
@@ -2386,6 +2388,7 @@ cmd_destroy() {
   fi
   ensure_state_dirs
   lock_acquire
+  acting_recheck destroy # t80 r3 #3: asked again under the lock, before the session goes
   # Before the session goes: run inside the team it ends, this command takes the hangup at
   # kill-session, and nothing after that line may run (common.sh). Evidence only, as in
   # cmd_stop: a plain destroy keeps every lane that holds work, and never finishes a team.

@@ -30,7 +30,7 @@ for module in provider-env common registry tmuxctl worktree beads policy approva
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
-for module in cto-registry disk reclaim finish mail ask tasks; do
+for module in brand cto-registry disk reclaim finish mail ask tasks; do
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
@@ -758,6 +758,23 @@ check "[r1#3] the founder's restart of r3's lead, another start of it while the 
 OUT="$( (load_at "$P1" r3; export WOLFMUX_TEAM_ARG=r3; cmd_model w3 sonnet) 2>&1)"
 RC=$?
 check "[r1#3] control: the founder's model change of r3's worker, nobody back: 0, recorded" '[ "$RC" = 0 ] && [ "$(load_at "$P1" r3; reg_field w3 model)" = sonnet ]'
+# r3 #3: remove, destroy and destroy --purge by the founder are asked again under the lock too
+as_human
+(load_at "$P1" release && add_agent r6 lead lead release.lead && add_agent r6 w6 worker release.lead && team_paths r6 && reg_set lead workdir "$P1")
+as_agent release lead
+running
+OUT="$( (load_at "$P1" r6; export WOLFMUX_TEAM_ARG=r6; lock_acquire() { running r6; }; lock_release() { :; }; cmd_remove w6 --yes --force) 2>&1)"
+RC=$?
+running
+check "[r3 #3] the founder's remove of r6's worker, r6's lead starting while the lock is taken: 77, still on record" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again" && (load_at "$P1" r6; reg_exists w6)'
+OUT="$( (load_at "$P1" r6; export WOLFMUX_TEAM_ARG=r6; lock_acquire() { running r6; }; lock_release() { :; }; cmd_destroy --yes) 2>&1)"
+RC=$?
+running
+check "[r3 #3] the founder's destroy of r6, the same race: 77, no end written, records kept" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again" && (load_at "$P1" r6; reg_exists lead && [ -z "$(team_end_how)" ])'
+OUT="$( (load_at "$P1" r6; export WOLFMUX_TEAM_ARG=r6; lock_acquire() { running r6; }; lock_release() { :; }; cmd_destroy --purge --yes) 2>&1)"
+RC=$?
+running
+check "[r3 #3] the founder's destroy --purge of r6, the same race: 77, records kept" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again" && (load_at "$P1" r6; reg_exists lead && reg_exists w6)'
 as_human
 
 echo "== r1#6: a founder name carries no project: the founder's session is kept and compared"
