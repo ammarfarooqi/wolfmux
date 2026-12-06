@@ -65,7 +65,12 @@ mail_read_gate() {
   fi
   identity_split "$identity"
   if [ -n "$CALLER_ROLE" ]; then
-    if [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] &&
+    # identity_split reads a plain name as a default-team role, but the bare "cto" (the CTO lead
+    # in a managed store) and a name with ":" (a party in another project) are in no team of this
+    # project, so no lead here may look at their mail (t83 final pass #1; team_of in
+    # mail_thread_gate says the same for show).
+    if [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "$identity" != cto ] &&
+      case "$identity" in *:*) false ;; *) true ;; esac &&
       [ "$ID_TEAM" = "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" ] &&
       [ "$ID_ROLE" != "${WOLFMUX_HUMAN:-human}" ] && [ "$identity" != "${WOLFMUX_HUMAN:-human}" ]; then
       return 0
