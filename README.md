@@ -649,7 +649,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl doctor --prompts` | prompt health of the project's instruction files; report only, not together with `--probe` ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor [--probe]` | billing and credential isolation report: launchers, inherited keys, settings overrides, Keychain, logins. `--probe` also asks each provider whose key is set up whether its endpoint accepts it: one incomplete request each, nothing billed, only the HTTP status shown. Also the Beads store: its mode, journal and index size, whether it was ever compacted, and how long one bd call takes; past 1 GB of journal, 20 MB of index or 1.5 s a call it prints the compaction command (wolfmux never runs it). It warns about a `claude daemon run` process that carries an agent's identity (TEAM_ROLE, WOLFMUX_TEAM, BEADS_ACTOR; no other variable is printed), with the pid that started it and how to clear it; it never stops it |
 | `teamctl models [--json] [--refresh]` | what `fable`, `opus`, `sonnet` and `haiku` mean today: alias, model id, label ("Opus 5.5") and where the id came from (a config pin, today's probe, the built-in id), then the model each running agent runs, where that is known from (`record`, or `transcript` when its record does not vouch for it) and the restart that moves it to a newer one. `--refresh` asks Claude Code again now. See [Always the newest model](#always-the-newest-model) |
-| `teamctl version` · `teamctl help` | |
+| `teamctl version` · `teamctl help [<command> [<sub-command>]]` | since v1.29.4 `teamctl <command> --help` (or `teamctl help <command>`) prints that command's usage, options and what it does |
 
 ### Always the newest model
 

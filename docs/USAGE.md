@@ -1069,6 +1069,15 @@ random word it shows (not `yes`). The first `cto start`, `cto grant` and `cto re
 exists, so do `policy human-pane-typing`, `lead-wake`, `orphan-steward` and `lead-model`. `policy
 autonomy` checks the terminal but asks for no word.
 
+### Help for one command (v1.29.4)
+
+`teamctl <command> --help`, `teamctl <command> -h` and `teamctl help <command>` print the usage
+line, every option and a short meaning for that command; `teamctl help <command> <sub-command>`
+does the same for `cto`, `policy` and `memory` sub-commands. They are answered before the project
+is looked up, so they work from any folder. All of it is read from one file,
+`config/wolfmux/help/commands.spec`, which `install.sh` copies next to the libraries; a missing
+file stops with exit 78.
+
 ### From a folder that is not a repository (v1.29.2)
 
 `teamctl` needs a project. From your home folder or a parent folder of your repositories:
