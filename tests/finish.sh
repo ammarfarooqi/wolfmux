@@ -409,13 +409,28 @@ check "anyone may look: finish --dry-run judges the team, says what it would do,
 teamctl restart g1 --team guard >/dev/null 2>&1
 check "a worker of the team cannot finish it (exit 77, nothing touched)" \
   'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && listed guard && [ ! -e "$(state_of guard)/lead-end.json" ]'
-check "#74 the dry run does not say \"take it\" to anyone: it names the lead of the team as the one who runs the real command" \
-  'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "^  take it:" && printf "%s" "$out" | grep -q "run by the lead of team .guard." && printf "%s" "$out" | grep -q "open to anyone; the real command is not"'
+check "#74 a worker's dry run gives it no \"to take it\" line: it says the worker may not, and names who may" \
+  'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "^  you may not run the real command (teamctl finish --team guard)\. May run it: the human, guard.lead (its lead)\. This dry run is open to anyone; the real command is not\.$"'
+check "#74 your dry run gives you the \"to take it\" line, with who may" \
+  'out="$(teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team guard (you may run it)\. May run it: you, guard.lead (its lead)\. This dry run is open to anyone; the real command is not\.$"'
+check "#74 who may finish leaves out the orphan steward: finish is not one of the steward's commands" \
+  'out="$(lib_eval "team_founder() { echo operator; }; orphan_steward() { echo stew; }; caller_is_you() { return 0; }; _policy_cto_granted_here() { return 1; }; printf \"%s|%s|%s\" \"\$(team_may_act_list)\" \"\$(team_may_act_list finish)\" \"\$(team_may_act_list restart lead)\"")"; [ "$out" = "you, stew.lead (steward)|you|you, stew.lead (steward)" ]'
+check "#74 and names the CTO team only for a command the CTO may run there" \
+  'out="$(lib_eval ". \"\$WOLFMUX_HOME/lib/cto-address.sh\"; team_founder() { echo x.lead; }; caller_is_you() { return 1; }; _policy_cto_granted_here() { return 0; }; printf \"%s|%s|%s\" \"\$(team_may_act_list)\" \"\$(team_may_act_list finish)\" \"\$(team_may_act_list remove)\"")"; [ "$out" = "the human, x.lead (its founder), cto.lead (the CTO team)|the human, x.lead (its founder), cto.lead (the CTO team)|the human, x.lead (its founder)" ]'
+teamctl start fable --team dryo --no-attach --skip-beads >/dev/null 2>&1
+remember_session dryo
+sleep 2
+teamctl stop lead --team dryo >/dev/null 2>&1
+check "#74 on a team whose lead is not running, the dry run names who may run it then" \
+  'out="$(teamctl finish --team dryo --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team dryo (you may run it)\. Its lead is not running; may run it now: you\. This dry run is open to anyone; the real command is not\.$"'
+teamctl destroy --team dryo --yes >/dev/null 2>&1
 teamctl stop g1 --team guard >/dev/null 2>&1
 teamctl start fable --team outsider --no-attach --skip-beads >/dev/null 2>&1
 remember_session outsider
 check "the lead of ANOTHER team cannot finish it either" \
   'out="$(as_lead outsider finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && listed guard'
+check "#74 the lead of another team gets no \"to take it\" line either" \
+  'out="$(as_lead outsider finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "you may not run the real command"'
 teamctl destroy --team outsider --yes >/dev/null 2>&1
 check "nor can a lead whose pane is gone: its claim is not proven (exit 77)" \
   'out="$(TEAM_ROLE=lead WOLFMUX_TEAM=crash teamctl finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "does not run in its pane" && listed guard'
