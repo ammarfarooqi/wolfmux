@@ -1359,7 +1359,8 @@ cmd_inbox_wake() {
 # API error row after it: isApiErrorMessage, the turn is over), none (no
 # marker yet: the turn runs, a long tool call or answer writes nothing until it ends), or why
 # the transcript cannot be read: unreadable, shrunk, unknown (rows after it, none of a kind
-# cc_row knows). The rows are read by cc_row (CC_ROW_JQ, lib/common.sh) and nowhere else.
+# cc_row knows). The rows are read by cc_row (CC_ROW_JQ, lib/common.sh) and nowhere else. A
+# subagent's row (cc_row .side, isSidechain) never marks the main turn, as in stall_of.
 inbox_turn_mark() {
   local size kinds
   TURN_MARK=unreadable
@@ -1368,7 +1369,8 @@ inbox_turn_mark() {
   case "$size" in "" | *[!0-9]*) return 0 ;; esac
   if [ "$size" -lt "${2:-0}" ]; then TURN_MARK=shrunk && return 0; fi
   kinds="$(/usr/bin/tail -c "+$((${2:-0} + 1))" "$1" 2>/dev/null | "$JQ_BIN" -R -r "$CC_ROW_JQ"'
-    fromjson? | objects | if (.type | type) == "string" then cc_row.k else "other" end' 2>/dev/null)" || return 0
+    fromjson? | objects | if (.type | type) != "string" then "other"
+      else cc_row as $c | if $c.side then "side" else $c.k end end' 2>/dev/null)" || return 0
   TURN_MARK=none
   [ -n "$kinds" ] || return 0
   # The last marker wins; rows that are all of an unknown kind mean the format changed.
