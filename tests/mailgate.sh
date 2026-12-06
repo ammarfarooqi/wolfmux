@@ -33,7 +33,7 @@ teamctl() { "$REPO/tests/in-pane" "$@"; }
 HTREE="$WORK/tree"
 /bin/mkdir -p "$HTREE"
 /bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
-printf '\noperator_is_human() { return 0; }\noperator_confirm() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
+printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\noperator_confirm() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
 human() { WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@" </dev/null; }
 as() { local who="$1"; shift; BEADS_ACTOR="$who" WOLFMUX_IDENTITY="$who" TEAM_ROLE="$who" "$REPO/tests/in-pane" "$@"; }
 # as_other <role>: an agent of team "other"
@@ -183,6 +183,68 @@ check "[wait] the human (no agent role) is told wait is for an agent's own mail 
 DB="$(find "$WOLFMUX_DATA/state" -name store.db | head -1)"
 check "[wait] a store that cannot be read: exit 69, not 124" \
   '[ -n "$DB" ] && /bin/mv "$DB" "$DB.away" && /bin/mkdir "$DB"; as qa wait --timeout 3s >/dev/null 2>&1; rc=$?; /bin/rmdir "$DB"; /bin/mv "$DB.away" "$DB"; echo "rc=$rc"; [ $rc -eq 69 ]'
+
+echo "== the human as a reader: real process trees (no tree copy) =="
+# A new window in the team's session runs below the tmux server (launchd's child, never this
+# suite's), on a terminal of its own, in a pane no record names: the human's plain shell pane.
+TSOCK="$WOLFMUX_TMUX_SOCKET"
+SESS="$(tmux -L "$TSOCK" list-sessions -F '#{session_name}' 2>/dev/null | head -1)"
+RUNS="$WORK/runs"
+/bin/mkdir -p "$RUNS"
+# in_window <name> <command string>: run it in a fresh window, no role; out in $RUNS/<name>, rc in .rc
+in_window() {
+  /bin/rm -f "$RUNS/$1" "$RUNS/$1.rc"
+  tmux -L "$TSOCK" new-window -d -t "$SESS:" "env -u TEAM_ROLE -u BEADS_ACTOR -u WOLFMUX_IDENTITY -u TMUX_PANE_ROLE /bin/bash -c '$2' >'$RUNS/$1' 2>&1; echo \$? >'$RUNS/$1.rc'"
+  _wait_rc "$1"
+}
+_wait_rc() { local n=0; while [ ! -s "$RUNS/$1.rc" ] && [ "$n" -lt 120 ]; do sleep 0.25; n=$((n + 1)); done; }
+rc_of() { tr -d ' \n' <"$RUNS/$1.rc" 2>/dev/null; }
+TC="$REPO/bin/teamctl"
+in_window plain "$TC --team default mail lead --peek"
+check "[human] a plain shell pane in the Wolfmux session (no role, no record) reads the lead's mail as the human" \
+  '[ "$(rc_of plain)" = 0 ] && grep -q "Lead secret" "$RUNS/plain"'
+in_window plainshow "$TC --team default show $LQ"
+check "[human] ... and shows any message there" '[ "$(rc_of plainshow)" = 0 ] && grep -q "Docs secret" "$RUNS/plainshow"'
+in_window app "/usr/bin/script -q /dev/null $TC --team default mail lead --peek"
+check "[human] a shell on a terminal of another app (a new pty, no login above it): the human too" \
+  '[ "$(rc_of app)" = 0 ] && grep -q "Lead secret" "$RUNS/app"'
+/bin/mkdir -p "$WORK/fakecli"
+/bin/ln -s /bin/bash "$WORK/fakecli/claude" # a copy of a system binary is killed (137); a link keeps argv[0]
+# a script file, not -c: bash -c execs its last command, and claude would leave the tree
+printf '%s\n' "\"$REPO/bin/teamctl\" --team default \"\$@\"" 'exit $?' >"$WORK/fakecli/run"
+in_window chat "$WORK/fakecli/claude $WORK/fakecli/run inbox lead"
+check "[human] a Claude Code chat outside any team is not the human: inbox refused (77), says why and what to run" \
+  '[ "$(rc_of chat)" = 77 ] && grep -q "agent CLI" "$RUNS/chat" && grep -q "in a terminal of their own" "$RUNS/chat"'
+in_window chatmail "$WORK/fakecli/claude $WORK/fakecli/run mail lead --peek"
+check "[human] ... nor mail of a role (77, no body)" '[ "$(rc_of chatmail)" = 77 ] && ! grep -q "Lead secret" "$RUNS/chatmail"'
+in_window chathi "$WORK/fakecli/claude $WORK/fakecli/run _human-inbox --print"
+check "[human] ... nor the human's own inbox list (_human-inbox, exit 77)" '[ "$(rc_of chathi)" = 77 ]'
+check "[human] a detached process (no terminal) may not open the human's inbox list (77)" \
+  'teamctl --team default _human-inbox --print >/dev/null 2>&1; [ $? -eq 77 ]'
+check "[gate] an agent may not open the human's inbox list (77)" \
+  'as qa _human-inbox --print >/dev/null 2>&1; [ $? -eq 77 ]'
+# prefix N: display-popup on a client. The client is a pty python holds open; the popup's command
+# runs below the tmux server, on the popup's own terminal.
+PYC="$WORK/client.py"
+printf '%s\n' 'import os, pty, sys, time' 'pid, fd = pty.fork()' \
+  'if pid == 0:' '    os.execvp("tmux", ["tmux", "-L", sys.argv[1], "attach", "-t", sys.argv[2]])' \
+  'end = time.time() + 40' 'while time.time() < end:' '    try:' '        os.read(fd, 65536)' '    except OSError:' '        break' >"$PYC"
+TERM=xterm-256color python3 "$PYC" "$TSOCK" "$SESS" >/dev/null 2>&1 &
+PYPID=$!
+n=0
+CLIENT=""
+while [ -z "$CLIENT" ] && [ "$n" -lt 40 ]; do sleep 0.25; n=$((n + 1)); CLIENT="$(tmux -L "$TSOCK" list-clients -F '#{client_name}' 2>/dev/null | head -1)"; done
+/bin/rm -f "$RUNS/popup" "$RUNS/popup.rc"
+[ -z "$CLIENT" ] || tmux -L "$TSOCK" display-popup -c "$CLIENT" -E "env -u TEAM_ROLE -u BEADS_ACTOR -u WOLFMUX_IDENTITY $TC --team default mail lead --peek >'$RUNS/popup' 2>&1; echo \$? >'$RUNS/popup.rc'" >/dev/null 2>&1 &
+_wait_rc popup
+/bin/rm -f "$RUNS/popuphi" "$RUNS/popuphi.rc"
+[ -z "$CLIENT" ] || tmux -L "$TSOCK" display-popup -c "$CLIENT" -E "$TC --team default _human-inbox --print >'$RUNS/popuphi' 2>&1; echo \$? >'$RUNS/popuphi.rc'" >/dev/null 2>&1 &
+_wait_rc popuphi
+kill "$PYPID" >/dev/null 2>&1
+check "[human] a popup on the human's client (prefix N's way) reads as the human" \
+  '[ -n "$CLIENT" ] && [ "$(rc_of popup)" = 0 ] && grep -q "Lead secret" "$RUNS/popup"'
+check "[human] ... and _human-inbox --print, what prefix N opens, runs there (exit 0)" \
+  '[ "$(rc_of popuphi)" = 0 ]'
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
