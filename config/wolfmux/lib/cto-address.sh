@@ -162,10 +162,27 @@ _cto_re() {
   fi
 }
 
-# _cto_announce <id> <sender> — mail_announce in the switched project, when mail.sh is loaded
+# _cto_announce <id> <sender> — mail_announce in the switched project, when mail.sh is loaded.
+# The item is already stored, so this never fails its caller (a clock that saw a failure would
+# store it again): a notice that could not be filed is kept in CTO_ANNOUNCE_ERR, and
+# _cto_announce_report says so once the caller's project is loaded again. A recipient whose team
+# is not running is normal and says nothing.
 _cto_announce() {
+  CTO_ANNOUNCE_ERR=""
   type mail_announce >/dev/null 2>&1 || return 0
-  mail_announce create "$(store_item_json "$1" 2>/dev/null)" "$2" >/dev/null 2>&1 || true
+  if ! mail_announce create "$(store_item_json "$1" 2>/dev/null)" "$2" >/dev/null 2>&1; then
+    CTO_ANNOUNCE_ERR="the hand-over failed"
+  fi
+  [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || CTO_ANNOUNCE_ERR="$MAIL_ANNOUNCE_ERR"
+  return 0
+}
+
+# _cto_announce_report <project>:<id> <recipient> — after cto_leave: tell the sender and log it
+_cto_announce_report() {
+  [ -n "${CTO_ANNOUNCE_ERR:-}" ] || return 0
+  printf 'teamctl: %s is stored, but no notice was filed for %s (%s); it reads it with teamctl mail\n' "$1" "$2" "$CTO_ANNOUNCE_ERR" >&2
+  event_log mail-notice-failed "${CALLER_ROLE:-${TEAM_ROLE:-}}" "$1 for $2: $CTO_ANNOUNCE_ERR" 2>/dev/null || true
+  return 0
 }
 
 # --- addresses -----------------------------------------------------------------------------
@@ -253,6 +270,7 @@ $body}"
   }
   _cto_announce "$id" "$sender"
   cto_leave
+  _cto_announce_report "$name:$id" "$recipient"
   printf '%s:%s\n' "$name" "$id"
 }
 
@@ -302,6 +320,7 @@ cto_task_remote() {
   }
   _cto_announce "$id" cto
   cto_leave
+  _cto_announce_report "$name:$id" "$assignee"
   printf '%s:%s\n' "$name" "$id"
 }
 

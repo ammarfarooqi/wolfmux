@@ -161,9 +161,15 @@ _clock_announce() { # <message ids, one per line>
   local id item
   for id in $1; do
     item="$(store_item_json "$id" 2>/dev/null)" || continue
-    # The message is already stored: announce it only (never a second store write).
-    mail_announce create "$item" wolfmux >/dev/null 2>&1 || true
+    # The message is already stored: announce it only (never a second store write). A notice
+    # that could not be filed is logged, never returned as a failure: the caller would unmark
+    # its key and store the message again (issue #59).
+    MAIL_ANNOUNCE_ERR=""
+    mail_announce create "$item" wolfmux >/dev/null 2>&1 || MAIL_ANNOUNCE_ERR="${MAIL_ANNOUNCE_ERR:-the hand-over failed}"
+    [ -z "${MAIL_ANNOUNCE_ERR:-}" ] ||
+      event_log mail-notice-failed wolfmux "$id: $MAIL_ANNOUNCE_ERR" 2>/dev/null || true
   done
+  return 0
 }
 
 # clock_remote_once <key> <command...> - the dedupe of a relayed notice: a key already seen is

@@ -2790,6 +2790,8 @@ cmd_nudge() {
   # A Beads name says which team: "review.backend" is backend of team review (lib/mail.sh's
   # mail_quiet_route resolves that, exactly the same way cmd_deliver does).
   if [ "$quiet" -eq 1 ]; then
+    # a bare role with --team is that team's; mail_quiet_route reads a bare one as the default team
+    case "$role" in *.*) ;; *) [ -z "${WOLFMUX_TEAM_ARG:-}" ] || role="$(team_identity "$WOLFMUX_TEAM_ARG" "$role")" ;; esac
     mail_quiet_route "$role" || return 0
     role="$MAIL_ROLE"
   else

@@ -47,4 +47,5 @@ build; superseded decisions will link to their replacement.
 | [0040](0040-a-lead-that-stays-small.md) | A lead that stays small: the report is a file, the mail is short, a ledger comes back after a compaction | accepted | 2026-11-17 |
 | [0041](0041-measure-first.md) | Measure first: status events by trigger, tokens counted only when asked, native store only | accepted | 2026-12-05 |
 | [0042](0042-the-delivery-loop-and-the-cto-team.md) | The delivery loop first, the CTO team on top, both off by default | accepted | 2026-12-05 |
+| [0043](0043-one-mail-delivery-model.md) | One mail delivery model: the recipient's project is passed in; armed at the prompt; a front door for outside mail | accepted in part | 2026-12-06 |
 | [0047](0047-work-that-belongs-to-a-role.md) | Work that belongs to a role: wolfmux-owned jobs, a read-only teamctl wait, worker-context per role (full only from the human) | proposed | 2026-12-06 |
