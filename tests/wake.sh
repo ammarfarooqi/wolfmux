@@ -50,7 +50,8 @@ cleanup() { /bin/rm -rf "$WORK"; }
 trap cleanup EXIT
 
 # --- stubs: the tmux boundary and the pane proof ------------------------------------------------
-tm_session_exists() { return 0; } # "the recipient's team runs"; which team is what is checked
+NOT_RUNNING="" # a session name that reads as not running
+tm_session_exists() { [ "$1" != "$NOT_RUNNING" ]; } # which session is asked is recorded below
 cto_session() { printf 'wolfmux-cto\n'; }
 cto_lead_running() { return 1; }
 cto_caller_in_cto_team() {
@@ -64,7 +65,8 @@ as_agent() { # <team> <role> — a proven agent
 }
 # The one hand-over (lib/mail.sh): record which state folder and role the notice was filed for.
 DELIVERED="$WORK/delivered"
-_mail_deliver_to() { printf '%s|%s\n' "$STATE_DIR" "$1" >>"$DELIVERED"; }
+FAIL_DELIVER=0
+_mail_deliver_to() { [ "$FAIL_DELIVER" -eq 0 ] || return 1; printf '%s|%s|%s\n' "$STATE_DIR" "$1" "$SESSION" >>"$DELIVERED"; }
 
 # --- the world: a CTO home and two native projects (as tests/cto-address.sh builds it) ---------
 new_repo() { # <dir>
@@ -76,9 +78,10 @@ load_at() { # <dir> [<team>]
   cd "$1" || return 1
   WOLFMUX_TEAM_ARG="${2:-}" load_project
 }
-add_agent() { # <team> <role> <kind> [<spawned_by>]
+add_agent() { # <team> <role> <kind> [<spawned_by>] — and the team's session is s-<project>-<team>
   team_paths "$1"
   /bin/mkdir -p "$STATE_DIR/agents"
+  [ -n "$(meta_get session 2>/dev/null)" ] || meta_put session "s-$(basename "$ROOT")-$1"
   "$JQ_BIN" -cn --arg r "$2" --arg k "$3" --arg s "${4:-}" \
     '{role:$r, kind:$k, created_at:"2026-12-05T10:00:00Z", spawned_by:$s}' >"$STATE_DIR/agents/$2.json"
 }
@@ -106,6 +109,7 @@ add_agent cto comms worker
 load_at "$P1"
 add_agent fe lead lead operator
 add_agent fe w1 worker
+add_agent default lead lead operator
 add_agent ops lead lead operator
 add_agent ops desk worker
 load_at "$P2"
@@ -130,6 +134,13 @@ write_registry() { # <name>=<root> ...
 write_registry "p1=$P1" "p2=$P2"
 
 echo "== #59: a message across projects files its notice in the recipient's project"
+# at <dir> <team> <role> — what the hand-over stub records for a notice filed right:
+# that project's team state folder, the role, and that team's own tmux session.
+at() {
+  local st
+  if [ "$2" = "$WOLFMUX_DEFAULT_TEAM" ]; then st="$WOLFMUX_DATA/state/$(project_key "$1")"; else st="$(state_of "$1" "$2")"; fi
+  printf '%s|%s|s-%s-%s\n' "$st" "$3" "$(basename "$1")" "$2"
+}
 # From p1's folder, as p1's team fe lead: teamctl send cto.lead (the reported case).
 load_at "$P1" fe
 as_agent fe lead
@@ -137,9 +148,27 @@ as_agent fe lead
 out="$(cto_send_remote cto.lead "" "hi" "a question for the CTO" "" 2>&1)"
 rc=$?
 check "#59 guard: the message is written into the CTO home's store, for cto.lead" '[ "$rc" -eq 0 ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.lead" ]'
-# FAILS-TODAY: mail_quiet_route (lib/mail.sh:38) resolves the root from $PWD (p1), finds no
-# teams/cto there and returns 1, so mail_announce files nothing (issue #59).
-check "#59 a notice is filed for lead in the CTO home's team cto (FAILS-TODAY: none is filed)" '[ "$(cat "$DELIVERED")" = "$(state_of "$HOME_DIR" cto)|lead" ]'
+# v1.29.2: mail_quiet_route (lib/mail.sh:38) resolved the root from $PWD (p1), found no
+# teams/cto there and returned 1, so mail_announce filed nothing (issue #59).
+check "#59 a notice is filed for lead in the CTO home's team cto, in the CTO's session" '[ "$(cat "$DELIVERED")" = "$(at "$HOME_DIR" cto lead)" ]'
+check "#59 the caller's project is loaded again afterwards" '[ "$ROOT" = "$P1" ] && [ "$TEAM" = fe ]'
+# The --project case: WOLFMUX_ROOT names a third project (p2) while the folder is p1. The notice
+# still lands in the CTO home, and nothing of the switch is left in the environment: a hack that
+# exported WOLFMUX_ROOT inside _cto_enter_root would leave it pointing at the home.
+load_at "$P1" fe
+as_agent fe lead
+export WOLFMUX_ROOT="$P2"
+: >"$DELIVERED"
+out="$(cto_send_remote cto.lead "" "hi again" "" "" 2>&1)"
+check "#59 WOLFMUX_ROOT on a third project: the notice still lands in the CTO home" '[ "$(cat "$DELIVERED")" = "$(at "$HOME_DIR" cto lead)" ]'
+cto_send_remote cto.lead "" "in this shell" "" "" >/dev/null 2>&1
+check "#59 WOLFMUX_ROOT is the caller's own value after a send across projects" '[ "${WOLFMUX_ROOT:-}" = "$P2" ]'
+unset WOLFMUX_ROOT
+load_at "$P1" fe
+: >"$DELIVERED"
+cto_send_remote cto.lead "" "then local" "" "" >/dev/null 2>&1
+_mail_send_one fe lead "local after remote" "" "" fe.w1 >/dev/null
+check "#59 same-project mail right after a send across projects still lands in p1" '[ "$(tail -1 "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
 # The other direction: the CTO lead, in its home, writes to p1:fe.lead.
 load_at "$HOME_DIR" cto
 as_agent cto lead
@@ -147,19 +176,44 @@ as_agent cto lead
 out="$(cto_send_remote p1:fe.lead "" "Fix tags" "the body" "" 2>&1)"
 rc=$?
 check "#59 guard: CTO to p1:fe.lead is written into p1's store" '[ "$rc" -eq 0 ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.lead" ]'
-check "#59 CTO to p1:fe.lead: the notice is filed in p1's team fe (FAILS-TODAY: looked up in the home)" '[ "$(cat "$DELIVERED")" = "$(state_of "$P1" fe)|lead" ]'
+check "#59 CTO to p1:fe.lead: the notice is filed in p1's team fe" '[ "$(cat "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
+# A recipient in p1's default team: its identity is the bare role "lead".
+: >"$DELIVERED"
+out="$(cto_send_remote p1:default.lead "" "to the default team" "" "" 2>&1)"
+check "#59 CTO to p1:default.lead: filed in p1's default team, not the CTO's own" '[ "$(cat "$DELIVERED")" = "$(at "$P1" default lead)" ]'
+# A bare store identity is the default team, whatever team the sender named (mail.sh:27).
+load_at "$P1" fe
+: >"$DELIVERED"
+( WOLFMUX_TEAM_ARG=fe; _mail_send_one default lead "from fe to default" "" "" fe.w1 >/dev/null )
+check "#59 a bare identity is the default team even with --team fe" '[ "$(cat "$DELIVERED")" = "$(at "$P1" default lead)" ]'
 # A task across projects takes the same path (cto_task_remote, lib/cto-address.sh).
+load_at "$HOME_DIR" cto
+as_agent cto lead
 : >"$DELIVERED"
 task_out="$(cto_task_remote p1:fe.lead "" 2 "Tag the release" "do it" "" 2>&1)"
 task_rc=$?
 check "#59 guard: the CTO task is written into p1's store, for fe.lead" '[ "$task_rc" -eq 0 ] && [ "$("$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT assignee FROM task ORDER BY id DESC LIMIT 1;")" = "fe.lead" ]'
-check "#59 a CTO task for p1:fe.lead files its notice in p1's team fe (FAILS-TODAY)" '[ "$(cat "$DELIVERED" 2>/dev/null)" = "$(state_of "$P1" fe)|lead" ]'
+check "#59 a CTO task for p1:fe.lead files its notice in p1's team fe" '[ "$(cat "$DELIVERED" 2>/dev/null)" = "$(at "$P1" fe lead)" ]'
+# A team that is not running is normal: nothing filed, nothing said. A notice that could not be
+# filed (here: the hand-over fails) is told to the sender, with exit 0: the message is stored,
+# and a clock that saw a failure would un-mark its key and store it again (clock.sh).
+: >"$DELIVERED"
+NOT_RUNNING="s-p1-fe"
+out="$(cto_send_remote p1:fe.lead "" "nobody runs" "" "" 2>&1)"
+rc=$?
+check "#59 a team that is not running: exit 0, nothing filed, no warning" '[ "$rc" -eq 0 ] && [ ! -s "$DELIVERED" ] && case "$out" in *"no notice"*) false ;; *) true ;; esac'
+NOT_RUNNING=""
+FAIL_DELIVER=1
+out="$(cto_send_remote p1:fe.lead "" "hand-over fails" "" "" 2>&1)"
+rc=$?
+FAIL_DELIVER=0
+check "#59 notice not filed: exit 0, the sender is told, an event is logged" '[ "$rc" -eq 0 ] && case "$out" in *"no notice"*) true ;; *) false ;; esac && grep -q "mail-notice-failed" "$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")/teams/cto/events.jsonl"'
 # Same-project mail is not changed by the fix (the path that works today).
 load_at "$P1" fe
 as_agent fe w1
 : >"$DELIVERED"
 _mail_send_one fe lead "Done: x" "" "" fe.w1 >/dev/null
-check "#59 guard: same-project mail still files its notice in that team" '[ "$(cat "$DELIVERED")" = "$(state_of "$P1" fe)|lead" ]'
+check "#59 guard: same-project mail still files its notice in that team" '[ "$(cat "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
 
 echo "== #61: a team's front door receives mail from outside the team"
 check "#61 policy mail-front takes a role name (FAILS-TODAY: no such key)" 'policy_valid mail-front comms'
