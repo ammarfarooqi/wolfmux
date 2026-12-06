@@ -196,6 +196,7 @@ cmd_task() {
     return 0
   fi
   require_role_arg "$role"
+  role="$ROLE_ARG"
   case "$priority" in [0-4]) ;; *) die_usage "-p must be 0-4" ;; esac
   require_tools
   load_project

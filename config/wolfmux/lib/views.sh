@@ -527,6 +527,7 @@ cmd_capture() {
     shift
   done
   require_role_arg "$role"
+  role="$ROLE_ARG"
   case "$lines" in all) ;; "" | *[!0-9]*) die_usage "-n expects a number" ;; esac
   require_tools
   load_project
@@ -544,6 +545,7 @@ cmd_capture() {
 cmd_focus() {
   local role="${1:-}" pane
   require_role_arg "$role"
+  role="$ROLE_ARG"
   require_tools
   load_project
   require_session

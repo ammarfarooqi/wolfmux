@@ -393,6 +393,7 @@ cmd_rotate() {
     shift
   done
   require_role_arg "$role"
+  role="$ROLE_ARG"
   require_tools
   load_project
   [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "teamctl rotate is for workers in this release; the lead is not rotated (restart it: teamctl restart lead)"
@@ -435,6 +436,7 @@ cmd_rotate() {
 cmd_rotate_detached() {
   local role="${1:-}" dir rc=0
   require_role_arg "$role"
+  role="$ROLE_ARG"
   require_tools
   load_project
   _rotate_internal_gate "$role" "${5:-}"
@@ -479,6 +481,7 @@ teamctl rotate $1 : a fresh conversation in the same worktree and branch, with a
 cmd_rotate_auto() {
   local role="${1:-}" reason="${2:-}" dir
   require_role_arg "$role"
+  role="$ROLE_ARG"
   require_tools
   load_project
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then
