@@ -83,7 +83,7 @@ export const REFERENCE_DOCS = Object.freeze([
     url: '/docs/roadmap/',
     title: 'Known limits and roadmap',
     description:
-      'The known limits of Wolfmux today, stated plainly, and what a second version could change.',
+      'The known limits of Wolfmux today, stated plainly: notifications for Codex agents, single-writer Beads and more, and what a second version could change.',
   },
   {
     source: 'docs/VERIFICATION.md',

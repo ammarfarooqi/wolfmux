@@ -21,7 +21,7 @@ function head({ site, page, assetVersion }) {
   const { origin, base } = site;
   const canonical = `${origin}${base}${page.url}`;
   const image = `${origin}${base}${site.socialImage}`;
-  const fullTitle = page.url === '/' ? site.homeTitle : `${page.title} | ${site.name}`;
+  const fullTitle = page.url === '/' ? site.homeTitle : `${page.metaTitle ?? page.title} | ${site.name}`;
   const robots = page.noindex ? 'noindex' : 'index, follow, max-image-preview:large';
   return `<head>
 <meta charset="utf-8">
@@ -159,7 +159,6 @@ export function renderDocBody({ site, page, nav }) {
     ? `<p class="doc__source"><a href="${sourceUrl}" rel="noopener">View this page's source on GitHub</a></p>`
     : '';
   return `<div class="doc-shell">
-${sideNav(site, nav, page.url)}
 <main id="main" class="doc">
   ${breadcrumbs(site, page.crumbs)}
   <article>
@@ -174,6 +173,7 @@ ${page.html}
     ${sourceLink}
   </article>
 </main>
+${sideNav(site, nav, page.url)}
 ${tableOfContents(page.headings ?? [])}
 </div>`;
 }

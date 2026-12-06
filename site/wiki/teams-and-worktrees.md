@@ -112,8 +112,8 @@ The placeholders are `{team}`, `{role}`, `{ts}` and `{ticket}`. `{ts}` is requir
 ## A worker in another repository
 
 ```bash
-teamctl spawn srv glm53 --repo ../fanpro-studio-server
-teamctl spawn srv glm53 --repo ../fanpro-studio-server --base release/2026-09
+teamctl spawn srv glm53 --repo ../api-server
+teamctl spawn srv glm53 --repo ../api-server --base release/2026-09
 ```
 
 The worktree and branch are created in that repository, under `~/.wolfmux/worktrees/<that repository>/teams/<team>/`. Isolation stays on: the teammate may change only its own worktree, and both your project's checkout and the other repository's checkout are read-only for it. `status` gains a `REPO` column, and `diff`, `worktrees`, `remove` and `destroy` run git in that repository. The teammate is still an ordinary member of this team, with this project's inbox.

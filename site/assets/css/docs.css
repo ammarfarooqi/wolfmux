@@ -28,7 +28,7 @@
   }
 
   .doc-nav {
-    order: 0;
+    order: -1;
     position: sticky;
     top: calc(var(--statusline-height) + var(--space-lg));
     align-self: start;
@@ -46,6 +46,7 @@
 
   .doc-toc {
     display: block;
+    order: 3;
     position: sticky;
     top: calc(var(--statusline-height) + var(--space-lg));
     align-self: start;
