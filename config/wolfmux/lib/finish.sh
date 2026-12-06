@@ -60,7 +60,79 @@ team_end_note() {
 }
 
 # team_end_clear — a new session of the lead: the last one's end no longer describes the team
-team_end_clear() { /bin/rm -f "$(team_end_file)" 2>/dev/null || true; }
+team_end_clear() { /bin/rm -f "$(team_end_file)" "$(team_down_file)" 2>/dev/null || true; }
+
+# --- a finish by somebody who is not the team's lead (t80 #2, #3) ---------------------------------
+# Its founder, or the granted CTO lead, may finish a team whose lead is not running. Finish closes every
+# pane, ends the session and deletes the team's records, the lead's conversation id among them. So for
+# them it takes only a team that is truly over: no pane of its session is alive, nothing holds it (the dry
+# run would say "would finish"), and its lead has been down for FINISH_QUIET_MIN minutes, so a restart, a
+# rotation or a crash window is not mistaken for an end. The lead's conversation id is written to the
+# project's steward.jsonl first. Asked again under the team's lock. You (the human) are not held to this.
+FINISH_QUIET_MIN="${WOLFMUX_FINISH_QUIET_MIN:-10}"
+
+# team_down_file — when a finish by another first found the lead down, for a lead that ended without
+# a stop on record (a crash: lead-end.json is written by stop, destroy and finish only)
+team_down_file() { printf '%s/lead-down.json\n' "$STATE_DIR"; }
+
+_finish_epoch() { date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null; }
+
+# team_lead_down_since — the epoch since which the loaded team's lead is known to be down: the time of
+# its stop on record, else the time a finish by another first found it down (written now when neither)
+team_lead_down_since() {
+  local ts=""
+  [ ! -f "$(team_end_file)" ] || ts="$("$JQ_BIN" -r '.ts // empty' "$(team_end_file)" 2>/dev/null || true)"
+  [ -n "$ts" ] || [ ! -f "$(team_down_file)" ] || ts="$("$JQ_BIN" -r '.ts // empty' "$(team_down_file)" 2>/dev/null || true)"
+  if [ -z "$ts" ]; then
+    ts="$(now_iso)"
+    { "$JQ_BIN" -n --arg ts "$ts" --arg by "$(finish_by)" '{ts: $ts, seen_by: $by}' | _reg_write_atomic "$(team_down_file)"; } 2>/dev/null || true
+  fi
+  _finish_epoch "$ts" || now_epoch
+}
+
+# finish_live_pane — the first pane of the loaded team's session that is alive, empty when none
+finish_live_pane() {
+  local p
+  for p in $(tm_panes_all "$SESSION"); do
+    if [ "$(tm_pane_state "$p")" = "running" ]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+  done
+}
+
+# finish_by_other_check — die 77, with nothing touched, unless a finish by another may go ahead
+finish_by_other_check() {
+  local p since age
+  [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ] || return 0
+  p="$(finish_live_pane)"
+  [ -z "$p" ] || die "'teamctl finish' was not done: pane $p of team '$TEAM' is alive, and only its own lead or you finish a team with work running. Nothing was touched." 77
+  since="$(team_lead_down_since)"
+  age=$(($(now_epoch) - since))
+  if [ "$age" -lt $((FINISH_QUIET_MIN * 60)) ]; then
+    die "'teamctl finish' was not done: the lead of team '$TEAM' has been down for $((age / 60)) of the $FINISH_QUIET_MIN minutes asked of a finish by anyone but its lead (a restart or a crash window is not an end). Nothing was touched; try again later." 77
+  fi
+  if ! (reclaim_team 0 "  " >/dev/null 2>&1 && team_reason "$RECLAIM_HOLD_N" "$RECLAIM_HOLD_LIST" && [ "$TEAM_CLEAR" -eq 1 ]); then
+    die "'teamctl finish' was not done: something still holds team '$TEAM' (teamctl finish --dry-run says what), and anyone but its lead finishes only a team nothing holds. Nothing was touched." 77
+  fi
+  finish_record_conversation
+}
+
+# finish_record_conversation — one steward.jsonl line with the lead's conversation id, before the
+# records that hold it are deleted; a line that cannot be written stops the finish
+finish_record_conversation() {
+  local file sid
+  file="$(steward_log_file)"
+  sid="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
+  [ -n "$sid" ] || sid="$(meta_get lead_session 2>/dev/null || true)"
+  /bin/mkdir -p "$PROJECT_STATE" 2>/dev/null || true
+  if ! {
+    "$JQ_BIN" -cn --arg ts "$(now_iso)" --arg by "${CTO_ACTING:-${FOUNDER_ACTING:-}}" --arg team "$TEAM" --arg session "$sid" \
+      '{ts: $ts, kind: "finish", steward: $by, team: $team, command: "finish", role: "", lead_session: (if $session == "" then null else $session end)}' >>"$file"
+  } 2>/dev/null; then
+    die "'teamctl finish' was not done: the record of the lead's conversation cannot be written ($(short_path "$file")). Nothing was touched."
+  fi
+}
 
 # team_end_how — finish | stop | destroy | nothing: what the record says
 team_end_how() {
@@ -366,6 +438,11 @@ team_finish_remove() {
       return 1
     fi
   done
+  if ! acting_still_holds; then # t80 #3: its lead (or founder) came back while the lanes went
+    lock_release
+    TEAM_WHY="its lead (or its founder) is running again"
+    return 1
+  fi
   if ! team_removal_log "$trigger" "$TEAM_WHY"; then
     lock_release
     TEAM_WHY="the ledger cannot be written ($(short_path "$(disk_reclaim_log_file)"))"
@@ -461,9 +538,18 @@ cmd_finish() {
   if [ -n "$doubt" ]; then
     die "$doubt. Nothing was touched. Look: teamctl status$hint · teamctl panes. Then run finish again."
   fi
+  if [ "$apply" -eq 1 ]; then finish_by_other_check; fi
   if [ "$apply" -eq 1 ]; then
     ensure_state_dirs
     lock_acquire
+    # t80 #3: a finish by another is asked again now that nobody else can change the team
+    if [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ]; then
+      acting_recheck finish
+      if [ -n "$(finish_live_pane)" ]; then
+        lock_release
+        die "'teamctl finish' was not done: a pane of team '$TEAM' came alive meanwhile. Nothing was touched." 77
+      fi
+    fi
     # First, before any pane: the record that this team was finished, and by whom. It is
     # what lets the next `teamctl reclaim --all-teams` finish the team if something still
     # holds it now.
