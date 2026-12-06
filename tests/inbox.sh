@@ -73,7 +73,7 @@ HTREE="$WORK/htree"
 /bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
 printf '\noperator_is_human() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
 teamctl() {
-  if [ "${1:-}" = inbox ] && [ -z "${TEAM_ROLE:-}" ]; then
+  if { [ "${1:-}" = inbox ] || [ "${1:-}" = notices ]; } && [ -z "${TEAM_ROLE:-}" ]; then
     WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@"
   else
     "$REPO/bin/teamctl" "$@"
