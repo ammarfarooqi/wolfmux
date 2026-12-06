@@ -230,6 +230,27 @@ _cto_out_sender() {
   if [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ]; then printf 'cto\n'; else printf 'cto.%s\n' "$CALLER_ROLE"; fi
 }
 
+# _cto_re_party <id> <sender> — 0 when <id> in the store entered now is a task (open to its team
+# as at home), or a message <sender> may answer: <sender> is its sender or addressee; a lead's
+# <sender> ("cto", or "<project>:<team>.lead") has a party in its own team ("cto.*", or
+# "<project>:<team>.*"); no role at all is the human, by its process tree
+_cto_re_party() {
+  local item prefix=""
+  item="$(store_item_json "$1" 2>/dev/null)" || return 0 # no such id: the write fails on its own
+  [ "$(printf '%s' "$item" | "$JQ_BIN" -r '.issue_type // "task"')" = message ] || return 0
+  if [ -z "${CALLER_ROLE:-}" ]; then
+    type operator_is_human_reader >/dev/null 2>&1 && operator_is_human_reader
+    return
+  fi
+  case "$2" in
+    cto) prefix="cto." ;;
+    *:*."$WOLFMUX_LEAD_ROLE") prefix="${2%."$WOLFMUX_LEAD_ROLE"}." ;;
+  esac
+  printf '%s' "$item" | "$JQ_BIN" -e --arg s "$2" --arg pre "$prefix" '
+    [.created_by // empty, .assignee // empty]
+    | any(.[]; . == $s or ($pre != "" and startswith($pre)))' >/dev/null 2>&1
+}
+
 # cto_send_remote <word> <sender> <subject> <body> <re> — prints "<project>:m<n>" or "cto:m<n>".
 # The sender written is worked out from the proven caller (CALLER_*), not from <sender>: the
 # argument is the caller's own word for itself and is only used when no role is claimed (the human).
@@ -291,6 +312,13 @@ $body}"
       recipient="cto.$MAIL_ADDR_ROLE"
       ;;
   esac
+  # t83 review #1: a reply to a message of the other store only by one of its parties, as they are
+  # written there (the sender just worked out), or by the lead of a party's team, or the human;
+  # checked in that store before anything is written
+  if [ -n "$CTO_RE" ] && ! _cto_re_party "$CTO_RE" "$sender"; then
+    cto_leave
+    die "'teamctl send --re': $sender is neither the sender nor the addressee of $name:$CTO_RE. An agent replies to its own mail only." 77
+  fi
   id="$(store_msg_create "$sender" "$recipient" "$subject" "$body" "$CTO_RE")" || {
     cto_leave
     die "could not write the message into '$name'"
