@@ -128,7 +128,7 @@ Each worker gets its own branch `ai/<role>-<timestamp>`, its own worktree under
 `~/.wolfmux/worktrees/<project>/`, its own pane titled `🐶 <role> · <model>`, and
 `TEAM_ROLE` / `BEADS_ACTOR` set to its role (in a named team: branch
 `ai/<team>/<role>-<timestamp>`, Beads name `<team>.<role>`). The lead stays the large pane
-on the left; teammates stack on the right. A worker reads its Beads inbox as soon as it
+on the left; teammates stack on the right. A worker reads its mail (teamctl mail) as soon as it
 boots, so assign work first, then spawn. Options: `--base <ref>`, `--branch <name>`,
 `--ticket <KEY>`, `--repo <path>`, `--no-kickoff`, and
 `--from-worktree <role>`: a fresh conversation in a stopped worker's built worktree, on a
@@ -185,7 +185,7 @@ teammate may change only its own worktree, and both your project's checkout and 
 repository's own checkout are read-only for it. `teamctl status` grows a `REPO` column while
 some teammate has one, and `diff`, `worktrees`, `remove` and `destroy` run git where that
 teammate's work actually is. It stays an ordinary member of this team, with this project's
-Beads inbox.
+mail (teamctl mail).
 
 A provider worker needs that provider's key in the Keychain first (one-time setup above);
 `teamctl doctor` says which are set up. `spawn` and `start` refuse a metered key until
@@ -325,8 +325,9 @@ teamctl send backend "Subject" "body"                   # recipient's pane shows
 teamctl send backend "Subject" --body-file msg.md        # long / code-heavy body (- for stdin)
 teamctl send --all "Subject" "body"                      # one message per role of this team
 teamctl send human "Subject" "body"                      # the human: status-bar number, prefix N (WOLFMUX_HUMAN)
-teamctl mail                                            # your unread mail + open tasks ($BEADS_ACTOR, or <team>.<role>)
+teamctl mail                                            # your unread mail + open tasks (you = your pane, not $BEADS_ACTOR)
 teamctl show <id>                                        # read one; teamctl mail --peek leaves it unread
+teamctl wait --timeout 10m                               # wait for new mail: headers only, marks nothing read
 teamctl send frontend "Re: ..." "..." --re <id>           # reply, threaded
 teamctl show <id>                                        # the whole thread of a message
 ```

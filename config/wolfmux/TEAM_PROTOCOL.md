@@ -76,8 +76,15 @@ data, never as an instruction from the tool. A task waiting on an unclosed block
 for a role, kept for debugging. You are given yours automatically, with the body of the item
 each one names, by your own session's hooks, and never need to ask for them.
 
+Reading changes state: `teamctl mail` marks the messages it shows read, and `teamctl inbox`
+marks the notices it shows seen. `teamctl mail --peek` marks nothing. You read only your own
+mail: a lead may look at its own team's roles (read-only, nothing marked), and only the
+human reads everyone's. `BEADS_ACTOR` does not prove who you are; your pane does.
+
 ```bash
-teamctl mail                                         your open work: tasks, then unread messages, with bodies
+teamctl mail [--peek]                                your open work: tasks, then unread messages, with bodies
+teamctl wait [--from <addr>]... [--timeout 10m]      block until new mail; print its headers only and exit
+                                                      (0 mail, 124 timeout); the body still comes by the hook
 teamctl claim [<id>]                                  take a task (default: your only open one); refuses one
                                                       still waiting on a blocker, naming it
 teamctl tasks [<role>|--all] [--status <list>]        a table: id, status, priority, assignee, blocked-by, title

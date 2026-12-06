@@ -148,7 +148,7 @@ unset _wm_home_given _wm_data_given
 # and `teamctl policy` still set them.
 unset WOLFMUX_ORPHAN_STEWARD
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify codex inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -465,6 +465,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl ask <to> "<question>" [--task <id>]       clocks on: a human-tier question, a reminder and no default
     teamctl mail [<role>] [--peek] [--json]           unread mail + open tasks; marks messages
                                                       read for you, unless --peek
+    teamctl wait [--from <addr>]... [--count <n>] [--timeout 10m]
+                                                      wait for your new mail; headers only, marks
+                                                      nothing read (0 mail, 124 timeout)
   Tasks
     teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]
                   with policy task-contract warn|require, a contract: [--done "<s>"]... [--check "<cmd>"]... [--evidence "<s>"]
@@ -592,6 +595,14 @@ main() {
   [ "$#" -gt 0 ] && shift
   TEAMCTL_COMMAND="$command" # t58 #4: load_project refuses an unknown --team for these
   TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked send approve deny stop remove restart model destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
+  # t93: commands with no positional word refuse a stray one (64) before they do anything
+  case "$command" in
+    status | workers | teams | panes | attach | open | worktrees | doctor | models | ledger | bar | approvals | restore | prune | reclaim | finish | destroy | version | --version | -V)
+      no_stray_word "$command" -- "$@"
+      ;;
+    dashboard) no_stray_word dashboard --interval --socket -- "$@" ;;
+    metrics) no_stray_word metrics --since -- "$@" ;;
+  esac
   if [ "$command" = ask ] && ! declare -F cmd_ask >/dev/null; then die "teamctl ask is unavailable" 78; fi
   case "$command" in
     start) cmd_start "$@" ;;
@@ -656,6 +667,7 @@ main() {
     cto) cmd_cto "$@" ;;
     ask) cmd_ask "$@" ;;
     mail) cmd_mail "$@" ;;
+    wait) cmd_wait "$@" ;;
     checkpoint) cmd_checkpoint "$@" ;;
     rotate) cmd_rotate "$@" ;;
     _rotate-auto) cmd_rotate_auto "$@" ;;
