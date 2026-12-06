@@ -215,7 +215,12 @@ printf 's-pr %%pr lead 1\ns-pr %%x lead 0\n' >"$PANES"
 check "[t80#1] any other live pane tagged lead counts as running (doubt reads as running)" 'team_lead_running'
 : >"$PANES"
 reg_set lead pane_pid "$$" pane_started "$(_identity_started "$$")"
-check "[t80#1] no session, but the process the record names runs with its start time: running" 'team_lead_running'
+# Under teamctl done's sandboxed check run ps reads no other process at all: the checks that need it say skip.
+if [ -n "$(_identity_started "$$")" ]; then
+  check "[t80#1] no session, but the process the record names runs with its start time: running" 'team_lead_running'
+else
+  printf '  skip  [t80#1] the record'\''s process runs: ps cannot read processes here (a sandboxed check run)\n'
+fi
 reg_set lead pane_started "Thu Jan 1 00:00:00 1970"
 check "[t80#1] the record's pid with another start time (a reused pid): not running" '! team_lead_running'
 reg_set lead pane_pid "" pane_started ""
@@ -742,11 +747,12 @@ printf 's-r4 %%r4x w9 0 %s\n' "$LEADPID" >"$PANES"
 if /bin/ps -wwE -o command= -p "$LEADPID" 2>/dev/null | /usr/bin/grep -q 'BEADS_ACTOR=r4.lead'; then
   check "[r1#4] r4: no pane in the record, its live pane tagged w9, but it runs r4.lead: running" '(load_at "$P1" r4; team_lead_running)'
   check "[r1#4] ...so nobody may act on it as an orphan (team_unanswered says no)" '(load_at "$P1" r4; ! team_unanswered)'
+  printf 's-r4 %%r4x w9 0 %s\n' "$W9PID" >"$PANES"
+  check "[r1#4] control: the live pane runs only a worker (r4.w9): not running" '(load_at "$P1" r4; ! team_lead_running)'
 else
-  printf '  skip  [r1#4] r4 runs r4.lead (x2): ps cannot read process environments here (a sandboxed check run); run tests/authz.sh outside it\n'
+  # (and an unreadable ps counts as running, so the worker-only control cannot hold here either)
+  printf '  skip  [r1#4] r4 runs r4.lead (x2) and the worker-only control: ps cannot read process environments here (a sandboxed check run); run tests/authz.sh outside it\n'
 fi
-printf 's-r4 %%r4x w9 0 %s\n' "$W9PID" >"$PANES"
-check "[r1#4] control: the live pane runs only a worker (r4.w9): not running" '(load_at "$P1" r4; ! team_lead_running)'
 printf 's-r4 %%r4x w9 1 %s\n' "$LEADPID" >"$PANES"
 check "[r1#4] control: the lead process is there but its pane is dead: not running" '(load_at "$P1" r4; ! team_lead_running)'
 kill "$LEADPID" "$W9PID" 2>/dev/null; wait "$LEADPID" "$W9PID" 2>/dev/null
