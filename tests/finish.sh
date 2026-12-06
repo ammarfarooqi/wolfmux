@@ -451,8 +451,15 @@ remember_session kid
 sleep 2
 teamctl stop lead --team kid >/dev/null 2>&1
 KID_STATE="$(state_of kid)"
-check "#74 the founder, its lead down just now: the line says it may run it once the quiet time is over, and the dry run writes no clock" \
-  'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -qE "^  to take it: teamctl finish --team kid \(you may run it once its lead has been down for 10 minutes: [0-9]+ so far\)\. Its lead is not running; may run it now: the human, outsider\.lead \(its founder\)\. This dry run is open to anyone; the real command is not\.$" && [ ! -e "$KID_STATE/lead-down.json" ]'
+check "#74 the founder, its lead stopped just now: the line says it may run it once the quiet time is over" \
+  'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -qE "^  to take it: teamctl finish --team kid \(you may run it once its lead has been down for 10 minutes: [0-9]+ so far\)\. Its lead is not running; may run it now: the human, outsider\.lead \(its founder\)\. This dry run is open to anyone; the real command is not\.$"'
+# A lead that crashed leaves no lead-end.json: the clock starts at the first real finish by another
+# (team_lead_down_since writes lead-down.json then). The dry run says so, and writes no clock itself.
+/bin/mv "$KID_STATE/lead-end.json" "$WORK/kid-end.saved"
+/bin/rm -f "$KID_STATE/lead-down.json"
+check "#74 the founder, its lead gone with no stop on record: the 10 minutes start at the first real finish, and the dry run starts no clock" \
+  'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team kid (you may run it 10 minutes after a first real .teamctl finish --team kid., which is refused that once and starts the clock: no stop of its lead is on record)\. Its lead is not running; " && [ ! -e "$KID_STATE/lead-down.json" ] && out="$(as_lead outsider finish --team kid --dry-run 2>&1)" && printf "%s" "$out" | grep -q "after a first real" && [ ! -e "$KID_STATE/lead-down.json" ]'
+/bin/mv "$WORK/kid-end.saved" "$KID_STATE/lead-end.json"
 jq '.ts = "2026-01-01T00:00:00Z"' "$KID_STATE/lead-end.json" >"$WORK/kid-end.json" && /bin/mv "$WORK/kid-end.json" "$KID_STATE/lead-end.json"
 check "#74 the founder, its lead down past the quiet time and nothing holding the team: the line has no condition" \
   'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team kid (you may run it)\. Its lead is not running; may run it now: the human, outsider\.lead (its founder)\."'
