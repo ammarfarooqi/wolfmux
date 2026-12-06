@@ -213,7 +213,7 @@ Or every failed agent of the team at once: teamctl restart --auth-failed$([ "$te
 # sessions folder is searched once per agent, not on every look), and only when that file changed.
 auth_scan() {
   local role dir id rollout launched key seen err state_pane SESSION look last stamp
-  [ -d "$STATE_DIR/agents" ] || return 0
+  [ -d "$STATE_DIR/agents" ] && [ -f "$STATE_DIR/meta.json" ] || return 0 # a team being destroyed gets no new folder
   declare -F codex_rollout_of >/dev/null 2>&1 || return 0
   dir="$STATE_DIR/auth"
   /bin/mkdir -p "$dir" 2>/dev/null || return 0
