@@ -131,7 +131,7 @@ check "[gate] across teams: a worker may not reply to another team's message, no
   'as qa send lead "Probe reply 2" "x" --re "$OM" >/dev/null 2>&1; [ $? -eq 77 ] && ! unread lead | grep -q "Probe reply 2" && out="$(as qa show "$OM" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Other secret"'
 check "[keep] a party replies with --re, and still shows the thread" \
   'as docs send lead "Docs answer" "ok" --re "$LQ" >/dev/null 2>&1 && unread lead | grep -q "Docs answer" && as docs show "$LQ" | grep -q "Docs secret"'
-HR="$(human send qa "Human aside" "to qa in that thread" --re "$LQ" 2>/dev/null | mid)"
+HR="$(human --team default send qa "Human aside" "to qa in that thread" --re "$LQ" 2>/dev/null | mid)"
 check "[gate] being sent a reply makes no party: qa shows the reply it got, never the message it answers" \
   '[ -n "$HR" ] && out="$(as qa show "$HR" 2>&1)" && printf "%s" "$out" | grep -q "to qa in that thread" && ! printf "%s" "$out" | grep -q "Docs secret" && out="$(as qa show "$LQ" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Docs secret"'
 check "[gate] ... and show --json of the reply carries only qa's own messages" \

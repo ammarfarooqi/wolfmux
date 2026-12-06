@@ -720,6 +720,24 @@ cmd_send() {
     operator_send_guard
     self="$OPERATOR_SENDER" me_role="${CALLER_ROLE:-}"
   fi
+  # t83 review #1: a reply to a message is only for someone who may read it (the rule of
+  # teamctl show), checked before anything is written. Without it, `send x y --re m3` made the
+  # caller a party to m3's thread, and show m3 printed its body. A <store>:<id> reply goes to
+  # another project and is checked there (cto_send_remote); a task id stays open to the team.
+  case "$re" in
+    '' | *:*) ;;
+    *)
+      local _re_item _re_thread
+      if _re_item="$(store_item_json "$re" 2>/dev/null)" && [ -n "$_re_item" ] &&
+        [ "$(printf '%s' "$_re_item" | "$JQ_BIN" -r '.issue_type // "task"')" = "message" ]; then
+        declare -F mail_thread_gate >/dev/null ||
+          die "lib/mailwait.sh is not loaded, so who may reply to $re cannot be checked; nothing was sent" 77
+        _re_thread="$(store_thread_json "$re" 2>/dev/null)"
+        [ -n "$_re_thread" ] || _re_thread="$(printf '%s' "$_re_item" | "$JQ_BIN" -c '[.]')"
+        mail_thread_gate "send --re" "$(printf '%s' "$_re_item" | "$JQ_BIN" -r '.id // empty')" "$_re_thread"
+      fi
+      ;;
+  esac
   if [ -n "$re" ] && declare -F ask_reply_guard >/dev/null; then ask_reply_guard "$re" "$self" "$all"; fi
   if [ "$all" -eq 1 ]; then
     for r in $(reg_list); do
