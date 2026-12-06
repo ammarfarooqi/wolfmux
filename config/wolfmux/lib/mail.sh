@@ -895,9 +895,20 @@ cmd_send() {
   fi
 }
 
-# teamctl mail [<role>] [--peek] [--json]
+# teamctl mail [<role>] [--peek] [--json]   |   teamctl mail --wait [<wait options>] (= teamctl wait)
+# Who may read whose mail: mail_read_gate (lib/mailwait.sh). The caller is the PROVEN one, never
+# BEADS_ACTOR, which anybody can set (t83).
 cmd_mail() {
-  local role="" peek=0 asjson=0 identity="" caller="" simple="" own=0 rows count line block
+  local role="" peek=0 asjson=0 identity="" caller="" simple="" own=0 rows count line block a rest=()
+  for a in "$@"; do
+    if [ "$a" = "--wait" ]; then
+      for a in "$@"; do
+        case "$a" in --wait | --peek) ;; *) rest+=("$a") ;; esac
+      done
+      cmd_wait ${rest[@]+"${rest[@]}"}
+      return
+    fi
+  done
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --peek) peek=1 ;;
@@ -909,7 +920,8 @@ cmd_mail() {
   done
   require_tools
   load_project
-  caller="${BEADS_ACTOR:-}"
+  caller_require_proven
+  caller="$(mail_caller_identity)"
   if [ -n "$role" ]; then
     case "$role" in
       *.*)
@@ -931,7 +943,8 @@ cmd_mail() {
     identity_split "$identity"
     simple="$ID_ROLE"
   fi
-  [ -z "$caller" ] || [ "$identity" != "$caller" ] || own=1
+  mail_read_gate mail "$identity"
+  own="$MAIL_GATE_OWN"
   rows="$(inbox_read "$identity")" || die "could not read the store for '$identity'"
   count="$(printf '%s' "$rows" | "$JQ_BIN" -r 'length' 2>/dev/null)"
   case "$count" in '' | *[!0-9]*) count=0 ;; esac
