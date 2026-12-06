@@ -130,7 +130,7 @@ codex_cwd_threads() {
 # a guess otherwise, for a lead works in the project root, where every other lead and the human's own
 # Codex runs write too. Returns 1 with CODEX_WHY set. (Sets variables: a `$(…)` would lose the reason.)
 codex_continue_id() {
-  local role="$1" id kind workdir n
+  local role="$1" id kind workdir n holder
   CODEX_WHY="" CODEX_ID=""
   id="$(reg_field "$role" session_id 2>/dev/null || true)"
   if [ -n "$id" ]; then
@@ -146,6 +146,11 @@ codex_continue_id() {
   if [ "$kind" = "worker" ] && [ -n "$workdir" ] && [ "$workdir" != "${ROOT:-}" ]; then
     n="$(codex_cwd_threads "$workdir")"
     if [ -n "$n" ] && [ "$(printf '%s\n' "$n" | wc -l | tr -d ' ')" -eq 1 ]; then
+      holder="$(session_holder "$n" "$role" 2>/dev/null || true)"
+      if [ -n "$holder" ]; then
+        CODEX_WHY="no conversation id is on its record, and the one conversation in its worktree is the one '$holder' has on record (a worktree reused by --from-worktree): two agents in one conversation write over each other."
+        return 1
+      fi
       CODEX_ID="$n"
       return 0
     fi

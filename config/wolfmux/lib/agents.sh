@@ -597,6 +597,13 @@ cmd_start() {
     # A plain `teamctl destroy` deletes the lead's record: which conversation it had is kept with the team.
     [ -n "$previous_session" ] || previous_session="$(meta_get lead_session 2>/dev/null || true)"
   fi
+  if [ "$resume" -eq 1 ] && [ -z "$pin" ] && [ "$MODEL_FAMILY" = "codex" ]; then
+    # A Codex lead is reopened by id, never by `resume --last` (the newest conversation of the shared root).
+    # With no id of its own that has a rollout the pane would only die in _run-agent: say so here, before anything.
+    if [ -n "$previous_session" ] && codex_thread_ok "$previous_session"; then :; else
+      die "teamctl start --continue: this Codex lead has no conversation of its own to reopen$([ -n "$previous_session" ] && printf ': its rollout (%s) is gone' "$previous_session" || printf ': no id is on its record (it is learned when a turn finishes)'). Name it (the id is in the rollout's name; \`codex resume\` lists them): teamctl start $model$([ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$TEAM") --resume <id>. Or start it fresh, without --continue."
+    fi
+  fi
   new_record "$WOLFMUX_LEAD_ROLE" lead "$model" "$ROOT" "$branch" "$branch" "$(gitr rev-parse HEAD)" 0 "$founder" "" 0
   lead_restore "$prior_created" "$prior_handover" "$prior_by"
   if [ -n "$handover" ]; then reg_set "$WOLFMUX_LEAD_ROLE" handover "$handover"; fi
