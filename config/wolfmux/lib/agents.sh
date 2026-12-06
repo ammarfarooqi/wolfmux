@@ -2238,7 +2238,7 @@ _purge_team() {
   done
   gitr worktree prune
   # The first team's directory is also the parent of the named teams: take its files, never teams/.
-  /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/run"
+  /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/run" "$STATE_DIR/auth"
   # disk-kb is the remembered size of lanes that no longer exist; leaving it behind also
   # left the team's state directory non-empty, so the rmdir of a named team did nothing.
   # disk-parked-kb is its v1.17.0 twin and arrived here the same way: it was written by
