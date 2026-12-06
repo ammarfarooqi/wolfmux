@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Setup: install, keys, update, uninstall | Wolfmux</title>
+<meta name="description" content="Install Wolfmux on a Mac in about ten minutes: prerequisites, the installer, Keychain keys, verification with teamctl doctor, updating and uninstalling.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/setup/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Setup: install, keys, update, uninstall | Wolfmux">
+<meta property="og:description" content="Install Wolfmux on a Mac in about ten minutes: prerequisites, the installer, Keychain keys, verification with teamctl doctor, updating and uninstalling.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/setup/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Setup: install, keys, update, uninstall","description":"Install Wolfmux on a Mac in about ten minutes: prerequisites, the installer, Keychain keys, verification with teamctl doctor, updating and uninstalling.","url":"https://ammarfarooqi.github.io/wolfmux/docs/setup/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-26T23:24:55+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Setup: install, keys, update, uninstall","item":"https://ammarfarooqi.github.io/wolfmux/docs/setup/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Setup: install, keys, update, uninstall</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Setup: install, keys, update, uninstall</h1>
+      
+    </header>
+    <div class="prose">
+<p>About 10 minutes on a machine that already has the three subscriptions signed in.</p>
+<h2 id="1-prerequisites"><a class="anchor" href="#1-prerequisites">1. Prerequisites</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Check</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>macOS</td>
+<td><code>sw_vers</code></td>
+<td>built and tested on macOS 26.6 (arm64); uses the login Keychain and <code>/bin/bash</code> 3.2</td>
+</tr>
+<tr>
+<td>tmux, git, jq</td>
+<td><code>tmux -V; git --version; jq --version</code></td>
+<td>tested with tmux 3.7c, git 2.50, jq 1.7.1</td>
+</tr>
+<tr>
+<td>sqlite3 3.38+</td>
+<td><code>sqlite3 -version</code></td>
+<td>tasks, mail and memory, the default (native) store; ships with macOS, newer than 3.38 since well before macOS 26. <code>teamctl doctor</code> checks it</td>
+</tr>
+<tr>
+<td>Claude Code, signed in with a Claude subscription</td>
+<td><code>claude auth status</code> → <code>&quot;authMethod&quot;: &quot;claude.ai&quot;</code></td>
+<td>tested with 2.1.278</td>
+</tr>
+<tr>
+<td>Codex CLI, signed in with ChatGPT</td>
+<td><code>codex login status</code> → <code>Logged in using ChatGPT</code></td>
+<td>the copy inside ChatGPT.app is enough; the installer links it as <code>~/bin/codex</code> when no <code>codex</code> is on PATH</td>
+</tr>
+<tr>
+<td>Beads (optional)</td>
+<td><code>bd version</code></td>
+<td>only to keep a project on the Beads backend, or to switch one to it (<code>teamctl store beads</code>); tested with 1.3.0; see below</td>
+</tr>
+<tr>
+<td>Z.ai GLM Coding Plan + an API key</td>
+<td><a href="https://z.ai/manage-apikey/apikey-list" rel="noopener">z.ai/manage-apikey</a></td>
+<td>the key goes into the Keychain in step 3</td>
+</tr>
+<tr>
+<td>other providers (optional)</td>
+<td>see step 3</td>
+<td>Kimi, Moonshot, DeepSeek, MiniMax, Qwen, OpenRouter: add a key only for the ones you want</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="installing-beads-without-homebrew"><a class="anchor" href="#installing-beads-without-homebrew">Installing Beads without Homebrew</a></h3>
+<p>Verified release binary into a user-owned directory:</p>
+<pre><code class="language-bash">V=1.3.0; A=&quot;beads_${V}_darwin_arm64.tar.gz&quot;
+base=&quot;https://github.com/gastownhall/beads/releases/download/v${V}&quot;
+cd &quot;$(mktemp -d)&quot; &amp;&amp; curl -fsSLO &quot;$base/$A&quot; &amp;&amp; curl -fsSLO &quot;$base/checksums.txt&quot;
+[ &quot;$(grep &quot; $A\$&quot; checksums.txt | cut -d&#39; &#39; -f1)&quot; = &quot;$(shasum -a 256 &quot;$A&quot; | cut -d&#39; &#39; -f1)&quot; ] &amp;&amp; echo CHECKSUM OK
+tar -xzf &quot;$A&quot; &amp;&amp; install -m 0755 bd ~/.local/bin/bd
+bd metrics off        # Beads sends anonymous command names by default; this turns it off
+</code></pre>
+<h2 id="2-install"><a class="anchor" href="#2-install">2. Install</a></h2>
+<pre><code class="language-bash">git clone &lt;this repo&gt; ~/Documents/wolfmux
+cd ~/Documents/wolfmux
+./install.sh
+</code></pre>
+<p>What it does, and nothing else:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>copies files</td>
+<td><code>bin/*</code> → <code>~/bin/</code> (<code>teamctl</code>, <code>claude-fable</code>, <code>codex-astra</code>, <code>claude-glm</code>), <code>config/wolfmux/*</code> → <code>~/.config/wolfmux/</code> (a differing existing file is backed up first; <code>glm-worker-settings.json</code> is never overwritten; <code>config</code> is left alone once it holds one active line, and while it is still all comments it is replaced by the current template, so new settings show up in it)</td>
+</tr>
+<tr>
+<td>ten symlinks</td>
+<td><code>~/bin/claude-glm-flash</code> and the provider names <code>~/bin/claude-kimi</code>, <code>claude-moonshot</code>, <code>claude-deepseek</code>, <code>claude-minimax</code>, <code>claude-qwen</code>, <code>claude-openrouter</code> → <code>claude-glm</code>, which picks the provider from the name it was started as; <code>~/bin/claude-opus</code>, <code>claude-sonnet</code>, <code>claude-haiku</code> → <code>claude-fable</code>, which picks the model the same way</td>
+</tr>
+<tr>
+<td><code>~/bin/codex</code></td>
+<td>only when no <code>codex</code> is on PATH: a small <code>sh</code> wrapper (one <code>exec</code> line) that starts ChatGPT.app&#39;s bundled CLI by its real path. Not a symlink: Codex looks for its helper programs next to the path it was started as, and through a symlink it could not run commands (&quot;Code Mode is unavailable&quot;). A symlink left by an earlier version is replaced</td>
+</tr>
+<tr>
+<td>builds <code>Wolfmux.app</code></td>
+<td><code>~/.config/wolfmux/Wolfmux.app</code>, compiled with <code>osacompile</code> from <code>config/wolfmux/notifier/</code>, given the wolf icon and signed ad hoc. It owns the notifications of a team that is not open in a terminal which can show them itself (iTerm2, kitty, Ghostty, WezTerm), so that clicking one opens the team instead of Script Editor. Rebuilt only when its source changes. No network, no login item, nothing in <code>/Applications</code></td>
+</tr>
+<tr>
+<td><code>~/.zshrc</code></td>
+<td>appends one marked block that adds <code>~/bin</code> to the <strong>end</strong> of <code>PATH</code>, so nothing in it can shadow an existing tool, and sources the tab-completion shim for <code>teamctl</code> (registered only when a completion system is loaded)</td>
+</tr>
+<tr>
+<td><code>~/.claude/settings.json</code></td>
+<td>merges the rules in <code>claude/permissions.json</code>: allow <code>teamctl</code>, <code>bd</code>, <code>git status</code> and <code>git worktree list</code>; <strong>ask</strong> before <code>teamctl destroy</code>. Rules under <code>retired</code> (<code>git diff/log/show *</code>, tmux on the team server) are taken out again: a rule is a prefix match, and those also allowed <code>git log --output=&lt;file&gt;</code> and <code>tmux … \; run-shell …</code> in every Claude Code session</td>
+</tr>
+<tr>
+<td><code>~/.codex/rules/wolfmux.rules</code></td>
+<td>a separate execpolicy file: <code>teamctl</code> and <code>bd</code> may run outside the Codex sandbox, <code>teamctl destroy</code> prompts. <code>default.rules</code> is not touched</td>
+</tr>
+</tbody></table>
+</div>
+<p>Every edited file gets <code>&lt;file&gt;.backup-YYYYMMDD-HHMMSS</code>. Running it again changes
+nothing; an install from before tab completion gets the two completion lines added
+to the existing <code>~/.zshrc</code> block, after a backup, exactly once. Skip parts with
+<code>--no-path</code>, <code>--no-completion</code> (only the completion lines), <code>--no-claude-permissions</code>,
+<code>--no-codex-rules</code>, <code>--no-notifier-app</code>, <code>--no-claude-commands</code> (the installer skips
+copying the Claude Code slash commands into <code>~/.claude/commands/</code>).
+It never creates <code>~/.tmux.conf</code>, never edits CLAUDE.md or AGENTS.md, and never
+reads, asks for or writes a credential.</p>
+<h2 id="3-the-keys"><a class="anchor" href="#3-the-keys">3. The keys</a></h2>
+<p>Run these yourself; you are prompted for each value, nothing is echoed, nothing
+reaches shell history. One Keychain service per provider, so a key can never be
+pointed at another provider&#39;s endpoint:</p>
+<pre><code class="language-bash"># Z.ai GLM Coding Plan: required (the default worker model)
+security add-generic-password -U -s zai-coding-plan -a &quot;$USER&quot; -l &quot;Z.ai Coding Plan API key&quot; -w
+
+# the other providers: one line each, only for the ones you want
+security add-generic-password -U -s wolfmux-kimi     -a &quot;$USER&quot; -l &quot;Kimi for Coding API key&quot;      -w
+security add-generic-password -U -s wolfmux-moonshot -a &quot;$USER&quot; -l &quot;Moonshot platform API key&quot;    -w
+security add-generic-password -U -s wolfmux-deepseek -a &quot;$USER&quot; -l &quot;DeepSeek API key&quot;             -w
+security add-generic-password -U -s wolfmux-minimax  -a &quot;$USER&quot; -l &quot;MiniMax Coding Plan API key&quot;  -w
+security add-generic-password -U -s wolfmux-qwen     -a &quot;$USER&quot; -l &quot;Alibaba Model Studio API key&quot; -w
+security add-generic-password -U -s wolfmux-openrouter -a &quot;$USER&quot; -l &quot;OpenRouter key&quot;            -w
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>Get the key at</th>
+<th>Pays with</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Z.ai</td>
+<td><a href="https://z.ai/manage-apikey/apikey-list" rel="noopener">z.ai/manage-apikey</a></td>
+<td>GLM Coding Plan (subscription)</td>
+</tr>
+<tr>
+<td>Kimi</td>
+<td><a href="https://www.kimi.com/code/console" rel="noopener">Kimi Code console</a>: a membership key, starts <code>sk-kim</code> (<a href="https://www.kimi.com/code/docs/en/third-party-tools/claude-code" rel="noopener">docs</a>)</td>
+<td>Kimi for Coding subscription</td>
+</tr>
+<tr>
+<td>Moonshot</td>
+<td><a href="https://platform.kimi.ai/console/api-keys" rel="noopener">Kimi API platform</a> (<a href="https://platform.kimi.ai/docs/guide/claude-code-kimi" rel="noopener">docs</a>)</td>
+<td>platform API, billed per request</td>
+</tr>
+<tr>
+<td>DeepSeek</td>
+<td><a href="https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/" rel="noopener">DeepSeek Claude Code guide</a></td>
+<td>API, billed per request</td>
+</tr>
+<tr>
+<td>OpenRouter</td>
+<td><a href="https://openrouter.ai/settings/keys" rel="noopener">OpenRouter keys</a>: starts <code>sk-or-</code>; <a href="https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration" rel="noopener">Claude Code guide</a> (key: openrouter.ai/settings/keys, starts <code>sk-or-</code>)</td>
+<td>prepaid credits, billed per request; set account privacy to no training / no logging and pin providers in the OpenRouter dashboard</td>
+</tr>
+<tr>
+<td>MiniMax</td>
+<td><a href="https://platform.minimax.io/docs/coding-plan/claude-code" rel="noopener">MiniMax coding plan docs</a></td>
+<td>MiniMax Coding Plan (subscription)</td>
+</tr>
+<tr>
+<td>Qwen</td>
+<td><a href="https://www.alibabacloud.com/help/en/model-studio/claude-code" rel="noopener">Model Studio Claude Code guide</a>: a Coding Plan key, starts <code>sk-sp-</code></td>
+<td>Model Studio coding plan (subscription)</td>
+</tr>
+</tbody></table>
+</div>
+<p>Moonshot, DeepSeek and OpenRouter are the three metered providers: their workers refuse to start
+until you set <code>WOLFMUX_METERED=on</code> in <code>~/.config/wolfmux/config</code> yourself. No agent
+can do that for you.</p>
+<p>The two Kimi keys are not interchangeable. Both consoles say &quot;Kimi&quot; and both keys start with
+<code>sk-</code>, but a key from the Kimi Code console (a membership key, starts <code>sk-kim</code>) works only with the
+<code>kimi</code> provider, and a key from platform.kimi.ai works only with <code>moonshot</code>. Store each in its
+own slot (<code>wolfmux-kimi</code>, <code>wolfmux-moonshot</code>). If you are unsure which you have, step 4&#39;s
+<code>teamctl doctor --probe</code> says.</p>
+<p>Never put a key in <code>~/.zshrc</code>, <code>~/.claude/settings.json</code>, a <code>.env</code>, or a chat.
+Replace one later with the same command (<code>-U</code> updates). Remove one with
+<code>security delete-generic-password -s &lt;service&gt;</code>.</p>
+<h2 id="4-verify"><a class="anchor" href="#4-verify">4. Verify</a></h2>
+<p>Open a new terminal (for the <code>PATH</code> change), then:</p>
+<pre><code class="language-bash">teamctl doctor                  # expect no &quot;!! WARNING !!&quot; and no FAIL lines
+teamctl doctor --probe          # optional, reads your keys: asks each endpoint whether it accepts its key (nothing is billed)
+WOLFMUX_DRY_RUN=1 claude-glm    # shows endpoint, model, auth mode; starts nothing
+WOLFMUX_DRY_RUN=1 claude-kimi   # any provider name works; shows billing and the metered gate too
+~/Documents/wolfmux/tests/smoke.sh   # the whole lifecycle with stub agents: isolated, no model calls, 2 to 4 minutes
+</code></pre>
+<p>macOS asks two things, once each: to allow notifications from <strong>Wolfmux</strong>, the first time
+an agent finishes while its team is not open in front of you; and to let Wolfmux control
+your terminal, the first time you click one (that is how a click opens the team). Allow
+both.</p>
+<p>Account-side switches no local tool can see — check them once:</p>
+<ul>
+<li>claude.ai → Settings → Usage: keep <strong>extra usage</strong> off.</li>
+<li>ChatGPT → Settings → Codex usage: do not buy or auto-refill credits.</li>
+<li>z.ai → Billing: a <strong>zero cash balance</strong> makes pay-as-you-go impossible even if a
+call ever fell outside the plan.</li>
+<li>Moonshot / DeepSeek / OpenRouter, if you switched <code>WOLFMUX_METERED</code> on: they bill per request
+for as long as the balance you loaded lasts. That switch is yours; an agent that
+asks for it should be refused.</li>
+</ul>
+<h2 id="5-first-team"><a class="anchor" href="#5-first-team">5. First team</a></h2>
+<pre><code class="language-bash">cd ~/code/your-project        # any git repository with at least one commit
+teamctl start fable           # first use creates the store: native sqlite by default, or --init-beads for Beads
+teamctl spawn backend glm53   # then see the README&#39;s command list, or: teamctl help
+</code></pre>
+<p>If a worker reports 401 or an authentication error, run <code>teamctl doctor --probe</code> first: a rejected
+key (the wrong kind, the wrong slot, or expired) is the usual cause, and <code>env</code> mode cannot fix
+that. <code>WOLFMUX_&lt;P&gt;_AUTH_MODE=env</code> in <code>~/.config/wolfmux/config</code> (then <code>teamctl restart &lt;role&gt;</code>) is
+the last resort for an endpoint that refuses helper-mode headers
+(<a href="/wolfmux/docs/security/#how-the-zai-key-reaches-a-worker">why</a>); what it costs is under
+<a href="https://github.com/ammarfarooqi/wolfmux/blob/main/README.md#auth-modes" rel="noopener">auth modes</a>.</p>
+<h2 id="coming-from-ai-team-v11-and-earlier"><a class="anchor" href="#coming-from-ai-team-v11-and-earlier">Coming from &quot;ai-team&quot; (v1.1 and earlier)</a></h2>
+<p>This tool&#39;s first name was &quot;ai-team&quot;. <code>install.sh</code> refuses to run next to that
+installation; move it instead:</p>
+<pre><code class="language-bash">cd ~/Documents/wolfmux
+./migrate-from-ai-team.sh --dry-run    # prints every step, changes nothing
+./migrate-from-ai-team.sh              # under a minute
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Moves</th>
+<th>To</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>~/.ai-team</code> (state, worktrees, backups)</td>
+<td><code>~/.wolfmux</code>; stored paths rewritten, <code>git worktree repair</code> run in each project</td>
+</tr>
+<tr>
+<td><code>~/.config/ai-team/config</code>, <code>glm-worker-settings.json</code></td>
+<td><code>~/.config/wolfmux/</code>, settings keys renamed <code>AI_TEAM_*</code> → <code>WOLFMUX_*</code></td>
+</tr>
+<tr>
+<td>the marked block in <code>~/.zshrc</code>, two tmux rules in <code>~/.claude/settings.json</code></td>
+<td>renamed in place, each file backed up first</td>
+</tr>
+<tr>
+<td><code>~/.codex/rules/ai-team.rules</code>, the rest of <code>~/.config/ai-team</code></td>
+<td>parked in <code>~/.wolfmux/backups/&lt;stamp&gt;/</code></td>
+</tr>
+<tr>
+<td>each project&#39;s <code>.beads/hooks/on_*</code></td>
+<td>rewritten to call the new hook</td>
+</tr>
+</tbody></table>
+</div>
+<p>A team that is running is <strong>not</strong> restarted: it stays on its tmux socket (<code>ai-team</code>) and
+<code>teamctl</code> follows it there until its last session ends. The only refusal is a live worker
+inside <code>~/.ai-team</code> — <code>teamctl stop &lt;role&gt;</code> first (worktree and branch are kept). A lead
+that was already running keeps the old names in its instructions until
+<code>teamctl restart lead --continue</code>. Unchanged: the <code>teamctl</code> command, <code>ai/&lt;role&gt;</code>
+branches, the Keychain item. Shell variables you export yourself need the new prefix.</p>
+<h2 id="updating"><a class="anchor" href="#updating">Updating</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>What</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>this tool</td>
+<td><code>git pull &amp;&amp; tests/smoke.sh &amp;&amp; ./install.sh</code></td>
+</tr>
+<tr>
+<td>Claude Code</td>
+<td><code>claude update</code> — launchers resolve <code>claude</code> at run time</td>
+</tr>
+<tr>
+<td>Codex</td>
+<td>update the ChatGPT desktop app. A standalone install (<code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>) lands in <code>~/.local/bin</code>, which precedes <code>~/bin</code>, so it takes over automatically</td>
+</tr>
+<tr>
+<td>Beads</td>
+<td><code>bd export --all &gt; backup.jsonl</code>, replace <code>~/.local/bin/bd</code> with a verified release, then follow the Beads upgrade guide</td>
+</tr>
+<tr>
+<td>after any update</td>
+<td><code>teamctl doctor</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>Never run <code>codex login --with-api-key</code>, never export <code>ANTHROPIC_API_KEY</code> or
+<code>OPENAI_API_KEY</code> globally, never paste a Z.ai block into <code>~/.claude/settings.json</code>.</p>
+<h2 id="uninstalling"><a class="anchor" href="#uninstalling">Uninstalling</a></h2>
+<pre><code class="language-bash">teamctl destroy --worktrees     # in each project that has a team
+./uninstall.sh                  # add --purge to also remove an empty ~/.wolfmux
+                                # (refused while ~/.wolfmux/memory holds a lead&#39;s notes: --purge --purge-memory)
+security delete-generic-password -s zai-coding-plan     # optional, and the same for
+security delete-generic-password -s wolfmux-kimi        # every provider key you added
+</code></pre>
+<p><code>uninstall.sh</code> refuses to run while a team is up, removes only what <code>install.sh</code>
+created, restores <code>~/.zshrc</code> byte-for-byte, removes exactly the permission rules it
+added, and leaves Claude Code, Codex, Beads, your Keychain and your repositories
+alone.</p>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/SETUP.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/" aria-current="page">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#1-prerequisites">1. Prerequisites</a></li><li><a href="#2-install">2. Install</a></li><li><a href="#3-the-keys">3. The keys</a></li><li><a href="#4-verify">4. Verify</a></li><li><a href="#5-first-team">5. First team</a></li><li><a href="#coming-from-ai-team-v11-and-earlier">Coming from &quot;ai-team&quot; (v1.1 and earlier)</a></li><li><a href="#updating">Updating</a></li><li><a href="#uninstalling">Uninstalling</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

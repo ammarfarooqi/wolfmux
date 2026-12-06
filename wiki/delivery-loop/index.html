@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>The delivery loop: tasks that get finished | Wolfmux</title>
+<meta name="description" content="How the Wolfmux delivery loop works: task contracts, checks that run on done, verify, accept, reopen rounds, clocks, the stop gate, and who decides what.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/delivery-loop/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="The delivery loop: tasks that get finished | Wolfmux">
+<meta property="og:description" content="How the Wolfmux delivery loop works: task contracts, checks that run on done, verify, accept, reopen rounds, clocks, the stop gate, and who decides what.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/delivery-loop/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The delivery loop: tasks that get finished","description":"How the Wolfmux delivery loop works: task contracts, checks that run on done, verify, accept, reopen rounds, clocks, the stop gate, and who decides what.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/delivery-loop/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"The delivery loop: tasks that get finished","item":"https://ammarfarooqi.github.io/wolfmux/wiki/delivery-loop/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">The delivery loop: tasks that get finished</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>The delivery loop: tasks that get finished</h1>
+      <p class="doc__lede">How the Wolfmux delivery loop works: task contracts, checks that run on done, verify, accept, reopen rounds, clocks, the stop gate, and who decides what.</p>
+    </header>
+    <div class="prose">
+<p>The delivery loop is for one thing: work gets finished, not talked about. A task says what done means, the tool runs the tests, somebody else accepts the result, and a wait does not go unnoticed. Everything here is off until you turn it on, so an existing team sees no change.</p>
+<h2 id="turn-it-on-turn-it-off"><a class="anchor" href="#turn-it-on-turn-it-off">Turn it on, turn it off</a></h2>
+<p>Two presets switch the whole loop for one team:</p>
+<pre><code class="language-bash">teamctl policy preset delivery    # turn it on, for this team
+teamctl policy preset classic     # turn it off again
+</code></pre>
+<p>The lead of the team, or you, may run these. <code>delivery</code> sets <code>lead-rotation auto</code>, <code>reader-model haiku</code>, <code>task-contract require</code>, <code>review-gate on</code>, <code>task-context fresh</code>, <code>clocks on</code> and <code>stop-gate workers</code>. <code>classic</code> puts those back to their defaults. Neither touches <code>autonomy</code>.</p>
+<p><code>delivery</code> needs the native store, and most of the loop does. The <code>reader-model</code> setting takes effect for agents started or restarted from then on. You can also set each key by itself with <code>teamctl policy &lt;key&gt; &lt;value&gt;</code>.</p>
+<h2 id="the-task-contract"><a class="anchor" href="#the-task-contract">The task contract</a></h2>
+<p>A task says what done means: lines in words, and commands that must exit 0. Policy <code>task-contract</code> is <code>off</code>, <code>warn</code> (say what is missing) or <code>require</code> (refuse).</p>
+<pre><code class="language-bash">teamctl task api &quot;Add paging&quot; -d &quot;Page the user list&quot; \
+  --done-when &quot;the list is paged&quot; --check &quot;bash tests/api.sh&quot;
+teamctl contract t5 --check &quot;make test&quot;    # a manager changes it later
+</code></pre>
+<p>More options: <code>--evidence &lt;text&gt;</code> (for work with no command to run), <code>--authority act|propose|human</code>, <code>--review-within &lt;minutes&gt;</code>, <code>--rounds &lt;n&gt;</code> and <code>--budget-tokens &lt;n&gt;</code>. A task may carry at most 50 done-when lines and 50 checks. A worker cannot write the contract of its own task.</p>
+<h2 id="teamctl-done-runs-the-checks"><a class="anchor" href="#teamctl-done-runs-the-checks"><code>teamctl done</code> runs the checks</a></h2>
+<p>With <code>review-gate on</code>, <code>done</code> runs the task&#39;s checks first. A failed check keeps the task in progress and prints what failed. If all checks pass, the task goes to review, not to closed. The tree must be clean (commit first), because the checks must pass on the commit you report.</p>
+<pre><code class="language-bash">teamctl done &quot;paging added&quot; --tests &quot;bash tests/api.sh: 12 passed&quot;
+</code></pre>
+<p>A check runs with a clean environment and a fixed <code>PATH</code>. Each check has 600 seconds (<code>WOLFMUX_CHECK_TIMEOUT</code>). A timeout records exit 124.</p>
+<h2 id="teamctl-verify"><a class="anchor" href="#teamctl-verify"><code>teamctl verify</code></a></h2>
+<p><code>verify</code> runs the checks again on a clean copy of the reported commit, so a file that only exists on the worker&#39;s disk cannot make them pass. The lead, you, or the CTO&#39;s checker may run it. The worker itself may not.</p>
+<pre><code class="language-bash">teamctl verify t5
+</code></pre>
+<p>Exit 0 means pass, 1 means fail, 2 means the checks could not run. If a Claude worker fails verify twice on one task, the lead gets one message that suggests the next model up. Nothing changes the model by itself.</p>
+<h2 id="teamctl-accept"><a class="anchor" href="#teamctl-accept"><code>teamctl accept</code></a></h2>
+<p>A manager closes a reviewed task with <code>accept</code>. A task with checks needs the newest verify on that commit to have passed. <code>--override &quot;&lt;why&gt;&quot;</code> accepts anyway, and the reason is kept. Nobody verifies or accepts their own task (exit 77).</p>
+<pre><code class="language-bash">teamctl accept t5
+teamctl accept t5 --override &quot;the check needs a server we do not have here&quot;
+</code></pre>
+<h2 id="reopen-rounds"><a class="anchor" href="#reopen-rounds">Reopen rounds</a></h2>
+<p>Send work back with a reason. Each time counts as one round. At the cap the tool refuses, so you decide: take it over, split it, or raise the cap. The cap is set by <code>--rounds</code> (1 to 20, default 3).</p>
+<pre><code class="language-bash">teamctl reopen t5 &quot;page 2 is empty&quot;
+teamctl reopen t5 &quot;one more try&quot; --rounds 5
+</code></pre>
+<h2 id="teamctl-ask"><a class="anchor" href="#teamctl-ask"><code>teamctl ask</code></a></h2>
+<p><code>ask</code> is a question that does not stop the work. With <code>--default</code> and <code>--within</code>, no answer in time means the default applies, and both sides are told. Without them it is a question for a human, and it stays open. It needs <code>clocks on</code>.</p>
+<pre><code class="language-bash">teamctl ask lead &quot;Run the long checks now?&quot; --default &quot;after this build&quot; --within 15 --task t12
+teamctl send backend &quot;Answer&quot; &quot;run them now&quot; --re m42    # the answer; m42 is the question
+</code></pre>
+<h2 id="clocks"><a class="anchor" href="#clocks">Clocks</a></h2>
+<p>With <code>clocks on</code>, the tool watches waits and sends reminders. There is no background daemon. The next <code>teamctl status</code>, dashboard, lead tool call or wake looks, so after downtime, overdue clocks fire at the next look. Turning clocks off pauses them and keeps the deadlines.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>What waits</th>
+<th>Reminder (to whom)</th>
+<th>Escalation (to whom)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a task in review</td>
+<td>30 min: the reviewer (the lead)</td>
+<td>60 min: you. With <code>--review-within &lt;n&gt;</code>: at half of n and at n</td>
+</tr>
+<tr>
+<td>a blocked task</td>
+<td>20 min: the lead</td>
+<td>40 min: you</td>
+</tr>
+<tr>
+<td>a worker went quiet with a task in progress</td>
+<td>20 min: the worker (not a Codex worker, and not a pane you are using)</td>
+<td>40 min: its lead</td>
+</tr>
+<tr>
+<td>a task handed to a lead and not claimed</td>
+<td>20 min: that lead</td>
+<td>40 min: the sender</td>
+</tr>
+<tr>
+<td>a <code>teamctl ask</code> with a default</td>
+<td>at <code>--within</code>: the default applies; both sides are told</td>
+<td>none</td>
+</tr>
+<tr>
+<td>a <code>teamctl ask</code> with no default</td>
+<td>30 min: who was asked</td>
+<td>none</td>
+</tr>
+</tbody></table>
+</div>
+<p>When the CTO team has the project, &quot;you&quot; means the CTO lead while it runs. The minutes are settings in the config file: <code>WOLFMUX_CLOCK_{REVIEW,BLOCKED,QUIET,HANDOFF}_{REMIND,ESCALATE}</code> and <code>WOLFMUX_CLOCK_HUMAN_REMIND</code>.</p>
+<h2 id="the-stop-gate"><a class="anchor" href="#the-stop-gate">The stop gate</a></h2>
+<p>A Claude worker that tries to end its turn with a task still in progress is told to go on, at most 3 times per task. Then the turn ends and the lead is told.</p>
+<pre><code class="language-bash">teamctl policy stop-gate workers    # or: all (the lead too), or: off
+</code></pre>
+<p>It says nothing in a pane you are using. It does nothing for Codex, which has no hooks, so the clocks cover it. The environment variable <code>WOLFMUX_STOP_GATE=off</code> switches it off for processes that see it. The config file does not read it.</p>
+<h2 id="who-decides-act-propose-human"><a class="anchor" href="#who-decides-act-propose-human">Who decides: act, propose, human</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Covers</th>
+<th>What the agent does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>act</code></td>
+<td>reading, editing in its worktree, choosing an approach, tests, reversible choices</td>
+<td>decide, note it, go on</td>
+</tr>
+<tr>
+<td><code>propose</code></td>
+<td>changes outside the task&#39;s files or team, shared branches, shared dev deploys, scope</td>
+<td><code>teamctl ask</code> one level up, with a default</td>
+</tr>
+<tr>
+<td><code>human</code></td>
+<td>production, spending, credentials, deleting data, force-push, messages outside the teams</td>
+<td>a person decides</td>
+</tr>
+</tbody></table>
+</div>
+<p>A separate switch says whether agents may make the reversible <code>act</code> choices without asking. Only you can set it, from your own terminal. Wolfmux checks that it is you. No preset touches it, and it asks for no confirmation word.</p>
+<pre><code class="language-bash">teamctl policy autonomy proceed    # or: ask (the default)
+</code></pre>
+<h2 id="teamctl-metrics"><a class="anchor" href="#teamctl-metrics"><code>teamctl metrics</code></a></h2>
+<pre><code class="language-bash">teamctl metrics [--since &lt;YYYY-MM-DD&gt;] [--team &lt;name&gt;]
+</code></pre>
+<p>It reports what happened to tasks and messages:</p>
+<ul>
+<li><strong>Tasks:</strong> how many closed, how many were accepted (not reopened within 7 days), how many are still pending, and the reopen rate, by ISO week in UTC.</li>
+<li><strong>Messages to the human:</strong> per closed task. Only messages that name a task (<code>--re t5</code>) can be tied to one.</li>
+<li><strong>Tokens per closed task:</strong> an estimate of what the assignee used while the task was in progress. Tasks that cannot be measured are left out and not counted.</li>
+<li><strong>Token use, all work:</strong> everything the agents used, by week, by lead or worker, and by model. Codex agents are left out and named.</li>
+</ul>
+<p>It needs the native store. The numbers start at the upgrade to 1.28.0, with no older history.</p>
+<h2 id="teamctl-doctor---prompts"><a class="anchor" href="#teamctl-doctor---prompts"><code>teamctl doctor --prompts</code></a></h2>
+<pre><code class="language-bash">teamctl doctor --prompts
+</code></pre>
+<p>It reads the project&#39;s instruction files (<code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>.claude/commands</code>, <code>.claude/rules</code>, <code>.cursor</code>). It lists lines that tell an agent to always ask or never assume, paths in code marks that do not exist, and copies that differ. It changes nothing. It exits 0 when it finds nothing and 2 when it has findings. A finding is not an error: such a rule may be what you want.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams and worktrees</a></li>
+<li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li>
+<li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li>
+<li><a href="/wolfmux/wiki/commands/">Commands</a></li>
+<li><a href="/wolfmux/docs/usage/">Usage reference: the delivery loop</a></li>
+<li><a href="/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/">ADR-0042: the delivery loop and the CTO team</a></li>
+<li><a href="/wolfmux/docs/adr/0041-measure-first/">ADR-0041: measure first</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/mail-tasks-and-memory/"><span>Previous</span>Mail, tasks and memory</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/cto-team/"><span>Next</span>The CTO team</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/delivery-loop.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/" aria-current="page">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#turn-it-on-turn-it-off">Turn it on, turn it off</a></li><li><a href="#the-task-contract">The task contract</a></li><li><a href="#teamctl-done-runs-the-checks">teamctl done runs the checks</a></li><li><a href="#teamctl-verify">teamctl verify</a></li><li><a href="#teamctl-accept">teamctl accept</a></li><li><a href="#reopen-rounds">Reopen rounds</a></li><li><a href="#teamctl-ask">teamctl ask</a></li><li><a href="#clocks">Clocks</a></li><li><a href="#the-stop-gate">The stop gate</a></li><li><a href="#who-decides-act-propose-human">Who decides: act, propose, human</a></li><li><a href="#teamctl-metrics">teamctl metrics</a></li><li><a href="#teamctl-doctor---prompts">teamctl doctor --prompts</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

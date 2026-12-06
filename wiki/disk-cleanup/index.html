@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Disk cleanup: prune, reclaim, finish | Wolfmux</title>
+<meta name="description" content="What a Wolfmux worktree costs on disk, and how stop, prune, reclaim, finish, keep, remove and destroy give it back without deleting work you have not saved.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/disk-cleanup/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Disk cleanup: prune, reclaim, finish | Wolfmux">
+<meta property="og:description" content="What a Wolfmux worktree costs on disk, and how stop, prune, reclaim, finish, keep, remove and destroy give it back without deleting work you have not saved.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/disk-cleanup/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Disk cleanup: prune, reclaim, finish","description":"What a Wolfmux worktree costs on disk, and how stop, prune, reclaim, finish, keep, remove and destroy give it back without deleting work you have not saved.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/disk-cleanup/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"Disk cleanup: prune, reclaim, finish","item":"https://ammarfarooqi.github.io/wolfmux/wiki/disk-cleanup/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">Disk cleanup: prune, reclaim, finish</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Disk cleanup: prune, reclaim, finish</h1>
+      <p class="doc__lede">What a Wolfmux worktree costs on disk, and how stop, prune, reclaim, finish, keep, remove and destroy give it back without deleting work you have not saved.</p>
+    </header>
+    <div class="prose">
+<p>Every teammate works in its own git worktree, and a worktree holds a copy of your tracked files plus whatever the agent installs and builds. Left alone, that fills a disk. This page explains what a lane costs, which commands give the space back, the gates that stop Wolfmux from deleting work, and the record it keeps of every deletion.</p>
+<h2 id="what-a-lane-costs"><a class="anchor" href="#what-a-lane-costs">What a lane costs</a></h2>
+<p>A lane is one teammate&#39;s worktree and branch. The <code>.git</code> directory is shared, never copied. The lead costs nothing on disk, because it works in your own checkout.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>What</th>
+<th>Disk</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>each teammate</td>
+<td>a checkout of your tracked files, plus whatever it installs or builds inside (<code>node_modules</code>, <code>.venv</code>, build output)</td>
+</tr>
+<tr>
+<td>the lead</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>teamctl&#39;s records</td>
+<td>a few KB per team</td>
+</tr>
+<tr>
+<td>the agents&#39; Claude Code transcripts</td>
+<td>some MB, under <code>~/.claude/projects/</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>One measured lane carried 2.3 GB of <code>node_modules</code>, 0.9 GB of <code>.next</code> and half a gigabyte of copied assets. 27 parked lanes of one project reached 65 GB, and the disk filled. Most of a lane is often tracked files, not build output, and those come back only when the lane is removed.</p>
+<pre><code class="language-bash">teamctl status                       # free disk, and what this team&#39;s lanes take
+teamctl teams                        # measures it, team by team
+</code></pre>
+<p><code>status</code> never measures, because a <code>du</code> over many lanes takes seconds. <code>teamctl teams</code> is the command that measures.</p>
+<h2 id="who-takes-what"><a class="anchor" href="#who-takes-what">Who takes what</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Takes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl stop &lt;role&gt;</code></td>
+<td>the lane&#39;s build output, <code>node_modules</code> included (policy <code>auto-prune</code>, on by default). It also removes the whole lane when the lane is finished (policy <code>auto-reclaim</code>, on by default).</td>
+</tr>
+<tr>
+<td><code>teamctl prune</code></td>
+<td>the same build output, for every parked lane of the team.</td>
+</tr>
+<tr>
+<td><code>teamctl reclaim</code></td>
+<td>the whole lane (worktree, branch, record) of every parked lane that is finished, and nothing of a lane that is not.</td>
+</tr>
+<tr>
+<td><code>teamctl finish</code></td>
+<td>every finished lane, then the team itself.</td>
+</tr>
+<tr>
+<td><code>teamctl keep &lt;role&gt;</code></td>
+<td>nothing. It protects a lane from automatic sweeping and reclaiming.</td>
+</tr>
+<tr>
+<td><code>teamctl remove &lt;role&gt;</code></td>
+<td>everything of one stopped teammate: worktree, branch and record.</td>
+</tr>
+<tr>
+<td><code>teamctl destroy</code></td>
+<td>ends the session. It parks every lane, so it sweeps build output.</td>
+</tr>
+<tr>
+<td><code>teamctl destroy --worktrees</code></td>
+<td>also removes clean worktrees and fully merged branches.</td>
+</tr>
+<tr>
+<td><code>teamctl destroy --purge</code></td>
+<td>the whole team, after showing what would be lost.</td>
+</tr>
+</tbody></table>
+</div>
+<p>With <code>teamctl policy auto-prune off</code>, <code>stop</code> takes build caches such as <code>.next</code>, <code>dist</code> and <code>target</code> but keeps <code>node_modules</code>.</p>
+<h2 id="prune"><a class="anchor" href="#prune">Prune</a></h2>
+<pre><code class="language-bash">teamctl prune --dry-run              # what the parked lanes hold, deleting nothing
+teamctl prune                        # take it
+teamctl prune --keep-node-modules    # build caches only, so a restart stays cheap
+teamctl prune --all-teams --dry-run  # every team of every project on this machine
+</code></pre>
+<p><code>prune --all-teams</code> is yours alone to run, from a terminal with no <code>TEAM_ROLE</code>. A lead is refused with exit 77. If a lane&#39;s record says it is running but tmux shows no pane for it, prune stops the whole sweep and touches nothing.</p>
+<h2 id="reclaim-and-its-gates"><a class="anchor" href="#reclaim-and-its-gates">Reclaim and its gates</a></h2>
+<p><code>teamctl reclaim</code> removes a finished parked lane: its worktree, branch and record. Parking a lane asks the question by itself, and so does every other parked lane of the team at that moment. <code>teamctl reclaim --dry-run</code> shows the answer for every lane without deleting anything, and anyone may run it.</p>
+<p>A lane goes only when all of these hold. They are asked cheapest first, and a check that cannot be answered keeps the lane.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Gate</th>
+<th>What it requires</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. Parked</td>
+<td>The lane is not running.</td>
+</tr>
+<tr>
+<td>2. Not kept</td>
+<td><code>teamctl keep</code> does not protect it.</td>
+</tr>
+<tr>
+<td>3. Nothing uncommitted</td>
+<td>No change to a tracked file, and no untracked file that is not build output.</td>
+</tr>
+<tr>
+<td>4. HEAD on its branch</td>
+<td>The worktree&#39;s <code>HEAD</code> is the tip of the lane&#39;s branch. A detached <code>HEAD</code> holds commits no branch leads back to.</td>
+</tr>
+<tr>
+<td>5. Content in main</td>
+<td>The branch&#39;s content is in main, in <code>origin/main</code>, in the branch the lane was cut from, or in the branch checked out in your repository. Merged, cherry-picked and squashed all count.</td>
+</tr>
+<tr>
+<td>6. No stash</td>
+<td>No stash entry was made on the lane&#39;s branch.</td>
+</tr>
+<tr>
+<td>7. Task closed</td>
+<td>Under the lane&#39;s own name there is no task that is not closed, and at least one that is. A lane with no task at all stays.</td>
+</tr>
+<tr>
+<td>8. No open pull request</td>
+<td><code>gh pr list --head &lt;branch&gt; --state open</code> comes back empty. No <code>gh</code>, or no answer in 45 seconds, keeps the lane.</td>
+</tr>
+</tbody></table>
+</div>
+<p>A lane that stays says why. <code>teamctl status</code> prints a line under its row, such as <code>holding 1.9 GB: unmerged at 6c3143f</code>. A squash merge can be missed if main changed a line right next to the branch&#39;s change. That lane is kept as <code>unmerged</code>, which errs toward disk and never toward work. <code>teamctl remove &lt;role&gt;</code> is how it goes.</p>
+<h2 id="finish"><a class="anchor" href="#finish">Finish</a></h2>
+<p><code>teamctl finish</code> is how a lead says the team is done. It parks every lane, asks each one the reclaim gates, and asks the store for every task of the team. If no lane is left and no task is open, the team goes: its records, its state directory and its session. If something still holds it, the session ends and the team stays, with the reason, and the next <code>reclaim --all-teams</code> finishes it. <code>finish --dry-run</code> deletes nothing. Transcripts are never deleted.</p>
+<p>Only <code>finish</code> ever takes a team, because a crashed lead and a finished one look alike from outside.</p>
+<h2 id="keep-remove-destroy"><a class="anchor" href="#keep-remove-destroy">Keep, remove, destroy</a></h2>
+<pre><code class="language-bash">teamctl keep sam                     # before stopping a teammate you will restart
+teamctl keep                         # which lanes are protected right now
+teamctl policy auto-reclaim off      # this team: nothing is removed unless you run reclaim
+teamctl remove qa                    # one stopped teammate
+teamctl remove research --force      # even though it holds work (lists it, asks once)
+teamctl destroy --team review --purge   # look, ask, then delete the whole team
+</code></pre>
+<p><code>remove</code> refuses a lane that holds commits your branch does not have or files somebody wrote, and lists them. <code>destroy --purge</code> prints every teammate with its size, its uncommitted files and the commits your branch lacks, plus the total it frees, before touching anything. <code>--force</code> deletes anyway. Gone afterwards: the session, every worktree, the team&#39;s <code>ai/…</code> branches, its records and its teammates&#39; Claude Code transcripts (<code>--keep-transcripts</code> keeps those). <code>--memory</code> also deletes the lead&#39;s memory folder, for you alone.</p>
+<p><code>WOLFMUX_AUTO_RECLAIM=off</code> in <code>~/.config/wolfmux/config</code> sets the default for every team.</p>
+<h2 id="the-heavy-lock"><a class="anchor" href="#the-heavy-lock">The heavy lock</a></h2>
+<p>A build runs in whatever shell started it, not in the lane&#39;s pane, so <code>stop</code> cannot see it. The signal is the machine&#39;s heavy lock, <code>~/.wolfmux/machine-heavy.lock</code>. While it is held, the lane keeps its build output. Take the lock with <code>teamctl heavy</code>:</p>
+<pre><code class="language-bash">teamctl heavy --timeout 600 npm test         # hold the lock; give up after ten minutes (exit 75)
+</code></pre>
+<p>It returns the command&#39;s own exit status. If you take the lock by hand, write <code>lockf -k</code>: without <code>-k</code>, <code>lockf</code> deletes the file and the exclusion silently breaks.</p>
+<h2 id="spawn-guard"><a class="anchor" href="#spawn-guard">Spawn guard</a></h2>
+<p><code>teamctl spawn</code> checks free disk first. Under <code>disk-min-gb</code> (default 20) it refuses and names the number. <code>teamctl policy disk-guard warn</code> makes it a warning, <code>off</code> removes the check, and <code>teamctl policy disk-min-gb &lt;n&gt;</code> moves the limit.</p>
+<h2 id="the-record-reclaimedjsonl"><a class="anchor" href="#the-record-reclaimedjsonl">The record: reclaimed.jsonl</a></h2>
+<p>Every sweep is appended to <code>~/.wolfmux/state/reclaimed.jsonl</code>, with the time, project, team, lane, kilobytes, trigger and directory names. A removed lane is a line marked <code>&quot;event&quot;: &quot;lane-removed&quot;</code>, which carries its <code>branch</code> and <code>tip</code> sha. The line is written before anything is deleted. Before a branch goes, its sha is also printed. A removed lane comes back with <code>git branch &lt;name&gt; &lt;sha&gt;</code> for as long as git keeps the unreachable commits (two weeks by default).</p>
+<pre><code class="language-bash">jq -r &#39;select(.event == &quot;lane-removed&quot;) | &quot;\(.ts) \(.team)/\(.role) \(.trigger): git branch \(.branch) \(.tip)&quot;&#39; ~/.wolfmux/state/reclaimed.jsonl
+</code></pre>
+<h2 id="what-is-never-deleted"><a class="anchor" href="#what-is-never-deleted">What is never deleted</a></h2>
+<ul>
+<li>A name that is not on the build-output list, and any path git tracks.</li>
+<li>A worktree with uncommitted changes, or untracked files that are not build output.</li>
+<li>A running lane, your own checkout, or anything outside the worktree directory wolfmux made for that lane.</li>
+<li>Other branches, Beads data, other teams, and the lead&#39;s own conversations.</li>
+</ul>
+<p>Removal never passes <code>--force</code> to git and never falls back to <code>rm -rf</code>. A worktree git will not remove is a lane that stays.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li>
+<li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li>
+<li><a href="/wolfmux/wiki/commands/">Commands</a></li>
+<li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting</a></li>
+<li><a href="/wolfmux/docs/usage/">Full usage reference: disk</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/security-and-billing/"><span>Previous</span>Security and billing isolation</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/restore-after-reboot/"><span>Next</span>Restore teams after a reboot</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/disk-cleanup.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/" aria-current="page">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#what-a-lane-costs">What a lane costs</a></li><li><a href="#who-takes-what">Who takes what</a></li><li><a href="#prune">Prune</a></li><li><a href="#reclaim-and-its-gates">Reclaim and its gates</a></li><li><a href="#finish">Finish</a></li><li><a href="#keep-remove-destroy">Keep, remove, destroy</a></li><li><a href="#the-heavy-lock">The heavy lock</a></li><li><a href="#spawn-guard">Spawn guard</a></li><li><a href="#the-record-reclaimedjsonl">The record: reclaimed.jsonl</a></li><li><a href="#what-is-never-deleted">What is never deleted</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

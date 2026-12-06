@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>teamctl command reference | Wolfmux</title>
+<meta name="description" content="Every teamctl command and option for Wolfmux, grouped by teams, teammates, reviewing, policy, delivery loop, CTO team, disk, mail and ending a team.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/commands/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="teamctl command reference | Wolfmux">
+<meta property="og:description" content="Every teamctl command and option for Wolfmux, grouped by teams, teammates, reviewing, policy, delivery loop, CTO team, disk, mail and ending a team.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/commands/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"teamctl command reference","description":"Every teamctl command and option for Wolfmux, grouped by teams, teammates, reviewing, policy, delivery loop, CTO team, disk, mail and ending a team.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/commands/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:42:38+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"teamctl command reference","item":"https://ammarfarooqi.github.io/wolfmux/wiki/commands/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">teamctl command reference</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>teamctl command reference</h1>
+      <p class="doc__lede">Every teamctl command and option for Wolfmux, grouped by teams, teammates, reviewing, policy, delivery loop, CTO team, disk, mail and ending a team.</p>
+    </header>
+    <div class="prose">
+<p><code>teamctl</code> is the one command that runs a Wolfmux team. You run it inside your project, and <code>teamctl help</code> prints the same list. This page groups every command, keeps the full option syntax, and describes each in one sentence. With several teams in one project, add <code>--team &lt;name&gt;</code> to any command (before or after it). With one team you never need it.</p>
+<p>Tasks, messages and shared team notes are also <code>teamctl</code> commands. They live in a native sqlite store by default, or in Beads for a project already on it.</p>
+<h2 id="teams"><a class="anchor" href="#teams">Teams</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl start [&lt;model&gt;] [--team &lt;name&gt;] [--no-attach] [--continue] [--resume &lt;session-id&gt;]</code></td>
+<td>Starts a team and opens it; a new lead runs Opus unless you name a model, and a lead that quit is brought back by the same command.</td>
+</tr>
+<tr>
+<td><code>teamctl start … [--ticket &lt;KEY&gt;] [--init-beads|--skip-beads] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]</code></td>
+<td>Sets the team&#39;s default ticket key, answers the first-start Beads question, and sets team policy at any start.</td>
+</tr>
+<tr>
+<td><code>teamctl start &lt;model&gt; --team &lt;new&gt; --handover &lt;bead-id&gt;</code></td>
+<td>Founds a fresh team whose lead starts by reading that bead.</td>
+</tr>
+<tr>
+<td><code>teamctl status [--json]</code> (alias <code>workers</code>)</td>
+<td>Shows every team as a tree with each agent&#39;s model, state, branch, commits ahead, uncommitted files and context use.</td>
+</tr>
+<tr>
+<td><code>teamctl teams [--json]</code></td>
+<td>Lists teams with state, lead, number of agents, worktree disk use and founder.</td>
+</tr>
+<tr>
+<td><code>teamctl attach</code> (alias <code>open</code>)</td>
+<td>Opens the team in this terminal; <code>Ctrl-b d</code> leaves it running.</td>
+</tr>
+<tr>
+<td><code>teamctl dashboard [--json] [--once] [--interval &lt;seconds&gt;] [--full]</code></td>
+<td>Shows every team on the machine in one read-only view; <code>prefix O</code> opens it as a popup.</td>
+</tr>
+<tr>
+<td><code>teamctl focus &lt;role&gt;</code></td>
+<td>Jumps to one pane.</td>
+</tr>
+<tr>
+<td><code>teamctl layout [lead-left|lead-top|tiled]</code></td>
+<td>Sets how panes are arranged; <code>lead-left</code> is the default.</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>--continue</code> resumes the lead&#39;s own conversation, and <code>--resume</code> reopens the one you name. <code>--team</code> names a further team in the same project.</p>
+<h2 id="teammates"><a class="anchor" href="#teammates">Teammates</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl spawn &lt;role&gt; &lt;model&gt; [--base &lt;ref&gt;] [--branch &lt;name&gt;] [--ticket &lt;KEY&gt;] [--repo &lt;path&gt; | --from-worktree &lt;role&gt;] [--no-kickoff] [--resume &lt;session-id&gt;] [--link-node-modules]</code></td>
+<td>Creates a teammate with its own pane, branch and worktree.</td>
+</tr>
+<tr>
+<td><code>teamctl stop &lt;role&gt;</code></td>
+<td>Closes its pane and sweeps build caches; the worktree, branch and commits stay.</td>
+</tr>
+<tr>
+<td><code>teamctl restart &lt;role&gt; [--model &lt;model&gt;] [--continue] [--resume &lt;session-id&gt;]</code></td>
+<td>Starts it again in the same worktree, optionally on a new model.</td>
+</tr>
+<tr>
+<td><code>teamctl model &lt;role&gt; &lt;model&gt; [--team &lt;name&gt;] [--now]</code></td>
+<td>Records the model for the next start; <code>--now</code> also switches a Claude agent between turns.</td>
+</tr>
+<tr>
+<td><code>teamctl policy lead-model &lt;model&gt;|default</code></td>
+<td>Sets the default model for new leads in this project (Opus unless config says otherwise).</td>
+</tr>
+<tr>
+<td><code>teamctl memory [status]</code> · <code>teamctl memory enable &lt;team&gt;</code> · <code>teamctl memory adopt &lt;team&gt;</code> · <code>teamctl memory disable</code> · <code>teamctl memory path</code> · <code>teamctl memory check</code></td>
+<td>Manages one team&#39;s private lead memory folder, <code>~/.wolfmux/memory/&lt;project&gt;/&lt;team&gt;/</code>.</td>
+</tr>
+<tr>
+<td><code>teamctl policy team-memory &lt;team&gt;|off</code></td>
+<td>Does the same as <code>memory enable</code> and <code>memory disable</code>.</td>
+</tr>
+<tr>
+<td><code>teamctl remove &lt;role&gt;… [--force] [--yes]</code></td>
+<td>Takes a stopped teammate off the books: worktree, branch and record; refuses while it holds unique work.</td>
+</tr>
+<tr>
+<td><code>teamctl nudge &lt;role&gt;|--all [--id &lt;bead-id&gt;] [--quiet]</code></td>
+<td>Re-sends the one-line notification into a pane.</td>
+</tr>
+<tr>
+<td><code>teamctl inbox [&lt;role&gt;] [--all] [--json] [--keep]</code> (alias <code>notices</code>)</td>
+<td>Prints the pane notices filed for a role, for debugging.</td>
+</tr>
+</tbody></table>
+</div>
+<p>Spawn refuses when free disk is under <code>disk-min-gb</code>. <code>--branch</code> names the branch exactly. <code>--repo</code> puts the worktree in another git repository with the guard still on. <code>--from-worktree &lt;role&gt;</code> gives the new teammate a stopped worker&#39;s built worktree on a new branch, so <code>node_modules</code> and build output survive (run <code>teamctl keep &lt;role&gt;</code> first). <code>--link-node-modules</code> points a new lane&#39;s <code>node_modules</code> at the repository&#39;s copy.</p>
+<p>Models for <code>&lt;model&gt;</code>: <code>fable</code>, <code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>astra</code>, <code>claude:&lt;id&gt;</code>, <code>codex:&lt;id&gt;</code>, and the provider names <code>glm53</code>, <code>flash</code>, <code>kimi</code>, <code>moonshot</code>, <code>deepseek</code>, <code>minimax</code>, <code>qwen</code>, <code>openrouter</code>. See <a href="/wolfmux/wiki/models-and-providers/">Models and providers</a>.</p>
+<p><code>start</code>, <code>stop</code>, <code>restart</code>, <code>model</code>, <code>remove</code>, <code>destroy</code>, <code>approve</code>, <code>deny</code> and changing the <code>policy</code> are for you and the team&#39;s lead. A teammate that tries them is refused with exit 77.</p>
+<h2 id="reviewing-work"><a class="anchor" href="#reviewing-work">Reviewing work</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl diff &lt;role&gt; [--stat|--names|--commits|--working]</code></td>
+<td>Shows a teammate&#39;s changes since its base.</td>
+</tr>
+<tr>
+<td><code>teamctl worktrees</code></td>
+<td>Lists branch, commits ahead and uncommitted files per teammate.</td>
+</tr>
+<tr>
+<td><code>teamctl capture &lt;role&gt; [-n|--lines &lt;count&gt;] [--all]</code></td>
+<td>Prints recent terminal output of a pane, to diagnose a stuck agent.</td>
+</tr>
+<tr>
+<td><code>teamctl log &lt;role&gt;</code></td>
+<td>Prints its full scrollback.</td>
+</tr>
+<tr>
+<td><code>teamctl panes</code></td>
+<td>Shows what tmux reports per pane: command, pid, directory.</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="policy-and-approvals"><a class="anchor" href="#policy-and-approvals">Policy and approvals</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl policy [&lt;key&gt; &lt;value&gt;]</code></td>
+<td>Shows or sets a per-team policy key.</td>
+</tr>
+<tr>
+<td><code>teamctl approvals [--all]</code></td>
+<td>Lists teammates&#39; permission requests waiting for the lead.</td>
+</tr>
+<tr>
+<td><code>teamctl approve &lt;id&gt;…|--all</code></td>
+<td>Allows them.</td>
+</tr>
+<tr>
+<td><code>teamctl deny &lt;id&gt; &quot;&lt;reason&gt;&quot;</code></td>
+<td>Refuses one, with the reason the teammate is shown.</td>
+</tr>
+</tbody></table>
+</div>
+<p>Policy keys you can set per team:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Values</th>
+<th>What it controls</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>lead-permissions</code></td>
+<td><code>skip</code>, <code>ask</code></td>
+<td>Whether the lead asks before acting.</td>
+</tr>
+<tr>
+<td><code>worker-permissions</code></td>
+<td><code>skip</code>, <code>lead</code>, <code>ask</code></td>
+<td>Who approves a worker&#39;s permission requests.</td>
+</tr>
+<tr>
+<td><code>browser-writes</code></td>
+<td><code>ask</code>, <code>allow</code></td>
+<td>Whether agents may write through the Chrome tools (default <code>ask</code>).</td>
+</tr>
+<tr>
+<td><code>worker-spawn</code></td>
+<td><code>on</code>, <code>off</code></td>
+<td>Whether workers may spawn.</td>
+</tr>
+<tr>
+<td><code>worker-isolation</code></td>
+<td><code>on</code>, <code>off</code></td>
+<td>The worktree guard.</td>
+</tr>
+<tr>
+<td><code>worker-context</code></td>
+<td><code>full</code>, <code>trim</code>, <code>lean</code></td>
+<td>What of <code>~/.claude</code> a worker starts with (default <code>trim</code>).</td>
+</tr>
+<tr>
+<td><code>lead-context</code></td>
+<td><code>full</code>, <code>trim</code></td>
+<td>The same reductions for the lead (default <code>full</code>).</td>
+</tr>
+<tr>
+<td><code>context-exclude</code></td>
+<td>files</td>
+<td>Instruction files a trimmed agent does not load.</td>
+</tr>
+<tr>
+<td><code>lead-teams</code></td>
+<td><code>on</code>, <code>off</code></td>
+<td>Whether the lead may found teams.</td>
+</tr>
+<tr>
+<td><code>branch-template</code></td>
+<td>template or <code>default</code></td>
+<td>How the team names its workers&#39; branches.</td>
+</tr>
+<tr>
+<td><code>human-pane-typing</code></td>
+<td><code>off</code>, <code>idle</code></td>
+<td>Whether a notice is typed into a pane you are watching (default <code>off</code>; yours alone).</td>
+</tr>
+<tr>
+<td><code>lead-wake</code></td>
+<td><code>unwatched</code>, <code>off</code></td>
+<td>Whether an idle lead wakes itself for a notice (default <code>unwatched</code>; yours alone).</td>
+</tr>
+<tr>
+<td><code>orphan-steward</code></td>
+<td><code>&lt;team&gt;</code>, <code>off</code></td>
+<td>Whose lead may restart or stop a team you founded while its lead is not running (default <code>off</code>; yours alone).</td>
+</tr>
+<tr>
+<td><code>disk-guard</code></td>
+<td><code>refuse</code>, <code>warn</code>, <code>off</code></td>
+<td>What spawn does when disk is low.</td>
+</tr>
+<tr>
+<td><code>disk-min-gb</code></td>
+<td>whole number</td>
+<td>Free GB a spawn needs (<code>0</code> is no limit).</td>
+</tr>
+<tr>
+<td><code>link-node-modules</code></td>
+<td><code>on</code>, <code>off</code></td>
+<td>New lanes share the project&#39;s <code>node_modules</code>.</td>
+</tr>
+<tr>
+<td><code>auto-prune</code></td>
+<td><code>on</code>, <code>off</code></td>
+<td>Sweep a lane&#39;s build output when it is parked (default on).</td>
+</tr>
+<tr>
+<td><code>auto-reclaim</code></td>
+<td><code>on</code>, <code>off</code></td>
+<td>Remove a finished parked lane by itself (default on).</td>
+</tr>
+<tr>
+<td><code>output-offload</code></td>
+<td><code>on</code>, <code>off</code></td>
+<td>Send long Bash output to a log and show head and tail (default on).</td>
+</tr>
+<tr>
+<td><code>worker-rotation</code></td>
+<td><code>off</code>, <code>ask</code>, <code>auto</code></td>
+<td>Give a worker a fresh conversation with a hand-over (default <code>auto</code>).</td>
+</tr>
+</tbody></table>
+</div>
+<p>The delivery-loop keys are listed under <a href="#the-delivery-loop">The delivery loop</a> below. A branch template accepts the placeholders <code>{team}</code>, <code>{role}</code>, <code>{ts}</code> and <code>{ticket}</code>, and <code>{ts}</code> is required. Example:</p>
+<pre><code class="language-bash">teamctl policy branch-template &#39;feature-{ticket}-{role}-{ts}&#39;
+teamctl spawn sam glm53 --ticket AFD-1844
+</code></pre>
+<h2 id="the-delivery-loop"><a class="anchor" href="#the-delivery-loop">The delivery loop</a></h2>
+<p>The delivery loop is off until you turn it on. See <a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl task &lt;role&gt; &quot;&lt;title&gt;&quot; … [--done-when &lt;text&gt;]… [--check &lt;command&gt;]… [--evidence &lt;text&gt;] [--authority act|propose|human] [--review-within &lt;minutes&gt;] [--rounds &lt;n&gt;] [--budget-tokens &lt;n&gt;] [--parent &lt;t-id&gt;]</code></td>
+<td>Assigns work with a contract.</td>
+</tr>
+<tr>
+<td><code>teamctl contract &lt;id&gt; [the same options]</code></td>
+<td>Changes a contract; with no option it prints it.</td>
+</tr>
+<tr>
+<td><code>teamctl verify &lt;id&gt;</code></td>
+<td>Runs the checks on a clean copy of the reported commit (exit 0 pass, 1 fail, 2 could not run).</td>
+</tr>
+<tr>
+<td><code>teamctl accept &lt;id&gt; [--override &quot;&lt;reason&gt;&quot;]</code></td>
+<td>Closes a reviewed task.</td>
+</tr>
+<tr>
+<td><code>teamctl reopen &lt;id&gt; &quot;&lt;why&gt;&quot; [--rounds &lt;n&gt;]</code></td>
+<td>Sends a task back and counts a round.</td>
+</tr>
+<tr>
+<td><code>teamctl ask &lt;role&gt;|&lt;team&gt;.&lt;role&gt; &quot;&lt;question&gt;&quot; [--default &quot;&lt;fallback&gt;&quot; --within &lt;minutes&gt;] [--task &lt;id&gt;]</code></td>
+<td>Asks a question that does not stop the work.</td>
+</tr>
+<tr>
+<td><code>teamctl policy preset delivery|classic</code></td>
+<td>Turns the delivery loop on or off for this team.</td>
+</tr>
+</tbody></table>
+</div>
+<p>Policy keys for the loop (the lead or you set them, unless noted):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Values (default first)</th>
+<th>What it controls</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>task-contract</code></td>
+<td><code>off</code>, <code>warn</code>, <code>require</code></td>
+<td>Whether a task needs a contract.</td>
+</tr>
+<tr>
+<td><code>review-gate</code></td>
+<td><code>off</code>, <code>on</code></td>
+<td><code>done</code> goes to review instead of closing.</td>
+</tr>
+<tr>
+<td><code>task-context</code></td>
+<td><code>keep</code>, <code>fresh</code></td>
+<td>A new worker conversation for each new task.</td>
+</tr>
+<tr>
+<td><code>clocks</code></td>
+<td><code>off</code>, <code>on</code></td>
+<td>Reminders, escalations and <code>teamctl ask</code>; needs the native store.</td>
+</tr>
+<tr>
+<td><code>autonomy</code></td>
+<td><code>ask</code>, <code>proceed</code></td>
+<td>You only, from your own terminal.</td>
+</tr>
+<tr>
+<td><code>stop-gate</code></td>
+<td><code>off</code>, <code>workers</code>, <code>all</code></td>
+<td>Do not end a turn that still owes work.</td>
+</tr>
+<tr>
+<td><code>lead-rotation</code></td>
+<td><code>off</code>, <code>auto</code></td>
+<td>A full Claude lead gets a fresh conversation.</td>
+</tr>
+<tr>
+<td><code>context-budget</code></td>
+<td><code>150000</code> (at least 60000)</td>
+<td>Token size at which <code>lead-rotation auto</code> swaps.</td>
+</tr>
+<tr>
+<td><code>reader-model</code></td>
+<td><code>off</code>, a Claude model</td>
+<td>A cheaper model for reading helpers.</td>
+</tr>
+<tr>
+<td><code>memory-tidy</code></td>
+<td><code>off</code>, <code>daily</code></td>
+<td>The daily memory tidy pass.</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="the-cto-team"><a class="anchor" href="#the-cto-team">The CTO team</a></h2>
+<p>See <a href="/wolfmux/wiki/cto-team/">The CTO team</a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl cto start [&lt;model&gt;]</code></td>
+<td>Creates the CTO team once, or brings it back (you only).</td>
+</tr>
+<tr>
+<td><code>teamctl cto grant &lt;path&gt;|--all [--preset delivery]</code> · <code>teamctl cto grant --reseal</code></td>
+<td>Lets the CTO act on a project; <code>--reseal</code> accepts a registry changed by hand (you only).</td>
+</tr>
+<tr>
+<td><code>teamctl cto revoke [--force] &lt;path&gt;|&lt;name&gt;</code></td>
+<td>Takes a project back (you only).</td>
+</tr>
+<tr>
+<td><code>teamctl cto request &lt;path&gt; &quot;&lt;why&gt;&quot;</code></td>
+<td>The CTO lead asks you for a project.</td>
+</tr>
+<tr>
+<td><code>teamctl cto projects [--json]</code> · <code>teamctl cto ledger</code></td>
+<td>Lists granted projects; prints one line per team.</td>
+</tr>
+<tr>
+<td><code>teamctl cto digest [--send] [--since &lt;YYYY-MM-DDTHH:MM:SSZ&gt;]</code></td>
+<td>Prints the digest for you; <code>--send</code> files it.</td>
+</tr>
+<tr>
+<td><code>teamctl cto page &lt;name&gt; [--set &lt;file&gt;]</code> · <code>teamctl cto page [&lt;name&gt;] --find &lt;words&gt;</code></td>
+<td>Reads, sets or searches a project&#39;s memory page.</td>
+</tr>
+<tr>
+<td><code>teamctl cto tidy [--dry-run]</code></td>
+<td>Runs the memory tidy pass now.</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="disk"><a class="anchor" href="#disk">Disk</a></h2>
+<p>Each worker lane carries its own checkout and build output, so teamctl cleans up after its own worktrees. More in <a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl prune [--team &lt;name&gt;] [--all-teams] [--dry-run] [--keep-node-modules]</code></td>
+<td>Deletes build output (<code>node_modules</code>, <code>.next</code>, <code>dist</code> and similar) of every parked lane; running lanes and tracked files are never touched.</td>
+</tr>
+<tr>
+<td><code>teamctl reclaim [--team &lt;name&gt;] [--all-teams] [--dry-run]</code></td>
+<td>Takes every finished parked lane off the books: worktree, branch and record.</td>
+</tr>
+<tr>
+<td><code>teamctl finish [--team &lt;name&gt;] [--dry-run]</code></td>
+<td>Declares the team done, reclaims passing lanes, and removes the team once nothing holds it.</td>
+</tr>
+<tr>
+<td><code>teamctl keep [&lt;role&gt; [on|off]]</code></td>
+<td>Protects a lane from automatic sweeping and reclaiming; with no role it lists what is protected.</td>
+</tr>
+<tr>
+<td><code>teamctl heavy [--timeout &lt;seconds&gt;] [--quiet] &lt;command&gt;...</code></td>
+<td>Runs a heavy command while holding the machine&#39;s heavy lock, so no lane is swept meanwhile.</td>
+</tr>
+<tr>
+<td><code>teamctl bar [--explain]</code></td>
+<td>Prints the tmux status-right line; <code>--explain</code> names every field.</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>--all-teams</code> on <code>prune</code> and <code>reclaim</code> is yours alone to run, from your own terminal. A lead is refused with exit 77. <code>teamctl stop &lt;role&gt;</code> also sweeps build output, and <code>teamctl status</code> shows free disk and why a parked lane could not go. <code>teamctl teams</code> measures lane sizes.</p>
+<h2 id="mail-tasks-and-memory"><a class="anchor" href="#mail-tasks-and-memory">Mail, tasks and memory</a></h2>
+<p>See <a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a>. <code>teamctl store</code> shows which backend holds them.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl send &lt;role&gt;|&lt;team&gt;.&lt;role&gt;|--all &quot;&lt;subject&gt;&quot; [&quot;&lt;body&gt;&quot;] [--body-file &lt;file&gt;|-] [--re &lt;bead-id&gt;]</code></td>
+<td>Messages an agent or every agent of the team, or replies to a bead.</td>
+</tr>
+<tr>
+<td><code>teamctl mail [&lt;role&gt;] [--peek] [--json]</code></td>
+<td>Shows unread mail and open tasks; marks them read unless <code>--peek</code>.</td>
+</tr>
+<tr>
+<td><code>teamctl task &lt;role&gt; &quot;&lt;title&gt;&quot; [-d &quot;&lt;text&gt;&quot;|--body-file &lt;file&gt;|-] [-p &lt;0-4&gt;] [--after &lt;bead-id&gt;]… [--spawn &lt;model&gt;]</code></td>
+<td>Assigns work; <code>--after</code> adds a dependency and <code>--spawn</code> starts the role if needed.</td>
+</tr>
+<tr>
+<td><code>teamctl claim [&lt;id&gt;]</code></td>
+<td>Claims your only open task, or the one you name.</td>
+</tr>
+<tr>
+<td><code>teamctl done [&lt;id&gt;] &quot;&lt;summary&gt;&quot; [--tests &quot;&lt;command: result&gt;&quot;] [--body-file &lt;file&gt;] [--allow-dirty]</code></td>
+<td>Reports and closes a task; the full report goes to a file.</td>
+</tr>
+<tr>
+<td><code>teamctl blocked [&lt;id&gt;] &quot;&lt;why&gt;&quot;</code></td>
+<td>Marks a task blocked and tells the lead why.</td>
+</tr>
+<tr>
+<td><code>teamctl tasks [&lt;role&gt;|--all] [--status &lt;list&gt;] [--json]</code></td>
+<td>Lists tasks; the default is your own team, not closed.</td>
+</tr>
+<tr>
+<td><code>teamctl show &lt;id&gt; [--json|--report]</code></td>
+<td>Prints one task or a message thread; <code>--report</code> prints the stored report.</td>
+</tr>
+<tr>
+<td><code>teamctl ledger</code></td>
+<td>Prints the team&#39;s table: open tasks, recent done tasks and decisions.</td>
+</tr>
+<tr>
+<td><code>teamctl decide &quot;&lt;text&gt;&quot;|--list|--drop &lt;n&gt;</code></td>
+<td>Records a dated decision that outlives a compaction (300 characters at most).</td>
+</tr>
+<tr>
+<td><code>teamctl note &lt;id&gt; &quot;&lt;text&gt;&quot;</code></td>
+<td>Adds a durable note to a task; notifies nobody.</td>
+</tr>
+<tr>
+<td><code>teamctl reopen &lt;id&gt; &quot;&lt;why&gt;&quot;</code> (lead)</td>
+<td>Sends a closed task back, with the reason noted.</td>
+</tr>
+<tr>
+<td><code>teamctl close &lt;id&gt; -r &quot;&lt;reason&gt;&quot; [--failed]</code> (lead)</td>
+<td>Closes or rejects any task of this team.</td>
+</tr>
+<tr>
+<td><code>teamctl rotate &lt;role&gt; [--reason &lt;text&gt;] [--now]</code></td>
+<td>Gives a worker a fresh conversation in the same worktree, with a hand-over file.</td>
+</tr>
+<tr>
+<td><code>teamctl checkpoint &quot;&lt;text&gt;&quot;|--body-file &lt;file&gt;|-|--show [&lt;role&gt;]</code></td>
+<td>Saves where you left off, or prints a role&#39;s stored checkpoint.</td>
+</tr>
+<tr>
+<td><code>teamctl run -- &lt;command&gt; [args...]</code></td>
+<td>Runs a command and returns the head, tail and failure lines of long output, with its own exit code.</td>
+</tr>
+<tr>
+<td><code>teamctl remember &quot;&lt;fact&gt;&quot; [--key &lt;slug&gt;]</code></td>
+<td>Adds a shared team note shown to every agent at session start.</td>
+</tr>
+<tr>
+<td><code>teamctl memories [&lt;query&gt;] [--json]</code></td>
+<td>Searches shared team notes.</td>
+</tr>
+<tr>
+<td><code>teamctl forget &lt;key&gt;</code></td>
+<td>Removes one memory.</td>
+</tr>
+<tr>
+<td><code>teamctl store [native|beads [--migrate]]</code></td>
+<td>Shows or switches the backend; <code>--migrate</code> moves a Beads project&#39;s open work to native.</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="ending-deleting-checking"><a class="anchor" href="#ending-deleting-checking">Ending, deleting, checking</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl destroy [--worktrees] [--yes]</code></td>
+<td>Ends the team and keeps worktrees that still hold work; build output is swept and a finished lane whose work is in main is reclaimed. <code>--worktrees</code> also removes teammates that hold nothing.</td>
+</tr>
+<tr>
+<td><code>teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]</code></td>
+<td>Deletes the whole team and returns its disk space, after showing sizes and unmerged work and asking.</td>
+</tr>
+<tr>
+<td><code>teamctl metrics [--since &lt;YYYY-MM-DD&gt;] [--team &lt;name&gt;]</code></td>
+<td>Reports closed, accepted, reopened and blocked tasks, messages to the human and estimated tokens (native store only).</td>
+</tr>
+<tr>
+<td><code>teamctl doctor --prompts</code></td>
+<td>Reports prompt health of the project&#39;s instruction files.</td>
+</tr>
+<tr>
+<td><code>teamctl doctor [--probe]</code></td>
+<td>Reports billing and credential isolation; <code>--probe</code> asks each provider whether it accepts its key, billing nothing.</td>
+</tr>
+<tr>
+<td><code>teamctl models [--json] [--refresh]</code></td>
+<td>Shows what <code>fable</code>, <code>opus</code>, <code>sonnet</code> and <code>haiku</code> mean today and which model each agent runs.</td>
+</tr>
+<tr>
+<td><code>teamctl version</code> · <code>teamctl help</code></td>
+<td>Print the version and the command list.</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>teamctl destroy --purge</code> never touches your checkout, other branches, Beads, other teams or the lead&#39;s own conversations. The lead&#39;s memory folder stays unless you pass <code>--memory</code>, which is yours alone.</p>
+<h2 id="tab-completion"><a class="anchor" href="#tab-completion">Tab completion</a></h2>
+<p>After <code>./install.sh</code>, a new zsh terminal completes <code>teamctl</code>: commands with short descriptions, the options of each command, and values teamctl knows (roles, teams, models, policy keys and their choices, layouts, approval ids and local branch names).</p>
+<pre><code class="language-bash">teamctl &lt;Tab&gt;                 # the commands
+teamctl restart &lt;Tab&gt;         # the roles of your team
+teamctl spawn x &lt;Tab&gt;         # the models, with their labels
+teamctl --team &lt;Tab&gt;          # the teams of this project
+teamctl policy &lt;Tab&gt;          # the policy keys
+</code></pre>
+<p>To try it without <code>install.sh</code>, run <code>source &lt;(teamctl completion zsh)</code>. In bash, run <code>eval &quot;$(teamctl completion bash)&quot;</code>. If Tab offers nothing, see <a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a>.</p>
+<h2 id="claude-code-slash-commands"><a class="anchor" href="#claude-code-slash-commands">Claude Code slash commands</a></h2>
+<p><code>./install.sh</code> puts a slash command into <code>~/.claude/commands/</code> for the <code>teamctl</code> commands you run by hand, so they work in every project.</p>
+<pre><code class="language-text">/teamctl &lt;args&gt;         passthrough: runs teamctl $ARGUMENTS and prints the output
+/team-status [--team X] /team-teams  /team-dashboard  /team-inbox  /team-approvals
+/team-models [--refresh]
+/team-nudge &lt;role&gt; [--team X]
+/team-spawn &lt;role&gt; &lt;model&gt; [...]
+/team-prune [--dry-run]           asks before running without --dry-run
+/team-destroy &lt;team&gt;              shows teamctl teams, asks, then runs --purge --yes
+</code></pre>
+<p>A file already up to date is left alone, and a file you wrote under the same name is never touched. Skip the step with <code>./install.sh --no-claude-commands</code>.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/quick-start/">Quick start: your first AI team in tmux</a></li>
+<li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li>
+<li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li>
+<li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li>
+<li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams and worktrees</a></li>
+<li><a href="/wolfmux/docs/usage/">Full usage guide</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/quick-start/"><span>Previous</span>Quick start</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/teams-and-worktrees/"><span>Next</span>Teams, panes and git worktrees</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/commands.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/" aria-current="page">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#teams">Teams</a></li><li><a href="#teammates">Teammates</a></li><li><a href="#reviewing-work">Reviewing work</a></li><li><a href="#policy-and-approvals">Policy and approvals</a></li><li><a href="#the-delivery-loop">The delivery loop</a></li><li><a href="#the-cto-team">The CTO team</a></li><li><a href="#disk">Disk</a></li><li><a href="#mail-tasks-and-memory">Mail, tasks and memory</a></li><li><a href="#ending-deleting-checking">Ending, deleting, checking</a></li><li><a href="#tab-completion">Tab completion</a></li><li><a href="#claude-code-slash-commands">Claude Code slash commands</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

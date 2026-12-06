@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Wolfmux wiki | Wolfmux</title>
+<meta name="description" content="Guides to Wolfmux: install it, start your first AI team in tmux, pick models, turn on the delivery loop, keep the disk clean and fix common problems.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Wolfmux wiki | Wolfmux">
+<meta property="og:description" content="Guides to Wolfmux: install it, start your first AI team in tmux, pick models, turn on the delivery loop, keep the disk clean and fix common problems.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wolfmux wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"}]}</script>
+</head>
+<body class="page-index">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<main id="main" class="listing">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li aria-current="page">Wolfmux wiki</li></ol></nav>
+  <header class="doc__header">
+    <h1>Wolfmux wiki</h1>
+    <p class="doc__lede">Task-sized guides, each written to stand alone. Start with installation and the quick start; the rest can be read in any order.</p>
+  </header>
+  
+<ul class="page-list">
+<li>
+  <a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a>
+  <p>Install Wolfmux on macOS: prerequisites, the install script, storing provider keys in the Keychain, checking with teamctl doctor, updating and uninstalling.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/quick-start/">Quick start: your first AI team in tmux</a>
+  <p>Run a first Wolfmux session: start a lead, spawn workers, hand out tasks, review a worker diff, cherry-pick the result and end the team in tmux.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/commands/">teamctl command reference</a>
+  <p>Every teamctl command and option for Wolfmux, grouped by teams, teammates, reviewing, policy, delivery loop, CTO team, disk, mail and ending a team.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a>
+  <p>How Wolfmux lays out a lead and its teammates in tmux, gives each one a git branch and worktree, runs several teams per project, and reports status.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/models-and-providers/">Models and providers</a>
+  <p>Which model keys teamctl start and spawn accept, what each one runs and what pays for it, how keys are stored, and how Wolfmux keeps Claude models current.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a>
+  <p>How Wolfmux agents send messages, assign and close tasks, and keep shared notes and checkpoints with teamctl, and how mail reaches Claude Code and Codex agents.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/delivery-loop/">The delivery loop: tasks that get finished</a>
+  <p>How the Wolfmux delivery loop works: task contracts, checks that run on done, verify, accept, reopen rounds, clocks, the stop gate, and who decides what.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/cto-team/">The CTO team: one team across your projects</a>
+  <p>What the Wolfmux CTO team is, its three agents, the cto commands, cross-project addresses, its four memory layers, and the limits of its human-only checks.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a>
+  <p>The Wolfmux settings that cut token use: lead rotation, a cheap reader model, fresh worker conversations, output offload, context warnings and metrics.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a>
+  <p>How Wolfmux keeps each model call on the right bill: stripped API keys, Keychain storage, the metered gate, doctor checks, and what is not protected.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup: prune, reclaim, finish</a>
+  <p>What a Wolfmux worktree costs on disk, and how stop, prune, reclaim, finish, keep, remove and destroy give it back without deleting work you have not saved.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a>
+  <p>How teamctl restore brings your Wolfmux leads back after a reboot or crash, what it restores and skips, its options, and how to restart a lead by hand.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/architecture/">How Wolfmux works</a>
+  <p>An overview of Wolfmux's design: teamctl and the store as two planes, agents as tmux pane processes, launchers, where state lives, and the goals and non-goals.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a>
+  <p>Fix common Wolfmux problems: teamctl not found, 401 key errors, missing notifications, stuck workers, lost sessions after reboot, full disks and completion.</p>
+</li>
+<li>
+  <a href="/wolfmux/wiki/faq/">Frequently asked questions</a>
+  <p>Short answers about Wolfmux: what it is, what it runs on, which models and billing it uses, how teams and worktrees behave, and what its safety limits are.</p>
+</li>
+</ul>
+</main>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

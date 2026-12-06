@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0042: The delivery loop first, the CTO team on top,… | Wolfmux</title>
+<meta name="description" content="Work stalled in chat. The agent that did the work also decided it was done, and nothing outside that agent kept a clock. The owner also wanted one team…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0042: The delivery loop first, the CTO team on top,… | Wolfmux">
+<meta property="og:description" content="Work stalled in chat. The agent that did the work also decided it was done, and nothing outside that agent kept a clock. The owner also wanted one team…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0042: The delivery loop first, the CTO team on top, both off by default","description":"Work stalled in chat. The agent that did the work also decided it was done, and nothing outside that agent kept a clock. The owner also wanted one team…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-05T20:32:30+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0042: The delivery loop first, the CTO team on top, both off by default","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0042: The delivery loop first, the CTO team on top, both off by default</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0042: The delivery loop first, the CTO team on top, both off by default</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-12-05
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: the owner (design approved 2026-12-04), the lead</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>Work stalled in chat. The agent that did the work also decided it was done, and nothing outside
+that agent kept a clock. The owner also wanted one team that manages the others and is the only
+voice to them. Wolfmux has no daemon, every agent runs as the same macOS user, and releases must
+not change what an existing team sees.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>The closing rules ship inside every team (task contract, checks at <code>done</code>, review and acceptance,
+clocks, questions with defaults, a stop gate, authority tiers), and one optional CTO team per
+machine sits on top of them. Everything is off until switched on, by key or by
+<code>teamctl policy preset delivery</code>. Measuring came first (<a href="/wolfmux/docs/adr/0041-measure-first/">ADR-0041</a>).</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="the-cto-team-first-the-loop-as-written-rules"><a class="anchor" href="#the-cto-team-first-the-loop-as-written-rules">The CTO team first, the loop as written rules</a></h3>
+<ul>
+<li><strong>Pros</strong>: the structure shows up fast.</li>
+<li><strong>Cons</strong>: nothing enforces the loop.</li>
+<li><strong>Why not</strong>: the owner&#39;s problem is closing work, not structure.</li>
+</ul>
+<h3 id="rules-only-no-code"><a class="anchor" href="#rules-only-no-code">Rules only, no code</a></h3>
+<ul>
+<li><strong>Pros</strong>: fastest.</li>
+<li><strong>Cons</strong>: written rules drift.</li>
+<li><strong>Why not</strong>: a rule the code does not enforce was already seen to drift.</li>
+</ul>
+<h3 id="on-by-default"><a class="anchor" href="#on-by-default">On by default</a></h3>
+<ul>
+<li><strong>Pros</strong>: every team gets the benefit at once.</li>
+<li><strong>Cons</strong>: running teams change behaviour without anyone asking.</li>
+<li><strong>Why not</strong>: an upgrade must not change how an existing team works.</li>
+</ul>
+<h3 id="a-separate-macos-user-for-agents"><a class="anchor" href="#a-separate-macos-user-for-agents">A separate macOS user for agents</a></h3>
+<ul>
+<li><strong>Pros</strong>: the human-only commands would be a real wall.</li>
+<li><strong>Cons</strong>: setup, file ownership and credentials all become harder.</li>
+<li><strong>Why not</strong>: the guards are meant to stop mistakes. The limit is written down instead.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>&quot;Done&quot; and &quot;accepted&quot; are two different things, with a check outside the worker&#39;s say-so.</li>
+<li>Waits have an owner and go one step up by themselves.</li>
+<li>Without a CTO team, and with the keys off, nothing changes.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>Most of the loop needs the native store.</li>
+<li>Clocks have no daemon: after downtime, overdue ones fire at the next look.</li>
+<li>The stop gate does nothing for Codex agents. The clocks cover them.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>An agent that tampers on purpose is not stopped by the operating system. Tampering with the CTO
+registry fails closed and <code>teamctl doctor</code> reports it.</li>
+<li>Checks run commands from the task. They run with the same rights as the agent.</li>
+<li>The stronger human test (own terminal, typed word) applies to <code>autonomy</code> and the CTO commands
+always, and to the older human-only settings only once a CTO exists, so a machine without a CTO
+behaves as in 1.28.0.</li>
+<li>No real CTO team was started on the build machine, and the lead conversation swap was not run
+against a real lead. Both were tested with stand-ins.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0041-measure-first/"><span>Previous</span>ADR-0041</a><span></span></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0042-the-delivery-loop-and-the-cto-team.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

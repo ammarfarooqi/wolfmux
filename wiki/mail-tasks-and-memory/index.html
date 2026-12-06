@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Mail, tasks and memory | Wolfmux</title>
+<meta name="description" content="How Wolfmux agents send messages, assign and close tasks, and keep shared notes and checkpoints with teamctl, and how mail reaches Claude Code and Codex agents.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/mail-tasks-and-memory/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Mail, tasks and memory | Wolfmux">
+<meta property="og:description" content="How Wolfmux agents send messages, assign and close tasks, and keep shared notes and checkpoints with teamctl, and how mail reaches Claude Code and Codex agents.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/mail-tasks-and-memory/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Mail, tasks and memory","description":"How Wolfmux agents send messages, assign and close tasks, and keep shared notes and checkpoints with teamctl, and how mail reaches Claude Code and Codex agents.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/mail-tasks-and-memory/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"Mail, tasks and memory","item":"https://ammarfarooqi.github.io/wolfmux/wiki/mail-tasks-and-memory/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">Mail, tasks and memory</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Mail, tasks and memory</h1>
+      <p class="doc__lede">How Wolfmux agents send messages, assign and close tasks, and keep shared notes and checkpoints with teamctl, and how mail reaches Claude Code and Codex agents.</p>
+    </header>
+    <div class="prose">
+<p>Agents in a Wolfmux team coordinate through one set of <code>teamctl</code> commands for messages, tasks and memory. The lead and the teammates use exactly the same commands, and teammates message each other directly. This page lists those commands, explains where the data is kept, and describes how a message reaches an agent.</p>
+<h2 id="messages"><a class="anchor" href="#messages">Messages</a></h2>
+<pre><code class="language-bash">teamctl send backend &quot;Need expires_at in the confirm response&quot; &quot;ISO-8601, UTC&quot;
+teamctl send backend &quot;Subject&quot; --body-file msg.md      # long or code-heavy body (- for stdin)
+teamctl send --all &quot;Subject&quot; &quot;body&quot;                    # one message per role of this team
+teamctl send human &quot;Subject&quot; &quot;body&quot;                    # you: status-bar number, prefix N
+teamctl send frontend &quot;Re: ...&quot; &quot;...&quot; --re &lt;id&gt;        # a threaded reply
+teamctl mail                                           # your unread mail and open tasks
+teamctl mail --peek                                    # same, and leave it unread
+teamctl show &lt;id&gt;                                      # one message, with its whole thread
+</code></pre>
+<p><code>human</code> reaches your inbox. The status bar shows <code>📨 3</code> when three messages to you are unread, and <code>prefix N</code> (or a click on the number) opens them in a popup. In a named team, address another team&#39;s agent as <code>&lt;team&gt;.&lt;role&gt;</code>, for example <code>review.lead</code>.</p>
+<h2 id="tasks"><a class="anchor" href="#tasks">Tasks</a></h2>
+<p>A task has an owner, a priority and optional dependencies. A task that waits on an unclosed blocker is shown as <code>waiting</code>, and <code>teamctl claim</code> refuses it.</p>
+<pre><code class="language-bash">teamctl task backend &quot;Reset API&quot; -d &quot;POST /reset, POST /reset/confirm&quot; -p 1
+teamctl task qa &quot;E2E: reset flow&quot; --after &lt;api-task&gt; --after &lt;ui-task&gt;
+teamctl claim                         # your only open task, or: teamctl claim &lt;id&gt;
+teamctl done &lt;id&gt; &quot;commit 4f2a9c1&quot; --tests &quot;pytest: 38 passed&quot;
+teamctl blocked &lt;id&gt; &quot;waiting on the frontend&#39;s contract for expires_at&quot;
+teamctl tasks                         # this team&#39;s open work (--all, --status, --json)
+teamctl show &lt;id&gt; --report            # the full report of a done task
+</code></pre>
+<p><code>teamctl done</code> closes the task, writes the full report (summary, tests, branch, commits, diff stat) to a file, and sends the lead a <code>Done:</code> notice of at most 600 characters that names the report. Only the task&#39;s assignee or the lead may close it. <code>teamctl blocked</code> marks a task blocked and tells the lead why.</p>
+<p>The lead has three more commands:</p>
+<pre><code class="language-bash">teamctl reopen &lt;id&gt; &quot;why it needs another pass&quot;   # send a closed task back
+teamctl close &lt;id&gt; -r &quot;reason&quot; --failed           # close or reject any task of this team
+teamctl decide &quot;workers use flash, not glm53&quot;     # a dated decision that outlives a compaction
+</code></pre>
+<p>A decision is at most 300 characters, and the last 30 are kept. <code>teamctl decide --list</code> shows them and <code>--drop &lt;n&gt;</code> removes one. <code>teamctl note &lt;id&gt; &quot;&lt;text&gt;&quot;</code> adds a durable note to a task and notifies nobody.</p>
+<p><code>teamctl ledger</code> prints the team&#39;s table from the store: open and in-progress tasks, tasks done lately with their report paths, and the decisions. It is at most 4,000 characters, and the lead gets it by itself after a compaction or a resume.</p>
+<p>Status names: pending is open without an owner, assigned is open with one, then in progress and blocked. Completed is closed. Failed is closed with the label <code>failed</code>.</p>
+<h2 id="shared-notes-and-checkpoints"><a class="anchor" href="#shared-notes-and-checkpoints">Shared notes and checkpoints</a></h2>
+<p>Two different questions get two different commands.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>What has this project&#39;s team already learned?</td>
+<td><code>teamctl remember &quot;&lt;fact&gt;&quot;</code>, <code>teamctl memories [&lt;query&gt;]</code>, <code>teamctl forget &lt;key&gt;</code></td>
+</tr>
+<tr>
+<td>Where did this role&#39;s last conversation leave off?</td>
+<td><code>teamctl checkpoint &quot;&lt;done / next / watch out&gt;&quot;</code></td>
+</tr>
+</tbody></table>
+</div>
+<pre><code class="language-bash">teamctl remember &quot;the test suite needs REDIS_URL set, or 40 tests hang&quot;
+teamctl memories redis                    # search the shared notes
+teamctl forget redis-url                  # a key defaults to a slug of the text
+teamctl checkpoint &quot;API done; next: wire the UI; watch out for the stale cache key&quot;
+teamctl checkpoint --show backend         # read a role&#39;s stored checkpoint
+</code></pre>
+<p>Shared team notes are shown to every new, resumed or compacted conversation. A note is at most 1,500 characters, and the block is capped at 4,000 characters. A checkpoint is kept in the agent&#39;s run directory with a generated header (time, branch, <code>HEAD</code>, uncommitted files) and shown again at the next session start. That is how a role picks up where it left off after a compaction, a resume or <code>teamctl restart &lt;role&gt;</code>.</p>
+<h2 id="context-watch-and-rotation"><a class="anchor" href="#context-watch-and-rotation">Context watch and rotation</a></h2>
+<p>Every tenth tool call, a hook checks how full the conversation is. At <code>WOLFMUX_CONTEXT_WARN</code> percent (default 60) the agent is told once to commit and write a checkpoint. At <code>WOLFMUX_CONTEXT_ROTATE</code> percent (default 80) it is told once to start nothing new, and at its next turn end it is rotated when the policy <code>worker-rotation</code> is <code>auto</code> (the default). <code>ask</code> messages the lead the command instead.</p>
+<pre><code class="language-bash">teamctl rotate backend            # a fresh conversation, same worktree and branch, with a hand-over
+teamctl rotate backend --now      # do not wait for its turn to end
+</code></pre>
+<p>The hand-over is a file wolfmux writes: the task, the agent&#39;s own checkpoint text, commits, status, the uncommitted diff and its last five answers. The lead may rotate any worker. A worker may rotate only itself. See <a href="/wolfmux/docs/adr/0039-rotation/">ADR 0039</a>.</p>
+<h2 id="where-it-is-stored"><a class="anchor" href="#where-it-is-stored">Where it is stored</a></h2>
+<p>Tasks, messages and shared notes sit behind one <code>teamctl store</code> interface with two backends:</p>
+<ul>
+<li><strong>native</strong>: a <code>sqlite3</code> file per project. It is the default for a project with nothing on disk yet.</li>
+<li><strong>Beads</strong>: kept for a project already on it. A project that has agent state and no <code>store</code> file (started before v1.24.0) stays on Beads until you migrate it.</li>
+</ul>
+<pre><code class="language-bash">teamctl store                      # which backend this project uses, and its counts
+teamctl store native               # switch a Beads project to native (no migration)
+teamctl store native --migrate     # also move open tasks, unread messages and memories over
+teamctl store beads                # switch back, if a Beads workspace exists here
+</code></pre>
+<p><code>--migrate</code> deletes nothing from Beads. An agent started before a switch was taught the other store&#39;s commands, so restart it with <code>teamctl restart &lt;role&gt;</code>. Beads is optional: the native backend needs only <code>sqlite3</code>. On a Beads project the raw <code>bd</code> commands are available, but every <code>teamctl</code> verb above works on either backend.</p>
+<h2 id="how-a-message-reaches-an-agent"><a class="anchor" href="#how-a-message-reaches-an-agent">How a message reaches an agent</a></h2>
+<p>Delivery differs by CLI, not by backend.</p>
+<ul>
+<li><strong>Claude Code agents</strong> get a message or task through their CLI&#39;s hooks, with the body, at their next tool call. There is no round trip through <code>teamctl show</code> or <code>teamctl mail</code> just to read it. The body never passes through tmux. See <a href="/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/">ADR 0032</a>.</li>
+<li><strong>Codex agents</strong> have no such hook. They get a one-line typed notice, and only where the typing rules allow it.</li>
+</ul>
+<h2 id="quiet-notices"><a class="anchor" href="#quiet-notices">Quiet notices</a></h2>
+<p>A notice is written to a file first, in <code>~/.wolfmux/state/&lt;project&gt;/[teams/&lt;team&gt;/]inbox/&lt;role&gt;</code>, and read from there. Nothing is typed into a pane you are using.</p>
+<ul>
+<li>The default policy <code>human-pane-typing</code> is <code>off</code>: a pane your client shows, with focus or a key in the last 2 minutes, is never typed into. <code>idle</code> is yours alone to set.</li>
+<li>An idle Claude lead wakes itself for a notice while you are not using its pane. A small waiter hook looks every 15 seconds, and the pane shows one line, <code>wolfmux: team notice</code>. <code>teamctl policy lead-wake off</code> turns it off.</li>
+<li><code>teamctl inbox [&lt;role&gt;] [--all] [--json] [--keep]</code> shows the filed notices for debugging. They are not counted in the status bar.</li>
+<li>If an agent may be stuck, you get one desktop notification per role every two minutes, with the count.</li>
+</ul>
+<h2 id="team-memory"><a class="anchor" href="#team-memory">Team memory</a></h2>
+<p>One team&#39;s lead per project may keep a private memory folder at <code>~/.wolfmux/memory/&lt;project&gt;/&lt;team&gt;/</code>. Only you turn it on.</p>
+<pre><code class="language-bash">teamctl memory enable communication-management   # yours alone
+teamctl memory status                            # anyone: which team, sizes, the lead&#39;s state
+teamctl memory disable                           # you, or that lead: policy off, the folder stays
+teamctl memory path                              # you, or that lead: the folder
+teamctl memory check                             # you, or that lead: the folder&#39;s own lint
+teamctl memory adopt &lt;team&gt;                      # yours alone: a team an agent founded becomes yours
+</code></pre>
+<p>The index is capped at 25,000 bytes. Changes reach a running lead at its next restart. <code>teamctl destroy --purge</code> keeps the folder, and <code>--memory</code> deletes it, for you alone.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li>
+<li><a href="/wolfmux/wiki/commands/">Commands</a></li>
+<li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li>
+<li><a href="/wolfmux/wiki/saving-tokens/">Saving tokens</a></li>
+<li><a href="/wolfmux/wiki/architecture/">Architecture</a></li>
+<li><a href="/wolfmux/docs/adr/0035-a-store-of-our-own/">ADR 0035: a store of our own</a></li>
+<li><a href="/wolfmux/docs/usage/">Full usage reference</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/models-and-providers/"><span>Previous</span>Models and providers</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/delivery-loop/"><span>Next</span>The delivery loop</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/mail-tasks-and-memory.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/" aria-current="page">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#messages">Messages</a></li><li><a href="#tasks">Tasks</a></li><li><a href="#shared-notes-and-checkpoints">Shared notes and checkpoints</a></li><li><a href="#context-watch-and-rotation">Context watch and rotation</a></li><li><a href="#where-it-is-stored">Where it is stored</a></li><li><a href="#how-a-message-reaches-an-agent">How a message reaches an agent</a></li><li><a href="#quiet-notices">Quiet notices</a></li><li><a href="#team-memory">Team memory</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

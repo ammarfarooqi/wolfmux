@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0040: A lead that stays small: the report is a file,… | Wolfmux</title>
+<meta name="description" content="The lead's conversation is the one that cannot be thrown away, and it fills fastest. Measured in the v1.25.0 research…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0040-a-lead-that-stays-small/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0040: A lead that stays small: the report is a file,… | Wolfmux">
+<meta property="og:description" content="The lead's conversation is the one that cannot be thrown away, and it fills fastest. Measured in the v1.25.0 research…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0040-a-lead-that-stays-small/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0040: A lead that stays small: the report is a file, the mail is short, a ledger comes back","description":"The lead's conversation is the one that cannot be thrown away, and it fills fastest. Measured in the v1.25.0 research…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0040-a-lead-that-stays-small/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-17T17:09:08+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0040: A lead that stays small: the report is a file, the mail is short, a ledger comes back","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0040-a-lead-that-stays-small/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0040: A lead that stays small: the report is a file, the mail is short, a ledger comes back</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0040: A lead that stays small: the report is a file, the mail is short, a ledger comes back</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-11-17
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: the memory-management lead, from the v1.25.0 research (proposal 5), task wolfmux-vaz</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>The lead&#39;s conversation is the one that cannot be thrown away, and it fills fastest. Measured in
+the v1.25.0 research (<code>tests/research/results/v1.25-research.md</code>, 1.2 and 1.3): Bash output is 40%
+of what the lead adds and its own tool inputs 20.7%; on a toy task 5 of the lead&#39;s 12 requests
+were mail housekeeping. A worker&#39;s <code>teamctl done</code> report arrived whole, at the next tool call: the
+summary, up to 30 commit lines and every character of <code>--body-file</code>, capped only at 6,000
+characters of body. After a compaction the lead had lost the table of who does what, and asked the
+store again, one command at a time.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<ol>
+<li><strong>A report is a file; the lead&#39;s mail is a short notice.</strong> <code>teamctl done</code> builds the report as
+before (summary, tests line, branch, commits, diff stat, <code>--body-file</code>) and writes it to
+<code>&lt;state&gt;/reports/&lt;task-id&gt;.md</code>, beside the store, one place for both stores. A task done again
+after a reopen keeps its earlier reports as <code>&lt;task-id&gt;~1.md</code>, <code>&lt;task-id&gt;~2.md</code> (1 the oldest;
+<code>~</code> is in no task id, so a Beads child <code>X.1</code> is not X&#39;s first older report), numbered under a
+lock.
+The &quot;Done:&quot; message to the lead carries only the notice, at most 600 characters with the
+<code>[wolfmux mail] </code> it is shown with: <code>DONE &lt;id&gt; by &lt;who&gt;: &lt;title, 60&gt;</code>, the summary (cut with
+a marker that names the report when it does not fit), the tests line, the branch at the short
+sha, the diff stat line, the report&#39;s path, <code>read it: teamctl show &lt;id&gt; --report</code>, and &quot;This
+item is already marked read and needs no reply.&quot; <code>teamctl done</code> marks it read in the store at
+once, on both stores, so the sentence is true and a compacted lead is not handed it again.
+The 600 hold whatever the fields are: the summary keeps at least 120 characters; when the
+fixed lines leave less, the report path goes first (<code>--report</code> reaches it), then the tests
+line, diff stat and branch shrink, and a final cap holds the rest. Counting is in characters
+(UTF-8) under any locale. If the notice cannot be built or sent, the lead gets a one-line
+notice with the command; <code>done</code> never fails after the close without saying so, and never
+puts the whole report in the mail: a reports lock not had in 10 s writes the report under a
+name of its own (<code>&lt;task-id&gt;~p&lt;pid&gt;.md</code>), an unwritable directory writes it to the temporary
+directory, and the notice names where. The short form is judged from the store, never from
+text or environment a worker can set: the stored message is already read (done marks it so
+before announcing it; on Beads the detached delivery waits up to 2 s for that), it replies to
+the task its body names, and that task has a report file. Anything else is shown with its
+&quot;from&quot; heading and reply hint.
+<code>teamctl show &lt;id&gt; --report</code> prints the file; <code>teamctl show &lt;id&gt;</code> names it (and the earlier
+ones). A lead without hooks (Codex) gets the one-line notice, which names the message id; the
+message names the command.</li>
+<li><strong>No second notice.</strong> The close of a task the lead has the report of was already not announced
+(v1.24.0, <code>WOLFMUX_MAIL_CLOSE_REPORTED</code>); a check now proves it on both stores. A second fault
+turned up while measuring: on Beads, <code>bd create --deps replies-to:</code> fires the update hook right
+after the create, with the message still open, so every reply message (every report) was
+queued twice and handed over again at the next tool call. <code>teamctl _deliver</code> now skips an
+update of a message that this recipient&#39;s spool already holds, waiting or shown; it waits up to
+2 s for the create&#39;s delivery, which runs detached at the same moment.</li>
+<li><strong>A ledger.</strong> <code>teamctl ledger</code> prints, from the store, at most 4,000 characters: one line per
+open, in-progress or blocked task of the team (id, state, assignee, title cut at 60), one line
+per task closed since the lead&#39;s conversation began or in the last 24 hours, whichever reaches
+further back (id, assignee, report path), and the decisions, newest last. Each section has a
+share of the 4,000; what does not fit becomes one <code>(N more: &lt;command&gt;)</code> line, and for the
+decisions the oldest give way. <code>teamctl decide &quot;&lt;text&gt;&quot;</code> (the lead, through the pane proof; at
+most 300 characters, refused when empty) appends a dated line to <code>$STATE_DIR/decisions</code>, a file
+on both stores, under a lock; at most 30 are kept, the oldest leave first. <code>--list</code> and
+<code>--drop &lt;n&gt;</code>; a text that starts with <code>-</code> is a text (alone, or after <code>--</code>). Decisions and done
+rows take their room first; open work is the section that says how many more.</li>
+<li><strong>The lead&#39;s SessionStart.</strong> <code>ledger_session_start</code> (lib/ledger.sh), a hook module of its own
+(<code>WOLFMUX_HOOK_MODULES</code>), returns at once for anyone but the lead. On <code>startup</code> and <code>clear</code> it
+writes when the conversation began; on <code>compact</code> and <code>resume</code> it attaches the ledger, unless it
+is empty. One store read, on Beads inside the hook run&#39;s one 5 s budget. A subagent&#39;s hook input
+(<code>agent_id</code>) attaches nothing: cmd_hook already says nothing for one (v1.24.1).</li>
+<li><strong>Protocol.</strong> Three lines in the lead&#39;s review step: read a report only when the notice is not
+enough; review a diff through a subagent that returns a verdict and the lines that matter, never
+<code>cat</code> a whole diff into the lead&#39;s own conversation; <code>teamctl decide</code> for what must outlive a
+compaction.</li>
+</ol>
+<h2 id="numbers"><a class="anchor" href="#numbers">Numbers</a></h2>
+<p>Characters that reach the lead through its hooks for one <code>teamctl done</code> with a 6,000-character
+<code>--body-file</code> (stub agents, measured from the lead&#39;s next PostToolUse):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Store</th>
+<th>v1.25.0</th>
+<th>v1.26.0</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>native</td>
+<td>6,168</td>
+<td>377</td>
+</tr>
+<tr>
+<td>Beads</td>
+<td>6,184, and the same block again at the next tool call (12,368)</td>
+<td>386</td>
+</tr>
+</tbody></table>
+</div>
+<p>With a 20,000-character <code>--body-file</code>: v1.25.0 cut it at 6,000 with &quot;teamctl show <id> has the
+rest&quot;; now 599 at most, and the file holds every character. The ledger with 200 open tasks, a done
+task and 30 decisions of up to 300 characters: 3,928 (native) and 3,942 (Beads) characters.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="keep-the-report-in-the-message-show-only-its-head"><a class="anchor" href="#keep-the-report-in-the-message-show-only-its-head">Keep the report in the message, show only its head</a></h3>
+<ul>
+<li><strong>Pros</strong>: no new file, one store.</li>
+<li><strong>Cons</strong>: the body is still the store&#39;s copy; <code>teamctl mail</code> and <code>show</code> would print it whole
+into the lead&#39;s conversation, and the cut would need a second path to read the rest.</li>
+<li><strong>Why not</strong>: the file is what the lead can choose to read, with any tool, or not at all.</li>
+</ul>
+<h3 id="decisions-as-tasks-or-messages-in-the-store"><a class="anchor" href="#decisions-as-tasks-or-messages-in-the-store">Decisions as tasks or messages in the store</a></h3>
+<ul>
+<li><strong>Pros</strong>: one store for everything.</li>
+<li><strong>Cons</strong>: on Beads every write fires the hooks and costs a <code>bd</code> start; a decision is not work and
+would show in <code>teamctl tasks</code> and the inbox.</li>
+<li><strong>Why not</strong>: a small file per team is enough and identical on both stores.</li>
+</ul>
+<h3 id="the-ledger-at-every-sessionstart"><a class="anchor" href="#the-ledger-at-every-sessionstart">The ledger at every SessionStart</a></h3>
+<ul>
+<li><strong>Why not</strong>: a fresh conversation gets its brief from the human and its inbox; the ledger is
+for the one that lost its table to a summary.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>One done costs the lead about 400 characters instead of 6,000 or more, and no reply.</li>
+<li>After a compaction the lead has its table back without a command.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>The report is a file outside the store: <code>teamctl store --migrate</code> does not carry it (it stays
+where it is, beside both), and deleting the project&#39;s state deletes it.</li>
+<li>A lead that wants the detail spends one tool call on <code>teamctl show &lt;id&gt; --report</code>.</li>
+</ul>
+<h3 id="not-covered"><a class="anchor" href="#not-covered">Not covered</a></h3>
+<ul>
+<li>On Beads, the second hook event of a reply message is dropped by looking at the recipient&#39;s
+spool. A Codex lead, or a lead whose pane is not running, has no spool, and may still get the
+one-line notice twice for one report.</li>
+<li>How much the lead reads diffs itself: the protocol says what to do, nothing enforces it.</li>
+<li>Mail other than a Done report (a worker&#39;s long <code>teamctl send --body-file</code>) still arrives whole,
+capped at 6,000 characters as before.</li>
+<li>A Codex lead gets no SessionStart: it reads the ledger with <code>teamctl ledger</code> when it wants it.</li>
+<li>&quot;Since the lead&#39;s conversation began&quot; is the time its last <code>startup</code> or <code>clear</code> SessionStart
+ran; a lead started before v1.26.0 has none, and the ledger then counts the last 24 hours.</li>
+<li>Not measured on the real CLI: the numbers above are from stub agents and the hooks&#39; own output.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0039-rotation/"><span>Previous</span>ADR-0039</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0041-measure-first/"><span>Next</span>ADR-0041</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0040-a-lead-that-stays-small.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#numbers">Numbers</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

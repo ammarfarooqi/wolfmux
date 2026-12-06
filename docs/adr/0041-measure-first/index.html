@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0041: Measure first: status events by trigger,… | Wolfmux</title>
+<meta name="description" content="The delivery loop (design of 2026-12-04) will change how agents work. Without numbers from before, nobody can say whether a change helped. The store did…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0041-measure-first/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0041: Measure first: status events by trigger,… | Wolfmux">
+<meta property="og:description" content="The delivery loop (design of 2026-12-04) will change how agents work. Without numbers from before, nobody can say whether a change helped. The store did…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0041-measure-first/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0041: Measure first: status events by trigger, tokens counted only when asked","description":"The delivery loop (design of 2026-12-04) will change how agents work. Without numbers from before, nobody can say whether a change helped. The store did…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0041-measure-first/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-05T16:45:53+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0041: Measure first: status events by trigger, tokens counted only when asked","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0041-measure-first/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0041: Measure first: status events by trigger, tokens counted only when asked</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0041: Measure first: status events by trigger, tokens counted only when asked</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-12-05
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: the owner (design approved 2026-12-04), the lead</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>The delivery loop (design of 2026-12-04) will change how agents work. Without numbers from
+before, nobody can say whether a change helped. The store did not keep when a task changed
+status, which task a message was about, or what the agents used.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>Release 1 records and reports, and changes no behaviour. The native store goes to schema 2
+and SQLite triggers write one event for every task status change. Tokens are computed from
+transcripts when somebody asks for the numbers, never inside an agent&#39;s command. Only the
+native store is measured.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="change-behaviour-first"><a class="anchor" href="#change-behaviour-first">Change behaviour first</a></h3>
+<ul>
+<li><strong>Pros</strong>: any benefit arrives sooner.</li>
+<li><strong>Cons</strong>: no baseline.</li>
+<li><strong>Why not</strong>: we could not tell a good change from a bad one.</li>
+</ul>
+<h3 id="each-command-writes-its-own-status-event"><a class="anchor" href="#each-command-writes-its-own-status-event">Each command writes its own status event</a></h3>
+<ul>
+<li><strong>Pros</strong>: no triggers; the code that writes is easy to find.</li>
+<li><strong>Cons</strong>: every caller must remember, now and in the future.</li>
+<li><strong>Why not</strong>: a trigger cannot be forgotten, and it also records writes by version 1.27.0.</li>
+</ul>
+<h3 id="count-tokens-in-a-hook-or-at-teamctl-done"><a class="anchor" href="#count-tokens-in-a-hook-or-at-teamctl-done">Count tokens in a hook or at <code>teamctl done</code></a></h3>
+<ul>
+<li><strong>Pros</strong>: the number is ready when asked, and the transcript is surely still there.</li>
+<li><strong>Cons</strong>: an agent waits for it, and a fault in it reaches the agent.</li>
+<li><strong>Why not</strong>: measuring must not slow or stop an agent. The PostToolUse hot path stays as it was.</li>
+</ul>
+<h3 id="measure-beads-projects-too"><a class="anchor" href="#measure-beads-projects-too">Measure Beads projects too</a></h3>
+<ul>
+<li><strong>Pros</strong>: every project gets numbers.</li>
+<li><strong>Cons</strong>: a second implementation on a store we cannot add triggers to.</li>
+<li><strong>Why not</strong>: native is the default. A Beads project gets one plain line.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>A baseline exists before any behaviour changes.</li>
+<li>The upgrade happens by itself at the first call that needs it. Going back to 1.27.0 is safe.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>Numbers start at the upgrade. There is no older history.</li>
+<li>Token numbers are an estimate. A task is left out when its agent is on Codex, its time
+overlaps another task of the same agent, its assignee changed, no transcript covers it, or
+its provider reports zeros.</li>
+<li>A measured closed task&#39;s tokens are cached as a <code>task_tokens</code> event, the one write the
+report makes.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>Claude Code may change how it writes transcripts. The report then says <code>not measured yet</code>.</li>
+<li>A message to the human that names no task cannot be tied to one. The report shows how many.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0040-a-lead-that-stays-small/"><span>Previous</span>ADR-0040</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/"><span>Next</span>ADR-0042</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0041-measure-first.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

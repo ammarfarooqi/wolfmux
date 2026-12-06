@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Teams, panes and git worktrees | Wolfmux</title>
+<meta name="description" content="How Wolfmux lays out a lead and its teammates in tmux, gives each one a git branch and worktree, runs several teams per project, and reports status.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/teams-and-worktrees/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Teams, panes and git worktrees | Wolfmux">
+<meta property="og:description" content="How Wolfmux lays out a lead and its teammates in tmux, gives each one a git branch and worktree, runs several teams per project, and reports status.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/teams-and-worktrees/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Teams, panes and git worktrees","description":"How Wolfmux lays out a lead and its teammates in tmux, gives each one a git branch and worktree, runs several teams per project, and reports status.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/teams-and-worktrees/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:42:38+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"Teams, panes and git worktrees","item":"https://ammarfarooqi.github.io/wolfmux/wiki/teams-and-worktrees/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">Teams, panes and git worktrees</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Teams, panes and git worktrees</h1>
+      <p class="doc__lede">How Wolfmux lays out a lead and its teammates in tmux, gives each one a git branch and worktree, runs several teams per project, and reports status.</p>
+    </header>
+    <div class="prose">
+<p>A Wolfmux team is one lead agent and any number of teammates. Each one is a real CLI in its own tmux pane, and each teammate works on its own git branch in its own worktree. This page covers how a team is laid out, how worktrees and branches are made and guarded, how several teams share a project, and how you keep track of them.</p>
+<h2 id="the-lead-and-the-teammates"><a class="anchor" href="#the-lead-and-the-teammates">The lead and the teammates</a></h2>
+<p>The lead is the wolf (🐺). Its pane is the large one on the left, with an amber border whether it has focus or not. Every teammate is a dog of the pack (🐶). Teammate panes are stacked on the right with grey borders (blue when focused).</p>
+<p>Pane borders read <code>🐺 lead · &lt;model&gt;</code> and <code>🐶 &lt;role&gt; · &lt;model&gt;</code>. The status line starts with <code>🐺 WOLFMUX</code>, and the terminal tab is titled <code>🐺 &lt;session&gt;</code>.</p>
+<p>The lead plans, delegates and reviews. Teammates implement. Any model can sit in any seat, and a team can mix them. Only the lead (and you, at your own terminal) may run <code>start</code>, <code>stop</code>, <code>restart</code>, <code>model</code>, <code>remove</code>, <code>destroy</code>, <code>approve</code>, <code>deny</code> and change the policy. A teammate that tries gets exit 77.</p>
+<h2 id="one-branch-and-one-worktree-per-teammate"><a class="anchor" href="#one-branch-and-one-worktree-per-teammate">One branch and one worktree per teammate</a></h2>
+<pre><code class="language-bash">teamctl spawn backend glm53
+teamctl spawn qa flash
+</code></pre>
+<p>Each <code>spawn</code> creates a branch and a git worktree, then a pane that runs the agent. By default the branch is <code>ai/&lt;role&gt;-&lt;timestamp&gt;</code> (or <code>ai/&lt;team&gt;/&lt;role&gt;-&lt;timestamp&gt;</code> in a named team), cut from the lead&#39;s current <code>HEAD</code> or from <code>--base &lt;ref&gt;</code>. The worktree lives outside your project, under <code>~/.wolfmux/worktrees/&lt;project&gt;/</code>, so nothing is nested in your repository.</p>
+<p>Git refuses to check out one branch twice, and teamctl refuses a duplicate role, so two agents can never share a working tree. The lead is the exception: it works in your own checkout, on the branch that is checked out there.</p>
+<p>The <code>.git</code> directory is shared, never copied. See <a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a> for what a worktree costs.</p>
+<p>When a teammate finishes, the lead reviews and integrates in your project root:</p>
+<pre><code class="language-bash">teamctl diff backend --stat          # then: teamctl diff backend
+git cherry-pick 4f2a9c1              # the lead integrates
+</code></pre>
+<h2 id="the-worktree-guard"><a class="anchor" href="#the-worktree-guard">The worktree guard</a></h2>
+<p>With <code>worker-isolation</code> on (the default), a guard refuses tool calls from a teammate that reach outside its own worktree and branch. It refuses:</p>
+<ul>
+<li>changing your checkout</li>
+<li>reading another teammate&#39;s worktree, or teamctl&#39;s state</li>
+<li>switching or deleting branches</li>
+<li>pushing to main</li>
+<li>driving tmux</li>
+</ul>
+<p>The refusal tells the teammate to ask its lead. Reading your checkout is still allowed.</p>
+<p>This is a guard against mistakes, not a sandbox. It exists for Claude Code teammates only, because Codex has no such hook. <code>teamctl policy worker-isolation off</code> turns it off. See <a href="/wolfmux/wiki/security-and-billing/">Security and billing</a>.</p>
+<h2 id="several-teams-in-one-project"><a class="anchor" href="#several-teams-in-one-project">Several teams in one project</a></h2>
+<p>The first team is called <code>default</code>. Every further team is named by you and has its own tmux session, lead, teammates and worktrees.</p>
+<pre><code class="language-bash">teamctl start astra                       # the first team (&quot;default&quot;)
+teamctl start --team review               # a second one, in its own tmux session; defaults to Opus
+teamctl spawn fe-check sonnet --team review
+teamctl status                            # every team: its 🐺 lead and its 🐶 teammates
+teamctl teams                             # the short list
+teamctl attach --team review              # each team opens in its own terminal tab
+teamctl destroy --team review --worktrees
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Names</td>
+<td>lowercase letters, digits and <code>-</code>, 50 characters at most. <code>--team &lt;name&gt;</code> may stand before or after the command.</td>
+</tr>
+<tr>
+<td>Which team a command means</td>
+<td>Inside a pane: the agent&#39;s own team. At your terminal: the only team there is. With several, the command lists them and asks.</td>
+</tr>
+<tr>
+<td>Roles</td>
+<td>Per team. Two teams can each have a <code>backend</code>.</td>
+</tr>
+<tr>
+<td>Beads and mail</td>
+<td>All teams share the project&#39;s store. The first team&#39;s agents are <code>lead</code>, <code>backend</code>; a named team&#39;s are <code>review.lead</code>, <code>review.backend</code>. Hand work over with <code>-a review.lead</code>.</td>
+</tr>
+<tr>
+<td>Management</td>
+<td>A lead manages its own team only. You manage all of them.</td>
+</tr>
+<tr>
+<td>Your checkout</td>
+<td>Teammates are apart in worktrees. Leads are not: every lead works in your checkout, so let one lead integrate at a time.</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="founding-a-team-with-a-handover"><a class="anchor" href="#founding-a-team-with-a-handover">Founding a team with a handover</a></h2>
+<p>A lead can found a team and hand work over without you relaying anything. It writes the handover as a message, then starts the team:</p>
+<pre><code class="language-bash">bd create &quot;Handover: payments&quot; -t message -a next.lead --body-file handover.md    # prints an id, e.g. shop-41
+teamctl start fable --team next --no-attach --handover shop-41
+</code></pre>
+<p>The new lead starts by reading that message, and you get a notification. While the new team&#39;s lead runs, the founder does not manage it. A lead can never take over a team that already has a lead, and a worker can never found one. <code>teamctl policy lead-teams off</code> keeps founding teams to yourself.</p>
+<h2 id="orphaned-teams"><a class="anchor" href="#orphaned-teams">Orphaned teams</a></h2>
+<p>A founded team whose lead is gone (a session restart, a reboot, a finished lead) is marked <code>orphaned</code> by <code>teamctl teams</code>, with the names of who may act on it: you, and the lead that founded it.</p>
+<pre><code class="language-bash">teamctl teams                                            # review: orphaned; may act: you, lead (its founder)
+teamctl restart lead --team review --continue            # bring the lead back in its last conversation
+teamctl stop lead --team review                          # or park it
+teamctl destroy --team review --purge --force            # or delete the whole team
+</code></pre>
+<p>The founder may use <code>restart</code>, <code>model</code>, <code>stop</code>, <code>remove</code> and <code>destroy</code>, never <code>policy</code>, <code>approve</code> or <code>deny</code>. Its authority ends the moment that team&#39;s lead runs again, and you are told each time it acts. A team you started yourself has no founder, but you can name an orphan steward with <code>teamctl policy orphan-steward &lt;team&gt;</code>.</p>
+<h2 id="branch-templates"><a class="anchor" href="#branch-templates">Branch templates</a></h2>
+<p>A teammate&#39;s branch name comes from the team&#39;s branch template. The built-in template gives the names above. Set your own when your repository enforces a shape, for example a ticket key in every branch name.</p>
+<pre><code class="language-bash">teamctl policy branch-template &#39;feature-{ticket}-{role}-{ts}&#39;
+teamctl start fable --ticket AFD-1844          # the team&#39;s default ticket key
+teamctl spawn sam glm53                        # feature-AFD-1844-sam-20260923-112233
+teamctl spawn one glm53 --branch release-hotfix-one   # or name the branch outright
+teamctl policy branch-template default         # back to the built-in shape
+</code></pre>
+<p>The placeholders are <code>{team}</code>, <code>{role}</code>, <code>{ts}</code> and <code>{ticket}</code>. <code>{ts}</code> is required, because it keeps two teammates of one role on two branches. A template without it is refused, and so is a <code>{ticket}</code> template when the spawn has no ticket key (exit 64). teamctl deletes a teammate&#39;s branch only when teamctl created it.</p>
+<h2 id="a-worker-in-another-repository"><a class="anchor" href="#a-worker-in-another-repository">A worker in another repository</a></h2>
+<pre><code class="language-bash">teamctl spawn srv glm53 --repo ../api-server
+teamctl spawn srv glm53 --repo ../api-server --base release/2026-09
+</code></pre>
+<p>The worktree and branch are created in that repository, under <code>~/.wolfmux/worktrees/&lt;that repository&gt;/teams/&lt;team&gt;/</code>. Isolation stays on: the teammate may change only its own worktree, and both your project&#39;s checkout and the other repository&#39;s checkout are read-only for it. <code>status</code> gains a <code>REPO</code> column, and <code>diff</code>, <code>worktrees</code>, <code>remove</code> and <code>destroy</code> run git in that repository. The teammate is still an ordinary member of this team, with this project&#39;s inbox.</p>
+<h2 id="handing-over-a-built-worktree"><a class="anchor" href="#handing-over-a-built-worktree">Handing over a built worktree</a></h2>
+<p><code>teamctl spawn &lt;role&gt; &lt;model&gt; --from-worktree &lt;role&gt;</code> starts a fresh teammate in a stopped teammate&#39;s worktree, on a new branch. The old branch and commits stay. Build output survives only if that lane was protected with <code>teamctl keep &lt;role&gt;</code> before it was parked. It refuses a running teammate and a worktree with uncommitted changes. Only the lead or you may do it.</p>
+<h2 id="layouts"><a class="anchor" href="#layouts">Layouts</a></h2>
+<p><code>lead-left</code> is the default: the lead is the large pane on the left and teammates are stacked on the right. <code>lead-top</code> and <code>tiled</code> are the others. <code>teamctl layout lead-top</code> changes it for this team. Inside the team session, <code>Ctrl-b Space</code> cycles tmux&#39;s own arrangements and <code>Ctrl-b T</code> puts the last one back.</p>
+<h2 id="dashboard-status-and-notifications"><a class="anchor" href="#dashboard-status-and-notifications">Dashboard, status and notifications</a></h2>
+<p><code>teamctl status</code> shows each team&#39;s roles, models, state, branch, commits ahead, dirty files and context use. <code>teamctl teams</code> is the short list and the command that measures disk. <code>teamctl dashboard</code> is a read-only view of every team on the machine, and <code>prefix O</code> opens it as a popup. <code>teamctl bar --explain</code> names each field of the status-bar summary.</p>
+<p>When an agent finishes a turn you get a desktop notification (<code>🐺 lead: …</code> or <code>🐶 backend: …</code>). Clicking it brings the team&#39;s tab forward, or opens a new terminal window attached to it. <code>WOLFMUX_NOTIFY=all</code> (default), <code>lead</code> or <code>off</code> sets the scope.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li>
+<li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li>
+<li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup: prune, reclaim, finish</a></li>
+<li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li>
+<li><a href="/wolfmux/wiki/commands/">Commands</a></li>
+<li><a href="/wolfmux/docs/adr/0018-several-teams-per-project/">ADR 0018: several teams per project</a></li>
+<li><a href="/wolfmux/docs/adr/0016-worktree-guard/">ADR 0016: worktree guard</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/commands/"><span>Previous</span>teamctl command reference</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/models-and-providers/"><span>Next</span>Models and providers</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/teams-and-worktrees.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/" aria-current="page">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-lead-and-the-teammates">The lead and the teammates</a></li><li><a href="#one-branch-and-one-worktree-per-teammate">One branch and one worktree per teammate</a></li><li><a href="#the-worktree-guard">The worktree guard</a></li><li><a href="#several-teams-in-one-project">Several teams in one project</a></li><li><a href="#founding-a-team-with-a-handover">Founding a team with a handover</a></li><li><a href="#orphaned-teams">Orphaned teams</a></li><li><a href="#branch-templates">Branch templates</a></li><li><a href="#a-worker-in-another-repository">A worker in another repository</a></li><li><a href="#handing-over-a-built-worktree">Handing over a built worktree</a></li><li><a href="#layouts">Layouts</a></li><li><a href="#dashboard-status-and-notifications">Dashboard, status and notifications</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

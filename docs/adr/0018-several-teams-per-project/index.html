@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0018: Several named teams in one project | Wolfmux</title>
+<meta name="description" content="A project had exactly one team: one tmux session, one registry, one lead. The owner had an Astra-led team running, ran teamctl start fable to get a…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0018-several-teams-per-project/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0018: Several named teams in one project | Wolfmux">
+<meta property="og:description" content="A project had exactly one team: one tmux session, one registry, one lead. The owner had an Astra-led team running, ran teamctl start fable to get a…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0018-several-teams-per-project/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0018: Several named teams in one project","description":"A project had exactly one team: one tmux session, one registry, one lead. The owner had an Astra-led team running, ran teamctl start fable to get a…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0018-several-teams-per-project/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-09-20T18:12:50+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0018: Several named teams in one project","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0018-several-teams-per-project/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0018: Several named teams in one project</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0018: Several named teams in one project</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-09-20
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: repository owner; Claude (implementer)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>A project had exactly one team: one tmux session, one registry, one lead. The owner had
+an Astra-led team running, ran <code>teamctl start fable</code> to get a second, Fable-led team, and
+was attached to the Astra session instead, because &quot;a session exists&quot; was the whole test.
+They want several teams side by side, each named by them, and <code>teamctl status</code> showing
+all of them as a hierarchy: team, its manager with the wolf, its teammates below.
+Constraints: projects that have one team must not notice any change (state on disk, tmux
+session name, Beads names, commands); all teams of a project share one Beads database;
+and another session was changing the same files at the same time, so the change had to
+stay additive.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>A project has teams. The first is called <code>default</code> and lives exactly where the only team
+used to live. A team named with <code>--team &lt;name&gt;</code> (lowercase, digits, <code>-</code>) gets its own tmux
+session (<code>team-&lt;project&gt;-&lt;name&gt;</code>), its own state under <code>state/&lt;project&gt;/teams/&lt;name&gt;/</code>,
+its own worktrees and <code>ai/&lt;name&gt;/…</code> branches, its own lead, policy and arrangement.
+Roles are per team, so two teams can each have a <code>backend</code>. In the shared Beads database
+an agent of a named team is <code>&lt;team&gt;.&lt;role&gt;</code>; the first team keeps plain roles. <code>--team</code>
+may stand before or after any command. Without it: inside a pane the agent&#39;s own team;
+at your terminal the only team there is; with several, the command says which exist and
+asks you to choose, except <code>status</code> and <code>teams</code>, which show all. <code>teamctl start &lt;model&gt;</code>
+without <code>--team</code> means the first team, and if that one is running under another model it
+no longer attaches: it prints how to open it and how to start a second team. A lead
+manages its own team only.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-one-tmux-session-one-window-per-team"><a class="anchor" href="#alternative-1-one-tmux-session-one-window-per-team">Alternative 1: One tmux session, one window per team</a></h3>
+<ul>
+<li><strong>Pros</strong>: one attach shows everything</li>
+<li><strong>Cons</strong>: a terminal tab shows one window at a time anyway; <code>teamctl attach</code> would need window switching; a team&#39;s arrangement, status line and notifications are per session today</li>
+<li><strong>Why not</strong>: a team is the unit you open in a tab</li>
+</ul>
+<h3 id="alternative-2-role-names-unique-across-the-project-leads-called--lead"><a class="anchor" href="#alternative-2-role-names-unique-across-the-project-leads-called--lead">Alternative 2: Role names unique across the project, leads called <code>&lt;team&gt;-lead</code></a></h3>
+<ul>
+<li><strong>Pros</strong>: Beads names stay plain, no <code>&lt;team&gt;.</code> prefix</li>
+<li><strong>Cons</strong>: &quot;lead&quot; stops being a constant (the pane mark, the manager check and the protocol all key on it); two teams could not both have a <code>backend</code></li>
+<li><strong>Why not</strong>: more special cases than a name prefix</li>
+</ul>
+<h3 id="alternative-3-auto-name-a-second-team-after-the-requested-model"><a class="anchor" href="#alternative-3-auto-name-a-second-team-after-the-requested-model">Alternative 3: Auto-name a second team after the requested model</a></h3>
+<ul>
+<li><strong>Pros</strong>: <code>teamctl start fable</code> would just work as the owner first tried it</li>
+<li><strong>Cons</strong>: the same command is also how a single team is re-opened and recovered; creating teams implicitly makes a typo a team</li>
+<li><strong>Why not</strong>: the refusal prints the exact command, which costs one copy and paste and never surprises</li>
+</ul>
+<h3 id="alternative-4-a-separate-beads-database-per-team"><a class="anchor" href="#alternative-4-a-separate-beads-database-per-team">Alternative 4: A separate Beads database per team</a></h3>
+<ul>
+<li><strong>Why not</strong>: Beads lives in the repository (<code>.beads/</code>), there is one per project, and cross-team hand-offs (<code>-a review.lead</code>) are a feature</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>any number of teams per project, each opened in its own tab, all visible in one <code>teamctl status</code></li>
+<li>nothing moves for existing projects; an older <code>teamctl</code> simply does not see named teams</li>
+<li>worktree guard, notifications, approvals and arrangement are per team without new code: they all hang off the team&#39;s state directory and session</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>agents of a named team must use <code>&lt;team&gt;.&lt;role&gt;</code> in Beads. The session context says so, and the protocol&#39;s examples are rewritten for them at launch, but a model can still address a plain <code>lead</code> by mistake, which is the first team&#39;s lead</li>
+<li>with several teams, commands typed at your own terminal need <code>--team</code></li>
+<li>teams of one project share the repository: two teams working on the same files will meet at merge time like any two branches</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>a team renamed or deleted by hand on disk while its session runs: state and session would disagree; <code>teamctl destroy --team &lt;name&gt;</code> is the supported way out</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0017-any-model-for-any-agent/"><span>Previous</span>ADR-0017</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0019-deleting-a-team-and-founding-one/"><span>Next</span>ADR-0019</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0018-several-teams-per-project.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Goals, constraints and non-goals | Wolfmux</title>
+<meta name="description" content="What Wolfmux is for, the hard constraints it is built under (subscriptions only, local, visible agents) and what it deliberately does not try to do.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/goals/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Goals, constraints and non-goals | Wolfmux">
+<meta property="og:description" content="What Wolfmux is for, the hard constraints it is built under (subscriptions only, local, visible agents) and what it deliberately does not try to do.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/goals/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Goals, constraints and non-goals","description":"What Wolfmux is for, the hard constraints it is built under (subscriptions only, local, visible agents) and what it deliberately does not try to do.","url":"https://ammarfarooqi.github.io/wolfmux/docs/goals/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-27T00:18:39+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Goals, constraints and non-goals","item":"https://ammarfarooqi.github.io/wolfmux/docs/goals/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Goals, constraints and non-goals</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Goals, constraints and non-goals</h1>
+      
+    </header>
+    <div class="prose">
+<h2 id="the-goal"><a class="anchor" href="#the-goal">The goal</a></h2>
+<p>Run a small AI development team locally, the way one would run a human one:</p>
+<ul>
+<li>a <strong>lead</strong> that acts as architect, coordinator and reviewer — either
+Claude Code + Fable 5.2 or Codex CLI + GPT-6.2 Astra, interchangeably;</li>
+<li><strong>workers</strong> that implement — Claude Code driving GLM-5.3 (substantial work) or
+GLM-5.3 Flash (simple, repetitive, QA and integration work);</li>
+<li>everything <strong>visible at once</strong> in tmux panes, similar to Claude&#39;s Agent Teams;</li>
+<li>the lead can spawn workers on demand, assign roles, message them, inspect their
+status and terminal output, stop and restart them, receive completion reports,
+inspect their branches, review their diffs and integrate approved work;</li>
+<li>workers can talk to each other directly.</li>
+</ul>
+<h2 id="hard-constraints"><a class="anchor" href="#hard-constraints">Hard constraints</a></h2>
+<p>These are requirements, not preferences. Each one maps to a mechanism described in
+<a href="/wolfmux/docs/security/">SECURITY.md</a> or <a href="/wolfmux/docs/architecture/">ARCHITECTURE.md</a>.</p>
+<ol>
+<li><strong>Metered inference is never reached by accident.</strong> The subscriptions are the
+default: Claude, ChatGPT/Codex, and the coding plans of Z.ai, Kimi, MiniMax and
+Alibaba. Three providers in the table (Moonshot&#39;s platform, DeepSeek, OpenRouter) are
+pay-as-you-go APIs: they refuse to run until the owner has stored their key and
+set <code>WOLFMUX_METERED=on</code> (<code>teamctl</code> and the launcher both refuse without it).
+Never Anthropic API billing, OpenAI API billing, LiteLLM or any
+metered proxy, whatever that switch says (<a href="/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/">ADR-0020</a>).</li>
+<li><strong>Normal <code>claude</code> is never redirected.</strong> No global environment variable and no
+settings entry may point Claude Code at Z.ai. Z.ai configuration exists only
+inside the GLM launcher&#39;s own process.</li>
+<li><strong>Credentials are never exposed</strong> — not in source files, shell history, git,
+logs, the repository, or chat. The Z.ai key lives in the macOS Keychain.</li>
+<li><strong>Existing configuration is inspected and preserved.</strong> Claude, Codex, shell,
+git, tmux, MCP, skills, hooks, CLAUDE.md and AGENTS.md are not overwritten.
+Anything edited is backed up first as <code>&lt;file&gt;.backup-YYYYMMDD-HHMMSS</code>.</li>
+<li><strong>Agents never share a working tree.</strong> One branch and one git worktree per
+worker, stored outside the project directory.</li>
+<li><strong>State is structured, not scraped.</strong> Task state never comes from parsing
+terminal output. tmux is only the UI, the process manager and the transport
+for a one-line notification.</li>
+<li><strong>Model-neutral orchestration.</strong> The same commands, protocol and workers
+regardless of which model leads.</li>
+<li><strong>Reversible and removable.</strong> Everything can be uninstalled without touching
+the CLIs themselves.</li>
+<li><strong>No heavy infrastructure.</strong> No Node, Docker, cloud service, remote server,
+database server or daemon for orchestration.</li>
+</ol>
+<h2 id="goals-added-along-the-way"><a class="anchor" href="#goals-added-along-the-way">Goals added along the way</a></h2>
+<p>The brief above is the one the first version was built to. Using it added these, each
+with its decision record:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Goal</th>
+<th>Record</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>any model in any seat: a Fable team takes an Astra teammate for one review, an Astra team a Sonnet one; <code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>claude:&lt;id&gt;</code>, <code>codex:&lt;id&gt;</code> next to the original keys</td>
+<td><a href="/wolfmux/docs/adr/0017-any-model-for-any-agent/">ADR-0017</a></td>
+</tr>
+<tr>
+<td>several teams in one project, named by the owner, shown as a tree (team → 🐺 lead → 🐶 teammates)</td>
+<td><a href="/wolfmux/docs/adr/0018-several-teams-per-project/">ADR-0018</a></td>
+</tr>
+<tr>
+<td>teams message each other; a lead founds a fresh team and hands work over; one command deletes a whole team and frees its disk space, after showing what would be lost</td>
+<td><a href="/wolfmux/docs/adr/0019-deleting-a-team-and-founding-one/">ADR-0019</a></td>
+</tr>
+<tr>
+<td>more providers beside Z.ai (Kimi, Moonshot, DeepSeek, MiniMax, Qwen) through the same one launcher: one table of facts, one Keychain service per provider, metered ones off until the owner switches them on</td>
+<td><a href="/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/">ADR-0020</a></td>
+</tr>
+<tr>
+<td>a teammate stays in its own worktree and on its own branch (a guard, on top of constraint 5)</td>
+<td><a href="/wolfmux/docs/adr/0016-worktree-guard/">ADR-0016</a></td>
+</tr>
+<tr>
+<td>the manager is always recognisable, and you are told when an agent finishes: click the notification, land in the team</td>
+<td><a href="/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/">ADR-0015</a></td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="the-mid-build-scope-change"><a class="anchor" href="#the-mid-build-scope-change">The mid-build scope change</a></h2>
+<p>The original brief specified a custom filesystem task and message store inside
+<code>teamctl</code>, to be migrated to SQLite later. During the build the owner replaced that
+with <strong><a href="https://github.com/gastownhall/beads" rel="noopener">Beads</a></strong> and narrowed <code>teamctl</code>&#39;s
+responsibility to <strong>tmux processes, models, worktrees and lifecycle</strong>. Consequences:</p>
+<ul>
+<li><code>teamctl send</code>, <code>inbox</code>, <code>broadcast</code>, <code>task …</code> and <code>message-history</code> do not
+exist. Typing them prints the equivalent <code>bd</code> commands.</li>
+<li>The planned SQLite migration is moot: Beads brings its own versioned database.</li>
+<li>See <a href="/wolfmux/docs/adr/0002-beads-for-tasks-and-messages/">ADR-0002</a>.</li>
+</ul>
+<h2 id="non-goals"><a class="anchor" href="#non-goals">Non-goals</a></h2>
+<ul>
+<li>A web UI, a service, an MCP server, Redis, Docker.</li>
+<li>Unattended operation. A human can see and interrupt every agent.</li>
+<li>Sandboxing agents from the user account. Every agent runs as the macOS user;
+the permission prompts of each CLI remain the safety boundary
+(<a href="/wolfmux/docs/security/#trust-model">SECURITY.md</a>).</li>
+<li>Cross-machine teams. Beads can sync across machines; this setup does not use it.</li>
+</ul>
+<h2 id="what-done-means"><a class="anchor" href="#what-done-means">What &quot;done&quot; means</a></h2>
+<ul>
+<li><code>teamctl doctor</code> reports no warnings.</li>
+<li><code>tests/smoke.sh</code> passes, and <code>tests/docs.sh</code>: what the code offers (commands, options,
+policy keys, models, settings, launchers) is named where a reader looks for it; which
+document has to name what is listed in <a href="/wolfmux/docs/verification/">VERIFICATION.md</a>.</li>
+<li>A lead of either kind can run the whole flow in
+<a href="/wolfmux/docs/usage/#a-complete-session">USAGE.md</a> using only <code>teamctl</code>, <code>bd</code> and <code>git</code>.</li>
+</ul>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/GOALS.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/" aria-current="page">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-goal">The goal</a></li><li><a href="#hard-constraints">Hard constraints</a></li><li><a href="#goals-added-along-the-way">Goals added along the way</a></li><li><a href="#the-mid-build-scope-change">The mid-build scope change</a></li><li><a href="#non-goals">Non-goals</a></li><li><a href="#what-done-means">What &quot;done&quot; means</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

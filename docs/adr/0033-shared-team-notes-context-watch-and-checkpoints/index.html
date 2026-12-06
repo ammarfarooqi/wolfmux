@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0033: Shared team notes at session start, a context… | Wolfmux</title>
+<meta name="description" content="Beads already has a store every worktree and every team of a project reads: bd remember, bd memories, bd prime --memories-only. It was never shown to an…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0033-shared-team-notes-context-watch-and-checkpoints/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0033: Shared team notes at session start, a context… | Wolfmux">
+<meta property="og:description" content="Beads already has a store every worktree and every team of a project reads: bd remember, bd memories, bd prime --memories-only. It was never shown to an…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0033-shared-team-notes-context-watch-and-checkpoints/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0033: Shared team notes at session start, a context watch, and checkpoints","description":"Beads already has a store every worktree and every team of a project reads: bd remember, bd memories, bd prime --memories-only. It was never shown to an…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0033-shared-team-notes-context-watch-and-checkpoints/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-16T11:13:27+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0033: Shared team notes at session start, a context watch, and checkpoints","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0033-shared-team-notes-context-watch-and-checkpoints/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0033: Shared team notes at session start, a context watch, and checkpoints</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0033: Shared team notes at session start, a context watch, and checkpoints</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-11-13
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: the owner (the complaint), the memory-management team</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>Three things were missing, and each one cost real hours:</p>
+<ul>
+<li>Nothing an agent learned about a project reached the next agent. Every worker rediscovered how
+the tests are run and what breaks.</li>
+<li>Nobody told an agent that its conversation was filling up. A worker reached 255k tokens without
+one commit (2026-10-04); the lead could see the CONTEXT column (ADR-0025) only by asking.</li>
+<li>After a compaction, or in a fresh conversation given to a full agent, the agent had to work out
+again where it was. <code>teamctl restart &lt;role&gt;</code> kept the worktree and lost the thread.</li>
+</ul>
+<p>Beads already has a store every worktree and every team of a project reads: <code>bd remember</code>,
+<code>bd memories</code>, <code>bd prime --memories-only</code>. It was never shown to an agent, because wolfmux
+initializes Beads without its own agent hooks (ADR-0003).</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<ol>
+<li>Shared team notes is Beads&#39; memories. Wolfmux adds no store and no wrapper command. The SessionStart
+hook (ADR-0032) puts them into every new, resumed or compacted conversation, capped
+(4,000 characters). The protocol tells agents what is worth a <code>bd remember</code>: how to build and
+test, what broke and why, a decision and its reason. Not the task at hand.</li>
+<li>The context watch: every tenth tool call the PostToolUse hook reads how full the conversation
+is from the transcript the CLI names, with the reader <code>teamctl status</code> already uses. At
+<code>WOLFMUX_CONTEXT_WARN</code> (60%) the agent is told once to commit and to write a checkpoint. At
+<code>WOLFMUX_CONTEXT_ROTATE</code> (80%) it is told once to start nothing new, and the lead gets a
+message with the command that gives the task a fresh conversation.</li>
+<li>A checkpoint is the agent&#39;s own note of where it stands: <code>teamctl checkpoint &quot;&lt;done / next / watch out&gt;&quot;</code>. It is kept in the agent&#39;s run directory with a generated header (time, branch,
+HEAD, uncommitted files, its task) and appended as a note to its task in Beads. A PreCompact
+hook adds the git state by itself, since an agent cannot be asked anything at that moment.</li>
+<li>SessionStart shows the checkpoint to that role&#39;s next conversation: after a compaction, a
+resume, or a restart. So <code>teamctl restart &lt;role&gt;</code> is the rotation: same worktree, same branch,
+a new conversation that starts from the checkpoint, the inbox and the shared team notes.</li>
+</ol>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-a-memory-service-a-vector-store-a-knowledge-graph-a-memory-agent"><a class="anchor" href="#alternative-1-a-memory-service-a-vector-store-a-knowledge-graph-a-memory-agent">Alternative 1: a memory service (a vector store, a knowledge graph, a memory agent)</a></h3>
+<ul>
+<li><strong>Pros</strong>: semantic recall over a large history.</li>
+<li><strong>Cons</strong>: a daemon, an embedding model or a second LLM in the loop, and a store outside the
+project. A team&#39;s working memory is small and specific, and the agents can already search
+(<code>bd memories &lt;word&gt;</code>, <code>git log</code>, <code>grep</code>).</li>
+<li><strong>Why not</strong>: GOALS.md rules out a daemon, and files plus search is what the agents use well.</li>
+</ul>
+<h3 id="alternative-2-claude-codes-own-auto-memory-memorymd"><a class="anchor" href="#alternative-2-claude-codes-own-auto-memory-memorymd">Alternative 2: Claude Code&#39;s own auto memory (<code>MEMORY.md</code>)</a></h3>
+<ul>
+<li><strong>Why not</strong>: it is per user account and per project folder of one CLI. A GLM worker, a Codex
+worker and the next team would not share it; Beads&#39; store is the one all of them reach.</li>
+</ul>
+<h3 id="alternative-3-rotate-an-agent-automatically-at-the-threshold"><a class="anchor" href="#alternative-3-rotate-an-agent-automatically-at-the-threshold">Alternative 3: rotate an agent automatically at the threshold</a></h3>
+<ul>
+<li><strong>Pros</strong>: no lead in the loop.</li>
+<li><strong>Cons</strong>: stopping a CLI in the middle of a tool call loses uncommitted work; the agent is the
+only one who knows whether this is a good moment.</li>
+<li><strong>Why not</strong>: the agent is told, the lead is told, and the lead decides (ADR-0013).</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>What one worker learned is in the next worker&#39;s first request.</li>
+<li>An agent hears about its context at 60%, not at the limit, and the lead hears at 80%.</li>
+<li>A compaction or a restart no longer loses the thread.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>Memories are written by agents and read by agents: a wrong one is repeated until someone
+runs <code>bd forget</code>. They are shown as what an earlier agent wrote, not as rules.</li>
+<li>The thresholds are a share of the window teamctl believes the model has; a provider that
+serves a smaller window than it declares makes them late.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>A checkpoint is only as good as what the agent wrote. The generated header and the git state
+at compaction are the floor.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/"><span>Previous</span>ADR-0032</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0034-what-a-worker-starts-with/"><span>Next</span>ADR-0034</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0033-shared-team-notes-context-watch-and-checkpoints.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

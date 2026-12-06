@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Known limits and roadmap | Wolfmux</title>
+<meta name="description" content="The known limits of Wolfmux today, stated plainly: notifications for Codex agents, single-writer Beads and more, and what a second version could change.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/roadmap/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Known limits and roadmap | Wolfmux">
+<meta property="og:description" content="The known limits of Wolfmux today, stated plainly: notifications for Codex agents, single-writer Beads and more, and what a second version could change.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/roadmap/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Known limits and roadmap","description":"The known limits of Wolfmux today, stated plainly: notifications for Codex agents, single-writer Beads and more, and what a second version could change.","url":"https://ammarfarooqi.github.io/wolfmux/docs/roadmap/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-27T00:18:39+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Known limits and roadmap","item":"https://ammarfarooqi.github.io/wolfmux/docs/roadmap/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Known limits and roadmap</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Known limits and roadmap</h1>
+      
+    </header>
+    <div class="prose">
+<h2 id="known-limits-of-v1"><a class="anchor" href="#known-limits-of-v1">Known limits of V1</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Notifications are still keystrokes for a Codex agent</td>
+<td>A Claude Code agent gets the full message through its CLI&#39;s hooks (ADR-0032); Codex has no such hook, so a notice there is still typed into a pane, which a mid-turn CLI queues and a modal dialog may swallow. Nothing is lost — the task or message stays open in the recipient&#39;s inbox — but the agent has to look.</td>
+</tr>
+<tr>
+<td>Embedded Beads is single-writer</td>
+<td>Only on a project kept on the Beads backend: writers queue on a file lock. A new project is on the native sqlite store by default (ADR-0035), which does not have this limit; a large swarm still on Beads should migrate (<code>teamctl store native --migrate</code>) or use Beads server mode.</td>
+</tr>
+<tr>
+<td>Comments are silent</td>
+<td>On either backend, a comment notifies nobody. When someone must act, send a message.</td>
+</tr>
+<tr>
+<td>The 33,000 reserve is observed, not documented</td>
+<td>CONTEXT and the context watch count against the window an agent&#39;s CLI was started with minus 33,000 (ADR-0038). That reserve was measured on Claude Code 2.1.325 with 100k and 200k windows and matches the vendor&#39;s &quot;about 967k of 1M&quot;; a CLI release may change it (<code>WOLFMUX_COMPACT_RESERVE</code> in the environment overrides it). Codex is counted against the window its rollout states, unreduced: where it compacts was not measured.</td>
+</tr>
+<tr>
+<td>A conversation that compacts again and again is reported, not rotated</td>
+<td>A worker&#39;s window is computed with room to work in and raised when it would thrash, and two compactions within 10 tool calls send the lead one message with the numbers. Nothing gives the task a fresh conversation by itself (<code>teamctl restart &lt;role&gt;</code> is the lead&#39;s), the window of a running conversation cannot be changed, and a model whose own window is too small for its first request plus the kept part can only be told so at start. A stalled agent (an API error or the CLI&#39;s thrash stop ending its turn) is reported to the lead once, after <code>WOLFMUX_STALL_AFTER</code> seconds, but only while somebody looks: the lead&#39;s own hooks or <code>teamctl status</code> (ADR-0038). A stalled lead, or an agent stuck any other way (a hung tool, a dialog), is not.</td>
+</tr>
+<tr>
+<td>Long output is kept out of the context only where a hook can reach it</td>
+<td>A Claude Code Bash call is rewritten before it runs (<code>output-offload</code>, ADR-0036); a command with the word <code>exec</code> or <code>trap</code>, and a background call, are covered by the PostToolUse safety net and the 16000-character backstop alone. A Codex agent has no such hook and must call <code>teamctl run -- &lt;command&gt;</code> itself. The shortened form shows the failure lines by pattern (`FAIL</td>
+</tr>
+<tr>
+<td><code>teamctl restart &lt;role&gt; --continue</code> leaves an idle agent idle</td>
+<td>The conversation comes back as it was and nothing is typed into it, so an agent that was between turns waits for its next message. Send one (<code>teamctl send &lt;role&gt; …</code>) or <code>teamctl nudge &lt;role&gt;</code>.</td>
+</tr>
+<tr>
+<td>Same-user trust</td>
+<td>Agents are not sandboxed from each other or from the account (<a href="/wolfmux/docs/security/#trust-model">SECURITY.md</a>).</td>
+</tr>
+<tr>
+<td>Workers share the rest of <code>~/.claude</code> under <code>trim</code></td>
+<td><code>worker-context</code> (default <code>trim</code>) switches off every plugin, seven tools a pane agent cannot use and the claude.ai connectors (v1.25.0, ADR-0037); the skills of account-synced plugins (<code>~/.claude/plugins/synced/</code>, 123 of 209 listed in the measured setup) are still listed, because no per-process switch for them was found. <code>lean</code> drops the rest of <code>~/.claude</code> too (rules, settings), at the cost of nothing from your own setup reaching the worker. <code>full</code> restores the pre-1.13 behaviour: every plugin&#39;s hooks run on every tool call of every worker, which is what <code>claude-mem</code> being switched off in GLM workers was working around.</td>
+</tr>
+<tr>
+<td>The worktree guard is pattern matching for shell commands</td>
+<td>Exact for file tools; a script or a path built at run time gets past it (<a href="/wolfmux/docs/adr/0016-worktree-guard/">ADR-0016</a>). Per-worktree git hooks (<code>reference-transaction</code>) would close the branch side, at the cost of touching the repository&#39;s configuration. Codex workers have no guard.</td>
+</tr>
+<tr>
+<td>Codex-based agents have fewer guard rails</td>
+<td>No <code>PreToolUse</code> or <code>PermissionRequest</code> hook in Codex: no worktree guard, no lead-approval mode (they fall back to their own prompts or to bypass). Notifications do work, through Codex&#39;s <code>notify</code> program.</td>
+</tr>
+<tr>
+<td>Interactive background model ids unobserved</td>
+<td>Alias mapping covers them by configuration; only <code>-p</code> traffic was observed.</td>
+</tr>
+<tr>
+<td>Leads of several teams share your checkout</td>
+<td>Every lead works in the project root on the branch checked out there; only teammates get worktrees. Two leads that integrate at the same moment get in each other&#39;s way. A worktree for a named team&#39;s lead would end that, at the price of a lead that no longer sees your uncommitted files.</td>
+</tr>
+<tr>
+<td>Codex lead permissions are coarse</td>
+<td>The rule file allows every <code>teamctl</code> and <code>bd</code> invocation outside the sandbox (with a prompt on <code>destroy</code>).</td>
+</tr>
+<tr>
+<td>macOS only</td>
+<td>Keychain, <code>/bin/bash</code> 3.2 paths, <code>security</code>, <code>shasum</code>.</td>
+</tr>
+<tr>
+<td>Rare duplicate notification</td>
+<td>Two hooks racing over a stale debounce guard can both notify once.</td>
+</tr>
+<tr>
+<td><del>A lane parked for days keeps its <code>node_modules</code> until someone prunes</del></td>
+<td><strong>Closed in v1.17.0.</strong> Parking a lane now sweeps it: <code>teamctl stop</code> and a plain <code>teamctl destroy</code> take the whole allowlist, <code>node_modules</code> included (policy <code>auto-prune</code>, on by default; <code>teamctl keep &lt;role&gt;</code> protects one lane). Draining by age is not what shipped and is not needed — the sweep happens at the moment the lane is parked, so there is no age to wait for. What this gap cost before it was closed, measured 2026-10-13: 90.3 GB under <code>~/.wolfmux/worktrees</code>, 50.9 GB of it build output.</td>
+</tr>
+<tr>
+<td><del>A lane&#39;s <strong>tracked</strong> files are only reclaimed by hand</del></td>
+<td><strong>Closed in v1.17.0 stage 2.</strong> A parked lane that is finished takes itself off the books — worktree, branch and record — when a lane of its team is parked, or with <code>teamctl reclaim</code> (policy <code>auto-reclaim</code>, on by default; <code>lib/reclaim.sh</code>). Finished is eight gates: parked, not kept, nothing uncommitted, HEAD on its branch, content in main (merged, cherry-picked or squashed), no stash on its branch, its task closed in Beads, no open PR. A gate that cannot be answered keeps the lane, and a kept lane says <code>holding &lt;size&gt;: &lt;reason&gt;</code> in <code>teamctl status</code>. What the gap cost, measured 2026-10-13: 33.3 GB of the 52.6 GB left under <code>~/.wolfmux/worktrees</code> after a full sweep. The rows below are what stage 2 does NOT reach.</td>
+</tr>
+<tr>
+<td>A squash is not seen when main changed the line next door first</td>
+<td><code>git cherry</code> matches patches by their content <strong>and their context lines</strong>. When main changed a line right beside one of a branch&#39;s hunks before the branch was squashed in, the two patches differ, nothing matches, and the lane is kept as <code>unmerged</code> for ever although its work is in main. Kept on purpose: it errs toward disk and the reason is printed with the sha. A merge-tree test (&quot;would merging this branch change main at all?&quot;) would see those lanes and is the candidate fix; it is a second way to decide that a lane may be deleted, so it was not added without being asked for. <code>teamctl remove &lt;role&gt;</code> is how such a lane goes today.</td>
+</tr>
+<tr>
+<td>A lane parked before its merge waits for the next park</td>
+<td>Integration is a plain <code>git merge</code> that teamctl never sees, so a lane is asked again when the next lane of its team is parked, by a plain <code>teamctl destroy</code>, or by <code>teamctl reclaim</code>. A team that parks nothing more and is not destroyed keeps such a lane until somebody runs <code>teamctl reclaim</code>; <code>teamctl reclaim --all-teams</code> is the operator&#39;s sweep for teams whose lead is gone. Nothing runs from the status bar or the dashboard: a screen that deletes things while you look at it is not a screen.</td>
+</tr>
+<tr>
+<td>No <code>gh</code>, or a repository that is not on GitHub: nothing is ever reclaimed automatically</td>
+<td>Gate 8 asks <code>gh pr list</code> and keeps the lane when <code>gh</code> is missing or fails — which it does in a repository with no GitHub remote, where no pull request can exist at all. The brief chose &quot;keep on any gh error&quot; over inferring &quot;no remote, so no PR&quot;, and every such lane says <code>cannot ask GitHub (…)</code> with gh&#39;s own last line. <code>teamctl remove &lt;role&gt;</code> still works there.</td>
+</tr>
+<tr>
+<td>Files your <code>.gitignore</code> ignores go with a reclaimed lane</td>
+<td>The &quot;nothing uncommitted&quot; gate is <code>git status</code>, and an ignored file — a <code>.env.local</code> copied into the lane, a local database — is not work to git. It goes with the worktree, exactly as it does with <code>teamctl remove</code>. Build output aside, nothing lists what went.</td>
+</tr>
+<tr>
+<td><code>teamctl stop</code> on a finished worker ends <code>teamctl restart</code> for it</td>
+<td>The lane&#39;s record goes with the lane, and the record is what <code>restart --continue</code> reopens. That is the point for a worker that is done; for one you mean to bring back, <code>teamctl keep &lt;role&gt;</code> before stopping it is the answer, as it already was for a handover (<code>spawn --from-worktree</code>).</td>
+</tr>
+<tr>
+<td><code>teamctl destroy --worktrees</code> asks none of the reclaim gates</td>
+<td>It is the older path and it is unchanged: a clean worktree is removed and a branch git calls fully merged is deleted (<code>git branch -d</code>), without asking Beads or GitHub and whatever <code>teamctl keep</code> says. It cannot lose commits — <code>-d</code> only deletes what its target already contains — but it can take a lane out from under an open pull request, which <code>reclaim</code> never does. It prints where each branch was, like every other removal now.</td>
+</tr>
+<tr>
+<td>A worktree git will not remove is asked again at every park</td>
+<td>The reclaim never passes <code>--force</code>, so a locked worktree, or one that holds populated submodules, stays (<code>holding …: git refused to remove its worktree: …</code>). Nothing remembers that refusal: the next park tries again, prints where the branch was again, and adds another <code>lane-removed</code> / <code>lane-kept</code> pair to the ledger. Harmless and noisy; <code>git worktree unlock</code>, <code>teamctl keep &lt;role&gt;</code> or <code>teamctl remove &lt;role&gt;</code> ends it. Asking git beforehand is not possible — <code>git worktree remove</code> has no dry run.</td>
+</tr>
+<tr>
+<td><code>holding</code> in <code>teamctl status</code> can be older than the lane</td>
+<td>Status reads what the last check wrote into the lane&#39;s record and asks nothing itself (a <code>du</code>, a Beads query and a GitHub query per parked lane, on a command that runs every few minutes). So a lane merged an hour ago still says <code>unmerged</code> until something asks again; the line says <code>checked 1 h ago</code> once it is more than ten minutes old, and <code>teamctl reclaim --dry-run</code> asks now.</td>
+</tr>
+<tr>
+<td><code>prune</code> deletes an unignored <code>build</code> / <code>dist</code> / <code>target</code>, where <code>remove</code> asks</td>
+<td>Those three names are on the cleanup allowlist and are also the ones most likely to hold something a person wrote. <code>teamctl remove</code> treats an untracked one that git neither tracks nor ignores as work and asks first; <code>prune</code> has no question to ask, so it sweeps the lane and the directory goes. A project that ignores them (the normal case) is unaffected, and one that tracks them is protected by rule 2. Making <code>prune</code> skip such a lane instead would be the consistent choice, at the price of <code>prune</code> doing nothing at all in a project that neither tracks nor ignores its build directory.</td>
+</tr>
+<tr>
+<td><code>teamctl prune</code> cannot reach the biggest part of a lane</td>
+<td>Measured on one machine: of 25 GB across 38 lane worktrees, about 4 GB sat in a directory on the allowlist. The rest is files git tracks — one project copies 530 MB of <code>public/</code> into every lane, about 0.65 GB per lane before an agent installs anything. Rule 2 protects those, correctly, so only <code>teamctl remove &lt;role&gt;</code> gives that back. <code>prune</code>&#39;s &quot;still held&quot; line prints how much it is, counting the whole of every lane it skipped or left running.</td>
+</tr>
+<tr>
+<td>A placeholder in a plain colour can look busy</td>
+<td>Claude Code draws hint text on its input row dim (<code>ESC[2m</code>), and the input-line check ignores dim runs, so an unattended agent pane is never held up by its own hint. That check runs whether or not a client is attached, because a half-typed line survives a detach (issue #9 again, reproduced on a detached session in review round 2). What is left: a placeholder drawn in a plain colour instead of dim (<code>ESC[38;5;246m</code> also appears on these panes) reads as typing — now on a detached pane too, not only an attached one — so the notice waits out its cap and is dropped. Every placeholder measured was dim, on this machine&#39;s live panes 2026-10-09 and against a real Claude Code in a throwaway socket; Codex is unmeasured. <code>WOLFMUX_NUDGE_COLLISION_CHECK=0</code> is the way out.</td>
+</tr>
+<tr>
+<td>A human reading the lead&#39;s pane without touching a key for five minutes can be typed into</td>
+<td>v1.16.1 closed the limit this row used to carry — an idle lead was told only by the badge, which cost most of 2026-10-12 — by typing into the lead&#39;s pane whenever it is QUIET: no keystroke in it for <code>WOLFMUX_NUDGE_LEAD_IDLE</code> (300 s), nothing half-typed, not in copy mode (ADR-0029). What is left is the other direction, and it is a judgement about a number rather than a missing mechanism: somebody who reads a long answer in that pane for over five minutes without pressing a key reads as away, and a notice goes in. Raising the knob trades that against how long an idle lead stays asleep; there is still no signal that says whether a CLI is at its prompt or mid-turn, so the number is the only lever. <code>WOLFMUX_NUDGE_TYPE=workers</code> is the way out for anybody who wants the lead&#39;s pane silent whatever happens, at the cost of this row&#39;s old limit coming back.</td>
+</tr>
+<tr>
+<td>An idle lead wakes itself only through a Claude Code hook, and only where focus is reported</td>
+<td>Since v1.23.0 (issue #34, <a href="/wolfmux/docs/adr/0031-idle-lead-wake-waiter/">ADR-0031</a>) a Claude lead&#39;s <code>teamctl _inbox-wake</code> hook (<code>asyncRewake</code>) wakes it for a notice once nobody is using its pane. Limits: a Codex lead has no hooks and is typed into instead; a lead started before v1.23.0 has no waiter until its next restart; a terminal that never reports focus reads focused for ever, and so does a tab attached in the background until it is first visited, so that lead waits as before (<code>WOLFMUX_WATCH_FOCUS_MAX</code> caps it); each wake and the weekly re-arm cost one model turn; <code>rewakeSummary</code> is internal to Claude Code and may change; a prompt in the same second as the Stop that armed a waiter can leave it armed for that turn (a wake is then queued, not lost)</td>
+</tr>
+<tr>
+<td>Two bead-less notices inside the debounce count as one</td>
+<td>One logical Beads change fires several hooks, so <code>inbox_add</code> does not file a record identical to the last one within <code>WOLFMUX_NUDGE_DEBOUNCE</code> (3 s) — otherwise the <code>📨</code> count would read 3 for one bead. A notice that carries a bead id is unique, so nothing real is collapsed there. The bead-less form (<code>_nudge_text</code> with no id) prints the same line for any bead, so two <strong>different</strong> beads arriving inside that window count as one and the badge reads 1 where two arrived. The same trade-off the existing nudge already makes, for the same reason: that line ends with the agent&#39;s full inbox command, so one notice genuinely covers both beads and the agent sees both.</td>
+</tr>
+<tr>
+<td>The envelope is blank for a few seconds after you attach</td>
+<td>tmux draws a status line BEFORE the <code>#()</code> job behind it has produced anything, and fills the segment on a later refresh — measured on 3.7c, where the same run rendered the segment first empty and then with its output. So on every client attach, and after every tmux server restart, the <code>📨</code> count is missing for up to <code>status-interval</code> (5 s) before it appears. Somebody attaching to a team with three notices waiting sees no envelope at the exact moment they look. It is inherent to how tmux runs <code>#()</code> — the alternative is teamctl writing the segment&#39;s text into the option itself on a timer, which means a process per team per interval — so it is written down rather than fixed. No notice is lost, and <code>teamctl inbox</code> is correct the instant it is run.</td>
+</tr>
+<tr>
+<td>The badge goes blank, and silently, if the tmux SERVER&#39;s PATH cannot find <code>teamctl</code></td>
+<td>tmux runs what a format names through <code>/bin/sh</code> with whatever PATH the server was started with, and the badge swallows every error by design, so a lookup that fails shows nothing at all rather than a complaint. A session started by <code>teamctl start</code> is immune: <code>inbox_tag_session</code> sets <code>@wolfmux_teamctl</code> on it to teamctl&#39;s own absolute path. Every other session resolves the bare word <code>teamctl</code> through the server&#39;s PATH — which is what that session had for everything else anyway, so this is a PATH condition and not an upgrade-ordering one. Two things that are easy to assume here and are both measured false (<code>tmux -L probe-$$</code>, the exact format <code>status-left</code> uses): a session with no option of its own does NOT fall to the literal arm, it inherits the GLOBAL <code>set -g @wolfmux_teamctl teamctl</code> this config installs; and <code>status-left</code> is not read only at server start — every setting in <code>config/wolfmux/tmux.conf</code> is a <code>set -g</code> overwrite, so <code>tmux -L wolfmux source-file ~/.config/wolfmux/tmux.conf</code> re-applies the badge and the key bindings to a RUNNING server, with no restart of the server and no restart of any team. Restarting a team to get the badge would be the wrong remedy and a costly one: a restart regenerates every agent&#39;s settings document. What is not established: the end-to-end — new config sourced into a live server, badge then appearing on a session that predates the upgrade — has not been run, because doing it means touching a live server with teams on it. Treat it as the first check of an install rather than as a property of this release. Nothing detects a failed lookup and says so, which is the part worth fixing: the badge could distinguish &quot;no notices&quot; from &quot;could not run&quot; without ever printing an error into a status line.</td>
+</tr>
+<tr>
+<td>A status-line badge costs <code>teamctl</code>&#39;s whole startup, and the status line pays it per segment per client</td>
+<td>Measured while verifying v1.16.0&#39;s overview segment: 82 ms per invocation, of which <strong>64 ms is <code>teamctl</code>&#39;s own startup</strong> — sourcing nineteen library files before a single line is printed. The segment&#39;s own work is 18 ms, so <strong>about 78% of a badge is startup</strong>, and the figure belongs to <code>teamctl</code> rather than to either badge. That makes the status line&#39;s cost <code>segments × attached clients × (1 / status-interval)</code>, which is a shape worth knowing before a third segment is added: from v1.16.0 the line carries two <code>#()</code> jobs (v1.15.0&#39;s <code>📨</code> inbox badge on <code>status-left</code>, this release&#39;s overview badge on <code>status-right</code>) at <code>status-interval 5</code>, so a server runs two <code>teamctl</code> invocations every 5 s per attached client — roughly 164 ms per 5 s per client, about 3% of one core. Harmless today and deliberately not optimised, because the measurement is the useful part and the lever it names is not either badge: it is a startup path that does not source all nineteen libraries to answer a one-line read. A badge entry point that loads only what it needs would take most of that 78% off every segment at once, and would get cheaper as segments are added rather than more expensive. The 82 / 64 / 18 ms split was measured when the source list held EIGHTEEN modules; this base adds <code>dashboard.sh</code> and <code>inbox.sh</code> for nineteen, so the startup share is now marginally higher than measured and these figures are a floor rather than a current reading. Two further things NOT established: the cost was measured for one badge on one machine and the <code>📨</code> badge&#39;s own figure is assumed equal rather than measured (same startup, so the floor is the same; its segment work is not), and nothing has been measured with several clients attached, which is the case that multiplies.</td>
+</tr>
+<tr>
+<td>The anti-glue numbers bound one check only</td>
+<td>The &quot;5 of 5 down to 2 of 5&quot; figure for re-checking between queued lines was measured with a watcher typing through <code>tmux send-keys</code>, which does not move <code>#{client_activity}</code>. So it bounds the input-line check alone and says nothing about the keystroke check, which a real person also trips. A harness that pushes keystrokes through an attached client&#39;s own stdin would measure the real thing; one attempt deadlocked. What is confirmed either way: no notice is ever delivered twice and none is lost.</td>
+</tr>
+<tr>
+<td>One background waiter per approval request, with no cap</td>
+<td><code>_inbox_approval_grace_start</code> copies the nudge waiter&#39;s detachment (subshell, <code>trap &#39;&#39; HUP INT TERM</code>, no setsid) but NOT its pending marker, which is what keeps that one to a single waiter per role. So every permission request gets its own waiter, and each runs one <code>jq</code> against the approvals store plus one tmux read per second for the length of the grace. Five workers asking at once is ten processes a second for 20 s, and they then pile onto <code>nudge_begin</code>&#39;s spin. Nothing is lost — the losers park and the badge carries them — but a human who raises <code>WOLFMUX_INBOX_APPROVAL_GRACE</code> to a few minutes because 20 s felt noisy pays for it in processes, with no cap and no reap. Left as it is deliberately: a marker keyed by role would make a second request wait for the first request&#39;s grace to end, and two blocked workers are exactly what must not be serialised. A cap would need a rule for what to do at the cap, and that is a behaviour decision, not a tidy-up.</td>
+</tr>
+<tr>
+<td><code>tests/docs.sh</code> guards what the docs NAME, not what they COUNT</td>
+<td>It asserts that the documentation names every command, option, policy key, model and setting the code has — which is why a doc claiming behaviour the code does not have gets caught. It checks neither suite names nor any number. Two consequences, and both were live in this repository until v1.15.0 swept for them by hand: a NEW test suite can be added without any doc check noticing that the one place listing the suites (<code>README.md</code>, the <code>tests/</code> row) does not mention it; and every check count in the docs is unguarded, so a count goes stale the moment a suite grows and nothing says so. A grep for placeholder tokens does not find these either — a live number that has quietly become wrong looks exactly like a correct one. The root of the second consequence is that nothing in the repository runs the suites as a set: there is no runner, no build file and no CI, so every lane that gates this branch writes its own wrapper and enumerates the suites by hand, the only other enumerations being two prose lists — <code>README.md</code>&#39;s <code>tests/</code> row and <code>docs/VERIFICATION.md</code>&#39;s re-run block — which already disagree with each other, so a newly added suite is absent from every wrapper and from both lists until each is updated separately, and no canonical total exists for any doc to be checked against. Closing it splits into a cheap half and an expensive one, and the split is the useful part. The CHEAP half is not checking suite names: it is asserting that every count in the docs is ACCOMPANIED BY the name of the suite that produces it, <strong>without verifying the number at all</strong>. That alone would have caught the stale count above, because the row would then have had to be touched by any release that changed that suite — and the real failure mode is a release changing a suite and never visiting the row, not a release getting the arithmetic wrong. The EXPENSIVE half is making the number itself right, which means parsing checks out of each suite rather than trusting a summary line. Neither was attempted inside an otherwise-finished release. Until one is, treat &quot;a count appears in prose&quot; as a smell and sweep bare numbers as well as tokens whenever the suites change.</td>
+</tr>
+<tr>
+<td>A check that asserts a signal disposition needs a skip path for EVERY signal a detached launch can leave ignored</td>
+<td>An inherited <code>SIG_IGN</code> cannot be undone from inside the process, so a check that sends itself a signal and expects to die from it cannot hold when the launch already ignored that signal. v1.14.2 established the right answer for one signal: <code>smoke.sh</code>&#39;s SIGHUP check SKIPS, with the reason printed, instead of reporting a bare FAIL. Its SIGINT sibling one line above has no skip path, so the same situation makes it FAIL — and a background job from a non-interactive shell inherits SIGINT <em>and</em> SIGQUIT as <code>SIG_IGN</code>, on top of the SIGHUP <code>nohup</code> ignores. Every agent on this machine launches suites detached, so every such lane sees a red check that is not a defect, which is how a failure nobody owns becomes permanent. A harness can reset the dispositions in a parent that then <code>exec</code>s the suite — v1.15.0&#39;s gate wrapper does exactly that, for HUP and INT both — but a harness fix protects only the lanes that know about it, and the check itself still cannot tell &quot;the code is broken&quot; from &quot;this signal was ignored before I started&quot;. The general form, which is what makes this worth recording rather than patching: for each signal a check depends on, it has to detect that the signal arrives already ignored and skip with a printed reason, exactly as the SIGHUP one does. Not fixed here, and now fixed elsewhere: this row was written while the SIGINT arm had no skip path, and v1.14.4 gave it one — it now skips with its reason printed, exactly as the SIGHUP arm does, so on this tree both arms behave the same way and the instance is closed. The row stays because the CLASS is the lesson and the class is not closed: every future check that asserts a signal disposition needs the same arm, for every signal a detached launch can take away, and nothing enforces that. Leaving it to the release that owned the check was also the right call rather than a deferral — widening a sibling&#39;s contract inside an unrelated release is how two releases end up owning one check.</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="what-a-v2-could-be"><a class="anchor" href="#what-a-v2-could-be">What a V2 could be</a></h2>
+<p>The original plan was &quot;V1 on files, V2 on SQLite&quot;. v1.24.0 did exactly that for tasks,
+messages and memory (<code>lib/store.sh</code>, ADR-0035): a native sqlite file is now the
+default, and Beads is kept as the second backend rather than the only one.
+<code>teamctl</code>&#39;s own registry is still a few small JSON files behind one module.
+Candidates that would solve real problems, in the order they are likely to matter:</p>
+<ol>
+<li><strong>Beads server mode, opt-in per project still on that backend</strong> — when lock waits
+are noticeable there and migrating to the native store is not wanted.
+<code>teamctl start</code> would own starting and stopping the Dolt server; the design
+constraint &quot;no daemon&quot; would have to be relaxed knowingly.</li>
+<li><strong>Delivery confirmation</strong> — have the notice carry a token the agent acknowledges,
+so the lead can see which notifications were actually read.</li>
+<li><strong>A reviewer role preset</strong> — <code>teamctl spawn reviewer astra</code> already works; a
+protocol section and a task template for &quot;second opinion&quot; reviews would make it
+routine.</li>
+<li><strong>Per-role settings overlays</strong>: the provider overlay mechanism generalised to any
+role (for example a QA worker with a narrower tool allow-list).</li>
+<li><strong>Linux support</strong> — a secret-service backend instead of the macOS Keychain.</li>
+<li><strong>Finer Codex rules</strong> — allow read-only <code>teamctl</code> subcommands silently, prompt
+on the mutating ones.</li>
+</ol>
+<p>Not planned: an MCP server, a web UI, a daemon, and the metered aggregators and
+proxies (LiteLLM, Fireworks, Novita, SiliconFlow: forbidden by
+<a href="/wolfmux/docs/goals/#hard-constraints">GOALS.md</a>, before and after v1.10). The direct metered
+providers (the Moonshot platform, DeepSeek) exist since v1.10, gated behind
+<code>WOLFMUX_METERED</code>, off until the owner sets it.</p>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/ROADMAP.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/" aria-current="page">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

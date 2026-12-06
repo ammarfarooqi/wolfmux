@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Spend fewer tokens | Wolfmux</title>
+<meta name="description" content="The Wolfmux settings that cut token use: lead rotation, a cheap reader model, fresh worker conversations, output offload, context warnings and metrics.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/saving-tokens/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Spend fewer tokens | Wolfmux">
+<meta property="og:description" content="The Wolfmux settings that cut token use: lead rotation, a cheap reader model, fresh worker conversations, output offload, context warnings and metrics.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/saving-tokens/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Spend fewer tokens","description":"The Wolfmux settings that cut token use: lead rotation, a cheap reader model, fresh worker conversations, output offload, context warnings and metrics.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/saving-tokens/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"Spend fewer tokens","item":"https://ammarfarooqi.github.io/wolfmux/wiki/saving-tokens/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">Spend fewer tokens</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Spend fewer tokens</h1>
+      <p class="doc__lede">The Wolfmux settings that cut token use: lead rotation, a cheap reader model, fresh worker conversations, output offload, context warnings and metrics.</p>
+    </header>
+    <div class="prose">
+<p>Every agent sends its whole conversation again with each request, so what an agent starts with and what it adds along the way decides the cost. This page lists the policies that keep conversations small, and how to see what they save.</p>
+<h2 id="policies-that-save-tokens"><a class="anchor" href="#policies-that-save-tokens">Policies that save tokens</a></h2>
+<ul>
+<li><strong>A fresh lead conversation.</strong> With <code>lead-rotation auto</code>, a Claude lead whose context is over <code>context-budget</code> tokens (default 150000, at least 60000) gets a new conversation at its turn end. The new one reads the team&#39;s state from the store. Claude only.</li>
+<li><strong>A cheaper model for reading.</strong> <code>reader-model haiku</code> runs an agent&#39;s reading helpers on that model. For Claude it is the model named. For Codex, any value but <code>off</code> means <code>gpt-6-luna</code>. A helper that names its own model keeps it. It takes effect at the next start.</li>
+<li><strong>A fresh worker conversation per task.</strong> With <code>task-context fresh</code>, a Claude worker that claims a new task starts a new conversation with a hand-over.</li>
+<li><strong>Cheap model first.</strong> Spawn the cheapest model that can do the job. The lead is told to move up one model only after two failed verifies.</li>
+<li><strong>A token budget per task.</strong> Over it, the worker and its lead are told once. Nothing is stopped.</li>
+</ul>
+<pre><code class="language-bash">teamctl policy lead-rotation auto
+teamctl policy reader-model haiku
+teamctl policy task-context fresh
+teamctl task dev &quot;Fix tags&quot; --budget-tokens 200000 --done-when &quot;tags save&quot; --check &quot;make test&quot;
+</code></pre>
+<p><code>teamctl policy preset delivery</code> turns on the first three together with the rest of the <a href="/wolfmux/wiki/delivery-loop/">delivery loop</a>.</p>
+<h2 id="what-an-agent-starts-with"><a class="anchor" href="#what-an-agent-starts-with">What an agent starts with</a></h2>
+<p>Everything in an agent&#39;s first request is sent again with every later request, and it decides how much room a compaction leaves. Measured on Claude Code 2.1.325 (2026-11-16, ADR-0037), with print-mode probes on the settings Wolfmux generates:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>First request</th>
+<th>Worker</th>
+<th>Lead</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>v1.24.0 (<code>worker-context trim</code>, lead untouched)</td>
+<td>74,171 tokens</td>
+<td>90,006</td>
+</tr>
+<tr>
+<td>v1.25.0 <code>trim</code>, and <code>lead-context trim</code></td>
+<td>51,884</td>
+<td>67,793</td>
+</tr>
+<tr>
+<td>the same with a second-language rules folder left out</td>
+<td>44,099</td>
+<td>60,008</td>
+</tr>
+</tbody></table>
+</div>
+<p>In real team runs a pane offers more tools, so the figures are larger: 81,024 to 54,289 for a worker and 115,652 to 70,017 for a lead.</p>
+<h3 id="worker-context-full-trim-lean"><a class="anchor" href="#worker-context-full-trim-lean">worker-context: full, trim, lean</a></h3>
+<pre><code class="language-bash">teamctl policy worker-context full|trim|lean    # default trim
+</code></pre>
+<ul>
+<li><code>full</code>: everything in your <code>~/.claude</code>, as you have it.</li>
+<li><code>trim</code> (the default): your rules and settings stay. Off for the worker: every plugin, the tools an agent in a pane cannot use, the claude.ai connectors of your account, and the files of <code>context-exclude</code>.</li>
+<li><code>lean</code>: <code>trim</code>, and nothing from <code>~/.claude</code> is read at all. Only the project&#39;s own <code>CLAUDE.md</code> and <code>.claude/</code> and the per-agent hooks and guard remain.</li>
+</ul>
+<p><code>teamctl policy lead-context full|trim</code> (default <code>full</code>) gives the lead the same reductions, except that it keeps its way to ask you questions and your plugins. If you use a claude.ai connector such as Gmail or Slack from the lead&#39;s conversation, stay on <code>full</code>.</p>
+<p><code>teamctl policy context-exclude &#39;&lt;glob&gt;&#39;</code> names instruction files that a trimmed agent does not load. Nothing of yours is left out unless you name it. <code>teamctl doctor</code> finds a rules folder that repeats another one in a second language and prints the line to use, with an estimate of what it saves. A change applies to agents started or restarted from then on.</p>
+<h2 id="long-output-stays-out-of-the-context"><a class="anchor" href="#long-output-stays-out-of-the-context">Long output stays out of the context</a></h2>
+<p>Policy <code>output-offload</code> is on by default. A long Bash output goes to a log, and the agent sees the first and last lines, the failure lines between them, and the path. This applies to lead and workers alike. It exists because Bash output was 33% of what a worker added to its context and 40% of what the lead added, and a tool result stays in the conversation until a compaction (<a href="/wolfmux/docs/adr/0036-long-output-stays-out-of-the-context/">ADR-0036</a>).</p>
+<pre><code class="language-bash">teamctl policy output-offload on|off
+teamctl run -- npm test    # for Codex agents: a long output to a log; head, tail, failure lines, path
+</code></pre>
+<p>An output over 4000 characters (<code>WOLFMUX_OFFLOAD_MIN</code>) is shortened. <code>WOLFMUX_OFFLOAD=off</code> turns the feature off.</p>
+<h2 id="context-warnings-and-rotation"><a class="anchor" href="#context-warnings-and-rotation">Context warnings and rotation</a></h2>
+<p>Every tenth tool call, a hook checks how full the conversation is.</p>
+<ol>
+<li>At <code>WOLFMUX_CONTEXT_WARN</code> percent (default 60), the agent is told once to commit and write a checkpoint.</li>
+<li>At <code>WOLFMUX_CONTEXT_ROTATE</code> percent (default 80), it is told once to start nothing new, and the lead is messaged too.</li>
+<li>At its next turn end it is rotated: a fresh conversation in the same worktree and branch that starts from a hand-over Wolfmux writes itself.</li>
+</ol>
+<p>Policy <code>worker-rotation</code> is <code>off</code>, <code>ask</code> or <code>auto</code> (default <code>auto</code>). With <code>ask</code>, the lead gets the command by message. You can rotate by hand:</p>
+<pre><code class="language-bash">teamctl rotate backend           # --now: do not wait for its turn end
+teamctl checkpoint &quot;API done; next: wire the UI; watch out for the stale cache key&quot;
+</code></pre>
+<p><code>teamctl restart &lt;role&gt;</code> also starts a fresh conversation from the checkpoint, the inbox and the team memory. <code>CONTEXT</code> in <code>teamctl status</code> is used over limit against the worker&#39;s own compaction point, <code>WOLFMUX_WORKER_COMPACT_WINDOW</code>.</p>
+<h2 id="see-what-it-costs"><a class="anchor" href="#see-what-it-costs">See what it costs</a></h2>
+<pre><code class="language-bash">teamctl metrics [--since &lt;YYYY-MM-DD&gt;] [--team &lt;name&gt;]
+</code></pre>
+<p>For tokens, <code>metrics</code> shows:</p>
+<ul>
+<li>Tokens per closed task, as an estimate of what the assignee used while the task was in progress.</li>
+<li>Token use for all work, by ISO week, by lead or worker, and by model, plus tokens per call.</li>
+<li>How many lead rotations happened (Claude only).</li>
+</ul>
+<p>The numbers are estimates read from Claude Code transcripts. Codex agents are left out and named. It needs the native store, and counting starts at the upgrade to 1.28.0.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li>
+<li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li>
+<li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li>
+<li><a href="/wolfmux/wiki/commands/">Commands</a></li>
+<li><a href="/wolfmux/docs/usage/">Usage reference</a></li>
+<li><a href="/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/">ADR-0037: what a trimmed agent starts with</a></li>
+<li><a href="/wolfmux/docs/adr/0039-rotation/">ADR-0039: rotation</a></li>
+<li><a href="/wolfmux/docs/adr/0040-a-lead-that-stays-small/">ADR-0040: a lead that stays small</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/cto-team/"><span>Previous</span>The CTO team</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/security-and-billing/"><span>Next</span>Security and billing isolation</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/saving-tokens.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/" aria-current="page">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#policies-that-save-tokens">Policies that save tokens</a></li><li><a href="#what-an-agent-starts-with">What an agent starts with</a></li><li><a href="#long-output-stays-out-of-the-context">Long output stays out of the context</a></li><li><a href="#context-warnings-and-rotation">Context warnings and rotation</a></li><li><a href="#see-what-it-costs">See what it costs</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

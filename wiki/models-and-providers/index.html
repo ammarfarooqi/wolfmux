@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Models and providers | Wolfmux</title>
+<meta name="description" content="Which model keys teamctl start and spawn accept, what each one runs and what pays for it, how keys are stored, and how Wolfmux keeps Claude models current.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/models-and-providers/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Models and providers | Wolfmux">
+<meta property="og:description" content="Which model keys teamctl start and spawn accept, what each one runs and what pays for it, how keys are stored, and how Wolfmux keeps Claude models current.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/models-and-providers/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Models and providers","description":"Which model keys teamctl start and spawn accept, what each one runs and what pays for it, how keys are stored, and how Wolfmux keeps Claude models current.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/models-and-providers/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"Models and providers","item":"https://ammarfarooqi.github.io/wolfmux/wiki/models-and-providers/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">Models and providers</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Models and providers</h1>
+      <p class="doc__lede">Which model keys teamctl start and spawn accept, what each one runs and what pays for it, how keys are stored, and how Wolfmux keeps Claude models current.</p>
+    </header>
+    <div class="prose">
+<p>Wolfmux can put any model in any seat, as lead or as teammate, and mix them in one team. This page lists the model keys, says what each one runs and what pays for it, and explains where the keys live and how the newest Claude model is picked.</p>
+<h2 id="the-model-keys"><a class="anchor" href="#the-model-keys">The model keys</a></h2>
+<p>These keys work for <code>teamctl start</code> and <code>teamctl spawn</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Runs</th>
+<th>Pays with</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>glm53</code>, <code>flash</code></td>
+<td>Claude Code + GLM-5.3 / GLM-5.3 Flash</td>
+<td>Z.ai GLM Coding Plan</td>
+</tr>
+<tr>
+<td><code>kimi</code></td>
+<td>Claude Code + Kimi for Coding</td>
+<td>Kimi for Coding subscription (a Kimi Code membership key, starts <code>sk-kim</code>)</td>
+</tr>
+<tr>
+<td><code>minimax</code></td>
+<td>Claude Code + MiniMax M3</td>
+<td>MiniMax Coding Plan</td>
+</tr>
+<tr>
+<td><code>qwen</code></td>
+<td>Claude Code + Qwen 3.7 Plus</td>
+<td>Alibaba Model Studio coding plan (the key starts <code>sk-sp-</code>)</td>
+</tr>
+<tr>
+<td><code>moonshot</code></td>
+<td>Claude Code + Kimi K3 API</td>
+<td>Moonshot platform API: metered</td>
+</tr>
+<tr>
+<td><code>deepseek</code></td>
+<td>Claude Code + DeepSeek V4</td>
+<td>DeepSeek API: metered</td>
+</tr>
+<tr>
+<td><code>openrouter</code></td>
+<td>Claude Code + DeepSeek V4 through OpenRouter (default <code>deepseek/deepseek-v4-pro</code>)</td>
+<td>OpenRouter prepaid credits: metered</td>
+</tr>
+<tr>
+<td><code>fable</code>, <code>opus</code>, <code>sonnet</code>, <code>haiku</code></td>
+<td>Claude Code + that Claude model</td>
+<td>Claude subscription</td>
+</tr>
+<tr>
+<td><code>astra</code></td>
+<td>Codex CLI + GPT-6.2 Astra</td>
+<td>ChatGPT subscription</td>
+</tr>
+<tr>
+<td><code>sol</code></td>
+<td>Codex CLI + GPT-6.2 Sol</td>
+<td>ChatGPT subscription</td>
+</tr>
+</tbody></table>
+</div>
+<p>Other forms:</p>
+<ul>
+<li><code>claude:&lt;model-id&gt;</code> and <code>codex:&lt;model-id&gt;</code> run any other model of those two subscriptions, on the same subscription.</li>
+<li><code>kimi:&lt;id&gt;</code>, <code>moonshot:&lt;id&gt;</code>, <code>deepseek:&lt;id&gt;</code>, <code>minimax:&lt;id&gt;</code>, <code>qwen:&lt;id&gt;</code> and <code>openrouter:&lt;id&gt;</code> pick another model id of that provider. For OpenRouter, any model works as <code>openrouter:&lt;vendor/model&gt;</code>.</li>
+<li>GLM is not pinnable. Its plan covers exactly its two models.</li>
+</ul>
+<pre><code class="language-bash">teamctl start fable
+teamctl spawn sam glm53
+teamctl spawn kim openrouter:deepseek/deepseek-v4-pro
+</code></pre>
+<p>Every one of these keys can lead a team, not only work as a teammate.</p>
+<h2 id="which-model-to-use-for-what"><a class="anchor" href="#which-model-to-use-for-what">Which model to use for what</a></h2>
+<p>Use the cheapest model that can do the job.</p>
+<ul>
+<li><code>haiku</code>: mechanical work.</li>
+<li><code>sonnet</code>: normal implementation and ordinary reviews.</li>
+<li><code>opus</code>: hard code, security, money, auth and adversarial review.</li>
+<li><code>fable</code>: only when you ask for it.</li>
+</ul>
+<p>On the ChatGPT plan:</p>
+<ul>
+<li><code>sol</code> for code work and code reviews.</li>
+<li><code>codex:gpt-6.1-terra</code> for writing, visual work and second opinions.</li>
+<li><code>codex:gpt-6-luna</code> for simple, high-volume work.</li>
+<li><code>astra</code> only when you ask.</li>
+</ul>
+<p>Metered providers do mechanical work only. They never do security, money or customer data. The full table, with prices and sources, is in the Staff step of <code>TEAM_PROTOCOL.md</code> in the repository.</p>
+<h2 id="subscriptions-and-metered-providers"><a class="anchor" href="#subscriptions-and-metered-providers">Subscriptions and metered providers</a></h2>
+<p>Inference runs on subscriptions by default: the Claude, ChatGPT and coding-plan keys you already have. Three providers are pay-as-you-go APIs: Moonshot&#39;s platform (<code>moonshot</code>), DeepSeek (<code>deepseek</code>) and OpenRouter (<code>openrouter</code>). They refuse to run until you do both of these yourself:</p>
+<ol>
+<li>Store their key in the Keychain.</li>
+<li>Put this line in <code>~/.config/wolfmux/config</code>:</li>
+</ol>
+<pre><code class="language-bash">WOLFMUX_METERED=on
+</code></pre>
+<p>Until then, <code>teamctl spawn</code> and <code>teamctl start</code> refuse with exit 77 and the launcher refuses with exit 78, each naming the missing switch. Once a metered agent runs, <code>teamctl status</code> marks it with <code>$</code> after its label.</p>
+<p>Metered billing has no local cap. A long run costs what the vendor&#39;s per-request prices make it cost, for as long as the balance you loaded lasts. There is no metered proxy in Wolfmux. See <a href="/wolfmux/wiki/security-and-billing/">security and billing</a> for how the gate works and where it stops.</p>
+<h2 id="keys-live-in-the-keychain"><a class="anchor" href="#keys-live-in-the-keychain">Keys live in the Keychain</a></h2>
+<p>Each provider has its own Keychain service. Z.ai keeps <code>zai-coding-plan</code>. The others use <code>wolfmux-&lt;provider&gt;</code>:</p>
+<pre><code class="language-bash">security add-generic-password -U -s zai-coding-plan -a &quot;$USER&quot; -l &quot;Z.ai Coding Plan API key&quot; -w
+security add-generic-password -U -s wolfmux-kimi     -a &quot;$USER&quot; -l &quot;Kimi for Coding API key&quot;      -w
+security add-generic-password -U -s wolfmux-moonshot -a &quot;$USER&quot; -l &quot;Moonshot platform API key&quot;    -w
+security add-generic-password -U -s wolfmux-deepseek -a &quot;$USER&quot; -l &quot;DeepSeek API key&quot;             -w
+security add-generic-password -U -s wolfmux-openrouter -a &quot;$USER&quot; -l &quot;OpenRouter key&quot;            -w
+security add-generic-password -U -s wolfmux-minimax  -a &quot;$USER&quot; -l &quot;MiniMax Coding Plan API key&quot;  -w
+security add-generic-password -U -s wolfmux-qwen     -a &quot;$USER&quot; -l &quot;Alibaba Model Studio API key&quot; -w
+</code></pre>
+<p>A provider worker needs its key stored first. <code>teamctl doctor</code> says which keys are set up. OpenRouter keys come from openrouter.ai/settings/keys and start with <code>sk-or-</code>.</p>
+<h3 id="the-two-kimi-keys"><a class="anchor" href="#the-two-kimi-keys">The two Kimi keys</a></h3>
+<p>Both say &quot;Kimi&quot; and start with <code>sk-</code>, but they are not interchangeable.</p>
+<ul>
+<li>A Kimi Code membership key (from the Kimi Code console, starts <code>sk-kim</code>) belongs to <code>kimi</code>.</li>
+<li>A key created at platform.kimi.ai belongs to <code>moonshot</code>.</li>
+</ul>
+<p>Put one in the other&#39;s slot and the endpoint answers 401 while everything on your side looks right. Run this to find it:</p>
+<pre><code class="language-bash">teamctl doctor --probe
+</code></pre>
+<p>It sends one incomplete request per stored key. Nothing is generated and nothing is billed. It shows only the HTTP status, and says <code>the key in &#39;wolfmux-kimi&#39; is rejected by &lt;endpoint&gt;</code> when that is the case. It also warns when a <code>kimi</code> key does not start with <code>sk-kim</code> or a <code>qwen</code> key does not start with <code>sk-sp-</code>. Plain <code>teamctl doctor</code> stays offline and never reads a key.</p>
+<h2 id="auth-modes"><a class="anchor" href="#auth-modes">Auth modes</a></h2>
+<p>A provider worker gets its key one of two ways. Set <code>WOLFMUX_&lt;PROVIDER&gt;_AUTH_MODE</code> in <code>~/.config/wolfmux/config</code>.</p>
+<ul>
+<li><code>helper</code> (the default): Claude Code is given a command that reads the Keychain on demand, so the key is never in an environment. Claude Code prints <code>Both CLAUDE_CODE_OAUTH_TOKEN and apiKeyHelper set: auth may not work as expected</code>. That warning is expected and harmless. It is not the cause of a 401 next to it.</li>
+<li><code>env</code>: the vendor&#39;s own variable (<code>ANTHROPIC_API_KEY</code> for Kimi Code, <code>ANTHROPIC_AUTH_TOKEN</code> for the others). It is a last resort, for an endpoint that refuses helper-mode headers. It cannot fix a wrong key. With <code>ANTHROPIC_API_KEY</code> set, Claude Code asks &quot;Do you want to use this API key?&quot; (default No), so an unattended worker waits at that prompt until a human answers in the pane. Wolfmux does not edit your <code>~/.claude.json</code> to answer for you.</li>
+</ul>
+<p>A 401 means the key first. Run <code>teamctl doctor --probe</code> before you change the mode.</p>
+<h2 id="always-the-newest-model"><a class="anchor" href="#always-the-newest-model">Always the newest model</a></h2>
+<p><code>fable</code>, <code>opus</code>, <code>sonnet</code> and <code>haiku</code> follow Claude Code&#39;s own aliases, which Claude Code documents as &quot;an alias for the latest model&quot;. With <code>WOLFMUX_MODEL_POLICY=latest</code> (the default), teamctl asks Claude Code what an alias means for your account the first time an agent starts on it each day. That is one small print-mode call, cached in <code>~/.wolfmux/models/</code>. <code>status</code>, the status bar and <code>doctor</code> never make it.</p>
+<p>A new release reaches new agents by itself. The id an agent starts on is written to its record, so its label is right. <code>teamctl doctor</code> and the status bar say when a running agent is on an older model, with the <code>teamctl restart &lt;role&gt; --continue</code> that moves it. Nothing restarts by itself. If the call fails, the built-in id is used and every spawn warns.</p>
+<p>A pin wins. <code>WOLFMUX_OPUS_MODEL=&lt;id&gt;</code> in <code>~/.config/wolfmux/config</code> means that id until you delete the line. <code>WOLFMUX_MODEL_POLICY=pinned</code> keeps the built-in ids of the release.</p>
+<pre><code class="language-bash">teamctl models                 # alias, id, label and where it came from; agents and newer models
+teamctl models --refresh       # ask Claude Code again now
+teamctl models --json
+</code></pre>
+<p>Which model an agent runs is worked out in one place, and <code>status</code>, <code>teams</code>, the dashboard, <code>models</code> and <code>doctor</code> all show that answer. A <code>*</code> in a table marks an answer taken from the agent&#39;s transcript because its record has no id. If nobody can name the model, you see tokens and no percentage.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/commands/">Commands</a></li>
+<li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li>
+<li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams and worktrees</a></li>
+<li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting</a></li>
+<li><a href="/wolfmux/docs/usage/">Usage reference</a></li>
+<li><a href="/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/">ADR-0020: providers beyond the three subscriptions</a></li>
+<li><a href="/wolfmux/docs/adr/0024-doctor-probe-and-key-sources/">ADR-0024: doctor probe and key sources</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/teams-and-worktrees/"><span>Previous</span>Teams, panes and git worktrees</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/mail-tasks-and-memory/"><span>Next</span>Mail, tasks and memory</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/models-and-providers.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/" aria-current="page">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-model-keys">The model keys</a></li><li><a href="#which-model-to-use-for-what">Which model to use for what</a></li><li><a href="#subscriptions-and-metered-providers">Subscriptions and metered providers</a></li><li><a href="#keys-live-in-the-keychain">Keys live in the Keychain</a></li><li><a href="#auth-modes">Auth modes</a></li><li><a href="#always-the-newest-model">Always the newest model</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

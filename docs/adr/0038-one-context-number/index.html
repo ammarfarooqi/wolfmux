@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0038: One context number per agent, and a worker… | Wolfmux</title>
+<meta name="description" content="Measured on 2026-11-16 with Claude Code 2.1.325 (tests/research/results/v1.25-research.md, 1.4):">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0038-one-context-number/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0038: One context number per agent, and a worker… | Wolfmux">
+<meta property="og:description" content="Measured on 2026-11-16 with Claude Code 2.1.325 (tests/research/results/v1.25-research.md, 1.4):">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0038-one-context-number/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0038: One context number per agent, and a worker window that cannot thrash","description":"Measured on 2026-11-16 with Claude Code 2.1.325 (tests/research/results/v1.25-research.md, 1.4):","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0038-one-context-number/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-17T14:04:35+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0038: One context number per agent, and a worker window that cannot thrash","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0038-one-context-number/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0038: One context number per agent, and a worker window that cannot thrash</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0038: One context number per agent, and a worker window that cannot thrash</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-11-16
+<strong>Status</strong>: accepted. Built: the number, the window, the watch, the thrash message, and reporting a stalled agent (decision 7).
+<strong>Deciders</strong>: the owner (the complaint), the memory-management team&#39;s lead (scope), its research worker (measurement, <code>tests/research/results/part-b-handover.md</code>), its ctx and ctx2 workers (code, the real-CLI runs)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>Measured on 2026-11-16 with Claude Code 2.1.325 (<code>tests/research/results/v1.25-research.md</code>, 1.4):</p>
+<ul>
+<li>The CLI compacts at about its window minus 33,000 tokens (165-171k of 200k, 66-89k of 100k; the
+vendor says &quot;about 967k of 1M&quot;). After a compaction the next request is the first request of
+the conversation, F, plus what the compaction kept, K (19-47k).</li>
+<li><code>teamctl status</code> and the context watch divided by the model table&#39;s window, or by a 200,000
+fallback. A worker told to compact at 100,000 was shown &quot;6%&quot; while its CLI compacted; a worker
+at 186k of a 400k window was told &quot;93%, start nothing new&quot;.</li>
+<li>With a 100k window and F = 54k the room after a compaction was 4-5k: 10 compactions in 5
+minutes, then the CLI stopped with &quot;Autocompact is thrashing&quot;. Nobody was told.</li>
+<li>A compact window given to <code>teamctl spawn</code> or <code>teamctl task --spawn</code> never arrived: the settings
+file is written inside the pane (<code>teamctl _run-agent</code>), and a pane has the tmux server&#39;s
+environment, not the spawning command&#39;s.</li>
+<li>The watch fired inside in-process subagents. Their PostToolUse input carries <code>agent_id</code> and
+<code>agent_type</code>, with the MAIN conversation&#39;s <code>transcript_path</code> and <code>session_id</code>
+(<code>tests/research/results/subagent-hook-probe.jsonl</code>).</li>
+</ul>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<ol>
+<li><p><strong>One limit.</strong> <code>context_limit_for</code> (<code>lib/policy.sh</code>) is the only place a limit is worked out:
+the smaller of the window the agent&#39;s CLI was told to compact at and its model&#39;s window, minus
+<code>WOLFMUX_COMPACT_RESERVE</code> (33000). <code>agent_context</code> (status, dashboard) reads the compact window
+from the agent&#39;s record (<code>compact_window</code>); the watch reads <code>CLAUDE_CODE_AUTO_COMPACT_WINDOW</code>
+from its own environment, which is the running CLI&#39;s. Both resolve the model&#39;s window through
+<code>models_running</code>. Every place prints <code>ctx_display</code>&#39;s <code>142k/167k 85%</code>: status, dashboard, the
+watch&#39;s notices, the lead&#39;s message, the checkpoint header and the PreCompact section.
+<code>WOLFMUX_CONTEXT_WARN</code> and <code>_ROTATE</code> are shares of the limit. A model whose window nobody
+declared has no limit: tokens alone, no percentage, no warning (the house rule of v1.14.1).
+Codex keeps the window its rollout states, unreduced: where it compacts was not measured.</p>
+</li>
+<li><p><strong>The window is made from what was measured.</strong> <code>worker_compact_plan</code>: the override when one is
+given, else <code>F + K + 33000 + WOLFMUX_CONTEXT_ROOM</code> (150000), never above the model&#39;s window,
+and never below <code>F + K + 33000 + WOLFMUX_CONTEXT_MIN_ROOM</code> (30000): a smaller one is raised and
+the reason is printed in the pane and written to the event log, once per start. F is the last
+first request the watch measured for a worker of this team (<code>$STATE_DIR/context/worker</code>, 90000
+until one exists); K is the largest kept part measured there and never under 45000, because
+one agent&#39;s compactions kept 19k to 47k and the window cannot be changed while it runs. A
+model whose own window is below the floor gets its own window and a note saying how little
+room that leaves. The lead still gets no window.</p>
+</li>
+<li><p><strong>An asked window reaches the worker.</strong> <code>teamctl spawn</code>, <code>task --spawn</code> and <code>restart</code> write
+their own <code>WOLFMUX_WORKER_COMPACT_WINDOW</code> on the record (<code>compact_override</code>); the pane reads
+the record first, then its own environment (what <code>teamctl start</code> or the config file gave).</p>
+</li>
+<li><p><strong>The warning comes first.</strong> The hot path looks every tenth tool call. Within
+<code>WOLFMUX_CONTEXT_NEAR</code> (10) points of the next threshold not yet announced the watch leaves a
+<code>near</code> file in the run directory, and the hot path then lets every call through: one more
+builtin file test per call, no fork. It can still be late when ten calls add more than the
+distance to the threshold plus those 10 points; to miss the compaction itself they would have
+to add half the limit.</p>
+</li>
+<li><p><strong>Subagents are left alone</strong>: the watch returns at once when the input has <code>agent_id</code>.</p>
+</li>
+<li><p><strong>Two compactions close together are one message.</strong> SessionStart with source <code>compact</code> records
+K and appends the tool-call counter and the time to <code>memory/compactions</code>. Two entries within
+<code>WOLFMUX_THRASH_CALLS</code> (10) tool calls: one message to the lead per conversation, with the
+tokens before, the limit, the window, F, K, the room left and the restart command. The task
+said &quot;requests&quot;; a hook can count tool calls for free and a request makes one or more. This
+comes before the CLI&#39;s own stop (&quot;3 times in a row&quot;), which fires no hook.</p>
+</li>
+<li><p><strong>A stalled agent is reported, from outside it.</strong> A turn that ends on an API error row
+(<code>isApiErrorMessage: true</code>, which covers a 529, a usage limit and the CLI&#39;s own thrash stop)
+leaves the agent idle with its task in progress, and no hook of that agent runs again. Three
+lookers, all outside it, run <code>stall_scan</code> (<code>lib/stall.sh</code>):</p>
+<ul>
+<li><strong>the lead&#39;s wake waiter</strong> (<code>cmd_inbox_wake</code>), while the lead is idle: once per
+<code>WOLFMUX_STALL_LOOK</code> (60) seconds of its 15-second loop, counted down in the loop, no fork
+between looks. A message it files is handed over by the same loop at once.</li>
+<li><strong>the lead&#39;s tenth tool call</strong> (<code>recall_hook PostToolUse</code>), while the lead works and its
+waiter does not run: at most once per 60 s (a stamp file&#39;s time), in the background, so the
+lead&#39;s call never waits. Not in the hot path of <code>bin/teamctl</code>: no fork is added there.</li>
+<li><strong><code>teamctl status</code></strong>, whoever runs it, which also prints a <code>stalled</code> line.
+A look costs, per agent on the books: one jq over its record and one stat of its transcript.
+Only a transcript quiet for <code>WOLFMUX_STALL_AFTER</code> (300) seconds is read (40 lines, one jq),
+and only one that ends on an error row costs a store query. The lead is told ONCE per error
+row (a <code>mkdir</code> of <code>state/stall/&lt;role&gt;.&lt;timestamp&gt;</code>, atomic between two lookers): the role,
+the error&#39;s first line, since when, the task, and <code>teamctl restart &lt;role&gt; --continue</code>
+followed by a message. Nothing is typed into a pane and nothing restarts an agent.
+It cannot see: an agent stuck any other way (a hung tool, a dialog, a dead pane), a Codex
+agent, a stalled LEAD (nobody outside it to tell), and anything while no lead runs and nobody
+calls status.</li>
+</ul>
+</li>
+</ol>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<ul>
+<li>A worker&#39;s default window moves from the model&#39;s (200k to 1M) to about 280-320k: compactions
+come earlier than under v1.24.0 for 1M models, on purpose (each request is cheaper), and later
+than a hand-set 100-200k.</li>
+<li>Records gain <code>compact_window</code>, <code>compact_override</code>, <code>compact_first</code>, <code>compact_kept</code>,
+<code>compact_note</code>; <code>status --json</code> gains <code>context_limit</code>; <code>memory/ctx</code> is
+<code>{used, limit, window, first, kept, percent, at}</code> (<code>tokens</code> is gone).</li>
+<li>The 33,000 reserve is an observation. A CLI release that changes it makes every share wrong by
+the difference until <code>WOLFMUX_COMPACT_RESERVE</code> is changed.</li>
+<li>Near a threshold every tool call costs the full hook (one bash with all modules, a tail and a
+jq) instead of the hot path, for the 10 points before each of the two thresholds.</li>
+</ul>
+<h2 id="not-built"><a class="anchor" href="#not-built">Not built</a></h2>
+<ul>
+<li>No rotation: nothing gives a task a fresh conversation by itself.</li>
+<li>Confirmed against the real CLI (<code>tests/research/results/part-b-real-cli.md</code>, four pane runs): the
+hook&#39;s environment carries <code>CLAUDE_CODE_AUTO_COMPACT_WINDOW</code>; status counts the same tokens as the
+CLI&#39;s statusLine; two compactions close together give one message; a stalled agent is told once and
+the lead acts on it. Found there and fixed: SessionStart:compact fires BEFORE the <code>compact_boundary</code>
+row is written, so the row&#39;s numbers are read by a background job once it appears.</li>
+<li>A tool result that jumps the conversation over the limit within ONE request (two parallel 23k reads at
+59% in run 2) is compacted with no warning first: the watch only sees the last answer&#39;s usage. The
+PreCompact checkpoint is what remains.</li>
+</ul>
+<h2 id="amended-in-v1260"><a class="anchor" href="#amended-in-v1260">Amended in v1.26.0</a></h2>
+<p>Two findings of the v1.25.0 review. (1) The stall report&#39;s task lookup (<code>lib/stall.sh</code>) is bounded
+to 5 s on Beads (<code>_bd_bounded 5</code>). When <code>bd</code> does not answer, the lead still gets the report, without
+the task id (&quot;the task store did not answer in time&quot;); it is no longer lost. With a store that answered
+and no task in progress, an idle agent is still not reported. (2) The known limit above, a request
+that jumps past the limit and is compacted without a warning, is not predicted but said afterwards:
+when a compaction arrives with no near file and no threshold announced, the first tool call after it
+reaches the watch (a near file is set for that) and the agent is told once &quot;compacted without a
+warning: the last request added N tokens&quot;, N being the compaction&#39;s <code>preTokens</code> minus the last figure
+the watch saw. The thrash message to the lead carries the same line when both apply.</p>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/"><span>Previous</span>ADR-0037</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0039-rotation/"><span>Next</span>ADR-0039</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0038-one-context-number.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#consequences">Consequences</a></li><li><a href="#not-built">Not built</a></li><li><a href="#amended-in-v1260">Amended in v1.26.0</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

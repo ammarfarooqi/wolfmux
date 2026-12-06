@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0028: A notice is filed, not typed into the human's… | Wolfmux</title>
+<meta name="description" content="teamctl typed every notice — [wolfmux] Beads update for …, and the spawn, approval and policy lines — straight into the target pane with send-keys.…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0028-notices-are-filed-not-typed/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0028: A notice is filed, not typed into the human's… | Wolfmux">
+<meta property="og:description" content="teamctl typed every notice — [wolfmux] Beads update for …, and the spawn, approval and policy lines — straight into the target pane with send-keys.…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0028-notices-are-filed-not-typed/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0028: A notice is filed, not typed into the human's conversation","description":"teamctl typed every notice — [wolfmux] Beads update for …, and the spawn, approval and policy lines — straight into the target pane with send-keys.…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0028-notices-are-filed-not-typed/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-10-12T23:10:07+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0028: A notice is filed, not typed into the human's conversation","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0028-notices-are-filed-not-typed/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0028: A notice is filed, not typed into the human's conversation</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0028: A notice is filed, not typed into the human's conversation</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-10-10
+<strong>Status</strong>: accepted, amended in part by ADR-0029 (the first Risk below happened in
+production on 2026-10-12; the lead&#39;s pane is now typed into while it is quiet)
+<strong>Deciders</strong>: the repository owner (issue #11), the v1.14.0 author as reviewer, the v1.15.0 author</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p><code>teamctl</code> typed every notice — <code>[wolfmux] Beads update for &lt;role&gt; …</code>, and the spawn,
+approval and policy lines — straight into the target pane with <code>send-keys</code>. ADR-0021 and
+v1.14.0 stopped a notice landing <em>inside</em> a half-typed line. Issue #11 is the complaint
+underneath that one: the lead&#39;s pane <strong>is</strong> the human&#39;s conversation, so a notice typed
+into it perfectly is still an interruption, and the owner sees several a day.</p>
+<p>The constraint that shapes everything is that a notice has two readers who want opposite
+things. The <strong>human</strong> wants to know mail arrived and to read it when he chooses. The
+<strong>agent</strong> needs the text as input, or it never runs the command the notice names — and
+typing is the only way to put input into a CLI from outside. A status line or a popup
+reaches the human only; removing the typing reaches the agent not at all.</p>
+<p>Claude Code does have two channels that are not keystrokes: a <code>Stop</code> hook, which can
+answer <code>{&quot;decision&quot;:&quot;block&quot;,&quot;reason&quot;:…}</code> and make the agent carry on, and
+<code>UserPromptSubmit</code>, whose stdout is added to the model&#39;s context. Neither fires for an
+agent that is sitting idle, and Codex has neither.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>Every notice is appended to a per-role file (<code>$STATE_DIR/inbox/&lt;role&gt;</code>) before anything
+else is decided about it, and read from there by five channels: the status-bar count, the
+<code>prefix N</code> popup, one collapsing desktop notification, the agent&#39;s <code>Stop</code> and
+<code>UserPromptSubmit</code> hooks, and — only where it is still the right channel — typing.
+<code>WOLFMUX_NUDGE_TYPE</code> (default <code>detached-lead</code>) says where that is: workers as before,
+plus the lead <strong>only while no client is attached to the team&#39;s session</strong>.</p>
+<p>Each line carries two independent state letters: new/seen for the human, and
+undelivered/delivered for the agent.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-keep-typing-but-only-into-a-pane-whose-agent-is-idle"><a class="anchor" href="#alternative-1-keep-typing-but-only-into-a-pane-whose-agent-is-idle">Alternative 1: keep typing, but only into a pane whose agent is idle</a></h3>
+<ul>
+<li><strong>Pros</strong>: no new machinery; the agent always gets the notice as input.</li>
+<li><strong>Cons</strong>: &quot;is this agent idle&quot; is not a question anything answers. The only evidence is
+what the TUI has drawn, and the v1.14.0 work already showed how fragile reading that is
+(a dim placeholder read as typing until the dim runs were stripped).</li>
+<li><strong>Why not</strong>: it does not address the complaint at all. An idle lead pane is exactly the
+pane the human is talking in.</li>
+</ul>
+<h3 id="alternative-2-a-tmux-popup-instead-of-typing"><a class="anchor" href="#alternative-2-a-tmux-popup-instead-of-typing">Alternative 2: a tmux popup instead of typing</a></h3>
+<ul>
+<li><strong>Pros</strong>: nothing in the conversation; no file format to design.</li>
+<li><strong>Cons</strong>: a popup is for the human only, so the agent would never learn about the bead.</li>
+<li><strong>Why not</strong>: rejected once already, in round 2 of the v1.14.0 review, for that reason.</li>
+</ul>
+<h3 id="alternative-3-one-state-per-line-instead-of-two"><a class="anchor" href="#alternative-3-one-state-per-line-instead-of-two">Alternative 3: one state per line instead of two</a></h3>
+<ul>
+<li><strong>Pros</strong>: simpler record and simpler code.</li>
+<li><strong>Cons</strong>: wrong in both directions, and it was tried first: handing a notice to the
+agent cleared the human&#39;s badge, and the human reading it hid the notice from the agent.</li>
+<li><strong>Why not</strong>: the two readers are independent by construction.</li>
+</ul>
+<h3 id="alternative-4-raise-the-desktop-notification-on-a-timer-after-checking-the-agent-did-not-pick-the-notice-up"><a class="anchor" href="#alternative-4-raise-the-desktop-notification-on-a-timer-after-checking-the-agent-did-not-pick-the-notice-up">Alternative 4: raise the desktop notification on a timer, after checking the agent did not pick the notice up</a></h3>
+<ul>
+<li><strong>Pros</strong>: would fire only for an agent that really is idle.</li>
+<li><strong>Cons</strong>: another detached waiter per notice, and the timer is a guess at turn length;
+a long turn still looks like an idle agent.</li>
+<li><strong>Why not</strong>: declining to type is already the honest trigger — &quot;this cannot reach the
+agent now&quot;. If the agent was mid-turn its <code>Stop</code> hook delivers the notice as well, and
+the human has still been told once that mail arrived.</li>
+</ul>
+<h3 id="alternative-5-reuse-wolfmux_nudge_debounce-3-s-for-that-notification"><a class="anchor" href="#alternative-5-reuse-wolfmux_nudge_debounce-3-s-for-that-notification">Alternative 5: reuse <code>WOLFMUX_NUDGE_DEBOUNCE</code> (3 s) for that notification</a></h3>
+<ul>
+<li><strong>Pros</strong>: one knob fewer.</li>
+<li><strong>Cons</strong>: 3 s was sized for typing one cheap line into a pane. A macOS banner has a
+sound and interrupts whatever the human is doing, and this machine runs three projects
+and twenty-five teams whose Beads events fire on create, update and close — dozens of
+banners in a busy hour.</li>
+<li><strong>Why not</strong>: it would be the same complaint with a different sound. It has its own knob
+at 120 s per role, and it collapses to one banner carrying the count.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>Nothing is typed into the human&#39;s conversation while he is watching the team.</li>
+<li>Nothing is lost on any path: the bead stays in Beads and the notice stays in the file
+whatever happens to the typing, the waiter or the hooks.</li>
+<li>The agent learns about a bead with no keystroke anywhere, so the 300 ms window inside
+<code>tm_type_line</code> (ADR-0021, still open) no longer applies to the lead at all.</li>
+<li>All of v1.14.0&#39;s machinery is kept and only narrowed, so the typed paths that remain
+behave exactly as they did.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>An approval request reaches an idle, attached lead only when the human expands it, when
+the desktop notification is noticed, or when the lead is next prompted — plus a 20 s
+grace after which it is typed in after all, because a <em>worker</em> is blocked on it.</li>
+<li>A Codex lead is deliberately noisier than a Claude lead: Codex has no hooks, so typing
+is the only channel that reaches that agent at all.</li>
+<li>The status-line badge appears only for teams started after the upgrade: <code>status-left</code>
+is read when the tmux server starts.</li>
+<li><code>teamctl inbox</code> takes a word that meant an agent&#39;s Beads inbox everywhere else. The
+alias <code>teamctl notices</code> and two sentences in <code>TEAM_PROTOCOL.md</code> and the role prompt are
+the mitigation.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>A client attached, the human looking at another pane, and the lead idle: the bead waits
+for the badge, the notification, or the next prompt. Named in ROADMAP as a known limit;
+<code>WOLFMUX_NUDGE_TYPE=all</code> restores the old behaviour for anybody who prefers it.
+<strong>This happened.</strong> Measured on 2026-10-12: a lead idle from 13:58Z never received P1
+notices sent at 16:13Z or 16:53Z. ADR-0029 replaces &quot;never typed while watched&quot; with
+&quot;typed while the pane is quiet&quot;, and this risk no longer stands as written.</li>
+<li>The <code>Stop</code> hook answers <code>block</code>. Two guards keep that from looping — the lines are
+marked delivered before the answer is printed, and no turn is blocked again inside
+<code>WOLFMUX_INBOX_STOP_COOLDOWN</code> (10 s) — and <code>tests/inbox.sh</code> checks each separately.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0027-every-agent-resumes-its-own-conversation/"><span>Previous</span>ADR-0027</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0029-the-lead-pane-is-typed-into-when-it-is-quiet/"><span>Next</span>ADR-0029</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0028-notices-are-filed-not-typed.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

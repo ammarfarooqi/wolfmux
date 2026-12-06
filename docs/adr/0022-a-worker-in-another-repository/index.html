@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0022: A worker's worktree can live in another… | Wolfmux</title>
+<meta name="description" content="GitHub issue #4. A feature spanned three repositories; the wolfmux project was one of them. A team, even a founded one, lives inside one project: its…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0022-a-worker-in-another-repository/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0022: A worker's worktree can live in another… | Wolfmux">
+<meta property="og:description" content="GitHub issue #4. A feature spanned three repositories; the wolfmux project was one of them. A team, even a founded one, lives inside one project: its…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0022-a-worker-in-another-repository/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0022: A worker's worktree can live in another repository, with isolation still on","description":"GitHub issue #4. A feature spanned three repositories; the wolfmux project was one of them. A team, even a founded one, lives inside one project: its…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0022-a-worker-in-another-repository/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-09-23T20:54:26+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0022: A worker's worktree can live in another repository, with isolation still on","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0022-a-worker-in-another-repository/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0022: A worker's worktree can live in another repository, with isolation still on</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0022: A worker's worktree can live in another repository, with isolation still on</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-09-23
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: repository owner; Claude (implementer)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p><a href="https://github.com/ammarfarooqi/wolfmux/issues/4" rel="noopener">GitHub issue #4</a>. A feature spanned three
+repositories; the wolfmux project was one of them. A team, even a founded one, lives inside
+one project: its lead works in that checkout and its workers get worktrees of it. With the
+worktree guard on, a worker could not touch the other repositories at all, so the only way
+through was <code>teamctl policy worker-isolation off</code> — a project-wide switch. From then on every
+worker lost the guard, including the ones that never left the project, and workers hand-made
+worktrees in the other repositories that <code>teamctl status</code>, <code>diff</code>, <code>remove</code> and <code>destroy</code> knew
+nothing about. The guard was removed exactly where mistakes were most expensive: three
+repositories and a shared development database.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p><code>teamctl spawn &lt;role&gt; &lt;model&gt; --repo &lt;path&gt;</code> creates that worker&#39;s worktree <strong>and</strong> branch in
+that repository. The record gains a <code>repo</code> field (empty = this project), and everything that
+touches a worker&#39;s git state goes through <code>git_for_role &lt;role&gt;</code> instead of the project&#39;s
+<code>gitr</code>: <code>status</code>, <code>diff</code>, <code>worktrees</code>, <code>remove</code>, <code>destroy --worktrees</code>, <code>destroy --purge</code> and
+the purge report. &quot;Commits your current branch does not have&quot; therefore means that
+repository&#39;s current branch.</p>
+<ul>
+<li>The worktree lives under <code>~/.wolfmux/worktrees/&lt;that repository&#39;s project key&gt;/teams/&lt;team&gt;/</code>,
+reusing <code>project_key</code>, so two repositories never share a worktree directory.</li>
+<li><code>--base</code> is resolved in that repository, and defaults to its <code>HEAD</code>.</li>
+<li><code>--repo</code> must point inside a git repository that has at least one commit (exit 64 otherwise).
+A path that resolves back to the project itself simply means the project, which is the default.</li>
+<li><strong>Isolation stays on</strong>, and grows a second read-only checkout. The worker is held to its own
+worktree; the project&#39;s checkout (<code>WOLFMUX_ROOT</code>) is read-only for it as before, and so is
+the main checkout of its own repository (<code>WOLFMUX_REPO</code>, new). Without that second one the
+guard would refuse a write into that checkout only as &quot;outside your worktree&quot;, which is true
+but silent about why, and would not hold at all for a repository that happens to sit in a
+temporary directory (the guard&#39;s scratch allow-list).</li>
+<li><code>bd</code> resolves its workspace through git, so a worker in another repository would look for
+Beads there. <code>teamctl</code> sets <code>BEADS_DIR</code> for such a worker to the project&#39;s own workspace:
+its inbox, its lead and its team are unchanged; only its worktree moved.</li>
+<li><code>teamctl status</code> grows a <code>REPO</code> column, but only while some agent of that team has one. The
+column would otherwise cost every team a column that says <code>-</code>. <code>--json</code> always carries <code>repo</code>.</li>
+<li>Deleting is symmetric with creating: what wolfmux made in that repository is what wolfmux
+removes there, and the worktree path is checked to lie inside that repository&#39;s own worktree
+directory before anything is deleted, exactly as for a project worker.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<ul>
+<li>Cross-repository work no longer costs the whole project its guard, and the worktrees are on
+the books, so <code>teamctl remove</code> and <code>destroy --purge</code> clean them up.</li>
+<li>A team still belongs to one project. Deliberately out of scope, and worth revisiting if they
+are asked for: isolation set per worker or per team rather than per project, an <code>--allow-path</code>
+allow-list of extra writable directories, and founding a whole team in another repository.</li>
+<li>The shell half of the guard stays heuristic. A worker&#39;s shell command that writes into its
+own repository&#39;s checkout is caught by the same patterns as one writing into the lead&#39;s, but
+a command that writes into some fourth repository is not: the guard is a guard against
+mistakes, not a sandbox, and that has not changed.</li>
+<li><code>git_for_role</code> reads the record to find the repository. A record naming a repository that is
+gone makes git fail, so nothing is deleted — which is the safe direction.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0021-branch-names-from-a-template/"><span>Previous</span>ADR-0021</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0023-founder-recovers-an-orphaned-team/"><span>Next</span>ADR-0023</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0022-a-worker-in-another-repository.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

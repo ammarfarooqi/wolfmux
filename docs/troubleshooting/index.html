@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Troubleshooting reference: symptoms and fixes | Wolfmux</title>
+<meta name="description" content="Every known Wolfmux symptom with its cause and fix: stuck agents, 401 errors, missing notifications, a full disk, tab completion and the dashboard.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/troubleshooting/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Troubleshooting reference: symptoms and fixes | Wolfmux">
+<meta property="og:description" content="Every known Wolfmux symptom with its cause and fix: stuck agents, 401 errors, missing notifications, a full disk, tab completion and the dashboard.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/troubleshooting/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Troubleshooting reference: symptoms and fixes","description":"Every known Wolfmux symptom with its cause and fix: stuck agents, 401 errors, missing notifications, a full disk, tab completion and the dashboard.","url":"https://ammarfarooqi.github.io/wolfmux/docs/troubleshooting/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-16T18:37:37+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Troubleshooting reference: symptoms and fixes","item":"https://ammarfarooqi.github.io/wolfmux/docs/troubleshooting/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Troubleshooting reference: symptoms and fixes</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Troubleshooting reference: symptoms and fixes</h1>
+      
+    </header>
+    <div class="prose">
+<p>Start with <code>teamctl doctor</code>, then <code>teamctl status</code>, then <code>teamctl capture &lt;role&gt;</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a branch&#39;s <code>bin/teamctl</code> shows the OLD behaviour, or <code>cmd_&lt;something&gt;: command not found</code> for a command that branch adds</td>
+<td><code>bin/teamctl</code> sources its libraries from <code>$WOLFMUX_HOME/lib/</code>, which defaults to the <strong>installed</strong> tree: the branch&#39;s dispatcher ran against <code>~/.config/wolfmux</code>&#39;s libraries, and nothing of the branch was loaded</td>
+<td><code>export WOLFMUX_HOME=&quot;$PWD/config/wolfmux&quot;</code> in that worktree, then <code>teamctl version</code> as the control — it must print the branch&#39;s version, not the installed one (<a href="/wolfmux/docs/verification/#reviewing-a-branch-set-wolfmux_home-first-and-prove-it-switched">reviewing a branch</a>)</td>
+</tr>
+<tr>
+<td>a message was marked read (or its notice delivered) but the agent never acted on it</td>
+<td>v1.24.0: one of the agent&#39;s in-process subagents (the Agent tool) made a tool call while the mail was queued, and the PostToolUse hook handed the mail to that subagent instead of the agent</td>
+<td>fixed in 1.24.1: a hook call that carries <code>agent_id</code> hands nothing over, and the agent&#39;s own next tool call gets it. On 1.24.0, the message itself is still in the store: <code>teamctl show &lt;id&gt;</code> prints it</td>
+</tr>
+<tr>
+<td>teammates appear in extra terminal panes and ask a <em>worker</em> for approval (&quot;Waiting for team lead approval&quot;)</td>
+<td>the worker used Claude Code&#39;s own agent-teams feature (your settings enable it), which makes the spawning session a team lead</td>
+<td>fixed since 1.1: teamctl switches that feature off inside workers. Restart workers started with an older version: <code>teamctl restart &lt;role&gt;</code></td>
+</tr>
+<tr>
+<td>a provider worker (GLM, Kimi, DeepSeek, MiniMax, Qwen) starts with <code>Both CLAUDE_CODE_OAUTH_TOKEN and apiKeyHelper set · auth may not work as expected</code></td>
+<td>that variable is the login guard: an inert value that keeps a provider worker (and anything it starts) from ever falling back to your claude.ai login</td>
+<td>expected and harmless: <code>apiKeyHelper</code> takes precedence, so that provider&#39;s key is what gets sent. It is not the cause of a 401 that appears next to it: run <code>teamctl doctor --probe</code> for that. Do not unset either (<a href="/wolfmux/docs/security/">why</a>)</td>
+</tr>
+<tr>
+<td>clicking a &quot;task complete&quot; notification opens <strong>Script Editor</strong></td>
+<td>the notification was sent with <code>osascript</code>: by an agent started before 1.3, or on a machine where <code>Wolfmux.app</code> was not built</td>
+<td><code>./install.sh</code> builds <code>~/.config/wolfmux/Wolfmux.app</code> (needs <code>osacompile</code>, part of macOS); then <code>teamctl restart &lt;role&gt; --continue</code>. From 1.5 a click opens the team whether or not it is on a screen</td>
+</tr>
+<tr>
+<td>no notification while the team is detached</td>
+<td>macOS has not been told to allow notifications from Wolfmux</td>
+<td>System Settings → Notifications → Wolfmux → allow. Test: <code>cd &lt;project&gt; &amp;&amp; echo &#39;{}&#39; | TEAM_ROLE=lead teamctl _notify</code></td>
+</tr>
+<tr>
+<td>clicking a notification does nothing, or a prompt about &quot;control iTerm&quot; was denied</td>
+<td>Wolfmux.app may not send Apple events to the terminal</td>
+<td>System Settings → Privacy &amp; Security → Automation → Wolfmux → enable iTerm (or Terminal)</td>
+</tr>
+<tr>
+<td>no notification at all when an agent finishes</td>
+<td><code>WOLFMUX_NOTIFY</code> is <code>off</code> or <code>lead</code>; or iTerm2 is not allowed to notify; or that tab is the one in front (iTerm2 stays quiet then)</td>
+<td>check <code>~/.config/wolfmux/config</code>; macOS Settings → Notifications → iTerm2; iTerm2 → Settings → Profiles → Terminal → &quot;Notification Center Alerts&quot;</td>
+</tr>
+<tr>
+<td><code>teamctl start fable</code> opened the running Astra team instead of a new one</td>
+<td>before 1.8 a project had one team, and <code>start</code> attached to it</td>
+<td>from 1.8: <code>teamctl start fable --team &lt;name&gt;</code> starts a second team; without <code>--team</code>, <code>start</code> refuses to hijack a team led by another model and prints both commands</td>
+</tr>
+<tr>
+<td><code>this project has several teams (…); say which one</code></td>
+<td>a command typed at your terminal cannot guess</td>
+<td>add <code>--team &lt;name&gt;</code> (before or after the command). <code>teamctl status</code> and <code>teamctl teams</code> show them all</td>
+</tr>
+<tr>
+<td>in a named team with <code>worker-permissions lead</code>, permission requests appear at the first team&#39;s lead, or the teammate&#39;s own prompt appears at once</td>
+<td>before 1.9 the permission hook filed every request with the first team</td>
+<td><code>./install.sh</code>, then <code>teamctl restart &lt;role&gt; --continue --team &lt;name&gt;</code>. Requests now go to that team&#39;s own lead (<code>teamctl approvals --team &lt;name&gt;</code>)</td>
+</tr>
+<tr>
+<td><code>WOLFMUX_APPROVAL_TIMEOUT</code> in <code>~/.config/wolfmux/config</code> changes nothing</td>
+<td>before 1.9 it was read before the config file was loaded; only the environment variable worked</td>
+<td><code>./install.sh</code>; agents started afterwards wait as long as the file says</td>
+</tr>
+<tr>
+<td><code>./uninstall.sh --purge</code> says KEPT although no worktree is left</td>
+<td>before 1.9 the empty <code>teams/</code> folder of a named team counted as one</td>
+<td>update the checkout and run it again</td>
+</tr>
+<tr>
+<td>a team should be gone completely and give its disk space back</td>
+<td><code>destroy</code> keeps worktrees on purpose</td>
+<td><code>teamctl destroy --team &lt;name&gt; --purge</code>: shows sizes and any uncommitted or unmerged work, asks, deletes. <code>--force</code> deletes that work too</td>
+</tr>
+<tr>
+<td><code>teamctl destroy</code> ran, but <code>teamctl status</code> still lists stopped workers</td>
+<td><code>destroy</code> keeps worktrees; <code>destroy --worktrees</code> removes only workers that hold nothing (clean, merged)</td>
+<td><code>teamctl destroy --worktrees</code> for the clean ones. One that still holds work: <code>git merge &lt;branch&gt;</code> to keep it, or <code>teamctl remove &lt;role&gt; --force</code> to discard it</td>
+</tr>
+<tr>
+<td>every worker commit fails a pre-commit rule about the branch name, so workers commit with the project&#39;s skip switch or <code>--no-verify</code></td>
+<td>worker branches are <code>ai/&lt;role&gt;-&lt;timestamp&gt;</code>, which carries no ticket key</td>
+<td>from 1.11: <code>teamctl policy branch-template &#39;feature-{ticket}-{role}-{ts}&#39;</code>, then spawn with <code>teamctl spawn &lt;role&gt; &lt;model&gt; --ticket &lt;KEY&gt;</code> (or give the whole team one: <code>teamctl start &lt;model&gt; --ticket &lt;KEY&gt;</code>). One worker, one name: <code>teamctl spawn &lt;role&gt; &lt;model&gt; --branch &lt;name&gt;</code>. Existing workers keep the branch they have; re-spawn them to get a conforming one</td>
+</tr>
+<tr>
+<td><code>the branch template of team &#39;&lt;x&gt;&#39; is &#39;…&#39;, so this spawn needs a ticket key</code> (exit 64)</td>
+<td>the template has <code>{ticket}</code> in it and neither the spawn nor the team supplied one</td>
+<td>add <code>--ticket &lt;KEY&gt;</code> to the spawn, or <code>teamctl start &lt;model&gt; --ticket &lt;KEY&gt;</code> for the team. teamctl never invents a ticket key, because a wrong one is what the template exists to prevent</td>
+</tr>
+<tr>
+<td><code>every template needs {ts}</code> or <code>unknown placeholder {…}</code> (exit 64)</td>
+<td>a branch template that cannot produce unique names, or a typo</td>
+<td><code>{ts}</code> is required; the known placeholders are <code>{team}</code> <code>{role}</code> <code>{ts}</code> <code>{ticket}</code>. <code>teamctl policy</code> shows the current one, <code>teamctl policy branch-template default</code> restores the built-in shape</td>
+</tr>
+<tr>
+<td><code>branch &#39;&lt;name&gt;&#39; already exists in &lt;repo&gt;</code> (exit 1)</td>
+<td><code>--branch</code> named a branch that is already there</td>
+<td>wolfmux never adopts a branch it did not create, because <code>teamctl remove</code> deletes a worker&#39;s branch. Choose another name</td>
+</tr>
+<tr>
+<td><code>teamctl remove</code> said <code>teamctl did not create branch &#39;&lt;name&gt;&#39;; it was left alone</code></td>
+<td>the record&#39;s branch was not made by teamctl (an edited record, or a branch of your own)</td>
+<td>intended: only a branch teamctl created is ever deleted. Delete it yourself if you want it gone: <code>git branch -d &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td>work spans several repositories and the only way through was <code>teamctl policy worker-isolation off</code></td>
+<td>before 1.11 a team could only work inside its own project</td>
+<td>from 1.11: <code>teamctl spawn &lt;role&gt; &lt;model&gt; --repo ../other-repo</code> puts that worker&#39;s worktree and branch in that repository with the guard still on. Switch isolation back on: <code>teamctl policy worker-isolation on</code>, then <code>teamctl restart &lt;role&gt; --continue</code></td>
+</tr>
+<tr>
+<td>a <code>--repo</code> worker cannot see its Beads inbox</td>
+<td><code>bd</code> resolves its workspace through git, and that worker sits in another repository</td>
+<td>fixed in 1.11: teamctl sets <code>BEADS_DIR</code> for such a worker to the project&#39;s own workspace. Older worker: <code>teamctl restart &lt;role&gt; --continue</code>. Check with <code>teamctl capture &lt;role&gt;</code></td>
+</tr>
+<tr>
+<td><code>--repo: … is not inside a git repository</code> or <code>has no commits yet</code> (exit 64)</td>
+<td>the path is not a git checkout, or a fresh <code>git init</code> with nothing committed</td>
+<td>point <code>--repo</code> at a checkout with at least one commit; a worktree needs a commit to branch from</td>
+</tr>
+<tr>
+<td>a worker reports <code>Wolfmux: … is outside your worktree</code> or a refused shell command</td>
+<td>the worktree guard: teammates may not change anything outside their own worktree and branch</td>
+<td>intended. The worker should ask the lead. If a legitimate command keeps being refused: <code>teamctl policy worker-isolation off</code>, then <code>teamctl restart &lt;role&gt; --continue</code></td>
+</tr>
+<tr>
+<td><code>teamctl start</code> showed a window full of <code>Pane is dead</code></td>
+<td>before 1.4: every agent had been quit, tmux kept the finished panes, and <code>start</code> attached to them</td>
+<td>fixed in 1.4: <code>start</code> clears a session in which every agent has exited and opens a new one; a lead that exited alone is brought back in place. Older install: <code>teamctl destroy</code>, then <code>teamctl start</code></td>
+</tr>
+<tr>
+<td>the panes are arranged badly for your screen</td>
+<td>default is the lead on the left at 55 %</td>
+<td><code>teamctl layout lead-top</code> or <code>teamctl layout tiled</code>; <code>Ctrl-b Space</code> cycles; drag a border with the mouse; <code>Ctrl-b z</code> zooms one pane</td>
+</tr>
+<tr>
+<td>the wolf popup is in the way</td>
+<td>it shows on every attach</td>
+<td>any key closes it; <code>WOLFMUX_SPLASH=off</code> in <code>~/.config/wolfmux/config</code> removes it from the next attach on</td>
+</tr>
+<tr>
+<td>🐺 shows as a box or misaligns a border</td>
+<td>the terminal font has no emoji fallback, or counts its width differently</td>
+<td>use a terminal with emoji support (iTerm2, Terminal.app, kitty, Ghostty, WezTerm all do)</td>
+</tr>
+<tr>
+<td>a worker shows a long yellow <code>&quot;glm-5.3&quot; isn&#39;t described by this version&#39;s model catalog …</code></td>
+<td>Claude Code does not know GLM&#39;s model ids and announces the 200k window it assumes</td>
+<td>fixed in 1.4: <code>claude-glm</code> declares that window (<code>CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000</code>), which removes the notice and changes nothing else. Restart the worker: <code>teamctl restart &lt;role&gt; --continue</code>. Another window: <code>WOLFMUX_GLM_CONTEXT=&lt;tokens&gt;</code> or <code>1m</code></td>
+</tr>
+<tr>
+<td>an Astra (Codex) agent says <code>Code Mode is unavailable … codex-code-mode-host: host executable was not found</code> and cannot run any command</td>
+<td>Codex was started through a symlink and looked for its helpers next to the symlink</td>
+<td>fixed in 1.7: <code>./install.sh</code> replaces the <code>~/bin/codex</code> symlink with a wrapper, and <code>codex-astra</code> starts the real file. Then <code>teamctl restart &lt;role&gt;</code></td>
+</tr>
+<tr>
+<td>the lead answers &quot;spawn a teammate&quot; by opening a terminal or a subagent</td>
+<td>it did not connect the request with <code>teamctl spawn</code></td>
+<td>say &quot;run <code>teamctl spawn &lt;role&gt; &lt;model&gt;</code>&quot;; from 1.7 the protocol spells that out. A lead started earlier: <code>teamctl restart lead --continue</code></td>
+</tr>
+<tr>
+<td>a worker&#39;s banner says <code>API Usage Billing</code></td>
+<td>Claude Code&#39;s label for any key-based login</td>
+<td>expected for GLM workers: the key is the Z.ai Coding Plan key, the endpoint is Z.ai&#39;s. Check <code>/status</code> in the pane</td>
+</tr>
+<tr>
+<td>after a reboot (or after tmux was ended) <code>teamctl restart &lt;role&gt; --continue</code> says the team has no session</td>
+<td>the tmux session is gone; the records, worktrees and conversations are not</td>
+<td><code>teamctl restart lead --continue --team &lt;name&gt;</code> starts the team again in the lead&#39;s last conversation (from 1.10.1; before that it pointed at a bare <code>teamctl start &lt;model&gt;</code>, which opens a new conversation). Then <code>teamctl restart &lt;role&gt; --continue</code> for each teammate</td>
+</tr>
+<tr>
+<td>several leads of one project come back on the SAME conversation after <code>--continue</code></td>
+<td>before 1.12 <code>--continue</code> meant <code>claude --continue</code>: the newest conversation in the folder. Every lead of a project works in the same folder, so they cannot be told apart</td>
+<td><code>./install.sh</code>, then re-seat each lead on its own id: <code>teamctl restart lead --team &lt;name&gt; --resume &lt;session-id&gt;</code>. From 1.12 every agent is started with its own id and <code>--continue</code> reopens that one. The ids of live agents are in <code>~/.claude/sessions/&lt;pid&gt;.json</code>; stored ones are in <code>teamctl status --json</code></td>
+</tr>
+<tr>
+<td>a pane says <code>nothing to continue yet: conversation … has no transcript</code></td>
+<td><code>--continue</code> for an agent that never said a word. The CLI writes a transcript only once something was said, and refuses to resume an id without one</td>
+<td>nothing to do: the conversation is started fresh under the same id, with its kickoff if it had one</td>
+</tr>
+<tr>
+<td><code>--resume: no conversation &lt;id&gt; under ~/.claude/projects</code> (exit 1)</td>
+<td>the id you named has no transcript in any folder (a typing mistake, or the conversation was deleted)</td>
+<td><code>teamctl status --json</code> prints each agent&#39;s stored id; your own are the file names in <code>~/.claude/projects/&lt;folder&gt;/</code></td>
+</tr>
+<tr>
+<td><code>--resume: conversation &lt;id&gt; is the one &#39;&lt;agent&gt;&#39; has on record</code> (exit 1)</td>
+<td>you named the conversation another agent of this project already has; two agents in one conversation write over each other</td>
+<td>name the right one (<code>teamctl status --json</code>), or restart that other agent on its own first</td>
+</tr>
+<tr>
+<td>a status line shows the CONTEXT of another conversation, or <code>-</code> for a lead that has been working</td>
+<td>before 1.12 CONTEXT was read from the newest transcript in the agent&#39;s folder, and every lead (and your own sessions) share the project&#39;s folder; <code>-</code> means the agent&#39;s own conversation has no transcript yet, or its record has no id</td>
+<td>from 1.12 it is read from the agent&#39;s own conversation by id. An agent from before: <code>teamctl restart &lt;role&gt; --resume &lt;session-id&gt;</code></td>
+</tr>
+<tr>
+<td><code>teamctl restart &lt;role&gt; --continue</code> warns <code>no stored conversation id</code></td>
+<td>that agent was started before 1.12 (or the team was started with <code>--continue</code> and had no conversation on record), so its record has no id</td>
+<td>harmless: it falls back to the newest conversation in the folder. Give it one with <code>--resume &lt;session-id&gt;</code>, or let the next plain <code>restart</code> mint a fresh one</td>
+</tr>
+<tr>
+<td>a worker stalls on a permission prompt</td>
+<td>it runs in <code>ask</code> mode, or a lead-mode request timed out</td>
+<td><code>teamctl status</code> shows its PERM column. <code>teamctl policy worker-permissions skip</code> (or <code>lead</code>), then <code>teamctl restart &lt;role&gt; --continue</code></td>
+</tr>
+<tr>
+<td><code>&#39;teamctl …&#39; is reserved for the lead</code> (exit 77)</td>
+<td>a worker tried a manager command, or tried to spawn while <code>worker-spawn</code> is off</td>
+<td>intended. The worker should message the lead; you can allow spawning with <code>teamctl policy worker-spawn on</code></td>
+</tr>
+<tr>
+<td>a lead is refused (exit 77) on a team it founded, and the message says <code>you founded it: once its lead has stopped …</code></td>
+<td>the founded team&#39;s lead is still running: while it runs, its founder does not manage the team</td>
+<td>intended. Message that lead (<code>bd create … -a &lt;team&gt;.lead</code>). Once its lead is not running the founder may <code>restart</code>, <code>stop</code>, <code>remove</code> and <code>destroy</code> the team (<a href="/wolfmux/docs/usage/#when-the-lead-of-a-founded-team-is-gone">when the lead of a founded team is gone</a>)</td>
+</tr>
+<tr>
+<td>the lead of a founded team died and nobody could restart, stop or delete the team</td>
+<td>before 1.11 only you could: a founder was refused whatever state the team was in (GitHub issue #2)</td>
+<td>from 1.11 <code>teamctl teams</code> marks such a team <code>orphaned</code> and names who may act; its founder runs <code>teamctl restart lead --team &lt;name&gt; --continue</code> or <code>teamctl destroy --team &lt;name&gt; --purge --force</code>, and you are told. A team founded before 1.11 keeps its founder in the lead&#39;s record, so it works too</td>
+</tr>
+<tr>
+<td>after a restart without a session a founded team lost its handover, or its founder</td>
+<td>before 1.11 that restart wrote the lead&#39;s record again from nothing</td>
+<td>from 1.11 the handover, the founder and the creation time are kept</td>
+</tr>
+<tr>
+<td><code>teamctl restart lead …</code> after a reboot stops with <code>Beads (bd) is not installed</code></td>
+<td>this project&#39;s store is Beads (<code>teamctl store</code>) and <code>bd</code> is not on the PATH of that shell</td>
+<td>install or expose <code>bd</code> (<code>teamctl doctor</code>), then run it again. A project on the native store never needs <code>bd</code>; switch one still on Beads with <code>teamctl store native --migrate</code></td>
+</tr>
+<tr>
+<td><code>teamctl: command not found</code></td>
+<td>the <code>~/bin</code> PATH block is not loaded yet</td>
+<td>open a new terminal; check for the <code>&gt;&gt;&gt; wolfmux &gt;&gt;&gt;</code> block in <code>~/.zshrc</code></td>
+</tr>
+<tr>
+<td>worker pane says <code>no Keychain item for service &#39;zai-coding-plan&#39;</code>, state <code>exited(78)</code></td>
+<td>the Z.ai key was never stored</td>
+<td>run the <code>security add-generic-password …</code> command the pane shows, then <code>teamctl restart &lt;role&gt;</code></td>
+</tr>
+<tr>
+<td>GLM worker answers with 401 / authentication errors</td>
+<td>the key is wrong or expired (the usual case), or the endpoint rejected helper-mode headers</td>
+<td>run <code>teamctl doctor --probe</code>: a FAIL line names the Keychain slot; re-store the key (the same command, <code>-U</code> overwrites) and <code>teamctl restart &lt;role&gt;</code>. Only if the probe accepts the key, set <code>WOLFMUX_GLM_AUTH_MODE=env</code> in <code>~/.config/wolfmux/config</code> as a last resort</td>
+</tr>
+<tr>
+<td>GLM worker reports <code>1113 Insufficient Balance</code></td>
+<td>the call fell outside the Coding Plan (wrong endpoint or a non-plan model id)</td>
+<td><code>WOLFMUX_DRY_RUN=1 claude-glm</code> must show <code>https://api.z.ai/api/anthropic</code> and a <code>glm-5.3*</code> model; check the plan is active on the account that issued the key</td>
+</tr>
+<tr>
+<td>a provider worker pane says <code>no Keychain item for service &#39;wolfmux-…&#39;</code>, state <code>exited(78)</code></td>
+<td>that provider&#39;s key was never stored</td>
+<td>run the <code>security add-generic-password …</code> command the pane shows (all six: <a href="/wolfmux/docs/setup/#3-the-keys">SETUP.md</a>), then <code>teamctl restart &lt;role&gt;</code>; <code>teamctl doctor</code> says which providers are set up</td>
+</tr>
+<tr>
+<td><code>teamctl spawn</code> / <code>teamctl start</code> refuse a <code>moonshot</code> or <code>deepseek</code> model (exit 77), or the launcher exits 78 naming <code>WOLFMUX_METERED</code></td>
+<td>the metered gate: those two bill per request, so they start only when both the key is stored and <code>WOLFMUX_METERED=on</code> is in <code>~/.config/wolfmux/config</code></td>
+<td>decide at your terminal whether per-request billing is what you want, add the line yourself, then <code>teamctl restart &lt;role&gt;</code>. An agent that asks you to flip the switch should be refused</td>
+</tr>
+<tr>
+<td>a moonshot / deepseek / minimax / qwen worker answers 401</td>
+<td>the key is wrong, expired, or of the wrong kind for that endpoint (a Qwen key must be a Coding Plan key, <code>sk-sp-</code>)</td>
+<td>run <code>teamctl doctor --probe</code>: it says <code>the key in &#39;wolfmux-&lt;p&gt;&#39; is rejected by &lt;endpoint&gt;</code> and where that key comes from; re-store the right one, then <code>teamctl restart &lt;role&gt;</code>. Changing the auth mode does not help against a rejected key</td>
+</tr>
+<tr>
+<td>a kimi worker answers 401 (<code>The API Key appears to be invalid or may have expired</code>) although <code>teamctl doctor</code> said ok</td>
+<td>the key in <code>wolfmux-kimi</code> is a Moonshot platform key (created at platform.kimi.ai). The <code>kimi</code> endpoint accepts only a Kimi Code membership key (Kimi Code console, starts <code>sk-kim</code>); plain doctor only checks that the item exists</td>
+<td><code>teamctl doctor --probe</code> shows the FAIL and warns that the key does not start with <code>sk-kim</code>. Store a Kimi Code membership key in <code>wolfmux-kimi</code>, or keep the platform key and use the <code>moonshot</code> provider (metered), then <code>teamctl restart &lt;role&gt;</code>. <code>WOLFMUX_KIMI_AUTH_MODE=env</code> does not help</td>
+</tr>
+<tr>
+<td>a kimi worker started in <code>env</code> mode stops at <code>Detected a custom API key in your environment ... Do you want to use this API key?</code> and never proceeds</td>
+<td><code>WOLFMUX_KIMI_AUTH_MODE=env</code> exports <code>ANTHROPIC_API_KEY</code>, and Claude Code asks before using it; the default answer is No, an unattended worker waits, and Claude Code documents no setting that pre-approves the key</td>
+<td>go back to helper mode (remove the line from <code>~/.config/wolfmux/config</code>, <code>teamctl restart &lt;role&gt;</code>), or answer Yes once in the pane (<code>teamctl focus &lt;role&gt;</code>; Claude Code remembers the choice). Env mode cannot fix a rejected key: <code>teamctl doctor --probe</code></td>
+</tr>
+<tr>
+<td><code>teamctl doctor --probe</code> warns <code>does not start with &#39;sk-kim&#39;</code> (or <code>&#39;sk-sp-&#39;</code>), or says <code>no answer</code></td>
+<td>the stored key looks like another vendor console&#39;s key; or this machine is offline or the endpoint is down, so the key was not checked</td>
+<td>the warning names the console the key should come from; store that key. For <code>no answer</code>, check the network and run it again</td>
+</tr>
+<tr>
+<td>a provider worker announces an unknown model id, or the vendor renamed its models</td>
+<td>the default ids in <code>lib/providers.sh</code> are older than the vendor&#39;s page</td>
+<td>pin the ids yourself in <code>~/.config/wolfmux/config</code>: <code>WOLFMUX_&lt;P&gt;_MODEL</code> and <code>WOLFMUX_&lt;P&gt;_FAST_MODEL</code> (GLM is not pinnable), then <code>teamctl restart &lt;role&gt;</code></td>
+</tr>
+<tr>
+<td>a new worker sits on &quot;Do you trust this folder?&quot;</td>
+<td>first time this repository is opened with that CLI</td>
+<td>answer it once in the lead pane; Claude Code keys trust on the main checkout, so worker worktrees inherit it</td>
+</tr>
+<tr>
+<td><code>spawn --from-worktree &lt;role&gt;</code> exits 1 and lists files</td>
+<td>the handed-over worktree has uncommitted changes; they would land uncommitted on the new worker&#39;s fresh branch</td>
+<td>commit them in that worktree first (<code>git -C &lt;worktree&gt; status</code> to see them), or discard them; then run the spawn again</td>
+</tr>
+<tr>
+<td><code>teamctl status</code> shows <code>-</code> in the CONTEXT column for an agent that has been talking</td>
+<td>status reads what the CLI wrote to disk, and finds nothing it can parse: the agent has made no assistant turn yet, its transcripts folder sits elsewhere (<code>WOLFMUX_CLAUDE_PROJECTS</code>, <code>WOLFMUX_CODEX_SESSIONS</code>), or (codex) the rollout&#39;s session cwd does not match the worktree</td>
+<td>check the paths; for codex, only a rollout whose session started in the worktree is matched. <code>-</code> is never an error and never blocks a command</td>
+</tr>
+<tr>
+<td><code>teamctl status</code>, <code>teams</code> or the dashboard shows a <code>*</code> after a model (<code>Opus 5.5*</code>)</td>
+<td>the agent&#39;s last answer names that model, and its record does not vouch for it: it was started before v1.18.0 (no id on record), or another model served it than the one it was started on (Claude Code fell back at startup, or <code>/model</code> changed it in the session)</td>
+<td>nothing is wrong with the view. <code>teamctl models</code> shows the id and whether a newer one exists; <code>teamctl restart &lt;role&gt; --continue</code> starts it on what its alias means today and records that</td>
+</tr>
+<tr>
+<td>CONTEXT shows tokens and no percentage for an agent on <code>fable</code>, <code>opus</code>, <code>sonnet</code> or <code>haiku</code></td>
+<td>the window of the model it runs is not known. Either nobody can name the model (<code>Opus ?</code>: no id on record, and no answer in its own transcript yet), or Claude Code never declared a window for that id on this machine</td>
+<td><code>teamctl restart &lt;role&gt; --continue</code> records the id and its window. A share is never taken of another model&#39;s window, so no percentage is the honest reading</td>
+</tr>
+<tr>
+<td>the notice has not arrived yet, and <code>teamctl nudge</code> said <code>deferred</code></td>
+<td>the message names the check that fired: the input line is not empty, copy mode, or a keystroke seconds ago. The notice is parked and arrives by itself. The input-line check applies whether or not a client is attached, because a half-typed line survives a detach</td>
+<td>clear the input line (or leave copy mode) and it comes within a few seconds. <code>ls ~/.wolfmux/state/*/nudge/</code> shows a parked <code>&lt;role&gt;.pending</code>; at the cap (10 minutes, 60 s for an approval) it is dropped and <code>events.jsonl</code> says <code>nudge-defer-expired</code>. A marker left by a waiter that died is reaped by the next nudge (<code>nudge-defer-reaped</code>). <code>WOLFMUX_NUDGE_COLLISION_CHECK=0 teamctl nudge &lt;role&gt;</code> types it in regardless</td>
+</tr>
+<tr>
+<td><code>teamctl nudge</code> said <code>filed</code> and nothing appeared in the lead&#39;s pane</td>
+<td>that is the v1.15.0 behaviour, not a fault: your lead pane is your conversation, so while a client is attached to the team a notice is filed instead of typed</td>
+<td><code>teamctl inbox</code> (or <code>prefix N</code>) shows it; the <code>📨</code> count on the left of the status line counts what you have not expanded. The agent is given it by its own hook when its turn ends or when you next prompt it. <code>WOLFMUX_NUDGE_TYPE=all</code> brings the old typing back everywhere</td>
+</tr>
+<tr>
+<td>the <code>📨</code> count is missing for a few seconds right after I attach</td>
+<td>not a fault: tmux draws the status line before the <code>#()</code> job behind the badge has produced anything, and fills it on a later refresh</td>
+<td>it appears within <code>status-interval</code> (5 s). Nothing is lost and no notice is affected; <code>teamctl inbox</code> is correct the instant you run it. The same applies after a tmux server restart</td>
+</tr>
+<tr>
+<td>the <code>📨</code> count is not in the status line of a team that was already running</td>
+<td>the running tmux server is still using the <code>status-left</code> it was given before the upgrade — the new config has not been read into it yet</td>
+<td><code>tmux -L wolfmux source-file ~/.config/wolfmux/tmux.conf</code> applies the badge AND the new key bindings to the running server at once. No server restart, and <strong>no team restart</strong> — do not restart a team for this, it regenerates every agent&#39;s settings document. Every setting in that file is a <code>set -g</code> overwrite, so re-sourcing is safe to repeat. It re-sources your own <code>~/.tmux.conf</code> too (see the row below), which is why a wolfmux binding always wins inside that server. Nothing is lost while you wait: <code>teamctl inbox</code> reads the file regardless</td>
+</tr>
+<tr>
+<td>the <code>📨</code> count stays blank after sourcing the config</td>
+<td>tmux runs what a format names through <code>/bin/sh</code> with whatever PATH the <strong>server</strong> was started with, so a server whose PATH has no <code>teamctl</code> in it finds nothing — and the badge swallows every error by design, so it shows nothing rather than complaining</td>
+<td>a session started by <code>teamctl start</code> is unaffected, because it carries teamctl&#39;s absolute path in <code>@wolfmux_teamctl</code>. For an older session, check what the server can see: <code>tmux -L wolfmux show-environment -g PATH</code>, and <code>tmux -L wolfmux display-message -p &#39;#{?@wolfmux_teamctl,#{@wolfmux_teamctl},teamctl}&#39;</code> prints the program the badge will run. <code>teamctl inbox</code> and <code>prefix N</code> are unaffected either way</td>
+</tr>
+<tr>
+<td>the messages popup (<code>prefix N</code>, or a click on <code>📨</code>) or the dashboard (<code>prefix O</code>) closes the moment it opens (&quot;it flickers&quot;)</td>
+<td>v1.20.0&#39;s bindings put <code>#{...}</code> formats in display-popup&#39;s command, and tmux 3.7c does not expand them there: the shell got <code>&quot;#{?@wolfmux_teamctl,…}&quot;</code>, <code>command not found</code>, and <code>-E</code> closed the popup at once</td>
+<td>install v1.20.1, then <code>tmux -L wolfmux source-file ~/.config/wolfmux/tmux.conf</code> (no team restart): the keys now go through <code>run-shell -b</code> and <code>teamctl _popup</code>. <code>tmux -L wolfmux list-keys -T prefix N</code> must show <code>run-shell -b</code>, not <code>display-popup</code></td>
+</tr>
+<tr>
+<td>the messages popup opens but closes by itself, or says <code>closed: …</code></td>
+<td>since v1.20.1 it never closes in silence: anything but <code>q</code> or Esc ends with <code>closed: &lt;reason&gt;</code> on screen for 10 seconds. Every popup also writes a log: its start (TERM, tty, size, whether its input is a terminal), every group of input bytes in hex with what it was taken as, and why it closed</td>
+<td>read <code>~/.wolfmux/state/&lt;project&gt;/human-inbox-popup.log</code> (one per project; <code>~/.wolfmux/state/human-inbox-popup.log</code> when teamctl died before it knew the project). A terminal&#39;s focus reports, key releases and replies are ignored whole, so a line ending <code>-&gt; ignored</code> is harmless; the <code>exit:</code> line is the cause</td>
+</tr>
+<tr>
+<td>a notice never reaches an idle lead and you were looking elsewhere</td>
+<td>since v1.23.0 an idle lead wakes itself within ~15 s once nobody is using its pane. It does not when: its tab is in front of you (focused, or a key in the last 2 minutes); <code>teamctl policy lead-wake</code> is <code>off</code>; the lead was started before v1.23.0 (no waiter in its settings); or its terminal never reports focus, so it reads focused for ever (also a tab attached in the background, until you first visit it)</td>
+<td><code>teamctl status</code> shows a <code>held:</code> line under the lead with the count, the oldest, and why it waits. <code>teamctl restart lead --continue</code> gives an older lead its waiter. <code>WOLFMUX_WATCH_FOCUS_MAX=600</code> for a terminal without focus reports. Otherwise prompt the lead, or open <code>prefix N</code>. The bead is in Beads and the notice is in the file throughout</td>
+</tr>
+<tr>
+<td><code>Stop hook error: [wolfmux] You have team notices: …</code> after the agent&#39;s turns, in a pane you are watching</td>
+<td>teamctl before 1.22.1 under policy <code>human-pane-typing idle</code>: the Stop hook kept out of a watched pane only under <code>off</code>, and Claude Code labels a Stop hook&#39;s block &quot;Stop hook error&quot;</td>
+<td>fixed in 1.22.1: nothing in a pane you watch under either value, and <code>Stop hook feedback</code> (not error) in a pane nobody watches. The install reaches every running agent at once, because the hook runs the installed library. Before the install: <code>teamctl policy human-pane-typing off</code> for that team, from your own terminal, stops it at once, and from v1.23.0 an idle lead you are attached to still wakes itself (<a href="/wolfmux/docs/usage/#an-idle-lead-wakes-itself">USAGE</a>)</td>
+</tr>
+<tr>
+<td>a tmux key of yours stopped working inside a wolfmux team</td>
+<td><code>config/wolfmux/tmux.conf</code> sources your own <code>~/.tmux.conf</code> <strong>first</strong>, so every wolfmux binding comes later and wins inside the wolfmux server</td>
+<td><code>tmux -L wolfmux list-keys | grep &#39; &lt;key&gt; &#39;</code> shows what it really runs there. This is why the notices key is <code>N</code> and not <code>I</code>: <code>I</code> is tmux-plugins/tpm&#39;s. Your normal tmux server is never touched</td>
+</tr>
+<tr>
+<td>CONTEXT shows tokens with no limit, or a worker compacts again and again</td>
+<td>CONTEXT is used/limit, the limit being the window the agent&#39;s CLI was started with minus 33,000 (ADR-0038). No limit means nobody declared that model&#39;s window: tokens alone, and no percentage warning. Repeated compaction means the window leaves too little room above the first request plus what a compaction keeps; wolfmux raises such a window at start and tells the lead once when two compactions come within 10 tool calls</td>
+<td>read the lead&#39;s &quot;compacted twice&quot; message for the numbers, then <code>WOLFMUX_WORKER_COMPACT_WINDOW=&lt;tokens&gt; teamctl restart &lt;role&gt;</code>; a smaller start helps too (<code>teamctl policy worker-context</code>, <code>context-exclude</code>). The window of a running conversation cannot be changed</td>
+</tr>
+<tr>
+<td>a worker sits idle with its task in progress, its last line &quot;API Error: 529 …&quot; or &quot;Autocompact is thrashing&quot;</td>
+<td>its turn ended on an error row, and no hook runs in an agent after that: nothing inside it will go on</td>
+<td>since v1.25.0 the lead gets one message &quot;<role>: stalled on an error since …&quot; after <code>WOLFMUX_STALL_AFTER</code> seconds (300), found by the lead&#39;s wake waiter, its tenth tool call or any <code>teamctl status</code> (a <code>stalled</code> line under the table). <code>teamctl restart &lt;role&gt; --continue</code>, then <code>teamctl send &lt;role&gt; &quot;go on with &lt;task&gt;&quot;</code>: a restart leaves an idle agent idle. For the thrash stop give it a larger window first (row above)</td>
+</tr>
+<tr>
+<td>a worker never reacts to a message</td>
+<td>its CLI was showing a dialog, the mail hook never ran (an older agent, started before the mail hooks were installed), or it is a Codex agent and missed the typed notice</td>
+<td><code>teamctl mail &lt;role&gt;</code> shows it regardless; <code>teamctl nudge &lt;role&gt;</code> re-sends the notice; <code>teamctl doctor</code> must say the pane-notification hooks are installed (<code>teamctl restart &lt;role&gt;</code> reinstalls them)</td>
+</tr>
+<tr>
+<td>raw <code>bd list --assignee &lt;role&gt; …</code> shows no messages</td>
+<td>message beads are hidden by default, on a project kept on the Beads backend</td>
+<td>add <code>--include-infra</code>; or just use <code>teamctl mail &lt;role&gt;</code>, which always includes them on either backend</td>
+</tr>
+<tr>
+<td><code>could not create a tmux pane … window too small</code></td>
+<td>the terminal cannot be split further</td>
+<td>enlarge the terminal (or <code>teamctl attach</code> first), retry; <code>Ctrl-b T</code> re-tiles</td>
+</tr>
+<tr>
+<td><code>another teamctl operation holds the project lock</code></td>
+<td>a <code>teamctl</code> command was killed mid-operation</td>
+<td>wait 30 s (dead holders are reclaimed automatically) or <code>rmdir ~/.wolfmux/state/&lt;project&gt;/.lock</code></td>
+</tr>
+<tr>
+<td><code>teamctl attach</code> says you are inside another tmux server</td>
+<td>nesting tmux servers is blocked on purpose</td>
+<td>open a new terminal tab and run <code>teamctl attach</code> there</td>
+</tr>
+<tr>
+<td><code>role &#39;x&#39; already exists (stopped)</code></td>
+<td>the role has a record and a worktree from earlier</td>
+<td><code>teamctl restart x</code>, or choose another role name</td>
+</tr>
+<tr>
+<td><code>bd: database is locked</code> for a long time</td>
+<td>many agents writing at once in embedded mode</td>
+<td>they queue and normally finish within seconds; for heavy swarms move the project to Beads server mode (<code>bd init --server</code>, needs the <code>dolt</code> CLI)</td>
+</tr>
+<tr>
+<td>every bd call takes seconds, and notices feel slow</td>
+<td>the embedded store&#39;s journal has grown: each call reads its index before one row (2.17 GB of journal cost 2.7 s a call on 2026-10-15)</td>
+<td><code>teamctl doctor</code> shows the size and one call&#39;s time and prints <code>cd &lt;project&gt; &amp;&amp; bd gc --skip-decay --full --force</code> when it is over the limit: about 4-5 s, every bd call waits meanwhile, nothing deleted. The owner runs it; once a week keeps it small</td>
+</tr>
+<tr>
+<td><code>bd init</code> rejects the project name</td>
+<td>Beads wants a prefix of letters, digits, hyphens</td>
+<td>let <code>teamctl start</code> do the init (it derives a valid prefix), or pass <code>--prefix</code> yourself</td>
+</tr>
+<tr>
+<td><code>bd: database is locked</code> for a long time</td>
+<td>a project still on the Beads backend, many agents writing at once in embedded mode</td>
+<td>they queue and normally finish within seconds; <code>teamctl store native --migrate</code> removes the queue entirely, or for heavy swarms staying on Beads, server mode (<code>bd init --server</code>, needs the <code>dolt</code> CLI)</td>
+</tr>
+<tr>
+<td><code>bd init</code> rejects the project name</td>
+<td>Beads wants a prefix of letters, digits, hyphens</td>
+<td>let <code>teamctl start --init-beads</code> do the init (it derives a valid prefix), or pass <code>--prefix</code> yourself</td>
+</tr>
+<tr>
+<td>inbox or task commands say <code>store: sqlite3 3.38+ required for the native store</code></td>
+<td>the native store (the default) needs a newer <code>sqlite3</code> than this machine has</td>
+<td><code>teamctl doctor</code> names the version found; update it, or switch this project to Beads (<code>teamctl store beads</code>, needs <code>bd</code>)</td>
+</tr>
+<tr>
+<td><code>teamctl doctor</code> warns about <code>CLAUDE_CONFIG_DIR</code> / <code>CODEX_HOME</code></td>
+<td>the CLI reads settings and login from a relocated directory</td>
+<td>unset the variable, or confirm that relocated directory is the one you mean</td>
+</tr>
+<tr>
+<td><code>teamctl doctor</code> warns about <code>env</code> or <code>apiKeyHelper</code> in a settings file</td>
+<td>that file would redirect <strong>every</strong> Claude session, including the Fable lead</td>
+<td>remove the entry; provider configuration belongs only inside the launchers</td>
+</tr>
+<tr>
+<td>Codex asks for approval on every <code>teamctl</code> / <code>bd</code> command</td>
+<td>the rule file is missing</td>
+<td><code>./install.sh</code> (or copy <code>codex/wolfmux.rules.template</code> to <code>~/.codex/rules/wolfmux.rules</code> with <code>__HOME__</code> replaced), restart Codex</td>
+</tr>
+<tr>
+<td><code>uninstall.sh</code> refuses to run</td>
+<td>a team is still up</td>
+<td><code>teamctl destroy</code> in that project first</td>
+</tr>
+<tr>
+<td><code>install.sh</code> says an installation under the old name is present</td>
+<td>v1.1 or earlier (&quot;ai-team&quot;) is installed</td>
+<td><code>./migrate-from-ai-team.sh</code> — it moves state and worktrees, then installs (<a href="/wolfmux/docs/setup/#coming-from-ai-team-v11-and-earlier">details</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl doctor</code> shows <code>socket: ai-team</code></td>
+<td>a team started before the rename is still running</td>
+<td>nothing to do: teamctl follows it; the next team after it ends uses <code>wolfmux</code></td>
+</tr>
+<tr>
+<td>stale <code>wolfmux-test-*</code> sockets in <code>/tmp/tmux-&lt;uid&gt;/</code></td>
+<td>tmux leaves socket files behind</td>
+<td>harmless; <code>smoke.sh</code> removes its own</td>
+</tr>
+<tr>
+<td><code>teamctl spawn</code> refuses: &quot;… free on this disk, under the … GB this team asks for&quot;</td>
+<td>the disk guard: free space is under <code>disk-min-gb</code> (default 20 GB)</td>
+<td><code>teamctl prune --dry-run</code>, then <code>teamctl prune</code>. Still not enough: <code>teamctl remove &lt;role&gt;</code> for lanes you are done with, or <code>teamctl destroy --team &lt;name&gt; --purge</code>. To spawn anyway: <code>teamctl policy disk-guard warn</code></td>
+</tr>
+<tr>
+<td>a lane says a package is missing, right after a <code>prune</code> or a <code>stop</code></td>
+<td><code>prune</code> takes <code>node_modules</code>, <code>stop</code> takes the build caches</td>
+<td>in that worktree: <code>npm install</code> (or the project&#39;s own install command). Nothing else of the lane changed</td>
+</tr>
+<tr>
+<td>a <code>.wolfmux-removing-*</code> directory inside a worktree</td>
+<td>a cleanup was killed halfway (the disk filled, the machine rebooted)</td>
+<td>harmless; the next <code>teamctl prune</code> / <code>stop</code> / <code>remove</code> clears it. By hand: <code>/bin/rm -rf</code> that one directory</td>
+</tr>
+<tr>
+<td><code>teamctl prune</code> says &quot;skipped: it has untracked files that are not build output (X)&quot;</td>
+<td>the lane holds something that is not regenerable, so nothing of it is touched</td>
+<td>look: <code>teamctl diff &lt;role&gt; --working</code>. Keep it: commit it in that worktree. Let the lane go: <code>teamctl remove &lt;role&gt;</code></td>
+</tr>
+<tr>
+<td><code>teamctl status</code> says &quot;this team&#39;s lanes: not measured&quot;</td>
+<td>status never runs a <code>du</code> (over 36 lanes that is 12 s); it reads the number the last command left</td>
+<td><code>teamctl teams</code> measures it</td>
+</tr>
+<tr>
+<td><code>teamctl prune</code> refuses: &quot;cannot tell whether &#39;<role>&#39; is running&quot;</td>
+<td>its record says the agent is running and the team&#39;s tmux session shows no pane for it. prune sweeps lanes unattended, so it stops rather than guess</td>
+<td><code>teamctl status</code> and <code>teamctl panes</code> to see which is right, then <code>teamctl stop &lt;role&gt;</code> (park it for real) or <code>teamctl restart &lt;role&gt;</code> (bring it back), and run prune again</td>
+</tr>
+<tr>
+<td><code>teamctl policy disk-min-gb 08</code> is refused</td>
+<td>a leading zero is ambiguous: shell arithmetic would read <code>08</code> as octal and <code>010</code> as 8</td>
+<td>write it without the zero: <code>8</code>, <code>10</code>, <code>20</code></td>
+</tr>
+<tr>
+<td><code>teamctl prune</code> says &quot;still held … is in files git tracks&quot;</td>
+<td>most of a lane is the checkout itself, not build output — one project copies 530 MB of <code>public/</code> into every lane</td>
+<td>nothing to fix; <code>teamctl remove &lt;role&gt;</code> is the only thing that gives that part back</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="the-disk-is-full"><a class="anchor" href="#the-disk-is-full">The disk is full</a></h2>
+<pre><code class="language-bash">df -h /                                  # how bad it is
+du -sk ~/.wolfmux/worktrees/* | sort -n  # which project&#39;s lanes are the problem
+teamctl prune --dry-run                  # in that project: what the parked lanes hold
+teamctl prune                            # take it (node_modules and all build output)
+teamctl teams                            # what each team still takes
+teamctl destroy --team &lt;name&gt; --purge    # a team you are finished with, worktrees and all
+</code></pre>
+<p>Each lane worktree carries its own <code>node_modules</code> and build output — 2-3 GB is normal for a
+Next.js project — and a parked lane keeps all of it until the role is removed. <code>prune</code> only
+touches lanes that are not running and never anything git tracks or any uncommitted work.
+If a lane is skipped and you need the space, <code>teamctl remove &lt;role&gt;</code> takes the whole
+worktree (it refuses while the lane holds work that exists nowhere else; <code>--force</code>
+discards it after one question). To stop it happening again:
+<code>teamctl policy disk-min-gb 40</code> raises the bar a spawn has to clear, and
+<code>teamctl policy link-node-modules on</code> makes new lanes share the project&#39;s <code>node_modules</code>
+instead of installing their own.</p>
+<h2 id="tab-completion"><a class="anchor" href="#tab-completion">Tab completion</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl &lt;Tab&gt;</code> offers nothing</td>
+<td>the wolfmux block in <code>~/.zshrc</code> is read when a terminal opens; an already-open terminal has not sourced it</td>
+<td>open a new terminal and try again</td>
+</tr>
+<tr>
+<td><code>teamctl &lt;Tab&gt;</code> offers nothing in a new terminal</td>
+<td>zsh loads <code>compinit</code> late (oh-my-zsh and some frameworks run it inside their init); the completer registers only when a completion system is already loaded</td>
+<td>the block sits at the very end of <code>~/.zshrc</code>, which is right for oh-my-zsh. A shell that never runs compinit needs <code>autoload -Uz compinit &amp;&amp; compinit</code> above the wolfmux block</td>
+</tr>
+<tr>
+<td>you use bash, not zsh</td>
+<td>install.sh wires only the zsh shim into <code>~/.zshrc</code></td>
+<td><code>echo &#39;eval &quot;$(teamctl completion bash)&quot;&#39; &gt;&gt; ~/.bashrc</code> (not <code>source &lt;(…)</code>: macOS bash 3.2 cannot source a process substitution)</td>
+</tr>
+<tr>
+<td>Tab offers commands but not roles or teams</td>
+<td>the backend resolves the project through the directory you are in</td>
+<td><code>cd</code> into the project (the main checkout or any of its worktrees) and try again</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="the-dashboard-and-the-status-bar-segment"><a class="anchor" href="#the-dashboard-and-the-status-bar-segment">The dashboard and the status-bar segment</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the overview segment is blank for a few seconds right after I attach, or after a tmux restart</td>
+<td>tmux draws the status line <strong>before</strong> it has run the <code>#()</code> command and fills the result in on a later refresh</td>
+<td>nothing is wrong: it appears within <code>status-interval</code> seconds. This is inherent to how tmux runs <code>#()</code> and is not fixable from here — measured on 3.7c, the first rendered draw of a <code>#()</code> segment is empty and the next carries its output</td>
+</tr>
+<tr>
+<td>the segment is missing from <code>status-right</code></td>
+<td>the running tmux server was started before this version, so it still has the old <code>status-right</code>, or <code>teamctl</code> cannot be resolved</td>
+<td><code>./install.sh</code>, then either start a new team or re-read the file for a running one: <code>tmux -L wolfmux source-file ~/.config/wolfmux/tmux.conf</code>. The segment prints nothing rather than an error when it fails, so a blank one is by design, not a crash. First wait a few seconds — see the row above</td>
+</tr>
+<tr>
+<td><code>prefix O</code> or the segment does nothing on a team started by an older <code>teamctl</code></td>
+<td><code>tmux.conf</code> resolves <code>teamctl</code> through the <code>@wolfmux_teamctl</code> session option, which only a newer <code>teamctl</code> sets; without it the entry falls back to a bare <code>teamctl</code>, which needs <code>~/bin</code> on the PATH the tmux <strong>server</strong> was started with</td>
+<td>start a fresh team (the option is set at <code>teamctl start</code>), or set it on the running server by hand: <code>tmux -L wolfmux set-option -g @wolfmux_teamctl &quot;$(command -v teamctl)&quot;</code></td>
+</tr>
+<tr>
+<td>the segment shows nothing at all while teams are clearly running</td>
+<td><code>teamctl _overview-badge</code> failed and stayed silent on purpose (a badge may never break a status bar)</td>
+<td>run it by hand to see the real error: <code>teamctl _overview-badge; echo &quot;exit=$?&quot;</code>. Most often tmux cannot be found on the <code>PATH</code> tmux itself uses, in which case it reports nothing rather than claim <code>0run</code></td>
+</tr>
+<tr>
+<td><code>lanes not measured (teamctl teams measures it)</code> for every team</td>
+<td>nothing has measured them since the last install, which is the normal state</td>
+<td>run <code>teamctl teams</code> in that project. The dashboard never measures: a <code>du</code> over a busy machine&#39;s lanes takes seconds and this view redraws</td>
+</tr>
+<tr>
+<td><code>lanes … STALE 3h old</code></td>
+<td>the cached number is older than fifteen minutes, the same window <code>teamctl status</code> uses</td>
+<td><code>teamctl teams</code> refreshes it. It is shown stale on purpose: a stale number presented as current is worse than no number</td>
+</tr>
+<tr>
+<td><code>prefix O</code> does nothing</td>
+<td>the running server predates the binding</td>
+<td><code>tmux -L wolfmux source-file ~/.config/wolfmux/tmux.conf</code>, or run <code>teamctl dashboard</code> directly</td>
+</tr>
+<tr>
+<td>the popup is slow to open</td>
+<td>it is reading a transcript per RUNNING agent, and there are many</td>
+<td>it already skips stopped lanes by default; <code>--interval 15</code> redraws less often. <code>--full</code> is the slow one by design. A walk of 2 projects, 20 teams and 75 agents measured about 1.5 s</td>
+</tr>
+<tr>
+<td><code>ctx</code> shows a token count and no percentage</td>
+<td>that model&#39;s context window genuinely cannot be known (a pinned <code>claude:&lt;id&gt;</code> without <code>[1m]</code>, <code>astra</code>, anything unrecognised)</td>
+<td>nothing to fix: a percentage of a guessed window is worse than none, so the share is left off rather than invented</td>
+</tr>
+<tr>
+<td>a project is listed as <code>state could not be read</code></td>
+<td>its state directory is not readable — another user&#39;s, or permissions changed</td>
+<td><code>ls -ld ~/.wolfmux/state/&lt;project&gt;</code>. One unreadable project never takes the view down; it is named rather than silently dropped</td>
+</tr>
+<tr>
+<td>a project is listed as <code>a start that never became a team</code></td>
+<td>a <code>teamctl start</code> left a state directory with no <code>meta.json</code> and no agent records</td>
+<td>harmless. Remove it if you like: <code>rm -rf ~/.wolfmux/state/&lt;project&gt;</code></td>
+</tr>
+<tr>
+<td><code>cpu 0.0</code> for an agent you believe is working</td>
+<td>it is a process reading taken at one instant, not a claim about the agent</td>
+<td>look at <code>wrote</code> instead: that is when the agent&#39;s transcript file was last written, and it moves on every turn. There is deliberately no &quot;idle&quot; column — see <a href="/wolfmux/docs/architecture/#the-house-rule-show-what-is-known-say-nothing-where-it-is-not">ARCHITECTURE.md</a></td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="useful-one-liners"><a class="anchor" href="#useful-one-liners">Useful one-liners</a></h2>
+<pre><code class="language-bash">tmux -L wolfmux ls                                   # every team session on this machine
+tmux -L wolfmux kill-server                          # stop all teams at once
+tail -20 ~/.wolfmux/state/*/events.jsonl | jq -c .   # lifecycle log: start, spawn, stop, restart, nudge, destroy
+jq . ~/.wolfmux/state/&lt;project&gt;/agents/&lt;role&gt;.json   # what teamctl knows about one agent
+git worktree list &amp;&amp; git branch --list &#39;ai/*&#39;        # what git knows (default branch template)
+bd list --status in_progress,blocked                 # what Beads knows
+</code></pre>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/TROUBLESHOOTING.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/" aria-current="page">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-disk-is-full">The disk is full</a></li><li><a href="#tab-completion">Tab completion</a></li><li><a href="#the-dashboard-and-the-status-bar-segment">The dashboard and the status-bar segment</a></li><li><a href="#useful-one-liners">Useful one-liners</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

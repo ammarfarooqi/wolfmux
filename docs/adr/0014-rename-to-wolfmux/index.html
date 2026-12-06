@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0014: Rename to Wolfmux, with a migration instead of… | Wolfmux</title>
+<meta name="description" content="The project shipped as &quot;ai-team&quot; (v1.0, v1.1). The owner rejected the name as generic. The name is not cosmetic here: it is the tmux socket, ~/.config/,…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0014-rename-to-wolfmux/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0014: Rename to Wolfmux, with a migration instead of… | Wolfmux">
+<meta property="og:description" content="The project shipped as &quot;ai-team&quot; (v1.0, v1.1). The owner rejected the name as generic. The name is not cosmetic here: it is the tmux socket, ~/.config/,…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0014-rename-to-wolfmux/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0014: Rename to Wolfmux, with a migration instead of a reinstall","description":"The project shipped as \"ai-team\" (v1.0, v1.1). The owner rejected the name as generic. The name is not cosmetic here: it is the tmux socket, ~/.config/,…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0014-rename-to-wolfmux/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-09-20T14:52:40+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0014: Rename to Wolfmux, with a migration instead of a reinstall","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0014-rename-to-wolfmux/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0014: Rename to Wolfmux, with a migration instead of a reinstall</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0014: Rename to Wolfmux, with a migration instead of a reinstall</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-09-20
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: repository owner; Claude (implementer)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>The project shipped as &quot;ai-team&quot; (v1.0, v1.1). The owner rejected the name as generic.
+The name is not cosmetic here: it is the tmux socket, <code>~/.config/&lt;name&gt;</code>, <code>~/.&lt;name&gt;</code>
+(state and git worktrees), the marked block in <code>~/.zshrc</code>, two permission rules, a Codex
+rule file, the marker inside every project&#39;s Beads hooks, and the prefix of every
+environment variable. A lead was running under the old name while the rename was made,
+and a stopped worker had a worktree under <code>~/.ai-team</code>. &quot;Wolfpack&quot; was the first choice
+and was dropped after a GitHub search showed over a thousand repositories with that name.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>The product is <strong>Wolfmux</strong> (a pack of agents in tmux; no GitHub repository, npm, PyPI or
+Homebrew package had the name). Everything the tool owns takes the new name. What the
+owner types or stores keeps its name: the <code>teamctl</code> command, <code>TEAM_ROLE</code>, <code>ai/&lt;role&gt;</code>
+branches, the pane options <code>@ai_role</code> / <code>@ai_label</code>, and the Keychain service
+<code>zai-coding-plan</code>. <code>migrate-from-ai-team.sh</code> moves an existing installation in place;
+<code>install.sh</code> refuses to run next to an unmigrated one. A team that is already running
+is not restarted: <code>teamctl</code> follows the old tmux socket while it still has a session and
+the new one has none, and hooks carrying the old marker count as ours.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-uninstall-reinstall-start-over"><a class="anchor" href="#alternative-1-uninstall-reinstall-start-over">Alternative 1: Uninstall, reinstall, start over</a></h3>
+<ul>
+<li><strong>Pros</strong>: no migration code, no compatibility code</li>
+<li><strong>Cons</strong>: kills the running lead; the stopped worker&#39;s worktree and its registry record are stranded under <code>~/.ai-team</code>; project hooks silently stop notifying</li>
+<li><strong>Why not</strong>: losing a live session and a worktree to a rename is the wrong trade</li>
+</ul>
+<h3 id="alternative-2-rename-the-repository-only-keep-ai-team-on-disk"><a class="anchor" href="#alternative-2-rename-the-repository-only-keep-ai-team-on-disk">Alternative 2: Rename the repository only, keep <code>ai-team</code> on disk</a></h3>
+<ul>
+<li><strong>Pros</strong>: zero risk on the machine</li>
+<li><strong>Cons</strong>: the name the owner dislikes stays in every path, socket and variable they see daily</li>
+<li><strong>Why not</strong>: it does not deliver the rename</li>
+</ul>
+<h3 id="alternative-3-symlinks-from-the-old-paths-to-the-new-ones"><a class="anchor" href="#alternative-3-symlinks-from-the-old-paths-to-the-new-ones">Alternative 3: Symlinks from the old paths to the new ones</a></h3>
+<ul>
+<li><strong>Pros</strong>: every old absolute path keeps working, no record rewriting, no <code>git worktree repair</code></li>
+<li><strong>Cons</strong>: the old name stays in <code>$HOME</code> indefinitely and needs its own cleanup step</li>
+<li><strong>Why not</strong>: only one stored field and git&#39;s worktree pointer held old paths; rewriting them is smaller than managing symlinks</li>
+</ul>
+<h3 id="alternative-4-rename-teamctl-too"><a class="anchor" href="#alternative-4-rename-teamctl-too">Alternative 4: Rename <code>teamctl</code> too</a></h3>
+<ul>
+<li><strong>Pros</strong>: one name everywhere</li>
+<li><strong>Cons</strong>: breaks the owner&#39;s muscle memory, the agents&#39; protocol text, permission rules and Codex rules for no functional gain</li>
+<li><strong>Why not</strong>: the command describes what it does; the product name does not have to be in it</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>one name across socket, directories, variables, markers, repository and documents</li>
+<li>the rename cost no running session and no worktree; rehearsed end to end in a throwaway <code>HOME</code> (<code>tests/migration.sh</code>, 21 checks) before it touched the machine</li>
+<li>reversible: edited files are backed up, the old config and rule file are parked in <code>~/.wolfmux/backups/&lt;stamp&gt;/</code>, v1.1 is one <code>git checkout</code> away</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>a small amount of code exists only for the transition (<code>tm_adopt_legacy_server</code>, the legacy hook marker, the second socket in <code>uninstall.sh</code>, the guard in <code>install.sh</code>, the migration script and its test)</li>
+<li>while a pre-rename team lives, <code>teamctl doctor</code> and <code>teamctl start</code> report the socket as <code>ai-team</code></li>
+<li>a lead that was already running keeps the old names in its injected instructions until <code>teamctl restart lead --continue</code></li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>a team on the old socket and another on the new one at the same time: only possible when a socket is forced with <code>WOLFMUX_TMUX_SOCKET</code>; teamctl then talks to the new one. Mitigation: adoption is per invocation, so ending either team resolves it</li>
+<li>the transition code outliving its purpose — it can be deleted once no machine runs v1.1; <code>tests/migration.sh</code> pins the old release by commit and will say so when that commit is gone</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0013-one-manager-policy/"><span>Previous</span>ADR-0013</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/"><span>Next</span>ADR-0015</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0014-rename-to-wolfmux.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

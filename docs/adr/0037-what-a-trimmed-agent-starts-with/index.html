@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0037: A trimmed agent also starts without unusable… | Wolfmux</title>
+<meta name="description" content="ADR-0034 took the plugins out of a worker's conversation. Measured again on 2026-11-16 with Claude Code 2.1.325 (Haiku 5.5, real panes, worker-context…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0037: A trimmed agent also starts without unusable… | Wolfmux">
+<meta property="og:description" content="ADR-0034 took the plugins out of a worker's conversation. Measured again on 2026-11-16 with Claude Code 2.1.325 (Haiku 5.5, real panes, worker-context…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0037: A trimmed agent also starts without unusable tools, connectors and named instruction files; the lead may opt in","description":"ADR-0034 took the plugins out of a worker's conversation. Measured again on 2026-11-16 with Claude Code 2.1.325 (Haiku 5.5, real panes, worker-context…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-16T15:53:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0037: A trimmed agent also starts without unusable tools, connectors and named instruction files; the lead may opt in","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0037: A trimmed agent also starts without unusable tools, connectors and named instruction files; the lead may opt in</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0037: A trimmed agent also starts without unusable tools, connectors and named instruction files; the lead may opt in</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-11-16
+<strong>Status</strong>: accepted, amends <a href="/wolfmux/docs/adr/0034-what-a-worker-starts-with/">0034</a>
+<strong>Deciders</strong>: the owner (the complaint), the memory-management team&#39;s lead (scope), its research worker (measurement and code)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>ADR-0034 took the plugins out of a worker&#39;s conversation. Measured again on 2026-11-16 with Claude
+Code 2.1.325 (Haiku 5.5, real panes, <code>worker-context trim</code>): a worker&#39;s first request was still
+81,024 tokens and the lead&#39;s 115,652. That part is sent again with every request, and it decides
+how much room a compaction leaves: the CLI compacts at about its window minus 33,000 and starts
+again at this fixed part plus what the compaction kept. A worker with a 200k window worked in
+20,000 to 43,000 tokens between compactions.</p>
+<p>What a trimmed worker still carried and never used:</p>
+<ul>
+<li>Tool schemas. A pane has 15 tools on the wire, 72,593 characters. <code>Artifact</code> alone is 37,384.
+An agent in a pane cannot publish a page, answer a dialog nobody watches, send feedback,
+schedule a wake-up, or run a second agent system.</li>
+<li>The claude.ai connectors of the owner&#39;s account. They connect after the first request and then
+add their tool names and instructions: 36,879 characters during a two-line task.</li>
+<li>Instruction files that repeat others. <code>~/.claude/rules/ecc/zh/</code> is a Chinese translation of
+<code>common/</code>: 9,142 characters, 7,785 tokens, measured.</li>
+</ul>
+<p>Each has a per-process switch that needs nothing changed in <code>~/.claude</code>: a bare tool name in
+<code>permissions.deny</code> takes the tool out of the request, <code>ENABLE_CLAUDEAI_MCP_SERVERS=false</code>, and
+<code>claudeMdExcludes</code>. All three were verified against the real CLI before this was written.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<ol>
+<li>Under <code>worker-context trim</code> and <code>lean</code>, a worker&#39;s generated settings also deny, by bare
+name, Artifact, AskUserQuestion, SendFeedback, ScheduleWakeup, Workflow, ReportFindings and
+ListAgents, and set <code>ENABLE_CLAUDEAI_MCP_SERVERS=false</code>. <code>full</code> is unchanged.</li>
+<li>A policy key <code>context-exclude</code> (<code>WOLFMUX_CONTEXT_EXCLUDE</code>): globs of instruction files, which
+become <code>claudeMdExcludes</code>. Empty by default. Nothing the owner wrote is left out unless the
+owner names it.</li>
+<li><code>teamctl doctor</code> names a rules folder that repeats a sibling folder in a second language
+(four of five file names shared, the folder mostly not ASCII, the sibling ASCII), with the
+exact policy line and an estimate of the saving. It is a note, not a warning.</li>
+<li>A policy key <code>lead-context</code> (<code>full</code> | <code>trim</code>, default <code>full</code>, <code>WOLFMUX_LEAD_CONTEXT</code>). <code>trim</code>
+gives the lead the same three reductions, except that AskUserQuestion stays, and its plugins
+are not touched.</li>
+<li>A value nobody can read means <code>full</code>, and for <code>context-exclude</code> an empty list.</li>
+</ol>
+<h2 id="measured"><a class="anchor" href="#measured">Measured</a></h2>
+<p>Print-mode probes with the settings wolfmux generates from the owner&#39;s <code>~/.claude</code> (Haiku 5.5,
+<code>claude -p</code>; commands and usage blocks in <code>tests/research/results/part-a-probes.jsonl</code>):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>First request</th>
+<th>Worker</th>
+<th>Lead</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>v1.24.0 (<code>trim</code>; lead untouched)</td>
+<td>74,171</td>
+<td>90,006</td>
+</tr>
+<tr>
+<td>v1.25.0 <code>trim</code> / <code>lead-context trim</code></td>
+<td>51,884</td>
+<td>67,793</td>
+</tr>
+<tr>
+<td>with <code>context-exclude &#39;**/rules/ecc/zh/**&#39;</code></td>
+<td>44,099</td>
+<td>60,008</td>
+</tr>
+</tbody></table>
+</div>
+<p>Print mode offers 13 tools, of which 4 are on the deny list; a pane offers 15, with all 7. In
+real team runs (project settings equal to rows 1 to 3 together): worker 81,024 to 54,289, its
+summed input for the same task 589,753 to 339,615; lead 115,652 to 70,017.</p>
+<p>The &quot;before&quot; row moves with the connectors: when they had not connected yet, the same probe
+measured 56,744. The &quot;after&quot; rows do not move.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1---tools-with-a-short-allow-list"><a class="anchor" href="#alternative-1---tools-with-a-short-allow-list">Alternative 1: <code>--tools</code> with a short allow list</a></h3>
+<ul>
+<li><strong>Pros</strong>: the smallest request (23,746 with six tools).</li>
+<li><strong>Cons</strong>: a new tool of a later CLI is missing until wolfmux learns its name, and a worker
+loses Agent and Skill, which the owner&#39;s rules name.</li>
+<li><strong>Why not</strong>: a deny list fails open: an unknown tool stays.</li>
+</ul>
+<h3 id="alternative-2-leave-the-chinese-rules-out-by-default"><a class="anchor" href="#alternative-2-leave-the-chinese-rules-out-by-default">Alternative 2: leave the Chinese rules out by default</a></h3>
+<ul>
+<li><strong>Why not</strong>: wolfmux does not decide which of the owner&#39;s files matter. It finds the folder
+and prints the line; the owner runs it.</li>
+</ul>
+<h3 id="alternative-3-trim-the-lead-by-default"><a class="anchor" href="#alternative-3-trim-the-lead-by-default">Alternative 3: trim the lead by default</a></h3>
+<ul>
+<li><strong>Why not</strong>: the lead is the conversation the owner talks to, and may use a connector there.
+Opt-in keeps ADR-0034&#39;s promise.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>A third less in every request of a worker, and more room between compactions.</li>
+<li>No connector tool names arrive in the middle of a worker&#39;s conversation.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>A worker cannot use a claude.ai connector. <code>worker-context full</code> brings them back for a team.</li>
+<li>A rule of the owner&#39;s that tells an agent to use a denied tool cannot be followed by a worker.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>Skills of account-synced plugins (<code>~/.claude/plugins/synced/</code>, 123 of 209 listed skills) are
+still listed: no per-process switch for them was found.</li>
+<li>A later CLI may rename a tool or the connector switch. Then the reduction is not made; nothing
+else breaks. <code>tests/context.sh</code> checks what is written, the probes what the CLI does with it.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0036-long-output-stays-out-of-the-context/"><span>Previous</span>ADR-0036</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0038-one-context-number/"><span>Next</span>ADR-0038</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0037-what-a-trimmed-agent-starts-with.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#measured">Measured</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

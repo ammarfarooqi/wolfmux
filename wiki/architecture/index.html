@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>How Wolfmux works | Wolfmux</title>
+<meta name="description" content="An overview of Wolfmux's design: teamctl and the store as two planes, agents as tmux pane processes, launchers, where state lives, and the goals and non-goals.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/architecture/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="How Wolfmux works | Wolfmux">
+<meta property="og:description" content="An overview of Wolfmux's design: teamctl and the store as two planes, agents as tmux pane processes, launchers, where state lives, and the goals and non-goals.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/architecture/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How Wolfmux works","description":"An overview of Wolfmux's design: teamctl and the store as two planes, agents as tmux pane processes, launchers, where state lives, and the goals and non-goals.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/architecture/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"How Wolfmux works","item":"https://ammarfarooqi.github.io/wolfmux/wiki/architecture/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">How Wolfmux works</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>How Wolfmux works</h1>
+      <p class="doc__lede">An overview of Wolfmux's design: teamctl and the store as two planes, agents as tmux pane processes, launchers, where state lives, and the goals and non-goals.</p>
+    </header>
+    <div class="prose">
+<p>Wolfmux is a set of bash scripts that run a team of AI coding agents on one Mac. This page explains the parts and how they fit: what <code>teamctl</code> does, where tasks and messages live, how an agent process starts, where files are kept, and what the project sets out to do and not to do. The full reference is <a href="/wolfmux/docs/architecture/">the architecture document</a>.</p>
+<h2 id="two-tools-two-planes"><a class="anchor" href="#two-tools-two-planes">Two tools, two planes</a></h2>
+<p><img src="/wolfmux/assets/diagrams/architecture.svg" alt="Architecture: teamctl is the control plane, the store is the data plane, and one hook connects them" loading="lazy" decoding="async"></p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Plane</th>
+<th>Tool</th>
+<th>Owns</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Control</td>
+<td><code>teamctl</code></td>
+<td>tmux panes, which model runs where, git worktrees and branches, start, stop, restart, destroy, diagnostics</td>
+</tr>
+<tr>
+<td>Data</td>
+<td><code>teamctl</code>&#39;s store interface</td>
+<td>tasks, dependencies, messages, shared team notes, history, who did what</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>teamctl</code> runs processes. The store carries the work. The store is a native <code>sqlite3</code> file per project by default, or Beads for a project already on it (<a href="/wolfmux/docs/adr/0035-a-store-of-our-own/">ADR 0035</a>). Every module above the store calls one interface, so neither the commands nor the agents differ by backend.</p>
+<p>One hook connects the two planes. When a message or task is written, a hook calls <code>teamctl</code> to tell the recipient. In the other direction, <code>teamctl</code> reads the store in exactly one place: before a finished lane is taken off the books, it asks which tasks are closed. It reads only, once per run.</p>
+<p><code>teamctl</code> is about 8,600 lines of bash in small modules. It is written for the <code>/bin/bash</code> 3.2 that ships with macOS, and depends only on <code>tmux</code>, <code>git</code>, <code>jq</code> and, for the native store, <code>sqlite3</code> 3.38 or newer. There is no Node, Docker, database server or daemon.</p>
+<h2 id="agents-are-pane-processes"><a class="anchor" href="#agents-are-pane-processes">Agents are pane processes</a></h2>
+<p>Teams run on a dedicated tmux server, <code>tmux -L wolfmux</code>, with its own config file. Your default tmux server and your <code>~/.tmux.conf</code> are untouched. The team config reads your own config first if you have one.</p>
+<p>A pane runs the agent directly: <code>teamctl _run-agent &lt;root&gt; &lt;role&gt;</code>, passed as separate arguments, with no <code>sh -c</code> and no quoting layer. That command sets the role, changes into the worktree, builds the protocol prompt and <code>exec</code>s the launcher. So the pane&#39;s process is the agent.</p>
+<p>tmux is the source of truth for whether an agent is alive. Panes are found by a pane option, <code>@ai_role</code>, not by index or title. Task state never comes from parsing terminal output.</p>
+<p><img src="/wolfmux/assets/diagrams/teams.svg" alt="Several teams in one project: each has its own session, lead and worktrees, and all share one store" loading="lazy" decoding="async"></p>
+<p>Each team has its own tmux session, state and worktrees. All teams of a project share its store, which is how teams message each other. See <a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a>.</p>
+<h2 id="launchers"><a class="anchor" href="#launchers">Launchers</a></h2>
+<p>Each launcher cleans its own process environment, then starts the real CLI. Your shell is never modified. The launchers are <code>claude-fable</code>, <code>claude-opus</code>, <code>claude-sonnet</code>, <code>claude-haiku</code>, <code>codex-astra</code>, <code>claude-glm</code>, <code>claude-glm-flash</code> and the provider launchers <code>claude-kimi</code>, <code>claude-moonshot</code>, <code>claude-deepseek</code>, <code>claude-minimax</code>, <code>claude-qwen</code> and <code>claude-openrouter</code>.</p>
+<p>Every Claude launcher removes all <code>ANTHROPIC_*</code> and <code>CLAUDE_CODE_USE_*</code> variables first. <code>codex-astra</code> removes all <code>OPENAI_*</code>, <code>CODEX_API_KEY</code> and <code>CODEX_ACCESS_TOKEN</code>. A provider&#39;s endpoint and model ids exist only inside the launcher for that provider, for that process only. Plain <code>claude</code> and <code>codex</code> keep their own login, endpoint and model. <code>WOLFMUX_DRY_RUN=1 &lt;launcher&gt;</code> prints what would run, without secrets.</p>
+<p><img src="/wolfmux/assets/diagrams/billing-isolation.svg" alt="Billing isolation: what each launcher removes from its own process, what it pins, and who gets paid" loading="lazy" decoding="async"></p>
+<p>One model table in the code says which launcher serves which model key, and one provider table holds each provider&#39;s endpoint, Keychain service, billing and model ids. Nothing else in the code is model-specific, which is why any model can lead. See <a href="/wolfmux/wiki/security-and-billing/">Security and billing</a> and <a href="/wolfmux/wiki/models-and-providers/">Models and providers</a>.</p>
+<h2 id="how-work-travels"><a class="anchor" href="#how-work-travels">How work travels</a></h2>
+<p><img src="/wolfmux/assets/diagrams/message-flow.svg" alt="Message flow: a task goes out through the store, the worker's hooks hand it over, and the result comes back the same way" loading="lazy" decoding="async"></p>
+<ol>
+<li>The lead runs <code>teamctl send</code> or <code>teamctl task</code>. The item is durable in the store.</li>
+<li>For a Claude Code agent whose pane runs, the item is spooled and flagged. Every agent also gets one notice line in its inbox file.</li>
+<li>The agent&#39;s own hooks hand over the item with its body at its next tool call, or at the end of its turn.</li>
+<li>The agent reads the body in its own conversation and acts on it.</li>
+</ol>
+<p>The body never passes through tmux on the hook path, so there is nothing to quote, escape or truncate. A Codex agent has no such hooks and gets a typed one-line notice instead. See <a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a>.</p>
+<p>When a worker asks permission for a tool, the lead can decide it, if you set <code>teamctl policy worker-permissions lead</code>. The default is <code>skip</code>.</p>
+<p><img src="/wolfmux/assets/diagrams/approval-flow.svg" alt="Approval flow: a worker's permission request goes to the lead, which approves or denies it" loading="lazy" decoding="async"></p>
+<p>When an agent finishes a turn, a hook sends a desktop notification through the terminal attached to the team, so a click brings that tab forward.</p>
+<p><img src="/wolfmux/assets/diagrams/notification-flow.svg" alt="Notification flow: a Stop hook, an OSC 9 notification to the attached terminal, and a click that returns to the team" loading="lazy" decoding="async"></p>
+<h2 id="state-and-file-layout"><a class="anchor" href="#state-and-file-layout">State and file layout</a></h2>
+<pre><code class="language-text">~/bin/                          teamctl and the launchers
+~/.config/wolfmux/              code, tmux.conf, TEAM_PROTOCOL.md, README.md, config
+~/.wolfmux/state/&lt;project&gt;/     meta.json (including policy), agents/&lt;role&gt;.json, approvals/,
+                                events.jsonl, store (which backend), store.db (native store),
+                                run/&lt;role&gt;/ (call counter, turn state, mail spool, checkpoint)
+~/.wolfmux/worktrees/&lt;project&gt;/ one directory per teammate
+&lt;project&gt;/.beads/               tasks and messages, for a project kept on Beads
+macOS Keychain                  one service per provider
+</code></pre>
+<p><code>&lt;project&gt;</code> is the directory name plus six hex characters of its path hash. Nothing of <code>teamctl</code>&#39;s is written inside your repository. Persistent settings come from <code>~/.config/wolfmux/config</code>, read as <code>KEY=value</code> lines and never sourced. A file is needed because a pane&#39;s environment comes from the tmux server, not from the shell that ran <code>teamctl spawn</code>.</p>
+<h2 id="how-agents-learn-the-rules"><a class="anchor" href="#how-agents-learn-the-rules">How agents learn the rules</a></h2>
+<p><code>_run-agent</code> builds a prompt from a short header (role, kind, model, worktree, branch, base) plus the team protocol, and injects it at launch: <code>--append-system-prompt</code> for Claude Code, <code>-c developer_instructions</code> for Codex. No <code>CLAUDE.md</code> or <code>AGENTS.md</code> is edited, and only team sessions see the protocol. Teammates also get a one-sentence kickoff telling them to read their inbox (<code>--no-kickoff</code> skips it). The lead gets none, because you drive it. See <a href="/wolfmux/docs/adr/0009-protocol-injected-at-launch/">ADR 0009</a>.</p>
+<h2 id="goals"><a class="anchor" href="#goals">Goals</a></h2>
+<p>Run a small AI development team locally, the way you would run a human one: a lead that acts as architect, coordinator and reviewer, and workers that implement, all visible at once in tmux panes. Teammates can talk to each other directly. The hard constraints are:</p>
+<ul>
+<li>Metered inference is never reached by accident. Subscriptions are the default.</li>
+<li>Normal <code>claude</code> is never redirected.</li>
+<li>Credentials are never exposed in source, history, git, logs or chat.</li>
+<li>Your existing configuration is preserved, and anything edited is backed up first.</li>
+<li>Agents never share a working tree.</li>
+<li>State is structured. Terminal output is never parsed for task state.</li>
+<li>Orchestration is model-neutral.</li>
+<li>Everything is reversible and removable.</li>
+<li>No heavy infrastructure.</li>
+</ul>
+<h2 id="non-goals"><a class="anchor" href="#non-goals">Non-goals</a></h2>
+<ul>
+<li>A web UI, a service, an MCP server, Redis or Docker.</li>
+<li>Unattended operation. A human can see and interrupt every agent.</li>
+<li>Sandboxing agents from your user account. Every agent runs as the macOS user, and each CLI&#39;s permission prompts remain the safety boundary.</li>
+<li>Cross-machine teams.</li>
+</ul>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li>
+<li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li>
+<li><a href="/wolfmux/wiki/security-and-billing/">Security and billing</a></li>
+<li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li>
+<li><a href="/wolfmux/docs/goals/">Goals document</a> and <a href="/wolfmux/docs/roadmap/">roadmap</a></li>
+<li><a href="/wolfmux/docs/adr/0008-agents-as-pane-processes/">ADR 0008: agents as pane processes</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/restore-after-reboot/"><span>Previous</span>Restore teams after a reboot</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/troubleshooting/"><span>Next</span>Troubleshooting Wolfmux</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/architecture.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/" aria-current="page">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#two-tools-two-planes">Two tools, two planes</a></li><li><a href="#agents-are-pane-processes">Agents are pane processes</a></li><li><a href="#launchers">Launchers</a></li><li><a href="#how-work-travels">How work travels</a></li><li><a href="#state-and-file-layout">State and file layout</a></li><li><a href="#how-agents-learn-the-rules">How agents learn the rules</a></li><li><a href="#goals">Goals</a></li><li><a href="#non-goals">Non-goals</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

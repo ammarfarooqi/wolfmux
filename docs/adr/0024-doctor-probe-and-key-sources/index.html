@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0024: teamctl doctor --probe, and which console each… | Wolfmux</title>
+<meta name="description" content="A kimi worker answered 401 on every request while teamctl doctor reported the provider as healthy. Doctor checks that the Keychain item exists, never…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0024-doctor-probe-and-key-sources/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0024: teamctl doctor --probe, and which console each… | Wolfmux">
+<meta property="og:description" content="A kimi worker answered 401 on every request while teamctl doctor reported the provider as healthy. Doctor checks that the Keychain item exists, never…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0024-doctor-probe-and-key-sources/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0024: teamctl doctor --probe, and which console each Kimi key comes from","description":"A kimi worker answered 401 on every request while teamctl doctor reported the provider as healthy. Doctor checks that the Keychain item exists, never…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0024-doctor-probe-and-key-sources/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-09-23T20:41:44+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0024: teamctl doctor --probe, and which console each Kimi key comes from","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0024-doctor-probe-and-key-sources/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0024: teamctl doctor --probe, and which console each Kimi key comes from</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0024: teamctl doctor --probe, and which console each Kimi key comes from</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-09-23
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: repository owner (issue #1); lead of the adding-providers team; Claude (implementer)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>A kimi worker answered 401 on every request while <code>teamctl doctor</code> reported the provider as
+healthy. Doctor checks that the Keychain item exists, never that the endpoint accepts what is in
+it, and the key in the slot was of the wrong kind: two consoles both say &quot;Kimi&quot;, both keys start with
+<code>sk-</code>, and a key from platform.kimi.ai only works with <code>moonshot</code> while the <code>kimi</code> endpoint accepts
+only a Kimi Code membership key. Two things pointed the wrong way on top of that: Claude Code&#39;s
+<code>Both CLAUDE_CODE_OAUTH_TOKEN and apiKeyHelper set</code> warning (the login guard, harmless) and the
+documented fallback <code>WOLFMUX_&lt;P&gt;_AUTH_MODE=env</code>, which cannot fix a wrong key and, for Kimi&#39;s
+<code>ANTHROPIC_API_KEY</code>, makes Claude Code stop at an interactive &quot;use this API key?&quot; prompt.
+Plain doctor is offline and reads no key value, and that is worth keeping.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p><code>teamctl doctor --probe</code> (opt-in) reads a key value and asks the endpoint about it, for every
+provider whose Keychain item exists, and reports only the HTTP status.</p>
+<ul>
+<li><p><strong>The request</strong> is one <code>POST &lt;endpoint&gt;/v1/messages</code> with the body <code>{}</code> (no model, no message),
+the key in both <code>x-api-key</code> and <code>Authorization: Bearer</code> (what a helper-mode worker sends). It asks
+for no completion, so nothing is generated and nothing is billed, the metered providers included:
+no metered gate applies, and doctor says what a probe sends.</p>
+</li>
+<li><p><strong>Why not <code>GET /v1/models</code>.</strong> Measured on 2026-09-23 with an obviously fake key, status codes only:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>endpoint</th>
+<th><code>GET /v1/models</code></th>
+<th><code>POST /v1/messages</code> with <code>{}</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>api.z.ai/api/anthropic</td>
+<td>200 (no key needed)</td>
+<td>401</td>
+</tr>
+<tr>
+<td>api.kimi.com/coding</td>
+<td>401</td>
+<td>401</td>
+</tr>
+<tr>
+<td>api.moonshot.ai/anthropic</td>
+<td>404</td>
+<td>401</td>
+</tr>
+<tr>
+<td>api.deepseek.com/anthropic</td>
+<td>401</td>
+<td>401</td>
+</tr>
+<tr>
+<td>api.minimax.io/anthropic</td>
+<td>401</td>
+<td>401</td>
+</tr>
+<tr>
+<td>coding-intl.dashscope.aliyuncs.com/apps/anthropic</td>
+<td>404</td>
+<td>401</td>
+</tr>
+</tbody></table>
+</div>
+<p>A model listing would call a fake Z.ai key fine and has no route at Moonshot and Qwen. On all six the
+key is checked first and the body after.</p>
+</li>
+<li><p><strong>Mapping.</strong> 2xx, 400, 422 and 429 mean the key was accepted (the raw status is printed next to
+it); 401 and 403 are a FAIL naming the Keychain slot, the endpoint and where that key comes from;
+no answer or any other status is a warning.</p>
+</li>
+<li><p><strong>The key</strong> is read in one function, handed to <code>curl --config -</code> on stdin through a pipe from the
+<code>printf</code> builtin, and never reaches an argument, an environment, a file (a bash 3.2 here-document or
+here-string is a temporary file, so neither is used) or the screen. <code>curl -q</code> ignores <code>~/.curlrc</code>, no
+redirect is followed, and the request goes only to the provider table&#39;s endpoint, only over https,
+built of plain characters; a stored key with a space, quote, backslash or line break is not sent.</p>
+</li>
+<li><p><strong>Key shape</strong>, under <code>--probe</code> only: the provider table gets <code>PROVIDER_KEY_PREFIX</code> (<code>sk-kim</code> for
+kimi, <code>sk-sp-</code> for qwen, empty = no check) and <code>PROVIDER_KEY_SOURCE</code> (which console issues the key and
+which look-alike does not work here). A kimi key that does not start with <code>sk-kim</code> is called what it
+probably is, a Moonshot platform key. The same source sentence is shown by plain doctor, the README,
+SETUP and TROUBLESHOOTING.</p>
+</li>
+<li><p><strong>The kickoff</strong> of a provider worker says what a 401 means and who runs <code>doctor --probe</code>, and the
+worker&#39;s pane prints one line naming its Keychain slot and endpoint above the CLI. The kickoff only
+reaches a model that got through, so the pane line is what a human sees when the first request fails.</p>
+</li>
+<li><p><strong>Env mode</strong> is documented as a last resort. Claude Code&#39;s documentation says the approval prompt
+appears for <code>ANTHROPIC_API_KEY</code> in interactive mode, that the choice is remembered, and names no
+setting that pre-approves the key. So Wolfmux sets nothing (in particular it never writes
+<code>~/.claude.json</code>) and documents the prompt.</p>
+</li>
+</ul>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-probe-by-default-in-plain-doctor"><a class="anchor" href="#alternative-1-probe-by-default-in-plain-doctor">Alternative 1: probe by default, in plain doctor</a></h3>
+<ul>
+<li><strong>Pros</strong>: nobody has to know about the flag.</li>
+<li><strong>Cons</strong>: plain doctor would read every key value and need the network; it is run by agents and in
+scripts, and &quot;offline, never reads a key&quot; is a property people rely on.</li>
+<li><strong>Why not</strong>: the flag costs one word and keeps that property.</li>
+</ul>
+<h3 id="alternative-2-get-v1models"><a class="anchor" href="#alternative-2-get-v1models">Alternative 2: <code>GET /v1/models</code></a></h3>
+<ul>
+<li><strong>Pros</strong>: the request an API reference would call harmless.</li>
+<li><strong>Cons</strong>: see the table above: wrong for three of six endpoints.</li>
+<li><strong>Why not</strong>: measured, not guessed.</li>
+</ul>
+<h3 id="alternative-3-a-minimal-billed-request-max_tokens-1"><a class="anchor" href="#alternative-3-a-minimal-billed-request-max_tokens-1">Alternative 3: a minimal billed request (<code>max_tokens: 1</code>)</a></h3>
+<ul>
+<li><strong>Pros</strong>: proves the key works end to end, model included.</li>
+<li><strong>Cons</strong>: it spends money at Moonshot and DeepSeek, so it would need the metered gate and a warning.</li>
+<li><strong>Why not</strong>: an empty body reaches the same authentication check without spending anything.</li>
+</ul>
+<h3 id="alternative-4-pre-approve-the-env-mode-key-for-the-launcher-process"><a class="anchor" href="#alternative-4-pre-approve-the-env-mode-key-for-the-launcher-process">Alternative 4: pre-approve the env-mode key for the launcher process</a></h3>
+<ul>
+<li><strong>Pros</strong>: an unattended worker would not hang.</li>
+<li><strong>Cons</strong>: Claude Code documents no such setting; the remembered answer lives in <code>~/.claude.json</code>,
+which Wolfmux does not write.</li>
+<li><strong>Why not</strong>: nothing to set. Helper mode has no prompt and stays the default.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>The reported case (a platform key in the kimi slot) is a one-minute fix: FAIL, slot, endpoint, console.</li>
+<li>A new provider row can ask for the same checks with two fields.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li><code>doctor</code> gains 150 lines and a network path; <code>--probe</code> makes one request per provider per run.</li>
+<li>The doctor text in the table (<code>PROVIDER_KEY_SOURCE</code>) is a vendor fact that can go stale.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li><strong>The good-key side is inferred, not measured.</strong> Only the reject side (401 with a fake key) was
+observed; no real key was used. A valid key should pass authentication and be refused for the empty
+body (400 or 422). A vendor that answers a valid key differently shows up as a warning with its raw
+status, which is why the status is always printed.</li>
+<li>A vendor could one day answer an empty body with a completion. The body has no model and no messages,
+so that is not expected; the raw status would show it.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0023-founder-recovers-an-orphaned-team/"><span>Previous</span>ADR-0023</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0025-context-use-and-worktree-handover/"><span>Next</span>ADR-0025</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0024-doctor-probe-and-key-sources.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

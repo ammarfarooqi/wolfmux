@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0030: One lead per project keeps a private memory,… | Wolfmux</title>
+<meta name="description" content="The communication-management lead is a long-lived conversation. Each restart, compaction or handover loses how it was told to work, and the brief it is…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0030-one-lead-keeps-a-private-memory/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0030: One lead per project keeps a private memory,… | Wolfmux">
+<meta property="og:description" content="The communication-management lead is a long-lived conversation. Each restart, compaction or handover loses how it was told to work, and the brief it is…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0030-one-lead-keeps-a-private-memory/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0030: One lead per project keeps a private memory, switched on by the owner alone","description":"The communication-management lead is a long-lived conversation. Each restart, compaction or handover loses how it was told to work, and the brief it is…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0030-one-lead-keeps-a-private-memory/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-10-24T02:30:31+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0030: One lead per project keeps a private memory, switched on by the owner alone","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0030-one-lead-keeps-a-private-memory/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0030: One lead per project keeps a private memory, switched on by the owner alone</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0030: One lead per project keeps a private memory, switched on by the owner alone</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-10-23
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: the repository owner (who asked for it), <code>comms-memory.lead</code> (the plan), the v1.22.0 author</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>The communication-management lead is a long-lived conversation. Each restart, compaction or handover
+loses how it was told to work, and the brief it is re-sent is a task, not a way of working. Claude Code
+can load an auto memory from a folder (<code>autoMemoryDirectory</code>): measured on Claude Code 2.1.308, a session
+started with the setting loaded a marker from a private <code>MEMORY.md</code>, and the control run did not. That
+memory has to stay private to that one lead: what it holds is the human&#39;s working relationship with it,
+and every agent of every team runs as the same macOS user, in the same project folder.</p>
+<p>Two traps were found while planning. The comms lead&#39;s record has <code>kickoff 0</code> and no handover, so a fresh
+restart gave it no first prompt and it sat idle. And <code>start --continue</code> / <code>restart --continue</code> with no
+stored conversation id falls back to <code>claude --continue</code>, which opens the NEWEST conversation in the
+folder all leads of a project share: the memory would be read into somebody else&#39;s conversation.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>A project-level policy <code>team-memory &lt;team&gt;|off</code>, default off, names ONE team. Only the owner turns it
+on (<code>teamctl memory enable &lt;team&gt;</code>, <code>require_operator</code>; an agent gets exit 77); the owner or that team&#39;s
+own lead may turn it off. Its lead, and nobody else, gets <code>~/.wolfmux/memory/&lt;project-key&gt;/&lt;team&gt;/</code>
+(mode 700, copied once from <code>~/.config/wolfmux/memory-skeleton/</code>) as <code>autoMemoryDirectory</code>, a short &quot;Team
+memory&quot; block at the end of its system prompt (<code>--append-system-prompt</code>, no new hook: the folder, the
+rules, and &quot;Run <code>&lt;dir&gt;/bin/mem boot</code> before anything else, and again after every compaction&quot;: the lead
+is told to run it again after every compaction, and nothing enforces that in v1.22.0), and a
+first prompt at EVERY launch: <code>Team memory is on. Run &lt;dir&gt;/bin/mem boot, read what it prints, re-create the crons it lists, then read your Beads inboxes.</code> &quot;That lead&quot; means: the lead of the named team, while
+the owner founded that team (<code>team_founder</code> is the operator) and the folder&#39;s <code>bin/mem</code> can run. A team
+another lead founds under the same name after a <code>destroy --purge</code> or a <code>finish</code> gets nothing. No
+restart, restore or model change moves a team&#39;s founder (<code>lead_restore</code> carries it on), so <code>enable</code>
+refuses a team an agent founded rather than promise a memory its lead would never get; <code>teamctl memory adopt &lt;team&gt;</code>, the owner&#39;s alone (<code>require_operator</code>), makes the owner that team&#39;s founder first (the
+lead&#39;s <code>spawned_by</code> and <code>meta.json</code>&#39;s <code>founder</code>), logged in <code>team-memory.jsonl</code> and the team&#39;s event log,
+and the founding agent loses what a founder may do while the lead is down. While the policy is on,
+<code>--continue</code> is refused for EVERY lead of the project that has no stored conversation id (round 3: all
+leads share one transcripts folder, so any of them could open the memory lead&#39;s newest conversation).
+Workers are refused the folder, and the folder of the leads&#39; conversations, by the worktree guard.
+<code>teamctl memory check</code>, <code>teamctl memory path</code> and <code>teamctl capture</code> of that lead&#39;s pane are the owner&#39;s
+(and, for <code>check</code> and <code>path</code>, that lead&#39;s); capture stays the owner&#39;s for as long as the running lead&#39;s
+settings carry <code>autoMemoryDirectory</code>, whatever the policy says by then.
+Nothing deletes the folder except <code>destroy --purge --memory</code>, which is the owner&#39;s alone by the pane
+proof (<code>require_operator</code>), and <code>uninstall.sh --purge --purge-memory</code>.</p>
+<h2 id="why-the-card-is-not-in-the-prompt"><a class="anchor" href="#why-the-card-is-not-in-the-prompt">Why the card is not in the prompt</a></h2>
+<p>The first version put <code>core/card.md</code> (cut at 4,000 bytes) into the prompt block. Review round 2 found
+that a prompt is not private: <code>ps -axww -o command=</code> shows every agent&#39;s whole <code>--append-system-prompt</code>
+text to every process of the user, and <code>teamctl _prompt lead --team &lt;team&gt;</code> prints the prompt to any
+caller. So the block holds no note, only where the folder is and how to treat it, and the card is read
+by <code>mem boot</code> inside that lead&#39;s own conversation, at every launch (the first prompt) and after every
+compaction (the lead is told to; nothing enforces it in v1.22.0). The
+boot also prints the card into that lead&#39;s pane, which is why capturing the pane is the owner&#39;s alone.
+Five read channels were closed in the same round: the prompt (<code>ps</code>, <code>_prompt</code>), <code>teamctl capture</code> of
+that lead&#39;s pane, the leads&#39; transcripts in <code>~/.claude/projects/&lt;project path&gt;/</code> (every lead&#39;s
+conversation is a <code>*.jsonl</code> file in that one shared folder), <code>teamctl memory check</code> / <code>path</code>, and an
+agent&#39;s <code>destroy --purge --memory</code> behind a fake terminal.</p>
+<h2 id="the-boot-prompt-which-cli-forms-take-a-first-prompt"><a class="anchor" href="#the-boot-prompt-which-cli-forms-take-a-first-prompt">The boot prompt: which CLI forms take a first prompt</a></h2>
+<p>The boot prompt rides as the CLI&#39;s positional prompt, the last argument, as the worker kickoff already
+does. The forms the memory lead can be launched with:</p>
+<ul>
+<li>fresh: <code>claude --session-id &lt;id&gt; &quot;&lt;boot&gt;&quot;</code> — the same form as every worker&#39;s kickoff since v1.9;</li>
+<li>resumed: <code>claude --resume &lt;id&gt; &quot;&lt;boot&gt;&quot;</code> — documented in the CLI reference as
+<code>claude -r &quot;&lt;session&gt;&quot; &quot;query&quot;</code> (&quot;Resume session by ID or name&quot;), and the CLI&#39;s own usage line is
+<code>claude [options] [command] [prompt]</code> (Claude Code 2.1.309);</li>
+<li>a stored id with no transcript yet: <code>claude --session-id &lt;id&gt; &quot;&lt;boot&gt;&quot;</code> again;</li>
+<li><code>claude --continue &quot;&lt;boot&gt;&quot;</code> is never used for this lead: that launch is refused (above). The CLI
+reference documents <code>-c</code> with a query only for print mode (<code>claude -c -p &quot;query&quot;</code>).</li>
+</ul>
+<p>A live interactive measurement through a bare pty (Python <code>pty</code>, Claude Code 2.1.309, Haiku, a scratch
+folder) did not reach a first turn within 90 seconds for either form, so it neither confirmed nor refuted
+them; the print-mode part of the same probe answered. The positional form therefore rests on the CLI&#39;s
+documentation and on the fresh form already in daily use. No <code>teamctl nudge</code> fallback was built. A
+resumed Codex lead is given no first prompt (<code>codex resume --last &quot;&lt;text&gt;&quot;</code> could read the text as a
+session id) and the pane says so.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-a-sessionstart-hook-that-prints-the-card"><a class="anchor" href="#alternative-1-a-sessionstart-hook-that-prints-the-card">Alternative 1: a SessionStart hook that prints the card</a></h3>
+<ul>
+<li><strong>Pros</strong>: no first prompt needed; runs on <code>/clear</code> too.</li>
+<li><strong>Cons</strong>: a new hook in that lead&#39;s settings, a second channel beside the prompt, and a hook&#39;s output
+is context, not an instruction to act on (<code>mem boot</code> also re-creates crons).</li>
+<li><strong>Why not</strong>: the prompt block plus the boot prompt does the same with nothing new to run.</li>
+</ul>
+<h3 id="alternative-2-any-lead-may-enable-its-own-memory"><a class="anchor" href="#alternative-2-any-lead-may-enable-its-own-memory">Alternative 2: any lead may enable its own memory</a></h3>
+<ul>
+<li><strong>Pros</strong>: no owner step.</li>
+<li><strong>Cons</strong>: which conversation may keep notes no team can see is a decision about the owner&#39;s own work;
+a lead that wants it has every reason to grant it to itself.</li>
+<li><strong>Why not</strong>: owner-only enable, as for <code>orphan-steward</code> and <code>lead-model</code>. Disable only narrows what
+is kept, so the lead itself may do it, and the owner is told.</li>
+</ul>
+<h3 id="alternative-3-teamctl-nudge-typed-into-the-pane-after-launch"><a class="anchor" href="#alternative-3-teamctl-nudge-typed-into-the-pane-after-launch">Alternative 3: <code>teamctl nudge</code> typed into the pane after launch</a></h3>
+<ul>
+<li><strong>Pros</strong>: works whatever the CLI&#39;s argument parsing does.</li>
+<li><strong>Cons</strong>: typed text in a pane the human may be watching is what ADR-0028 removed; it races the CLI&#39;s
+own start screen.</li>
+<li><strong>Why not</strong>: the positional prompt is documented; the nudge stays the fallback if a CLI ever drops it.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>A restarted comms lead wakes up, runs <code>mem boot</code>, and works from its card instead of idling.</li>
+<li><code>--continue</code> can no longer mix two leads&#39; conversations while team memory is on: since review round 3
+every lead of the project needs a stored conversation id for it, not only the memory team&#39;s.</li>
+<li>Other teams&#39; leads get no setting, no block and no prompt.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>The guard changes for EVERY worker of the project, not only the memory team&#39;s: one awk pass
+(<code>GUARD_SCAN</code>, review round 4) unquotes every Bash word and spells <code>~</code>, <code>~&lt;name&gt;</code>, <code>$HOME</code> and
+<code>${HOME}</code> out as the home folder before any check (so <code>~/.wolfmux/state</code> is caught too), the
+<code>.wolfmux/memory</code> text rule applies to every worker, paths are compared without
+regard to letter case, and a worker&#39;s tree walk of <code>~</code>, <code>~/.wolfmux</code>, <code>~/.claude</code> or <code>/</code> (<code>grep -r</code>,
+<code>rg</code>, <code>find</code>, <code>ls -R</code>, <code>du</code>, <code>tar</code>, a Grep of the whole <code>~/.claude</code>) is refused with &quot;search a
+narrower folder&quot;. The memory folder and the leads&#39; transcripts are under the same home for all of
+them, so a rule for one team only would leave the others&#39; workers a way in. A Bash check costs about
+20 ms (one jq and one awk, no fork per word). The cost is bounded by size, not by the clock: a command
+over 64 KB is refused before awk starts, the lexer counts characters, words and paths against a step
+budget, and a 5 s clock is only a backstop, because Claude Code runs a call whose hook times out.</li>
+<li>A change of the policy reaches a running lead only at its next restart; a change of <code>core/card.md</code>
+reaches it at its next <code>mem boot</code> (every launch; after a compaction only if the lead runs it, as it is
+told to: nothing enforces that in v1.22.0).</li>
+<li>One team per project.</li>
+<li>Built for a Claude lead. A Codex lead has no <code>autoMemoryDirectory</code> (its <code>MEMORY.md</code> is not loaded), and
+a resumed one (<code>codex resume --last</code>) opens the newest conversation of the shared folder and gets no
+first prompt. <code>teamctl memory status</code> warns when the memory team&#39;s lead runs Codex.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>The guard reads text. Since review round 3 it resolves <code>..</code> and <code>./</code> words, follows a literal <code>cd</code>
+or <code>pushd</code>, checks the text handed to <code>sh -c</code> / <code>bash -c</code> / <code>eval</code> / a heredoc fed to a shell as a
+command, and refuses wildcards that can match a private folder. Since round 4 it reads the command
+in one pass as the shell does: quotes and <code>\</code> removed inside words, a pipe of <code>echo</code> or a heredoc into
+a shell, <code>ssh</code> and <code>watch</code> text, the pattern of a search tool never taken for a path, symlinks under
+the worktree followed, Claude Code&#39;s <code>sessions/</code>, <code>history.jsonl</code> and temporary folder closed. Since
+round 5 the hook matcher is <code>.*</code> (Monitor, PowerShell and any other tool are read), workers run the
+Bash tool in bash and zsh glob groups are read as groups anyway, a quoted word with a blank is a path
+when it holds a <code>/</code>, a word is also read with its run-time parts deleted (<code>mem${x}ory</code>), a link is
+followed where a path ends too, and the link-making forms with run-time words are refused. What it
+still does not see: a <code>cd</code> to a folder known only at run time (<code>d=~/.wolfmux; cd $d &amp;&amp; cat memory/…</code>,
+which <code>tests/memory.sh</code> pins), a program known only at run time (<code>c=claude; $c -r &lt;id&gt;</code>), <code>CDPATH</code>, a
+path built at run time, code in another language that builds the path (<code>python3 -c &quot;…&quot;</code>), a script the
+command runs, and tree walkers it does not know (<code>cp -R</code>, <code>rsync</code>, <code>zip -r</code>). Every
+owner-only gate is a pane proof that a process can drop by unsetting <code>TEAM_ROLE</code> and <code>TMUX_PANE</code>; the
+worker guard refuses the obvious forms (<code>env -u</code>, <code>env -i</code>, <code>unset</code>, an <code>X=</code> prefix). Leads of other
+teams are not guarded at all, and a team with <code>worker-isolation off</code> has no guard. docs/SECURITY.md
+lists every layer and where it ends.</li>
+<li><code>teamctl memory check</code> writes (it rebuilds <code>MEMORY.md</code> and the card) and prints ask ids and names, and
+<code>teamctl memory path</code> hands out the path for <code>$(teamctl memory path)</code>, which the guard cannot read: both
+are the owner&#39;s and that lead&#39;s only (exit 77 for anyone else). <code>teamctl memory status</code> stays open and
+prints sizes, counts and the policy; the folder&#39;s path and the lead&#39;s conversation id only to the owner
+and that lead (since round 3). Every view that prints conversation ids (<code>teamctl status</code>, plain and
+<code>--json</code>, <code>model --now</code>, <code>restore</code>, also when the orphan steward runs it) prints the memory lead&#39;s as
+<code>hidden</code> to anyone else; the records under <code>~/.wolfmux/state</code> still hold it (closed to workers, not to
+leads). The id is no secret: <code>ps -axww</code> and <code>~/.claude/sessions/&lt;pid&gt;.json</code> show it to every process
+on the Mac, so <code>hidden</code> is a courtesy. The control for workers is the guard&#39;s refusal of
+<code>claude --resume</code>; leads are not guarded.</li>
+<li><code>destroy --purge --memory</code> is protected by the pane proof, not by the typed team name: a process can
+get a terminal from a piped <code>script -q /dev/null</code> and type the name itself.</li>
+<li>The boot prompt with <code>--resume</code> is documented, not yet observed on a live pane: the first real
+restart of the memory lead is that observation.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0029-the-lead-pane-is-typed-into-when-it-is-quiet/"><span>Previous</span>ADR-0029</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0031-idle-lead-wake-waiter/"><span>Next</span>ADR-0031</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0030-one-lead-keeps-a-private-memory.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#why-the-card-is-not-in-the-prompt">Why the card is not in the prompt</a></li><li><a href="#the-boot-prompt-which-cli-forms-take-a-first-prompt">The boot prompt: which CLI forms take a first prompt</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

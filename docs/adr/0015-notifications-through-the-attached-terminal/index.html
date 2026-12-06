@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0015: Notifications lead back to the team — through… | Wolfmux</title>
+<meta name="description" content="The owner clicked a &quot;Claude Code — task complete&quot; notification and landed in Script Editor instead of the agent. The notification came from the ECC…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0015: Notifications lead back to the team — through… | Wolfmux">
+<meta property="og:description" content="The owner clicked a &quot;Claude Code — task complete&quot; notification and landed in Script Editor instead of the agent. The notification came from the ECC…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0015: Notifications lead back to the team — through the attached terminal, else through Wolfmux.app","description":"The owner clicked a \"Claude Code — task complete\" notification and landed in Script Editor instead of the agent. The notification came from the ECC…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-09-20T16:36:56+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0015: Notifications lead back to the team — through the attached terminal, else through Wolfmux.app","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0015: Notifications lead back to the team — through the attached terminal, else through Wolfmux.app</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0015: Notifications lead back to the team — through the attached terminal, else through Wolfmux.app</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-09-20
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: repository owner; Claude (implementer)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>The owner clicked a &quot;Claude Code — task complete&quot; notification and landed in Script
+Editor instead of the agent. The notification came from the ECC plugin&#39;s <code>Stop</code> hook.
+Outside tmux that hook writes OSC 9 to the terminal, so iTerm2 owns the notification
+and a click focuses the right tab. Inside tmux it deliberately falls back to
+<code>osascript</code> (tmux swallows OSC 9), and macOS files every <code>osascript</code> notification under
+Script Editor. Every Wolfmux agent runs inside tmux, so every notification was of the
+broken kind. tmux knows which terminals are attached to a session and what they are
+(<code>list-clients</code>: <code>client_tty</code>, <code>client_termtype</code>).</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>Inside a team, notifications are <code>teamctl</code>&#39;s job. Every Claude-based agent — the lead
+included — gets a generated settings file with a <code>Stop</code> hook, <code>teamctl _notify</code>. It
+writes <code>ESC ] 9 ; &lt;role&gt;: &lt;first line of the last message&gt; BEL</code> to the tty of each
+attached terminal known to support OSC 9 (iTerm2, kitty, Ghostty, WezTerm).</p>
+<p><strong>Amended the same day.</strong> The first version fell back to <code>osascript</code> when nothing was
+attached, on the theory that there was then &quot;nowhere to go back to&quot;. The owner&#39;s next
+notification was exactly that case — a team left to work in the background is the normal
+case, not the rare one — and it opened Script Editor again. macOS opens whichever
+application <em>owns</em> a notification, so Wolfmux now brings its own owner: <code>install.sh</code>
+builds <code>~/.config/wolfmux/Wolfmux.app</code> (an AppleScript applet with the wolf as its icon).
+<code>teamctl _notify</code> leaves the message in <code>~/.wolfmux/notify/pending</code> and launches the
+application, which fetches it (<code>teamctl _notify-pending</code>, once, and only if it is fresh)
+and posts it. Started with nothing to fetch, it has been clicked: <code>teamctl _open-team</code>
+opens a terminal window attached to the team (iTerm2 or Terminal by AppleScript; other
+terminals are brought forward). <code>osascript</code> remains only for a machine without the app.
+The same file sets
+<code>ECC_DISABLED_HOOKS</code>, merged with what the owner already disables, so the plugin&#39;s
+notifier does not fire a second time. <code>WOLFMUX_NOTIFY=all|lead|off</code>.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-tmux-passthrough-allow-passthrough-on-wrap-osc-9-in-a-dcs"><a class="anchor" href="#alternative-1-tmux-passthrough-allow-passthrough-on-wrap-osc-9-in-a-dcs">Alternative 1: tmux passthrough (<code>allow-passthrough on</code>, wrap OSC 9 in a DCS)</a></h3>
+<ul>
+<li><strong>Pros</strong>: the documented way to get a sequence through tmux</li>
+<li><strong>Cons</strong>: lets any program in a pane send any escape sequence to the outer terminal; needs tmux 3.3; only works for a visible pane; the plugin would still not use it</li>
+<li><strong>Why not</strong>: writing to the client&#39;s tty needs no tmux option and reaches exactly the terminals we chose</li>
+</ul>
+<h3 id="alternative-2-install-terminal-notifier-and-run-a-command-on-click"><a class="anchor" href="#alternative-2-install-terminal-notifier-and-run-a-command-on-click">Alternative 2: install <code>terminal-notifier</code> and run a command on click</a></h3>
+<ul>
+<li><strong>Pros</strong>: works for any terminal, attached or not</li>
+<li><strong>Cons</strong>: a dependency unmaintained since 2017, with click actions that are unreliable on current macOS</li>
+<li><strong>Why not</strong>: <code>osacompile</code> ships with macOS and gives the same thing: an application that owns the notification</li>
+</ul>
+<h3 id="alternative-3-patch-or-reconfigure-the-plugin"><a class="anchor" href="#alternative-3-patch-or-reconfigure-the-plugin">Alternative 3: patch or reconfigure the plugin</a></h3>
+<ul>
+<li><strong>Pros</strong>: one notifier</li>
+<li><strong>Cons</strong>: the plugin is the owner&#39;s and updates itself; its tmux fallback is reasonable for everyone who is not running a team</li>
+<li><strong>Why not</strong>: not ours to change. Its documented switch is enough</li>
+</ul>
+<h3 id="alternative-4-leave-it"><a class="anchor" href="#alternative-4-leave-it">Alternative 4: leave it</a></h3>
+<ul>
+<li><strong>Why not</strong>: a notification that opens the wrong application trains you to ignore notifications</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>clicking a notification brings the tab with the team to the front; the text names the agent, and the lead carries the wolf</li>
+<li>one notification per finished turn instead of two</li>
+<li>no tmux option changed, nothing installed</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>macOS asks twice, once each: to allow notifications from Wolfmux, and to let Wolfmux control the terminal. Until the first is allowed, a detached team&#39;s notifications do not show</li>
+<li>an application is built at install time; it is rebuilt only when its source changes, because macOS ties the &quot;may control iTerm&quot; permission to the exact build</li>
+<li>the lead now has a generated settings file too (before, only workers did). It holds the <code>Stop</code> hook and the <code>ECC_DISABLED_HOOKS</code> value, nothing about teams or permissions, so <a href="/wolfmux/docs/adr/0013-one-manager-policy/">ADR-0013</a> stands</li>
+<li>Wolfmux knows the name of one third-party hook. Without the plugin the variable is inert</li>
+<li>Codex-based agents do not notify yet (Codex has a <code>notify</code> program setting; untested here, see ROADMAP)</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>model output inside an escape sequence: control characters are removed before the write, the text is cut to 100 characters, and <code>tests/smoke.sh</code> feeds it an OSC 52 and a clear-screen sequence and counts the escape bytes that come out</li>
+<li>a write that lands between two of tmux&#39;s own writes to the same tty: it is one short <code>printf</code>, the same technique the plugin uses outside tmux</li>
+<li>Claude Code renaming <code>last_assistant_message</code>: the text degrades to &quot;finished&quot;, the notification still arrives</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0014-rename-to-wolfmux/"><span>Previous</span>ADR-0014</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0016-worktree-guard/"><span>Next</span>ADR-0016</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0015-notifications-through-the-attached-terminal.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

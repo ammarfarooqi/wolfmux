@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Restore teams after a reboot | Wolfmux</title>
+<meta name="description" content="How teamctl restore brings your Wolfmux leads back after a reboot or crash, what it restores and skips, its options, and how to restart a lead by hand.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/restore-after-reboot/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Restore teams after a reboot | Wolfmux">
+<meta property="og:description" content="How teamctl restore brings your Wolfmux leads back after a reboot or crash, what it restores and skips, its options, and how to restart a lead by hand.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/restore-after-reboot/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Restore teams after a reboot","description":"How teamctl restore brings your Wolfmux leads back after a reboot or crash, what it restores and skips, its options, and how to restart a lead by hand.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/restore-after-reboot/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"Restore teams after a reboot","item":"https://ammarfarooqi.github.io/wolfmux/wiki/restore-after-reboot/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">Restore teams after a reboot</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Restore teams after a reboot</h1>
+      <p class="doc__lede">How teamctl restore brings your Wolfmux leads back after a reboot or crash, what it restores and skips, its options, and how to restart a lead by hand.</p>
+    </header>
+    <div class="prose">
+<p>After a reboot or crash no tmux session is left. <code>teamctl restore</code> brings back the teams that were running at the last status-bar snapshot, one lead at a time. This page covers what it does, its options, what it restores and what it leaves alone, and how to restart a lead by hand when restore skips it.</p>
+<h2 id="run-it"><a class="anchor" href="#run-it">Run it</a></h2>
+<p>Run it from your own terminal:</p>
+<pre><code class="language-bash">teamctl restore --dry-run     # show the plan, change nothing
+teamctl restore               # show the plan, ask once, then restore
+teamctl restore --yes         # skip the question
+teamctl restore --no-tabs     # do not open iTerm2 tabs
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>--dry-run</code></td>
+<td>Prints the plan and the reasons for skips. Changes nothing. Anyone may use it.</td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>Skips the confirmation. Without it, Enter continues and anything else aborts.</td>
+</tr>
+<tr>
+<td><code>--no-tabs</code></td>
+<td>Skips opening iTerm2 tabs, so you attach yourself.</td>
+</tr>
+</tbody></table>
+</div>
+<p>Only you may run a real restore. The orphan steward may also run it, for teams you founded in its own project. Other agents get exit 77.</p>
+<h2 id="what-restore-does"><a class="anchor" href="#what-restore-does">What restore does</a></h2>
+<ol>
+<li>It reads the snapshot the status bar saved.</li>
+<li>It prints the plan and asks once.</li>
+<li>It restarts leads one at a time. Before each start it waits for at least 25% free memory and a load of 20 or less, giving up after ten minutes and reporting the teams it could not start. After each start it waits for the lead&#39;s session record, or 90 seconds with a live pane.</li>
+<li>Each restored lead gets a message in the store and one nudge.</li>
+<li>It opens iTerm2 tabs in the saved order, skipping sessions that are already attached.</li>
+</ol>
+<p>The status bar writes the snapshot, <code>~/.wolfmux/state/running.json</code>, at most once a minute while a client is attached. After a tmux server change it keeps the previous view in <code>running.prev.json</code>, so attaching one team after a crash does not erase the others. Restore logs its actions in <code>~/.wolfmux/state/restore.log</code> and in each team&#39;s event log.</p>
+<h2 id="what-is-restored-and-what-is-not"><a class="anchor" href="#what-is-restored-and-what-is-not">What is restored, and what is not</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Restored</th>
+<th>Skipped or left alone</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>leads of teams that were running at the last snapshot</td>
+<td>leads that are already up</td>
+</tr>
+<tr>
+<td>a Claude lead, in its stored conversation, when its transcript exists</td>
+<td>teams you ended on purpose since the snapshot, and removed teams</td>
+</tr>
+<tr>
+<td>a Codex lead, with <code>--continue</code></td>
+<td>an orphaned team that is not in the snapshot (it stays down)</td>
+</tr>
+<tr>
+<td></td>
+<td>a Claude lead with no stored conversation id</td>
+</tr>
+<tr>
+<td></td>
+<td>every teammate: workers stay parked</td>
+</tr>
+</tbody></table>
+</div>
+<p>A Claude lead with no stored id is skipped because <code>--continue</code> could open another lead&#39;s conversation in the shared folder. The plan and the final report show how to bring it back by hand. A stored id with no transcript is reported, and the lead starts fresh under that same id.</p>
+<p>If you run restore again after an interruption, it skips the leads already back. If iTerm2 is not running or macOS Automation is refused, the report prints the attach commands for you to run. Restore installs no login item. You choose when to run it.</p>
+<h2 id="restart-a-lead-by-hand"><a class="anchor" href="#restart-a-lead-by-hand">Restart a lead by hand</a></h2>
+<pre><code class="language-bash">teamctl restart lead --team &lt;name&gt; --resume &lt;session-id&gt;
+teamctl restart lead --continue          # the first team: its own last conversation
+teamctl restart backend --continue       # then each teammate
+</code></pre>
+<p><code>teamctl status --json</code> prints the stored conversation id per agent (<code>.agents[].session_id</code>).</p>
+<h2 id="--continue-and---resume"><a class="anchor" href="#--continue-and---resume"><code>--continue</code> and <code>--resume</code></a></h2>
+<p>Every Claude-family agent is given its own conversation id when it starts. <code>--continue</code> reopens exactly that conversation, so with several teams in one project each lead comes back in its own. <code>--resume &lt;session-id&gt;</code> pins a different one, is stored, and wins over <code>--continue</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>What <code>--continue</code> does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the agent never said a word (no transcript)</td>
+<td>starts that conversation fresh, under the same id, and says so in the pane</td>
+</tr>
+<tr>
+<td>no id on record</td>
+<td>the newest conversation in that folder, with one warning line. In a shared folder that is a guess, so pin one with <code>--resume</code>.</td>
+</tr>
+<tr>
+<td>a Claude lead after a Codex lead led the team</td>
+<td>the last Claude lead&#39;s own conversation</td>
+</tr>
+<tr>
+<td>a Codex-family agent (<code>astra</code>, <code>codex:&lt;id&gt;</code>)</td>
+<td><code>resume --last</code>. <code>--resume</code> is refused for it (exit 64).</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>--resume</code> of an id with no transcript anywhere is refused before anything restarts. So is an id that another agent of the project has on record, because two agents in one conversation write over each other.</p>
+<h2 id="when-a-lead-hit-a-usage-limit"><a class="anchor" href="#when-a-lead-hit-a-usage-limit">When a lead hit a usage limit</a></h2>
+<p>The policy <code>restore-on-limit</code> decides what happens when a restored lead&#39;s transcript reports a usage limit:</p>
+<pre><code class="language-bash">teamctl policy restore-on-limit report    # the default: the limit is reported, for you to handle
+teamctl policy restore-on-limit opus      # restart that lead once on Opus, same conversation
+</code></pre>
+<p><code>WOLFMUX_RESTORE_ON_LIMIT</code> in <code>~/.config/wolfmux/config</code> sets the default for teams that have not set the policy.</p>
+<h2 id="bring-back-one-teammate"><a class="anchor" href="#bring-back-one-teammate">Bring back one teammate</a></h2>
+<p><code>teamctl start</code> with an exited lead puts it back in place and leaves the workers alone. After a reboot, restart a teammate with <code>teamctl restart &lt;role&gt; --continue</code>: it keeps the same worktree and branch, and <code>--continue</code> resumes its own conversation. Without either flag it starts a new conversation. To end a team on purpose, use <code>teamctl destroy</code>.</p>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li>
+<li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li>
+<li><a href="/wolfmux/wiki/commands/">Commands</a></li>
+<li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting</a></li>
+<li><a href="/wolfmux/docs/usage/">Full usage reference</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/disk-cleanup/"><span>Previous</span>Disk cleanup</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/architecture/"><span>Next</span>How Wolfmux works</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/restore-after-reboot.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/" aria-current="page">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#run-it">Run it</a></li><li><a href="#what-restore-does">What restore does</a></li><li><a href="#what-is-restored-and-what-is-not">What is restored, and what is not</a></li><li><a href="#restart-a-lead-by-hand">Restart a lead by hand</a></li><li><a href="#--continue-and---resume">--continue and --resume</a></li><li><a href="#when-a-lead-hit-a-usage-limit">When a lead hit a usage limit</a></li><li><a href="#bring-back-one-teammate">Bring back one teammate</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

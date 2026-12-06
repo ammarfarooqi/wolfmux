@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Security and billing isolation | Wolfmux</title>
+<meta name="description" content="How Wolfmux keeps each model call on the right bill: stripped API keys, Keychain storage, the metered gate, doctor checks, and what is not protected.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/wiki/security-and-billing/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Security and billing isolation | Wolfmux">
+<meta property="og:description" content="How Wolfmux keeps each model call on the right bill: stripped API keys, Keychain storage, the metered gate, doctor checks, and what is not protected.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/wiki/security-and-billing/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Security and billing isolation","description":"How Wolfmux keeps each model call on the right bill: stripped API keys, Keychain storage, the metered gate, doctor checks, and what is not protected.","url":"https://ammarfarooqi.github.io/wolfmux/wiki/security-and-billing/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T10:37:47+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://ammarfarooqi.github.io/wolfmux/wiki/"},{"@type":"ListItem","position":3,"name":"Security and billing isolation","item":"https://ammarfarooqi.github.io/wolfmux/wiki/security-and-billing/"}]}</script>
+</head>
+<body class="page-wiki">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/" aria-current="true">Wiki</a></li><li><a href="/wolfmux/docs/">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li aria-current="page">Security and billing isolation</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Security and billing isolation</h1>
+      <p class="doc__lede">How Wolfmux keeps each model call on the right bill: stripped API keys, Keychain storage, the metered gate, doctor checks, and what is not protected.</p>
+    </header>
+    <div class="prose">
+<p>Wolfmux has one billing rule: every model call is paid for deliberately. The three subscriptions pay by default, and a metered provider runs only after you, the owner, turn it on. This page says what enforces that, what the checks cover, and where the protection ends. Every agent runs as your macOS user, so most of the guards here stop mistakes, not a determined agent.</p>
+<h2 id="the-three-rules"><a class="anchor" href="#the-three-rules">The three rules</a></h2>
+<ol>
+<li><strong>Nothing global.</strong> No provider variable in a shell profile and no provider entry in <code>~/.claude/settings.json</code>. <code>teamctl doctor</code> checks both. Plain <code>claude</code> and <code>codex</code> keep their login, endpoint and model, so they behave as they did before Wolfmux.</li>
+<li><strong>Every launcher scrubs, then execs.</strong> Whatever environment a launcher inherits (your shell, an agent&#39;s shell, a tmux server), it removes every variable that can redirect, re-authenticate or re-bill the CLI before it starts. The list is one file, <code>lib/provider-env.sh</code>: explicit names plus prefix sweeps (<code>ANTHROPIC_</code>, <code>CLAUDE_CODE_USE_</code>, <code>OPENAI_</code>), so a variable added by a future CLI release is still removed.</li>
+<li><strong>Provider configuration lives only inside the process that needs it.</strong> A provider&#39;s endpoint and model mapping are exported inside its launcher, for that process only.</li>
+</ol>
+<h2 id="what-each-launcher-keeps"><a class="anchor" href="#what-each-launcher-keeps">What each launcher keeps</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Launcher</th>
+<th>Credential that remains</th>
+<th>Enforcement</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>claude-fable</code></td>
+<td>the claude.ai <code>/login</code></td>
+<td>nothing else survives the scrub; <code>teamctl doctor</code> asks Claude Code itself and <code>claude-fable auth status --json</code> must report <code>authMethod: claude.ai</code></td>
+</tr>
+<tr>
+<td><code>codex-astra</code></td>
+<td>the ChatGPT login</td>
+<td><code>-c forced_login_method=&quot;chatgpt&quot;</code> makes Codex refuse API-key auth; <code>-c model_provider=&quot;openai&quot;</code> neutralises a redirected provider in <code>config.toml</code></td>
+</tr>
+<tr>
+<td><code>claude-glm</code> (any provider name)</td>
+<td>that provider&#39;s key</td>
+<td>the endpoint comes from one table and is pinned per provider; every alias Claude Code can resolve is mapped to that provider&#39;s own ids, so only ids the plan or account covers can be requested</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="keys-live-in-the-keychain"><a class="anchor" href="#keys-live-in-the-keychain">Keys live in the Keychain</a></h2>
+<p>Every provider key is in the macOS Keychain, one service per provider (<code>zai-coding-plan</code>, <code>wolfmux-kimi</code>, <code>wolfmux-moonshot</code>, <code>wolfmux-deepseek</code>, <code>wolfmux-minimax</code>, <code>wolfmux-qwen</code>, <code>wolfmux-openrouter</code>). Never in a file or a profile. See <a href="/wolfmux/wiki/models-and-providers/">models and providers</a> for setup.</p>
+<p>By default (<code>helper</code> mode), Claude Code is given a command that reads the Keychain when it needs the key. The key is never in the environment, so nothing the agent spawns can see it, and an <code>env</code> dump cannot put it in a transcript. Only the command line, which holds no secret, is visible in <code>ps</code>. The <code>env</code> mode exports the key as a variable and so exposes it to the worker&#39;s subprocesses. It is a last resort.</p>
+<h3 id="the-login-guard"><a class="anchor" href="#the-login-guard">The login guard</a></h3>
+<p>Claude Code falls through to your stored claude.ai login when it has an endpoint but no credential. A test against a local mock showed the hazard: a process that inherits only a provider&#39;s base URL would present your Claude subscription token to that third party. So every provider worker carries an inert placeholder <code>CLAUDE_CODE_OAUTH_TOKEN</code>. The worker itself still uses the provider key. Anything it spawns that lacks the key fails closed with a 401. <code>claude-fable</code> removes the placeholder again.</p>
+<h2 id="the-metered-gate"><a class="anchor" href="#the-metered-gate">The metered gate</a></h2>
+<p>Moonshot&#39;s platform, DeepSeek and OpenRouter bill per request. They run only when the key is in the Keychain and <code>WOLFMUX_METERED=on</code> is in <code>~/.config/wolfmux/config</code>. While either is missing, <code>teamctl spawn</code> and <code>teamctl start</code> refuse (exit 77) and the launcher refuses (exit 78).</p>
+<p>The gate reads your real config file, found through the system&#39;s passwd database. Exporting <code>WOLFMUX_METERED</code> or redirecting <code>HOME</code> or <code>WOLFMUX_HOME</code> does not open it. It is still a guard against accident, not a sandbox: a process that edits the config file or a launcher can open it. The worktree guard refuses a worker&#39;s <code>Edit</code> and <code>Write</code> on that file, but not a shell command the worker runs, and a lead is not guarded at all. Wolfmux has no spending limit: a metered run costs what the vendor&#39;s prices make it cost, for as long as your balance lasts.</p>
+<h2 id="what-teamctl-doctor-checks"><a class="anchor" href="#what-teamctl-doctor-checks">What <code>teamctl doctor</code> checks</a></h2>
+<pre><code class="language-bash">teamctl doctor
+teamctl doctor --probe
+</code></pre>
+<p><code>doctor</code> checks launchers, provider variables inherited by the current shell (names only), <code>env</code> overrides and <code>apiKeyHelper</code> in user and project Claude settings, provider exports in shell profiles, which credential <code>claude-fable</code> would really use, <code>codex login status</code>, the Keychain items (existence only), key delivery mode, the guard and overlay, <code>CLAUDE_CONFIG_DIR</code> and <code>CODEX_HOME</code> relocations, and Beads. It prints names and paths, never values. Exit 0 is clean, 2 is billing or routing warnings, 1 is a missing requirement.</p>
+<p><code>--probe</code> is the one mode that reads a key value, and only for providers whose Keychain item exists. It sends one incomplete request per provider (<code>POST /v1/messages</code>, body <code>{}</code>), so nothing is generated or billed, to the endpoint in the provider table, over https only. It prints only the HTTP status. The key goes to curl on its stdin, never in an argument, environment variable, file or the screen. It follows no redirect.</p>
+<p>Some things cannot be proven from the machine. <code>doctor</code> prints them as reminders:</p>
+<ul>
+<li>claude.ai, Usage, extra usage: if on, overage beyond the plan is metered.</li>
+<li>ChatGPT, Codex usage: purchased credits are consumed after plan limits.</li>
+<li>z.ai, Billing: keep the cash balance at zero, because calls outside the plan&#39;s two models or endpoint can draw on a balance.</li>
+</ul>
+<h2 id="permission-modes-are-a-policy-not-a-sandbox"><a class="anchor" href="#permission-modes-are-a-policy-not-a-sandbox">Permission modes are a policy, not a sandbox</a></h2>
+<p>The default policy runs the lead and the workers in their CLI&#39;s bypass mode, so no agent stalls on a prompt. In that mode an agent can run any command as your macOS user. Still in force: Claude Code <code>deny</code> rules in every mode, explicit <code>ask</code> rules (the installer adds one for <code>teamctl destroy</code>), <code>teamctl</code>&#39;s own confirmation before <code>destroy</code>, and the protocol&#39;s conduct rules. In practice the blast radius is limited because each worker sits in its own worktree on its own branch, and only the lead integrates.</p>
+<p>For a stricter team, <code>teamctl policy worker-permissions lead</code> routes every worker request to the lead, and <code>ask</code> hands them to a human. Both are per project and apply at the next start of an agent.</p>
+<h2 id="the-worktree-guard"><a class="anchor" href="#the-worktree-guard">The worktree guard</a></h2>
+<p>A <code>PreToolUse</code> hook (<code>teamctl _guard</code>) refuses a worker&#39;s tool calls that change files outside its worktree, read a teammate&#39;s worktree or teamctl&#39;s state, write into the lead&#39;s checkout, switch, move or delete branches, touch <code>git worktree</code>, push to main, or run <code>tmux</code>. File tools are checked exactly. Shell commands are checked as the shell reads the text, so a script or a path built at run time can get past it. It stops mistakes and drift, not an agent that sets out to break it. <code>teamctl policy worker-isolation off</code> removes it. Codex has no such hook.</p>
+<h2 id="trust-model-and-stated-limits"><a class="anchor" href="#trust-model-and-stated-limits">Trust model and stated limits</a></h2>
+<ul>
+<li>Any agent can run <code>security find-generic-password -s &lt;service&gt; -w</code> for any provider&#39;s service. The Keychain protects keys from files, history and other users, not from processes you launch yourself. A plan key&#39;s blast radius is that plan&#39;s quota. A metered key&#39;s is the balance loaded on it.</li>
+<li>The manager check is cooperative. It reads the pane a command runs in, so a confused agent cannot stop, approve or spawn by accident. An agent that deliberately unset its environment or called <code>tmux</code> directly could get around it.</li>
+<li>Owner-only gates are a pane proof, and a process can drop it. A caller that claims no identity is taken for you. The worker guard refuses the obvious forms, but not a script, another language, or a command handed to a fresh shell outside the pane. Leads are not guarded.</li>
+<li>Team memory is private by file modes and by what the prompt carries, but every agent is your macOS user, so modes stop other accounts, not other agents.</li>
+<li>Teams of different projects share nothing but your user account: separate tmux sessions, state and worktree directories, and databases.</li>
+<li>An agent that sets out to tamper on purpose is not stopped. A real wall needs a separate macOS user for the agents. Wolfmux does not do that.</li>
+</ul>
+<h2 id="related-pages"><a class="anchor" href="#related-pages">Related pages</a></h2>
+<ul>
+<li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li>
+<li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li>
+<li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams and worktrees</a></li>
+<li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting</a></li>
+<li><a href="/wolfmux/docs/security/">Security reference</a></li>
+<li><a href="/wolfmux/docs/adr/0001-subscription-only-launchers/">ADR-0001: subscription-only launchers</a></li>
+<li><a href="/wolfmux/docs/adr/0016-worktree-guard/">ADR-0016: the worktree guard</a></li>
+<li><a href="/wolfmux/docs/adr/0024-doctor-probe-and-key-sources/">ADR-0024: doctor probe and key sources</a></li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/wiki/saving-tokens/"><span>Previous</span>Spend fewer tokens</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/wiki/disk-cleanup/"><span>Next</span>Disk cleanup</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/site/wiki/security-and-billing.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/" aria-current="page">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-three-rules">The three rules</a></li><li><a href="#what-each-launcher-keeps">What each launcher keeps</a></li><li><a href="#keys-live-in-the-keychain">Keys live in the Keychain</a></li><li><a href="#the-metered-gate">The metered gate</a></li><li><a href="#what-teamctl-doctor-checks">What teamctl doctor checks</a></li><li><a href="#permission-modes-are-a-policy-not-a-sandbox">Permission modes are a policy, not a sandbox</a></li><li><a href="#the-worktree-guard">The worktree guard</a></li><li><a href="#trust-model-and-stated-limits">Trust model and stated limits</a></li><li><a href="#related-pages">Related pages</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

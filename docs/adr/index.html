@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Architecture decision records | Wolfmux</title>
+<meta name="description" content="The index of Wolfmux architecture decisions: each record gives the context, the decision, the alternatives that were turned down and the consequences.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Architecture decision records | Wolfmux">
+<meta property="og:description" content="The index of Wolfmux architecture decisions: each record gives the context, the decision, the alternatives that were turned down and the consequences.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Architecture decision records","description":"The index of Wolfmux architecture decisions: each record gives the context, the decision, the alternatives that were turned down and the consequences.","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-05T19:48:20+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Architecture decision records","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Architecture decision records</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Architecture decision records</h1>
+      
+    </header>
+    <div class="prose">
+<p>Lightweight ADRs (Michael Nygard&#39;s format). 0001–0012 were made during the initial
+build; superseded decisions will link to their replacement.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>ADR</th>
+<th>Title</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="/wolfmux/docs/adr/0001-subscription-only-launchers/">0001</a></td>
+<td>Subscription-only inference through per-process launchers</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0002-beads-for-tasks-and-messages/">0002</a></td>
+<td>Beads for tasks and messages; teamctl limited to processes</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0003-beads-embedded-stealth/">0003</a></td>
+<td>Beads in embedded mode with a stealth init</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0004-dedicated-tmux-server/">0004</a></td>
+<td>A dedicated tmux server and config instead of ~/.tmux.conf</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0005-state-outside-the-repository/">0005</a></td>
+<td>teamctl state and worktrees outside the repository</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0006-notifications-via-beads-hooks/">0006</a></td>
+<td>Pane notifications through Beads hooks and one fixed line</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0007-zai-key-delivery-and-login-guard/">0007</a></td>
+<td>Z.ai key through apiKeyHelper, with a login guard</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0008-agents-as-pane-processes/">0008</a></td>
+<td>Agents run as the pane&#39;s process, started without a shell</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0009-protocol-injected-at-launch/">0009</a></td>
+<td>The team protocol is injected at launch, not written into instruction files</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0010-reuse-bundled-codex-cli/">0010</a></td>
+<td>Reuse the Codex CLI bundled with ChatGPT.app</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0011-glm-worker-settings-overlay/">0011</a></td>
+<td>A settings overlay for GLM workers, with claude-mem off</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0012-bash-modules-and-a-swappable-registry/">0012</a></td>
+<td>Bash 3.2 modules and a registry behind one interface</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0013-one-manager-policy/">0013</a></td>
+<td>One manager — policy for permissions and spawning, native agent teams off in workers</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0014-rename-to-wolfmux/">0014</a></td>
+<td>Rename to Wolfmux, with a migration instead of a reinstall</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/">0015</a></td>
+<td>Notifications lead back to the team: through the attached terminal, else through Wolfmux.app</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0016-worktree-guard/">0016</a></td>
+<td>A guard that keeps each teammate in its own worktree and on its own branch</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0017-any-model-for-any-agent/">0017</a></td>
+<td>Any model can join any team</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0018-several-teams-per-project/">0018</a></td>
+<td>Several named teams in one project</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0019-deleting-a-team-and-founding-one/">0019</a></td>
+<td>Deleting a whole team, and a lead founding a new one</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/">0020</a></td>
+<td>Providers beyond the three subscriptions: one table, one launcher, metered off until the owner says on</td>
+<td>accepted</td>
+<td>2026-09-20</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0021-branch-names-from-a-template/">0021</a></td>
+<td>Worker branch names come from a template, and only branches teamctl created are deleted</td>
+<td>accepted</td>
+<td>2026-09-23</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0022-a-worker-in-another-repository/">0022</a></td>
+<td>A worker&#39;s worktree can live in another repository, with isolation still on</td>
+<td>accepted</td>
+<td>2026-09-23</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0023-founder-recovers-an-orphaned-team/">0023</a></td>
+<td>A founder recovers or cleans up a team whose lead is not running</td>
+<td>accepted</td>
+<td>2026-09-23</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0024-doctor-probe-and-key-sources/">0024</a></td>
+<td><code>teamctl doctor --probe</code>: an unbilled key check, and which console each Kimi key comes from</td>
+<td>accepted</td>
+<td>2026-09-23</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0025-context-use-and-worktree-handover/">0025</a></td>
+<td>Context use in status, and a fresh conversation in a built worktree</td>
+<td>accepted</td>
+<td>2026-09-23</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0026-tab-completion/">0026</a></td>
+<td>Tab completion: one backend inside teamctl and thin shims, and compinit is never switched on for the user</td>
+<td>accepted</td>
+<td>2026-10-04</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0027-every-agent-resumes-its-own-conversation/">0027</a></td>
+<td>Every agent resumes its own conversation, by id</td>
+<td>accepted</td>
+<td>2026-10-04</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0028-notices-are-filed-not-typed/">0028</a></td>
+<td>A notice is filed, not typed into the human&#39;s conversation</td>
+<td>accepted, amended by <a href="/wolfmux/docs/adr/0029-the-lead-pane-is-typed-into-when-it-is-quiet/">0029</a></td>
+<td>2026-10-10</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0029-the-lead-pane-is-typed-into-when-it-is-quiet/">0029</a></td>
+<td>The lead&#39;s pane is typed into when it is quiet, not never</td>
+<td>accepted</td>
+<td>2026-10-12</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0030-one-lead-keeps-a-private-memory/">0030</a></td>
+<td>One lead per project keeps a private memory, switched on by the owner alone</td>
+<td>accepted</td>
+<td>2026-10-23</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0031-idle-lead-wake-waiter/">0031</a></td>
+<td>An idle lead wakes itself, through a waiter hook, when nobody is using its pane</td>
+<td>accepted</td>
+<td>2026-11-04</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/">0032</a></td>
+<td>Mail reaches an agent through its CLI&#39;s hooks, with the body, in the middle of a turn</td>
+<td>accepted</td>
+<td>2026-11-13</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0033-shared-team-notes-context-watch-and-checkpoints/">0033</a></td>
+<td>Shared team notes at session start, a context watch, and checkpoints</td>
+<td>accepted</td>
+<td>2026-11-13</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0034-what-a-worker-starts-with/">0034</a></td>
+<td>What a worker&#39;s conversation starts with is a policy (<code>worker-context</code>)</td>
+<td>accepted, amended by <a href="/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/">0037</a></td>
+<td>2026-11-13</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0035-a-store-of-our-own/">0035</a></td>
+<td>A store of our own: native SQLite by default, Beads kept as the second</td>
+<td>accepted</td>
+<td>2026-11-13</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0036-long-output-stays-out-of-the-context/">0036</a></td>
+<td>A long command output stays out of the context window</td>
+<td>accepted</td>
+<td>2026-11-16</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/">0037</a></td>
+<td>A trimmed agent also starts without unusable tools, connectors and named instruction files; the lead may opt in</td>
+<td>accepted</td>
+<td>2026-11-16</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0038-one-context-number/">0038</a></td>
+<td>One context number per agent (used against the limit its CLI compacts at), and a worker window made from what was measured</td>
+<td>accepted in part</td>
+<td>2026-11-16</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0039-rotation/">0039</a></td>
+<td>Rotation: a nearly full worker gets a fresh conversation in the same worktree, with a hand-over wolfmux writes (teamctl rotate, policy worker-rotation)</td>
+<td>accepted</td>
+<td>2026-11-17</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0040-a-lead-that-stays-small/">0040</a></td>
+<td>A lead that stays small: the report is a file, the mail is short, a ledger comes back after a compaction</td>
+<td>accepted</td>
+<td>2026-11-17</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0041-measure-first/">0041</a></td>
+<td>Measure first: status events by trigger, tokens counted only when asked, native store only</td>
+<td>accepted</td>
+<td>2026-12-05</td>
+</tr>
+<tr>
+<td><a href="/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/">0042</a></td>
+<td>The delivery loop first, the CTO team on top, both off by default</td>
+<td>accepted</td>
+<td>2026-12-05</td>
+</tr>
+</tbody></table>
+</div>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/README.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/" aria-current="page">Architecture decision records</a></li></ul></nav>
+</aside>
+
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

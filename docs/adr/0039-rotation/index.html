@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0039: Rotation: a nearly full worker gets a fresh… | Wolfmux</title>
+<meta name="description" content="Measured with Claude Code 2.1.325 (tests/research/results/v1.25-research.md, 1.4 and 1.5; ADR-0038):">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0039-rotation/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0039: Rotation: a nearly full worker gets a fresh… | Wolfmux">
+<meta property="og:description" content="Measured with Claude Code 2.1.325 (tests/research/results/v1.25-research.md, 1.4 and 1.5; ADR-0038):">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0039-rotation/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0039: Rotation: a nearly full worker gets a fresh conversation, with a hand-over wolfmux writes","description":"Measured with Claude Code 2.1.325 (tests/research/results/v1.25-research.md, 1.4 and 1.5; ADR-0038):","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0039-rotation/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-17T17:52:15+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0039: Rotation: a nearly full worker gets a fresh conversation, with a hand-over wolfmux writes","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0039-rotation/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0039: Rotation: a nearly full worker gets a fresh conversation, with a hand-over wolfmux writes</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0039: Rotation: a nearly full worker gets a fresh conversation, with a hand-over wolfmux writes</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-11-17
+<strong>Status</strong>: accepted. Built: <code>teamctl rotate</code>, the hand-over, policy <code>worker-rotation</code>, <code>restart --continue</code> waking an agent with a task in progress.
+<strong>Deciders</strong>: the owner, the memory-management team&#39;s lead (scope), its rotate, rotate2 and rotate3 workers (code, tests, the real-CLI runs)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>Measured with Claude Code 2.1.325 (<code>tests/research/results/v1.25-research.md</code>, 1.4 and 1.5; ADR-0038):</p>
+<ul>
+<li>A worker whose conversation is nearly full compacts: the CLI keeps 19k to 47k tokens and stands still
+20 to 190 s each time. Or it waits until the lead restarts it by hand. v1.25.0 only reports both.</li>
+<li>&quot;Restart the worker&quot; had never been tested with uncommitted work in the tree. In the one measured restart
+(1.5) the new conversation found its place in 2 requests, 9.6 s and 117k input tokens, but only because
+that task demanded a step log in NOTES.md.</li>
+<li>The checkpoint the agent is asked to write (<code>teamctl checkpoint</code>) was not written in any measured run.</li>
+<li><code>teamctl restart &lt;role&gt; --continue</code> left an idle agent idle until somebody messaged it.</li>
+</ul>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<ol>
+<li><strong><code>teamctl rotate &lt;role&gt; [--reason &lt;text&gt;] [--now]</code></strong> (<code>lib/rotate.sh</code>). The lead may rotate any worker
+of its team; a worker may rotate only itself, through the pane proof (exit 77 otherwise). The lead role
+is refused in this release (restart it), and so is a Codex agent.<ul>
+<li><strong>wolfmux writes the hand-over</strong>, nobody is asked: <code>run/&lt;role&gt;/memory/handover.md</code>, beside
+<code>checkpoint.md</code>, at most <code>WOLFMUX_HANDOVER_CHARS</code> (12,000) characters. Parts, in order, each with its
+own cap so none can push another out: a. the role&#39;s task in progress (id, title, body, notes; native
+store or Beads), 2,500; b. the agent&#39;s own checkpoint text, without the automatic sections, 1,200;
+c. the commits since the base, <code>git status --short</code>, <code>git diff --stat</code> staged and unstaged, 1,800,
+then the uncommitted diff itself (<code>git diff</code>, then <code>git diff --cached</code>), 3,000, so the new conversation
+sees what was half done and not only that lines changed; d. the last five answers of the main
+conversation (text blocks only: no tool call, no thinking, no subagent), each cut at 1,500, newest
+last, 2,400 in all; e. the paths (old transcript, <code>run/&lt;role&gt;/out/</code>, the hand-over); f. the reason and
+who asked; e and f together 700. A part that is cut says so.</li>
+<li>Then <code>cmd_restart</code> gives the same role a fresh conversation in the same worktree, on the same branch,
+with the same model and settings; the compact window is worked out again as at a start. The old id is
+kept in the record (<code>rotated_from</code>) and in <code>memory/rotated</code>; <code>teamctl restart &lt;role&gt; --resume &lt;id&gt;</code>
+reopens it.</li>
+<li>The new conversation&#39;s SessionStart (source <code>startup</code>) carries the hand-over first, before the notes
+and the mail briefing, with one line: a fresh conversation for the same task; the task is already
+claimed and in progress; the tree state below is current as of the rotation and the work in it is
+yours; continue from it, do not start over. Once: a <code>handover.pending</code> file is removed when it is shown, so a later
+compaction, resume or second start does not show it again.</li>
+<li>The task stays in progress and assigned. Nothing in the tree is stashed, reset or cleaned.</li>
+<li><strong>Timing</strong>: by default it waits until the agent&#39;s turn has ended (its Stop hook writes <code>idle</code> to
+<code>run/&lt;role&gt;/state</code>), at most <code>WOLFMUX_ROTATE_WAIT</code> (120) seconds, so the restart does not land in the
+middle of a write. When that runs out it refuses, says so and names <code>--now</code>. <code>--now</code> does not wait.</li>
+<li>One rotation at a time per role: <code>run/&lt;role&gt;/rotate.lock</code>, a directory (<code>mkdir</code> is atomic). It is
+removed after a subshell, not by an EXIT trap, because another module replaces the EXIT trap.</li>
+<li>The lead gets one notice per rotation (role, reason, who asked, old and new figure, the hand-over
+path), not when the lead ran the command itself. The new figure is the team&#39;s measured first request
+and the new limit, not a reading of the new conversation (it has made no request yet).</li>
+</ul>
+</li>
+<li><strong>Policy <code>worker-rotation off|ask|auto</code>, default <code>auto</code>.</strong> At a worker&#39;s Stop (<code>rotate_at_stop</code>, from
+<code>recall_hook</code>): at or past its rotate threshold (<code>WOLFMUX_CONTEXT_ROTATE</code>, a share of the limit,
+ADR-0038), or after the thrash event (two compactions within <code>WOLFMUX_THRASH_CALLS</code> tool calls),<ul>
+<li><strong>auto</strong>: it is rotated at that turn end. The agent is not asked to write anything, but it is told to
+end its turn (see &quot;The turn end&quot; below).</li>
+<li><strong>ask</strong>: the lead gets one message with the exact command, <code>teamctl rotate &lt;role&gt;</code>.</li>
+<li><strong>off</strong>: v1.25.0&#39;s behaviour.
+The hook does only file tests and one jq; it takes the lock and starts <code>teamctl _rotate-auto</code> detached
+(see &quot;Surviving the restart&quot;), which asks the policy, the family and the task store. It fires at most
+once per conversation (<code>memory/rotate-fired</code>). Never in a subagent (input with <code>agent_id</code>), never for
+the lead, never for Codex, never while the role has no task in progress. The v1.25.0 notices (80%,
+thrash) now name <code>teamctl rotate</code> instead of <code>teamctl restart</code>.</li>
+<li><strong>The turn end.</strong> A worker on a task runs one long turn; a rotation at Stop waits for a turn end that
+the v1.25.0 text never asked for. So at the crossing of the rotate threshold (PostToolUse) and at the
+thrash event (SessionStart, source <code>compact</code>), when a rotation can follow, the agent is told: if you
+have a task in progress, commit what works, do not start its next step, then END YOUR TURN with one
+line that says where you stand; wolfmux then replaces this conversation with a fresh one that gets a
+hand-over and continues the task; do not close the task, do not hand it back, no message to the lead
+is needed. &quot;Can follow&quot; is what a hook can know without the store: not the lead, policy <code>auto</code> (the
+team&#39;s <code>meta.json</code>, else <code>WOLFMUX_WORKER_ROTATION</code>, else the default), not a Codex agent (its
+record), not held back by the loop guard. One jq at the crossing, no <code>bd</code>; the PostToolUse hot path
+is unchanged. Whether a task is in progress is still asked by the detached process, so the line
+starts &quot;if you have a task in progress&quot;. Under <code>ask</code> and <code>off</code> the v1.25.0 text stays. Under <code>auto</code>
+the lead&#39;s &quot;context at N%&quot; message (and the thrash message) is not sent at the crossing: the
+rotation&#39;s own notice follows. It is sent when the rotation does not happen: the loop guard (at the
+Stop), no task in progress (by the detached process, once per conversation, <code>memory/rotate-declined</code>),
+Codex (at the crossing, as before).</li>
+<li><strong>The loop guard.</strong> The loop to prevent is a conversation that STARTS past the threshold. The watch
+writes <code>memory/below-seen</code> the first time it sees the conversation under the rotate threshold (an
+existence test on every later look, no fork; removed at <code>startup</code> and <code>clear</code>). A conversation a
+rotation started (<code>new &lt;id&gt;</code> in <code>memory/rotated</code>) is rotated again only when that file exists; a
+conversation that was rotated away and is resumed by hand is not rotated again. Otherwise the lead
+gets v1.25.0&#39;s context message.</li>
+<li><strong>No task.</strong> When the detached process finds no task in progress it removes <code>memory/rotate-fired</code>,
+so the same conversation rotates at a later Stop once it has a task. Not under <code>ask</code>: one message per
+conversation is right there.</li>
+<li><strong>The lock.</strong> A <code>rotate.lock</code> older than <code>WOLFMUX_ROTATE_LOCK_STALE</code> (600) seconds, by the epoch in
+its <code>by</code> file or else the directory&#39;s mtime, is taken over, at a Stop and by <code>teamctl rotate</code>; a
+younger one is refused, and the refusal names its age. A detached process that never ran or was
+killed no longer blocks every later rotation.</li>
+<li><strong>Surviving the restart.</strong> The process that rotates is started from the conversation it ends: from
+its Stop hook, or from its own Bash tool when a worker runs <code>teamctl rotate &lt;own role&gt;</code>.
+<code>tmux respawn-pane -k</code> ends the pane, and with it its process group and session (SIGHUP). macOS has
+no <code>setsid</code> binary; <code>_rotate_detach</code> uses <code>/usr/bin/perl</code> (shipped with macOS), whose POSIX module
+has <code>setsid()</code>: it forks, so the child is no group leader, the child ignores SIGHUP (an ignored
+signal stays ignored across exec), calls <code>setsid()</code> (a new session and process group, no controlling
+terminal) and execs; without perl only SIGHUP is ignored, as <code>nohup</code> does. What must outlive the
+restart is written before it: the old id in <code>memory/rotated</code>, <code>rotated_from</code>, the event. The new
+conversation&#39;s own SessionStart writes <code>new &lt;its id&gt;</code>, so the loop guard does not depend on the
+rotating process at all. A worker&#39;s own <code>teamctl rotate</code> takes the lock, hands the rotation to such a
+process (<code>teamctl _rotate-run</code>), prints &quot;rotation started: end your turn&quot; and returns; the process
+waits for the turn end as the default does (<code>--now</code>: it does not wait).</li>
+</ul>
+</li>
+<li><strong><code>teamctl restart &lt;role&gt; --continue</code> wakes an agent with a task in progress</strong>: one notice through the
+inbox (<code>inbox_add</code>, the path every notice takes): &quot;continue task <id>&quot;.</li>
+<li><strong>Protocol</strong>, worker section, two lines: a task of more than one step keeps a short step log in the
+task (<code>teamctl note</code>); after a rotation, read the hand-over and continue, do not start over.</li>
+</ol>
+<h2 id="what-was-measured"><a class="anchor" href="#what-was-measured">What was measured</a></h2>
+<p>Stub checks (<code>tests/rotate.sh</code>, 35, native store and Beads with a <code>bd</code> stub): caps (a 50,000-character
+task body leaves the git part, the answers, the paths and the reason in place, whole file at most 12,000;
+the uncommitted diff is there, and a long one is cut at 3,000 with a marker), the first line&#39;s wording,
+the order of the parts, own checkpoint text only, five answers without thinking or tool calls, the refusals
+(lead role, a worker rotating another, the wait running out, the lock), <code>--now</code>, the default wait that ends
+when the agent goes idle, a fresh id with the old one kept, the same worktree and the uncommitted file
+untouched, the task still in progress, one notice to the lead, delivery once, policy off, ask and auto,
+<code>agent_id</code> input, under the threshold, no task, no second automatic rotation, the lock at Stop, the thrash
+event, <code>restart --continue</code> filing &quot;continue task <id>&quot; and not for an agent without a task. On main
+(7883db6) the first 29 of them gave 10 passed and 19 failed: the 10 are the refusals and no-ops. The
+diff in part c and the first line&#39;s wording were seen to fail before their code; the default-wait and
+thrash checks were added after the code existed and were not seen red.</p>
+<p>A3 added 18 checks (<code>tests/rotate.sh</code> 53 in all; <code>tests/recall.sh</code> 70): the agent&#39;s line under <code>auto</code>
+and under <code>ask</code>, no lead message at the crossing under <code>auto</code>, the thrash event under <code>auto</code>, a
+conversation a rotation started that was under the threshold once and is rotated again, <code>new &lt;id&gt;</code>
+written by the new conversation&#39;s SessionStart, rotate-fired cleared and one lead message when there is
+no task (native and Beads), a stale lock taken over by <code>teamctl rotate</code> and by a Stop (by file and by
+mtime), a young lock refused with its age, <code>_rotate_detach</code> outliving a SIGHUP to the pane&#39;s process
+group (with a control: a plain background child dies), and a worker&#39;s own <code>teamctl rotate</code> returning at
+once and rotating at its turn end. Against the code before A3 (7d6812e) the 16 checks of <code>tests/rotate.sh</code>
+that test A3 behaviour failed and the control passed. <code>tests/recall.sh</code>: four checks of the v1.25.0
+lead messages now run under policy <code>ask</code>.</p>
+<p>The real CLI: see &quot;The real-CLI run&quot; below.</p>
+<h2 id="the-real-cli-run"><a class="anchor" href="#the-real-cli-run">The real-CLI run</a></h2>
+<p>Run by the lead on 2026-11-17 with <code>tests/research/rotate-run.sh</code> (Haiku 5.5 lead and worker, isolated
+socket and data directory, native store, policy defaults). The task: the calc four-helpers task of the
+research, one commit per helper, with NO step log (the research run had one in NOTES.md). Rotated with
+<code>--now</code> 34 s after the task was given, with one helper committed (mul) and 18 lines of the next one&#39;s
+checks uncommitted in <code>tests/run.sh</code>. This was the code before the last two changes below.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th></th>
+<th>research 1.5 (restart, step log)</th>
+<th>this run (rotate, no step log)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>seconds until the first edit of the right file</td>
+<td>9.6</td>
+<td>21.5</td>
+</tr>
+<tr>
+<td>requests until then</td>
+<td>2</td>
+<td>4</td>
+</tr>
+<tr>
+<td>input tokens of those requests</td>
+<td>117k</td>
+<td>273,875 (63,164 / 67,401 / 71,038 / 72,272)</td>
+</tr>
+<tr>
+<td>redid a finished step</td>
+<td>no</td>
+<td>no: one commit and one definition per helper</td>
+</tr>
+<tr>
+<td>kept the uncommitted work</td>
+<td>(none existed)</td>
+<td>yes: the div checks went into the div commit; no checkout, stash, reset, restore or clean</td>
+</tr>
+<tr>
+<td>task closed</td>
+<td>49 s after the restart</td>
+<td>61 s after the rotation, tests 1213 passed, 0 failed</td>
+</tr>
+</tbody></table>
+</div>
+<p>The research number is NOT beaten. As they are: the research run had a step log and this task has none,
+by design; requests 1 to 3 were the new conversation reading <code>docs/spec.md</code> again, which the task demands,
+not finding its place; the size of each request is the fixed start of a conversation (about 63k), not the
+hand-over (1,694 characters). Its first command re-derived what the hand-over already said (<code>echo $TEAM_ROLE; pwd; git status --short; git log --oneline -3; teamctl claim t1; cat docs/spec.md; ...</code>).
+Two changes followed from that, each with a stub check, not yet measured on the real CLI: part c carries
+the uncommitted diff itself, and the first line says the task is already claimed and the tree state is
+current.</p>
+<h2 id="the-a3-real-cli-runs"><a class="anchor" href="#the-a3-real-cli-runs">The A3 real-CLI runs</a></h2>
+<p><code>memory/rotate-due</code> (A3 review): written at the crossing when a rotation will follow, and by a worker&#39;s
+own <code>teamctl rotate</code>. While it exists, <code>_inbox-stop</code> says nothing (Claude Code runs the Stop entries in
+parallel, so only a file written before the Stop is seen by all of them), and <code>_hook Stop</code> runs no module
+after recall once a rotation is started or under way. That means no task reminder, and no mail is marked
+delivered and then dropped. After its wait, the automatic path asks the store again, and with no task in
+progress any more it does not rotate (rotate.log says so, and rotate-fired is cleared). In <code>rotate_run</code>,
+a wait that runs out removes <code>memory/rotate-due</code> before the process dies, so a rotation that gave up
+does not leave the other Stop entries silent for good.</p>
+<p>Measured by the lead with <code>tests/research/rotate-auto-run.sh</code> (the automatic rotation: Haiku, policy
+defaults, the calc task without a step log, <code>WOLFMUX_WORKER_COMPACT_WINDOW=200000</code> for a limit of 167,000
+and the rotate threshold at 55%, crossed after one or two of the four helpers) and
+<code>tests/research/rotate-self-run.sh</code> (the worker runs <code>teamctl rotate w1</code> after its second commit).</p>
+<p><strong>Auto run, first (e9f4f77, Haiku, CLI 2.1.326).</strong> The message came at 94k/167k (56%). The agent
+committed div, ran <code>teamctl checkpoint</code> and ended its turn 6 s and 1 tool call later. The detached process
+survived the restart: one &quot;w1: rotated&quot; notice and no &quot;context at&quot; notice, <code>rotated_from</code> set, the lock gone.
+But wolfmux&#39;s own task reminder (&quot;You are stopping while ...&quot;) came at that same Stop, as additional
+context, which continues the turn. The agent finished mod and pow in the OLD conversation and closed the
+task, and only then was it rotated, 31 s after its first turn end. The rotation saved nothing. Why the
+first idle was not seen: cmd_hook writes <code>state</code> at the end of the Stop hook, and it writes <code>busy</code> when the
+hook said something, so the waiting process saw <code>busy</code> until the next quiet Stop. Fixed in 028b66d:
+<code>memory/rotate-due</code> (see &quot;The turn end&quot;), and the task is asked again after the wait. Measured again
+below, &quot;The automatic run after the Stop fix&quot;.</p>
+<p><strong>Self run (e9f4f77).</strong> Second commit at 10:48:54; <code>teamctl rotate w1</code> printed &quot;rotation started: end your
+turn&quot; at 10:48:56; the agent ran <code>teamctl checkpoint</code> and ended its turn at 10:49:03 (7 s, 1 tool call).
+The task reminder cost one more request, and the agent stopped again at 10:49:05. It was rotated at
+10:49:07, 2 s after that turn end. The lead got one notice, <code>rotated_from</code> was set and the lock was gone.
+The new conversation&#39;s first command (10:49:16) was a grep of the spec&#39;s mod section, with no git status
+and no claim again. Its first edit of lib/calc.sh came 24 s and 3 requests after the rotation. It
+committed mod and pow and closed the task 63 s after the rotation. Nothing was redone (one commit per
+helper), nothing was uncommitted at the rotation, and the tests showed 1212 passed, 0 failed. The context
+was 94,718 at the end of the old conversation and 83,519 at the end of the new one. It tried to write its
+test log into <code>run/w1/out/</code> (named in part e) and the guard refused it: part e now says &quot;to read, not to write&quot;.</p>
+<h2 id="the-automatic-run-after-the-stop-fix"><a class="anchor" href="#the-automatic-run-after-the-stop-fix">The automatic run after the Stop fix</a></h2>
+<p>Measured by the lead on 2026-11-17 with <code>tests/research/rotate-auto-run.sh</code> at 028b66d (Haiku 5.5, Claude
+Code 2.1.326).</p>
+<p><strong>Run 2 (rotate 55%, warn 50%).</strong> The worker crossed the threshold only at the end of its task (92,001 of
+167,000, 55%), and finished and closed the task in the same turn. At that Stop wolfmux did not rotate: no
+task in progress. The lead got one message (&quot;context at 55% ... not rotated: no task in progress&quot;),
+<code>memory/rotate-declined</code> was written, and there was no hand-over and no restart. So the declined path works
+on the real CLI.</p>
+<p><strong>Run 3 (<code>ROT_ROTATE=47</code>, <code>ROT_WARN=43</code>).</strong> The message came at 11:38:34.8 UTC with three helpers
+committed (mul, div, mod) and nothing uncommitted. The agent ended its turn 5.3 s and 1 tool call later
+with one line (&quot;mul, div and mod are committed ... pow is not started&quot;). After that turn end the old
+conversation made 0 tool calls and 0 commits (it ended at 80,897 tokens of context). The rotation followed
+0.7 s after the turn end (the wait polls every 0.5 s). The lead got exactly one notice (&quot;w1: rotated
+(context at 47% of its limit (rotate threshold 47%))&quot;) and no &quot;context at&quot; message. The hand-over held the
+reason and &quot;asked by: wolfmux (policy worker-rotation auto)&quot;. <code>rotated_from</code> was set, <code>memory/rotated</code> held
+the old id and one <code>new &lt;id&gt;</code> line, the lock was gone, and there was no second rotation.</p>
+<p>The fresh conversation: SessionStart 11:38:42, first command 11:38:45 (<code>git status --short &amp;&amp; git log --oneline -4 &amp;&amp; cat lib/calc.sh &amp;&amp; cat tests/run.sh &amp;&amp; cat docs/spec.md</code>: it read the tree state and the
+spec again in one call, in spite of the hand-over&#39;s first line), first edit of <code>lib/calc.sh</code> at 11:38:53,
+12 s and 2 requests after the rotation (research 1.5: 9.6 s and 2 requests, with a step log; this run had
+none). It committed pow and ran <code>teamctl done</code>; the task closed 42 s after the rotation. One commit and one
+definition per helper, tests 1213 passed, 0 failed.</p>
+<p>What this is: one run, Haiku, a toy task, with the thresholds lowered through the environment so that the
+crossing landed in the middle of the task. Not measured on Opus or Fable. The thrash path and policy <code>ask</code>
+were not measured on the real CLI.</p>
+<h2 id="after-the-release-review"><a class="anchor" href="#after-the-release-review">After the release review</a></h2>
+<p>The release review (Riley, at 55af571) found one high, three medium and two low problems. Decided:</p>
+<ol>
+<li><strong>Who may restart.</strong> <code>cmd_restart</code> skipped <code>require_manager</code> when <code>ROTATE_ACTING</code> was set, and it read
+it from the environment: <code>ROTATE_ACTING=1 teamctl restart lead</code> from a worker restarted the lead. The
+internal <code>teamctl _rotate-run</code> and <code>_rotate-auto</code> reached <code>rotate_run</code> without the checks of <code>teamctl rotate</code>, so a worker could type them for any role. Now <code>main()</code> unsets, before anything else, every
+variable wolfmux sets in one process as a permission or as who did what (<code>ROTATE_ACTING</code>,
+<code>ROTATE_HAVE_LOCK</code>, <code>ROTATE_STARTED</code>, <code>ROTATE_LOCK_TOKEN</code>, <code>CALLER_RESOLVED</code>, <code>CALLER_ROLE</code>,
+<code>CALLER_TEAM</code>, <code>CALLER_NOT_HERE</code>, <code>FOUNDER_ACTING</code>, <code>STEWARD_ACTING</code>, <code>STEWARD_RECORDED</code>,
+<code>LEAD_RESTART</code>, <code>EVENT_BY</code>). The permission reaches <code>cmd_restart</code> as a plain variable of the subshell
+that restarts, never exported, and <code>rotate_run</code> refuses the lead role whoever calls it. The internal
+commands check at entry, before anything is written: the caller&#39;s role (the pane&#39;s, else <code>TEAM_ROLE</code>)
+is the rotated role itself, never the lead, and <code>rotate.lock</code> exists and holds the token the rotation
+that took it passed as the last argument. Anything else is refused with 77. The detached process has
+left the pane, so the pid part of the pane proof cannot be asked of it; the role and the token are.</li>
+<li><strong>A stale lock.</strong> A <code>rotate.lock</code> whose holder died, with <code>rotate-due</code> left behind, kept every Stop hook
+quiet for ever. The lock now stands for a rotation under way only while it is fresh (the age test of
+the takeover). At a Stop a stale lock and <code>rotate-due</code> are removed and the Stop goes on as usual;
+<code>_inbox-stop</code> does not honour <code>rotate-due</code> beside a stale lock. A missing lock still counts there:
+<code>_hook Stop</code> runs beside it and may be taking the lock at that moment.</li>
+<li><strong>A failed rotation.</strong> When the restart failed, <code>handover.pending</code> and the <code>rotated</code> line stayed (the
+next fresh start got an old hand-over, the old conversation was guarded for ever) and nobody was told.
+The hand-over, the <code>rotated</code> line, <code>rotated_from</code>, <code>handover.pending</code> (last) and the restart now run in
+one subshell; when it fails, <code>handover.pending</code>, <code>rotate-due</code> and that line go, <code>rotated_from</code> is put
+back, and the error names the cause. On the automatic and the self path the lead gets one message
+(&quot;<role>: rotation failed&quot;, the last line of <code>rotate.log</code>, the context figure, <code>teamctl rotate &lt;role&gt;</code>
+to retry) and <code>rotate-fired</code> is cleared, so the next crossing may try again.</li>
+<li><strong>Whose lock.</strong> The lock&#39;s <code>by</code> file holds <code>&lt;who&gt; &lt;epoch&gt; &lt;token&gt;</code> (the taker&#39;s pid and a random
+number). A rotation removes the lock at its end only while it still holds its token: one that outlived
+the stale limit no longer removes the lock a second rotation took over.</li>
+<li><strong>A worker rotating itself.</strong> The loop guard of the automatic path now holds for the self path too: a
+conversation a rotation started that the watch never saw under the threshold is refused with a
+sentence that says why. The lead can still rotate it.</li>
+</ol>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<ul>
+<li>A worker past its rotate threshold no longer compacts its way to the end: its next turn end gives it a
+fresh conversation of about its first request plus the hand-over (at most 12,000 characters, about 3k
+tokens), where a compaction kept 19k to 47k and stood still.</li>
+<li>Records gain <code>rotated_from</code>; run directories gain <code>memory/handover.md</code>, <code>memory/handover.pending</code>,
+<code>memory/rotated</code>, <code>memory/rotate-fired</code>, <code>memory/below-seen</code>, <code>memory/rotate-declined</code>, <code>rotate.lock</code>,
+<code>rotate.log</code>.</li>
+<li>Under the default the agent, not the lead, gets the line at the crossing; the lead hears of the
+rotation once, from the rotation itself.</li>
+<li>A rotation at a Stop restarts the pane right after the turn ended. A turn that ended only to wait for a
+long background command loses the wait (the command&#39;s output is in the tree or in <code>run/&lt;role&gt;/out/</code>).</li>
+</ul>
+<h2 id="not-covered"><a class="anchor" href="#not-covered">Not covered</a></h2>
+<ul>
+<li>The lead is not rotated. A lead&#39;s conversation holds the team&#39;s plan, and a hand-over for it was not
+designed.</li>
+<li>Codex agents are not rotated: where Codex compacts was not measured (ADR-0038), and its resume path differs.</li>
+<li>The hand-over cannot carry what was only in the conversation and not in an answer, a note, a commit or
+the tree. The step log in the task (protocol) is what covers that.</li>
+<li>The wait reads the Stop hook&#39;s <code>idle</code>; an agent stuck in a dialog or a hung tool never gets there, so
+only <code>--now</code> rotates it.</li>
+<li>Real-CLI runs: Haiku, a toy task (the <code>--now</code> run, the self run, and one automatic run with lowered
+thresholds). Not measured on Opus or Fable; the thrash path and policy <code>ask</code> not measured on the real CLI.</li>
+<li>Whether an agent obeys &quot;END YOUR TURN&quot; is up to the model. One that works on runs until the CLI
+compacts, as in v1.25.0, and is rotated at the turn end after that.</li>
+<li>The hook&#39;s &quot;can follow&quot; does not see the task store: a worker with no task in progress is told to end
+its turn &quot;if you have a task in progress&quot;, and the lead is told by the detached process at the Stop.
+A worker with no task that never ends its turn is not reported at the crossing.</li>
+<li><code>rotated_from</code> is set before the restart; a restart that fails puts the session id back but leaves
+<code>rotated_from</code> naming the conversation that was kept.</li>
+<li>Without <code>/usr/bin/perl</code> the rotating process ignores SIGHUP but stays in the pane&#39;s session; not tested.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0038-one-context-number/"><span>Previous</span>ADR-0038</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0040-a-lead-that-stays-small/"><span>Next</span>ADR-0040</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0039-rotation.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#what-was-measured">What was measured</a></li><li><a href="#the-real-cli-run">The real-CLI run</a></li><li><a href="#the-a3-real-cli-runs">The A3 real-CLI runs</a></li><li><a href="#the-automatic-run-after-the-stop-fix">The automatic run after the Stop fix</a></li><li><a href="#after-the-release-review">After the release review</a></li><li><a href="#consequences">Consequences</a></li><li><a href="#not-covered">Not covered</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

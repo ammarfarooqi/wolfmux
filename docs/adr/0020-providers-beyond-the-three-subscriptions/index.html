@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0020: Providers beyond the three subscriptions | Wolfmux</title>
+<meta name="description" content="On 2026-09-20 the owner asked for Kimi, DeepSeek and others beside the Z.ai GLM Coding Plan. Every one of them sells an Anthropic-compatible endpoint…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0020: Providers beyond the three subscriptions | Wolfmux">
+<meta property="og:description" content="On 2026-09-20 the owner asked for Kimi, DeepSeek and others beside the Z.ai GLM Coding Plan. Every one of them sells an Anthropic-compatible endpoint…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0020: Providers beyond the three subscriptions","description":"On 2026-09-20 the owner asked for Kimi, DeepSeek and others beside the Z.ai GLM Coding Plan. Every one of them sells an Anthropic-compatible endpoint…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-26T23:24:55+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0020: Providers beyond the three subscriptions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0020-providers-beyond-the-three-subscriptions/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0020: Providers beyond the three subscriptions</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0020: Providers beyond the three subscriptions</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-09-20
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: repository owner; Claude (implementer)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>On 2026-09-20 the owner asked for Kimi, DeepSeek and others beside the Z.ai GLM
+Coding Plan. Every one of them sells an Anthropic-compatible endpoint that Claude
+Code can be pointed at the same way as Z.ai
+(<a href="/wolfmux/docs/adr/0001-subscription-only-launchers/">ADR-0001</a>), so the isolation of the GLM
+launcher is the pattern to extend. Two things differ. Some of them are coding plans
+on a subscription (Kimi for Coding, MiniMax, Alibaba Model Studio); others are
+pay-as-you-go APIs with no plan at all (the Moonshot platform, DeepSeek). And their
+facts drift: model ids, context windows and plan coverage change on the vendor&#39;s
+schedule, not ours. Kimi Code also documents <code>ANTHROPIC_API_KEY</code> where the others
+document <code>ANTHROPIC_AUTH_TOKEN</code>, and its terms forbid altering the User-Agent.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<p>One provider table, <code>config/wolfmux/lib/providers.sh</code>, becomes the only place that
+knows a provider: vendor, label, endpoint, Keychain service, billing (<code>plan</code> or
+<code>metered</code>), model ids, context window, auth variable, extra environment, key URL.
+One launcher serves them all: <code>claude-glm</code> becomes the third-party launcher and
+reads provider and tier from the name it is called by (<code>claude-kimi</code>,
+<code>claude-moonshot</code>, <code>claude-deepseek</code>, <code>claude-minimax</code>, <code>claude-qwen</code>; symlinks, the
+same pattern as <code>claude-opus</code>). One Keychain service per provider (<code>wolfmux-kimi</code>,
+<code>wolfmux-moonshot</code>, <code>wolfmux-deepseek</code>, <code>wolfmux-minimax</code>, <code>wolfmux-qwen</code>; Z.ai
+keeps <code>zai-coding-plan</code>). The scrub, the per-process endpoint, the login guard
+(<a href="/wolfmux/docs/adr/0007-zai-key-delivery-and-login-guard/">ADR-0007</a>) and the dry run apply to
+every provider unchanged; the User-Agent is never touched. Metered providers are in
+the table but OFF: the launcher refuses (exit 78) and <code>teamctl spawn</code> / <code>start</code>
+refuse (exit 77) until the owner sets <code>WOLFMUX_METERED=on</code>. The owner decides that,
+at their own terminal; no agent may switch it on.</p>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-one-launcher-file-per-provider"><a class="anchor" href="#alternative-1-one-launcher-file-per-provider">Alternative 1: One launcher file per provider</a></h3>
+<ul>
+<li><strong>Pros</strong>: each file reads on its own</li>
+<li><strong>Cons</strong>: five copies of the security-relevant scrubbing and guard code, five
+places to forget the metered gate</li>
+<li><strong>Why not</strong>: <code>claude-fable</code> under four names already showed the pattern: one
+file, the name decides</li>
+</ul>
+<h3 id="alternative-2-an-openrouter--litellm--fireworks--novita--siliconflow-proxy"><a class="anchor" href="#alternative-2-an-openrouter--litellm--fireworks--novita--siliconflow-proxy">Alternative 2: An OpenRouter / LiteLLM / Fireworks / Novita / SiliconFlow proxy</a></h3>
+<ul>
+<li><strong>Pros</strong>: every provider behind one endpoint and one credential</li>
+<li><strong>Cons</strong>: metered aggregators by nature, another daemon, another credential
+store, and one process that sees every request</li>
+<li><strong>Why not</strong>: forbidden by <a href="/wolfmux/docs/goals/">GOALS.md</a> constraint 1, before this
+decision and after it</li>
+</ul>
+<h3 id="alternative-3-a-third-cli-family-gemini-cli-grok-build-mistral-vibe"><a class="anchor" href="#alternative-3-a-third-cli-family-gemini-cli-grok-build-mistral-vibe">Alternative 3: A third CLI family (Gemini CLI, Grok Build, Mistral Vibe)</a></h3>
+<ul>
+<li><strong>Pros</strong>: providers without an Anthropic-compatible endpoint would be reachable</li>
+<li><strong>Cons</strong>: each is a new CLI family in <code>agents.sh</code>: a new scrub list, a new
+settings model, a new guard surface, for one vendor each</li>
+<li><strong>Why not</strong>: not now; the Anthropic-compatible endpoints cover everything asked
+for</li>
+</ul>
+<h3 id="alternative-4-a-base-url-setting-per-provider-and-china-region-endpoints"><a class="anchor" href="#alternative-4-a-base-url-setting-per-provider-and-china-region-endpoints">Alternative 4: A base-URL setting per provider, and China-region endpoints</a></h3>
+<ul>
+<li><strong>Pros</strong>: no wolfmux release needed when a vendor moves its endpoint</li>
+<li><strong>Cons</strong>: a setting that can redirect a stored key to any URL is exactly the
+thing <a href="/wolfmux/docs/adr/0001-subscription-only-launchers/">ADR-0001</a> exists to prevent; a
+China-region endpoint is a second way to reach the same account</li>
+<li><strong>Why not</strong>: endpoints stay pinned in the table; a vendor move is a one-line
+change there</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>a provider is one <code>case</code> arm in one table: the launcher, <code>teamctl</code>, <code>doctor</code>
+and the documentation read the same facts</li>
+<li>every provider inherits the measured isolation (scrub, per-process endpoint,
+Keychain, login guard) with no new security-relevant code</li>
+<li>Xiaomi MiMo, StepFun, LongCat, Baidu, Tencent or Volcengine later is one more
+row and one more symlink</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li><code>claude-glm</code> stops being a GLM-only script; its name is one of many, and the
+file&#39;s header has to say so</li>
+<li>the vendor facts in the table need a glance when a vendor changes model ids,
+windows or plan coverage</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>vendor model ids and plan coverage change: the owner pins
+<code>WOLFMUX_&lt;PROVIDER&gt;_MODEL</code> / <code>WOLFMUX_&lt;PROVIDER&gt;_FAST_MODEL</code> in the config
+without waiting for a release (GLM stays non-pinnable: its plan covers exactly
+its two ids, <a href="/wolfmux/docs/adr/0017-any-model-for-any-agent/">ADR-0017</a>)</li>
+<li>a plan key used on a metered endpoint: Kimi for Coding and the Moonshot platform
+are different endpoints of one vendor with different billing; the table pins
+each provider to one endpoint and one Keychain service, so a stored key cannot
+be silently pointed at the other</li>
+<li>a metered provider, once switched on, bills per request with no local cap; the
+switch is the owner&#39;s, in the config file, and an agent that tries anyway is
+refused</li>
+<li>the metered gate reads the owner&#39;s real config file, found through the passwd
+database, so neither <code>WOLFMUX_METERED</code> in the environment nor a redirected <code>HOME</code>
+or <code>WOLFMUX_HOME</code> opens it. It is a guard against accident and casual override, not
+a sandbox: every agent runs as the macOS user, and a process that edits
+<code>~/.config/wolfmux/config</code> or a launcher can open it (the same class of wording as
+the worktree guard, <a href="/wolfmux/docs/adr/0016-worktree-guard/">ADR-0016</a>). The worktree guard refuses a worker&#39;s <code>Edit</code>
+and <code>Write</code> on that file, but not a shell command the worker runs, and a lead is
+not guarded at all; the metered refusal therefore names no line for an agent to add. <code>teamctl restart</code> of a metered agent is
+gated in the launcher, not in teamctl</li>
+</ul>
+<h2 id="the-table-researched-2026-09-20"><a class="anchor" href="#the-table-researched-2026-09-20">The table (researched 2026-09-20)</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>key</th>
+<th>vendor</th>
+<th>endpoint host</th>
+<th>billing</th>
+<th>auth variable</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>glm</code></td>
+<td>Z.ai</td>
+<td><code>api.z.ai</code></td>
+<td>plan (GLM Coding Plan)</td>
+<td><code>ANTHROPIC_AUTH_TOKEN</code></td>
+</tr>
+<tr>
+<td><code>kimi</code></td>
+<td>Moonshot AI</td>
+<td><code>api.kimi.com</code></td>
+<td>plan (Kimi for Coding)</td>
+<td><code>ANTHROPIC_API_KEY</code></td>
+</tr>
+<tr>
+<td><code>moonshot</code></td>
+<td>Moonshot AI</td>
+<td><code>api.moonshot.ai</code></td>
+<td>metered</td>
+<td><code>ANTHROPIC_AUTH_TOKEN</code></td>
+</tr>
+<tr>
+<td><code>deepseek</code></td>
+<td>DeepSeek</td>
+<td><code>api.deepseek.com</code></td>
+<td>metered</td>
+<td><code>ANTHROPIC_AUTH_TOKEN</code></td>
+</tr>
+<tr>
+<td><code>minimax</code></td>
+<td>MiniMax</td>
+<td><code>api.minimax.io</code></td>
+<td>plan (Coding Plan)</td>
+<td><code>ANTHROPIC_AUTH_TOKEN</code></td>
+</tr>
+<tr>
+<td><code>qwen</code></td>
+<td>Alibaba</td>
+<td><code>coding-intl.dashscope.aliyuncs.com</code></td>
+<td>plan (Model Studio coding plan)</td>
+<td><code>ANTHROPIC_AUTH_TOKEN</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>Labels: Kimi Code, Kimi K3 API, DeepSeek V4, MiniMax M3, Qwen 3.7 Plus (GLM&#39;s stay
+GLM-5.3 and GLM-5.3 Flash). All are pinnable except GLM. Context windows come from
+the vendor pages; where the pages disagree or stay silent (Kimi, Qwen) the table is
+conservative at 262144 and <code>WOLFMUX_KIMI_CONTEXT</code> / <code>WOLFMUX_QWEN_CONTEXT</code> raises
+it. Kimi&#39;s background tier is its main model (<code>kimi-for-coding</code>) on purpose:
+<code>kimi-k2.7-code</code> rejects requests without thinking and
+<code>kimi-for-coding-highspeed</code> is tier-gated. Kimi also asks for
+<code>CLAUDE_CODE_EFFORT_LEVEL</code>; it is exported after the scrub and added to the scrub
+list, so a Claude-subscription child never inherits it.</p>
+<h2 id="addendum-2026-11-26-openrouter"><a class="anchor" href="#addendum-2026-11-26-openrouter">Addendum 2026-11-26: openrouter</a></h2>
+<p>The table gets a seventh row, <code>openrouter</code>, the twin of <code>deepseek</code>: metered, a Keychain item
+(<code>wolfmux-openrouter</code>) read through <code>apiKeyHelper</code>, the same login guard, and refused until the owner
+sets <code>WOLFMUX_METERED=on</code>. Endpoint <code>https://openrouter.ai/api</code> (not <code>/api/v1</code>: Claude Code adds
+<code>/v1/messages</code>). The key goes in <code>ANTHROPIC_AUTH_TOKEN</code> in env mode, as for DeepSeek.</p>
+<ul>
+<li>Default models: <code>deepseek/deepseek-v4-pro</code> (main) and <code>deepseek/deepseek-v4-flash</code> (background),
+the stable ids of the DeepSeek V4 family on OpenRouter&#39;s public model list. Dated snapshots
+(<code>-0813</code>, <code>-0731</code>) and <code>~...-latest</code> aliases exist; pin one with <code>WOLFMUX_OPENROUTER_MODEL</code>.</li>
+<li>OpenRouter ids are <code>vendor/model</code>, and a saved preset is <code>@preset/&lt;slug&gt;</code>. <code>valid_model_id</code> stays
+strict (it feeds file names); <code>valid_provider_model_id</code> allows exactly one slash, and a leading
+<code>@</code>, for openrouter only.</li>
+<li>Provider routing: Claude Code does not send OpenRouter&#39;s <code>provider</code> object. The docs offer a saved
+preset (used as the model id) and the account privacy and provider settings. Wolfmux says only that.</li>
+<li>Sources: <a href="https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration" rel="noopener">Claude Code integration</a>.</li>
+</ul>
+<h2 id="sources-fetched-2026-09-20"><a class="anchor" href="#sources-fetched-2026-09-20">Sources (fetched 2026-09-20)</a></h2>
+<ul>
+<li>DeepSeek: <a href="https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/" rel="noopener">Claude Code integration</a> · <a href="https://api-docs.deepseek.com/guides/anthropic_api" rel="noopener">Anthropic API</a> · <a href="https://api-docs.deepseek.com/quick_start/pricing" rel="noopener">pricing</a> (metered; no coding plan)</li>
+<li>Kimi Code: <a href="https://www.kimi.com/code/docs/en/third-party-tools/claude-code" rel="noopener">Claude Code guide</a> · <a href="https://www.kimi.com/en/help/kimi-code/membership-guide" rel="noopener">membership guide</a>. The two name <code>api.kimi.ai/coding/</code> and <code>api.kimi.com/coding/</code>; both answer, the table uses the second</li>
+<li>Moonshot platform: <a href="https://platform.kimi.ai/docs/guide/claude-code-kimi" rel="noopener">Claude Code with Kimi</a> · <a href="https://www.kimi.ai/help/kimi-api/api-troubleshooting" rel="noopener">API troubleshooting</a></li>
+<li>MiniMax: <a href="https://platform.minimax.io/docs/coding-plan/claude-code" rel="noopener">Claude Code</a> · <a href="https://platform.minimax.io/docs/coding-plan/intro" rel="noopener">coding plan</a></li>
+<li>Alibaba Model Studio: <a href="https://www.alibabacloud.com/help/en/model-studio/claude-code" rel="noopener">Claude Code</a> · <a href="https://www.alibabacloud.com/help/en/model-studio/coding-plan" rel="noopener">coding plan</a>. Plan keys are for interactive coding tools only: a team in tmux panes is that, a script is not</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0019-deleting-a-team-and-founding-one/"><span>Previous</span>ADR-0019</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0021-branch-names-from-a-template/"><span>Next</span>ADR-0021</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0020-providers-beyond-the-three-subscriptions.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li><li><a href="#the-table-researched-2026-09-20">The table (researched 2026-09-20)</a></li><li><a href="#addendum-2026-11-26-openrouter">Addendum 2026-11-26: openrouter</a></li><li><a href="#sources-fetched-2026-09-20">Sources (fetched 2026-09-20)</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

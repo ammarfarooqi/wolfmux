@@ -1,0 +1,2075 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Usage guide: a full session and every command | Wolfmux</title>
+<meta name="description" content="Walk through a complete Wolfmux session, then look up every teamctl command, policy key, model key and setting in one reference.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/usage/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Usage guide: a full session and every command | Wolfmux">
+<meta property="og:description" content="Walk through a complete Wolfmux session, then look up every teamctl command, policy key, model key and setting in one reference.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/usage/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Usage guide: a full session and every command","description":"Walk through a complete Wolfmux session, then look up every teamctl command, policy key, model key and setting in one reference.","url":"https://ammarfarooqi.github.io/wolfmux/docs/usage/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T00:07:38+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Usage guide: a full session and every command","item":"https://ammarfarooqi.github.io/wolfmux/docs/usage/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Usage guide: a full session and every command</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Usage guide: a full session and every command</h1>
+      
+    </header>
+    <div class="prose">
+<p>The installed user manual is <a href="/wolfmux/docs/manual/"><code>config/wolfmux/README.md</code></a>
+(<code>~/.config/wolfmux/README.md</code> on the machine). This page walks through one
+complete session and lists every command.</p>
+<p>Tasks, messages and shared team notes are <code>teamctl</code> commands (<code>send</code>, <code>task</code>, <code>checkpoint</code>, …),
+not Beads: agents no longer need <code>bd</code>. They live in a native sqlite store by default, or
+in Beads for a team already on it (<code>teamctl store</code>; <a href="#beads-cheat-sheet">Beads cheat sheet</a>
+if yours is). A message or task reaches a Claude Code agent through its CLI&#39;s hooks, with
+the body, at its next tool call — a Codex agent gets the one-line notice, typed only where the typing gates allow. A worker&#39;s own
+conversation starts under the <code>worker-context</code> policy (default <code>trim</code>: your rules and
+settings; every plugin, the tools a pane agent cannot use and the claude.ai connectors off;
+<a href="#what-an-agent-starts-with">what an agent starts with</a>) and is told, as it fills up, to commit and checkpoint, then to
+start nothing new (<code>WOLFMUX_CONTEXT_WARN</code> / <code>WOLFMUX_CONTEXT_ROTATE</code>); <code>teamctl restart &lt;role&gt;</code> picks the work back up from that checkpoint.</p>
+<p><strong>One context number.</strong> Every view prints the same figure for an agent, <code>142k/167k 85%</code>:
+what its conversation holds, the limit its CLI compacts at, and the share of that limit.
+The limit is the window the CLI was started with (<code>WOLFMUX_WORKER_COMPACT_WINDOW</code> for a
+worker, the model&#39;s own window for a lead) minus 33,000, the reserve Claude Code keeps.
+<code>teamctl status</code>, the dashboard, the watch&#39;s notices, the lead&#39;s &quot;context at N%&quot; message
+and a checkpoint&#39;s header all use it; <code>status --json</code> has <code>context_limit</code> next to
+<code>context_window</code>. A model whose window nobody declared shows tokens alone and is never
+warned by percentage. A worker&#39;s window is made from what was measured in this team
+(first request + kept part + 33,000 + <code>WOLFMUX_CONTEXT_ROOM</code>, default 150000) and is
+raised when it would leave under 30,000 tokens after a compaction. Near a threshold the
+watch looks at every tool call instead of every tenth, so the warning comes before the
+CLI compacts. Two compactions within 10 tool calls send the lead one message with the
+numbers. The watch says nothing inside an in-process subagent.</p>
+<h2 id="upgrading-from-v124"><a class="anchor" href="#upgrading-from-v124">Upgrading from v1.24</a></h2>
+<p><code>./install.sh</code> changes nothing in a running agent&#39;s settings: an agent&#39;s settings file is written
+when its pane starts. What reaches a running team at the install, and what waits for a restart:</p>
+<ul>
+<li><strong>At once, with no restart:</strong> the hooks run the installed library, so the context watch (its
+<code>used/limit share</code> figure, the warning before a compaction, silence inside a subagent, the
+&quot;compacted twice&quot; message) and the stalled-agent look (<code>teamctl status</code>, the lead&#39;s tenth tool
+call, the idle lead&#39;s wake waiter once it re-arms) work from the next call.</li>
+<li><strong>After <code>teamctl restart &lt;role&gt; --continue</code></strong> (and <code>teamctl start</code> for a new session): the long-output
+rewrite and its lower <code>bashOutputMaxChars</code>, the denied tools, the connector switch,
+<code>context-exclude</code>, and a worker&#39;s computed compact window. They are part of the settings the pane
+writes at start. Restart the lead too if you want it to benefit from <code>output-offload</code>.</li>
+<li><strong>Workers under the default <code>worker-context trim</code> no longer load the claude.ai connectors</strong>
+(<code>ENABLE_CLAUDEAI_MCP_SERVERS=false</code>), nor seven tools a pane agent cannot use (Artifact,
+AskUserQuestion, SendFeedback, ScheduleWakeup, Workflow, ReportFindings, ListAgents). A worker that
+used a connector (Gmail, Slack) or a denied tool loses it. To keep them:
+<code>teamctl policy worker-context full</code>, then restart the workers. A rule of yours that tells an
+agent to use a denied tool cannot be followed by a worker. The lead is untouched unless you set
+<code>teamctl policy lead-context trim</code>.</li>
+<li><strong>Three new policies</strong> (<a href="#what-an-agent-starts-with">what an agent starts with</a>):
+<code>output-offload</code> (<code>on</code> by default: a Bash call&#39;s long output goes to a log and the agent sees the head,
+tail, failure lines and the path; <code>off</code> writes none of its hook entries), <code>context-exclude</code> (globs
+of instruction files a trimmed agent leaves out; empty by default) and <code>lead-context</code> (<code>full</code> by
+default). Nothing of yours is left out unless you name it. For a rules folder that repeats another in
+a second language, <code>teamctl doctor</code> prints the one line to run and what it saves, for example
+<code>teamctl policy context-exclude &#39;**/rules/ecc/zh/**&#39;</code>; it is a note, not a warning.</li>
+<li><strong>The CONTEXT column reads <code>used/limit share</code></strong>, for example <code>142k/167k 85%</code>: the limit is the
+window the agent&#39;s CLI compacts at, minus 33,000. A model whose window nobody declared shows tokens
+alone. <code>status --json</code> has <code>context_limit</code>; anything that read <code>memory/ctx</code>&#39;s <code>tokens</code> reads <code>used</code>.</li>
+<li><strong>A worker&#39;s compact window is now computed</strong> (first request + kept part + 33,000 +
+<code>WOLFMUX_CONTEXT_ROOM</code>), not the model&#39;s. On a 1M model that means compactions come earlier than
+under v1.24.0, on purpose. A window given on <code>spawn</code>, <code>task --spawn</code> or <code>restart</code> now reaches the worker.</li>
+<li><strong>Two new notices a lead can get:</strong><ul>
+<li><code>&lt;role&gt;: compacted twice within &lt;n&gt; tool calls</code>: that agent is about to thrash. The message holds
+the tokens before the second compaction, the limit, the first request, what the compaction kept and
+the room left. Act on it with the line it prints:
+<code>teamctl rotate &lt;role&gt;</code> (a fresh conversation with a hand-over), or with a larger window
+<code>WOLFMUX_WORKER_COMPACT_WINDOW=&lt;tokens&gt; teamctl rotate &lt;role&gt;</code>. Said once per conversation. Under policy
+<code>worker-rotation auto</code> (the default since v1.26.0) the worker is rotated at its next turn end by itself;
+<code>ask</code> sends you the command instead, <code>off</code> only tells you.</li>
+<li><code>&lt;role&gt;: stalled on an error since &lt;time&gt;</code>: its last turn ended on an API error (a 529, a usage
+limit, the CLI&#39;s own &quot;Autocompact is thrashing&quot; stop) and no hook of it runs again. It arrives after
+<code>WOLFMUX_STALL_AFTER</code> seconds (300) of quiet and once per error. Act on it with
+<code>teamctl restart &lt;role&gt; --continue</code>: since v1.26.0 that files a &quot;continue task <id>&quot; notice for an
+agent with a task in progress, so it does not stay idle. It is found only while somebody looks (the lead&#39;s hooks, its idle waiter, or any
+<code>teamctl status</code>); a stalled lead, a hung tool or a dialog is not seen.</li>
+<li>The existing <code>&lt;role&gt;: context at N%</code> message (default at 60% and 80% of the limit) now arrives before the
+CLI compacts, not after.</li>
+</ul>
+</li>
+</ul>
+<h2 id="upgrading-from-v1230"><a class="anchor" href="#upgrading-from-v1230">Upgrading from v1.23.0</a></h2>
+<p>Installing v1.24.0 changes nothing in a project that is already running.</p>
+<ul>
+<li><strong>A project that already has agent state and no <code>store</code> file stays on Beads.</strong> Its tasks,
+messages and notes are where they were, and <code>bd</code> keeps working underneath the <code>teamctl</code>
+verbs. A project with nothing on disk yet, one you start for the first time, is native.</li>
+<li><strong>To see which a project uses</strong>, run <code>teamctl store</code> in it: <code>store: native (&lt;file&gt;)</code> or
+<code>store: beads (&lt;directory&gt;)</code>, then the open tasks, unread messages and notes it holds. The
+answer is kept in the file <code>~/.wolfmux/state/&lt;project&gt;/store</code>. <code>WOLFMUX_STORE=native|beads</code>
+decides when that file is absent.</li>
+<li><strong>To move to the native store</strong>, run <code>teamctl store native --migrate</code>: it copies open tasks
+(with their status, assignee and blockers), unread messages and notes into the native file,
+prints how many of each it saw and wrote, and switches; it deletes nothing from Beads. If one
+item cannot be read or written it names it, exits 1 and does not switch; run it again once
+fixed (nothing already copied is copied twice). <code>teamctl store native</code> alone switches without copying;
+<code>teamctl store beads</code> switches back (it needs <code>bd</code> and a Beads workspace in the project).
+Switching is the lead&#39;s, or yours from a plain shell: any other agent is refused (exit 77),
+while <code>teamctl store</code> with no argument stays open to everyone. A switch without <code>--migrate</code>
+says how many open tasks and unread messages stay behind in the store it leaves.
+After either switch, restart the agents (<code>teamctl restart &lt;role&gt; --continue</code>): one that
+started before it was taught the other store&#39;s commands.</li>
+<li><strong>What an agent&#39;s <code>bd</code> commands become</strong> on a native store, where <code>bd</code> does not see the work:
+<code>bd list --assignee &lt;me&gt; …</code> is <code>teamctl mail</code> (it also marks messages read), <code>bd show &lt;id&gt;</code>
+is <code>teamctl show &lt;id&gt;</code>, <code>bd create &quot;…&quot; -t message -a &lt;role&gt;</code> is <code>teamctl send &lt;role&gt; &quot;…&quot;</code>,
+<code>bd create &quot;…&quot; -t task -a &lt;role&gt;</code> is <code>teamctl task &lt;role&gt; &quot;…&quot;</code>, <code>bd update &lt;id&gt; --claim</code> is
+<code>teamctl claim</code>, <code>bd close &lt;id&gt; -r &quot;…&quot;</code> is <code>teamctl done &quot;…&quot;</code>, <code>bd update &lt;id&gt; --status blocked</code> is <code>teamctl blocked &quot;…&quot;</code>, <code>bd ready</code> is <code>teamctl tasks</code>, and a comment is
+<code>teamctl note &lt;id&gt; &quot;…&quot;</code>. The same verbs work on a Beads project, so nothing about them
+depends on the backend.</li>
+<li><strong>Two commands keep v1.23.0&#39;s meaning:</strong> <code>teamctl inbox</code> (alias <code>notices</code>) is still the pane
+notices filed for a role, and <code>teamctl memory</code> is still the lead&#39;s private memory. The
+mail reader is <code>teamctl mail</code>; the store line&#39;s shared notes are <code>teamctl remember</code>,
+<code>memories</code>, <code>forget</code> and <code>checkpoint</code>.</li>
+</ul>
+<h2 id="a-complete-session"><a class="anchor" href="#a-complete-session">A complete session</a></h2>
+<pre><code class="language-bash">cd ~/code/shop
+teamctl start                    # a new lead runs Opus; or name a model: teamctl start astra
+</code></pre>
+<p>You are now attached to a tmux session with one pane, the Opus lead. Tell the
+lead what you want, for example <em>&quot;Add password reset. Backend and frontend in
+parallel, QA afterwards.&quot;</em> The lead then works like this (you can type the same
+commands yourself at any time):</p>
+<pre><code class="language-bash"># 1. plan: tasks with owners, acceptance criteria and dependencies
+teamctl task backend &quot;Reset API: POST /reset, POST /reset/confirm&quot; -p 1 --body-file api-spec.md
+teamctl task frontend &quot;Reset screens&quot; -p 1 -d &quot;Two screens, contract in the API task&quot;
+teamctl task qa &quot;E2E: reset flow&quot; -p 2 -d &quot;Happy path + expired token&quot; --after &lt;api-task&gt; --after &lt;ui-task&gt;
+
+# 2. staff: one pane, branch and worktree each
+teamctl spawn backend glm53
+teamctl spawn frontend glm53
+teamctl spawn qa flash
+</code></pre>
+<p>Each worker boots, reads its inbox, claims its task and starts. They coordinate
+directly:</p>
+<pre><code class="language-bash"># in the frontend pane
+teamctl send backend &quot;Need expires_at in the confirm response&quot; &quot;ISO-8601, UTC&quot;
+# backend&#39;s pane shows the message itself, at its next tool call — no extra command needed
+</code></pre>
+<p>When a worker finishes it commits, reports and closes:</p>
+<pre><code class="language-bash">git commit -am &quot;feat: password reset API&quot;
+teamctl done &lt;api-task&gt; &quot;Reset API&quot; --tests &quot;pytest: 38 passed&quot;   # closes it, then a Done: message to the lead
+</code></pre>
+<p>The lead is notified, reviews and integrates:</p>
+<pre><code class="language-bash">teamctl status                       # who is running, commits ahead, dirty files
+teamctl diff backend --stat          # then: teamctl diff backend
+git cherry-pick 4f2a9c1              # in the project root — only the lead does this
+teamctl send backend &quot;Changes requested: rate-limit /reset&quot;   # or this
+</code></pre>
+<p>End of day:</p>
+<pre><code class="language-bash">teamctl destroy                      # stops the panes; branches, commits and Beads stay
+teamctl destroy --worktrees          # later: drops clean worktrees and fully merged branches teamctl created
+</code></pre>
+<h2 id="several-teams-in-one-project"><a class="anchor" href="#several-teams-in-one-project">Several teams in one project</a></h2>
+<p><img src="/wolfmux/assets/diagrams/teams.svg" alt="Several teams in one project: own session, lead and worktrees each; one Beads for all" loading="lazy" decoding="async"></p>
+<pre><code class="language-bash">teamctl start astra                       # the first team (&quot;default&quot;)
+teamctl start --team review               # a second one, named by you, in its own tmux session; defaults to Opus
+teamctl spawn fe-check sonnet --team review
+teamctl status                            # every team: TEAM, its 🐺 lead, its 🐶 teammates
+teamctl teams                             # the short list
+teamctl attach --team review              # each team opens in its own terminal tab
+teamctl destroy --team review --worktrees
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>naming</td>
+<td>lowercase letters, digits, <code>-</code>, 50 characters at most; <code>--team &lt;name&gt;</code> may stand before or after the command</td>
+</tr>
+<tr>
+<td>which team a command means</td>
+<td>inside a pane: the agent&#39;s own team. At your terminal: the only team there is; with several, the command lists them and asks (<code>status</code> and <code>teams</code> show all)</td>
+</tr>
+<tr>
+<td><code>teamctl start &lt;model&gt;</code> without <code>--team</code></td>
+<td>the first team. If that is running under another model it is not opened for you; you are shown <code>teamctl attach</code> and <code>teamctl start &lt;model&gt; --team &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td>roles</td>
+<td>per team: two teams can each have a <code>backend</code>. Branches are <code>ai/&lt;team&gt;/&lt;role&gt;-…</code> by default, worktrees live under <code>…/teams/&lt;team&gt;/</code></td>
+</tr>
+<tr>
+<td>Beads</td>
+<td>all teams share the project&#39;s Beads. The first team&#39;s agents are <code>lead</code>, <code>backend</code>, …; a named team&#39;s are <code>review.lead</code>, <code>review.backend</code>. Hand work across teams with <code>-a review.lead</code></td>
+</tr>
+<tr>
+<td>management</td>
+<td>a lead manages its own team only; you manage all</td>
+</tr>
+<tr>
+<td>your checkout</td>
+<td>teammates are apart in worktrees, leads are not: every lead works in your checkout, on the branch that is checked out there. Let one lead integrate at a time</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="branch-names-that-fit-your-repository"><a class="anchor" href="#branch-names-that-fit-your-repository">Branch names that fit your repository</a></h2>
+<p>A worker&#39;s branch name comes from the team&#39;s <strong>branch template</strong>. The built-in one produces
+exactly the names wolfmux has always produced (<code>ai/&lt;role&gt;-&lt;ts&gt;</code>, <code>ai/&lt;team&gt;/&lt;role&gt;-&lt;ts&gt;</code>), so
+a project that never touches this sees no change.</p>
+<p>Set it when your repository enforces a shape, for example a ticket key in every branch name.
+Without it every worker commit fails that rule and workers reach for the project&#39;s skip switch:</p>
+<pre><code class="language-bash">teamctl policy branch-template &#39;feature-{ticket}-{role}-{ts}&#39;
+teamctl start fable --ticket AFD-1844          # the whole team&#39;s default ticket key
+teamctl spawn sam glm53                        # feature-AFD-1844-sam-20260923-112233
+teamctl spawn kim glm53 --ticket AFD-1902      # this worker&#39;s own key wins
+teamctl spawn one glm53 --branch release-hotfix-one   # or name the branch outright
+teamctl policy branch-template default         # back to the built-in shape
+teamctl policy                                 # shows the team&#39;s current template
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Placeholder</th>
+<th>Is</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>{team}</code></td>
+<td>the team&#39;s name</td>
+</tr>
+<tr>
+<td><code>{role}</code></td>
+<td>the worker&#39;s role</td>
+</tr>
+<tr>
+<td><code>{ts}</code></td>
+<td>the timestamp, <code>20260923-112233</code>. <strong>Required in every template</strong></td>
+</tr>
+<tr>
+<td><code>{ticket}</code></td>
+<td>the key from <code>--ticket</code>, or the team&#39;s default from <code>teamctl start --ticket</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>Rules worth knowing:</p>
+<ul>
+<li><code>{ts}</code> is what keeps two workers of the same role on two branches, so a template without it
+is refused (exit 64), and so is an unknown placeholder.</li>
+<li>A template with <code>{ticket}</code> and a spawn that has no ticket key is refused, naming <code>--ticket</code>.
+It never guesses a name, because a wrong name is what the setting exists to prevent.</li>
+<li><code>--branch &lt;name&gt;</code> skips the template and uses that name; git decides whether it is a legal
+branch name, and a branch that already exists is refused: wolfmux never adopts a branch it
+did not create, because <code>teamctl remove</code> deletes a worker&#39;s branch.</li>
+<li>teamctl deletes a worker&#39;s branch only when teamctl created it, whatever it is called. A
+branch it did not create is named in the output and left alone.</li>
+<li><code>WOLFMUX_BRANCH_TEMPLATE</code> in <code>~/.config/wolfmux/config</code> is the default for every team.</li>
+</ul>
+<h2 id="a-worker-in-another-repository"><a class="anchor" href="#a-worker-in-another-repository">A worker in another repository</a></h2>
+<p>Work that spans repositories does not need the guard switched off. A spawn can put a worker&#39;s
+worktree and branch in another git repository:</p>
+<pre><code class="language-bash">teamctl spawn srv glm53 --repo ../fanpro-studio-server
+teamctl spawn srv glm53 --repo ../fanpro-studio-server --base release/2026-09
+</code></pre>
+<p>What that changes, and what it does not:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>worktree</td>
+<td><code>~/.wolfmux/worktrees/&lt;that repository&gt;/teams/&lt;team&gt;/&lt;role&gt;-&lt;stamp&gt;</code></td>
+</tr>
+<tr>
+<td>branch</td>
+<td>created in <strong>that</strong> repository, from its <code>HEAD</code> or the <code>--base</code> you name, resolved there</td>
+</tr>
+<tr>
+<td>isolation</td>
+<td>stays <strong>on</strong>. The worker may change only its own worktree; your project&#39;s checkout <em>and</em> that repository&#39;s own checkout are read-only for it</td>
+</tr>
+<tr>
+<td>status</td>
+<td>a <code>REPO</code> column appears (only while some worker has one), and <code>--json</code> carries <code>repo</code></td>
+</tr>
+<tr>
+<td>diff, worktrees, remove, destroy</td>
+<td>all run git in that worker&#39;s repository, so what wolfmux made there is what wolfmux removes there</td>
+</tr>
+<tr>
+<td>team, Beads, lead, policy, panes</td>
+<td>unchanged: it is an ordinary teammate of this team, and its inbox is this project&#39;s Beads</td>
+</tr>
+</tbody></table>
+</div>
+<p>Not covered, on purpose: switching isolation off for one worker, an allow-list of extra
+writable paths, and founding a whole team in another repository. A team still belongs to
+one project; only a worker&#39;s worktree moves.</p>
+<h2 id="disk-what-a-lane-costs-and-how-it-is-given-back"><a class="anchor" href="#disk-what-a-lane-costs-and-how-it-is-given-back">Disk: what a lane costs, and how it is given back</a></h2>
+<p>One lane worktree on this project carried 2.3 GB of <code>node_modules</code>, 0.9 GB of <code>.next</code> and
+half a gigabyte of copied assets. Nothing used to remove any of it: not stopping the lane,
+not parking it for a week. 27 parked lanes of one project reached 65 GB, <code>~/.wolfmux</code>
+reached 102 GB, and the machine filled its disk and rebooted three times with every team&#39;s
+work in flight. So teamctl cleans up after its own worktrees.</p>
+<pre><code class="language-bash">teamctl status                       # free disk, and what this team&#39;s lanes take
+teamctl teams                        # measures it, team by team (a du per lane)
+teamctl prune --dry-run              # what the parked lanes hold, deleting nothing
+teamctl prune                        # take it
+teamctl prune --keep-node-modules    # build caches only, so a restart stays cheap
+teamctl prune --all-teams --dry-run  # the whole machine: every team of every project
+teamctl keep &lt;role&gt;                  # never sweep that lane automatically
+teamctl keep                         # which lanes are protected right now
+teamctl bar --explain                # every field of the status bar, &quot;held&quot; included
+</code></pre>
+<p>Who takes what:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Takes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl stop &lt;role&gt;</code></td>
+<td>the whole list, <code>node_modules</code> included: parking a lane sweeps it (policy <code>auto-prune</code>, on by default). With <code>teamctl policy auto-prune off</code> it takes <code>.next</code>, <code>dist</code>, <code>.turbo</code>, <code>build</code>, <code>coverage</code>, <code>.cache</code>, <code>.parcel-cache</code>, <code>.vite</code>, <code>.svelte-kit</code>, <code>.nuxt</code>, <code>target</code> and keeps <code>node_modules</code>, which is what it did up to v1.16.1</td>
+</tr>
+<tr>
+<td><code>teamctl prune</code></td>
+<td>the same list <strong>and</strong> <code>node_modules</code>, for every parked lane. A parked lane is what hoards</td>
+</tr>
+<tr>
+<td><code>teamctl prune --all-teams</code></td>
+<td>every team of every project on this machine, a total per team and one for the machine. <strong>Yours alone to run</strong>, from a terminal with no <code>TEAM_ROLE</code>: a lead has no standing outside its own team and is refused with exit 77</td>
+</tr>
+<tr>
+<td><code>teamctl reclaim</code></td>
+<td>the <strong>whole lane</strong> — worktree, branch and record — of every parked lane that is finished, and nothing of a lane that is not (<a href="#a-finished-lane-takes-itself-off-the-books">a finished lane</a>). Parking a lane does this by itself (policy <code>auto-reclaim</code>, on by default)</td>
+</tr>
+<tr>
+<td><code>teamctl reclaim --all-teams</code></td>
+<td>the same for every team of every project on this machine. <strong>Yours alone to run</strong>: exit 77 for a lead. It also finishes a team whose lead ran <code>teamctl finish</code> and that nothing holds any more</td>
+</tr>
+<tr>
+<td><code>teamctl finish [--dry-run]</code></td>
+<td>every finished lane, then the <strong>team itself</strong> — records, state directory, session — once no lane is left and no task of it is open (<a href="#a-finished-team-takes-itself-off-the-books">a finished team</a>). The lead&#39;s (or your) way to say &quot;we are done&quot;; <code>--dry-run</code> deletes nothing and anyone may run it</td>
+</tr>
+<tr>
+<td><code>teamctl keep &lt;role&gt;</code></td>
+<td>nothing — that is the point. The lane is never swept or reclaimed automatically, and <code>prune</code> and <code>reclaim</code> honour it too</td>
+</tr>
+<tr>
+<td><code>teamctl destroy</code> (no <code>--worktrees</code>)</td>
+<td>the build output of every lane, because ending the session parks all of them — and the whole of every lane that is finished, for the same reason</td>
+</tr>
+<tr>
+<td><code>teamctl remove &lt;role&gt;</code>, <code>teamctl destroy --worktrees</code></td>
+<td>all of it; the worktree is going away anyway. A <code>remove</code> that <strong>refuses</strong> — because the lane holds commits or files a person wrote — changes nothing at all: &quot;nothing was removed&quot; means the build output is still there too</td>
+</tr>
+</tbody></table>
+</div>
+<p>Five rules hold for every one of those deletions, and they are in one place
+(<code>config/wolfmux/lib/disk.sh</code>):</p>
+<ol>
+<li>only a name on that one list — a directory a build command makes again from the sources;</li>
+<li>never a path git tracks in that worktree, whatever it is called (a project that commits
+its <code>dist</code> keeps it);</li>
+<li>never a worktree with uncommitted changes to tracked files, or untracked files that are
+not themselves build output: it is skipped, and the skip is printed with the reason;</li>
+<li>never a running lane, never a checkout of yours, and only inside a worktree wolfmux made
+for that lane&#39;s own repository and team — a lane spawned with <code>--repo</code> is checked against
+that repository&#39;s worktree directory, not this project&#39;s. Every path is resolved with
+<code>pwd -P</code> and checked against that prefix, so an edited record or a symlink leading out
+cannot aim a deletion elsewhere;</li>
+<li><code>--dry-run</code> prints the same report and deletes nothing.</li>
+</ol>
+<p>A lane that lost its <code>node_modules</code> still has every source file and all of its git state;
+it needs one <code>npm install</code> (or whatever the project installs with) before its tools run
+again. Each directory is renamed inside its own worktree before it is deleted, and a rename
+is one atomic step, so a cleanup killed halfway leaves a <code>.wolfmux-removing-*</code> directory
+that the next run clears — never a <code>node_modules</code> that is half there and looks installed.</p>
+<p><strong>What prune cannot reach.</strong> Most of a lane is usually not build output. Measured on one
+machine: of 25 GB across 38 lane worktrees, about 4 GB sat in a directory on the list; the
+rest was files git tracks, because the whole checkout is copied into every lane (one project
+copies 530 MB of <code>public/</code>, about 0.65 GB per lane before anything is installed). <code>prune</code>&#39;s
+&quot;still held&quot; line is that floor plus the whole of every lane it skipped or left running —
+those are the expensive ones, because they keep their <code>node_modules</code> too. What git tracks
+comes back only with <code>teamctl remove &lt;role&gt;</code>; a lane left running is swept by the next prune
+once it is parked.</p>
+<p><strong>Parking a lane sweeps it (v1.17.0).</strong> Up to v1.16.1 <code>stop</code> kept <code>node_modules</code> so that
+<code>restart</code> would be cheap, and <code>prune</code> was there for the rest — and nobody ran <code>prune</code>:
+90.3 GB sat under <code>~/.wolfmux/worktrees</code> on this machine, 50.9 GB of it build output
+(measured 2026-10-13). So the sweep now happens when the lane is parked, by <code>teamctl stop</code>
+and by a plain <code>teamctl destroy</code>. Three ways to keep a lane&#39;s build output anyway:
+<code>teamctl keep &lt;role&gt;</code> for one lane for good, <code>teamctl policy auto-prune off</code> for the team
+(exactly v1.16.1&#39;s behaviour), or <code>WOLFMUX_AUTO_PRUNE=off</code> in <code>~/.config/wolfmux/config</code> as
+the machine&#39;s default.</p>
+<p><code>teamctl keep</code> is a verb rather than a flag on <code>spawn</code> because you learn that a checkout is
+expensive — a 40-minute install, a downloaded model, a seeded database — only after it has
+been built, and a spawn flag cannot be taken back. <code>teamctl status --json</code> reports
+<code>keep_build</code> per agent, and <code>teamctl keep</code> with no role lists what is protected, so a flag
+nobody can see cannot quietly hoard. <code>teamctl remove &lt;role&gt;</code> is still how a protected lane goes.</p>
+<p><strong>A lane mid-build is never swept.</strong> A build runs in whatever shell started it, not in the
+lane&#39;s pane, so <code>stop</code> cannot see it — and taking <code>node_modules</code> from under a running build
+is the one way this could do real damage. The signal is the lock this machine&#39;s heavy runs
+already hold: <code>lockf -k ~/.wolfmux/machine-heavy.lock &lt;command&gt;</code>. The file merely existing is
+not a lock, so the sweep tries to take the lock for an instant, which is the only thing that
+answers; while it is held the lane keeps its build output and the reason is printed. The
+probe is read-only (<code>lockf -k -s -n -t 0</code>): it neither creates the file when it is absent nor
+deletes it afterwards, so looking at the lock never changes it.</p>
+<p><strong>Take that lock with <code>teamctl heavy</code>, not with <code>lockf</code> by hand.</strong></p>
+<pre><code class="language-bash">teamctl heavy tests/smoke.sh                 # holds the lock, says what it waited for
+teamctl heavy --timeout 600 npm test         # or give up after ten minutes (exit 75)
+</code></pre>
+<p>It returns the command&#39;s own exit status, so it drops into a gate script where the bare
+command stood. The reason it exists rather than a documented flag is the next paragraph.</p>
+<p><strong>The warning about that lock, which is the convention&#39;s and not this tool&#39;s.</strong> <code>lockf</code>
+DELETES the file when its command ends unless <code>-k</code> is given, while the lock itself lives on
+the inode. So a single holder without <code>-k</code> unlinks the file on exit and splits the path from
+the locked inode: the holder still running keeps a lock nobody can see, and every later
+holder and probe takes a fresh inode and believes it is alone. Mutual exclusion is gone for
+every lane at once, with nothing printed. Measured on this machine on 2026-10-13 with <code>lsof</code>:
+a live holder had inode 240542083 open, the path resolved to 240709857, and a <code>-t 0</code> probe of
+the path returned &quot;free&quot;. <strong>Write every heavy run as <code>lockf -k</code></strong>; no probe can recover the
+lock once the file has been unlinked under it, and <code>lockf</code>&#39;s own manual recommends <code>-k</code> for
+exactly this.</p>
+<p><strong>The ledger.</strong> Every sweep is appended to <code>~/.wolfmux/state/reclaimed.jsonl</code>, machine-wide:
+one JSON object per line with the time, the project, the team, the lane, the kilobytes, the
+trigger (<code>stop</code>, <code>destroy</code>, <code>prune</code>) and the directory names it took.</p>
+<pre><code class="language-bash">jq -r &#39;&quot;\(.ts) \(.team)/\(.role) \(.freed_kb) KB \(.trigger)&quot;&#39; ~/.wolfmux/state/reclaimed.jsonl | tail
+</code></pre>
+<p>A lane that was taken off the books is a line in the same file, marked
+<code>&quot;event&quot;: &quot;lane-removed&quot;</code>. It carries what a sweep line carries, and what you need to get
+the lane back: <code>branch</code>, <code>tip</code> (the full sha that branch was at), <code>reason</code> (why it was
+allowed to go), <code>proof</code> (<code>ref</code>, <code>how</code> and <code>sha</code>: the commit that shows its content is in
+main), <code>main_pushed</code>, <code>workdir</code> and <code>session</code>. The trigger is the command that took it:
+<code>stop</code>, <code>destroy</code>, <code>reclaim</code>, <code>remove</code>, <code>destroy-worktrees</code> or <code>purge</code>.</p>
+<p>The line is written <strong>before</strong> anything is deleted, so that no removal can happen without
+a record. One thing follows from that order: when git then refuses the worktree (a locked
+one, or one that holds populated submodules — the reclaim never passes <code>--force</code>), the lane
+stays whole and a second line says so, <code>&quot;event&quot;: &quot;lane-kept&quot;</code>, with the same <code>branch</code> and
+<code>tip</code> and git&#39;s own words as the <code>reason</code>. A <code>lane-removed</code> line with a later <code>lane-kept</code>
+for the same tip is a lane that is still there.</p>
+<pre><code class="language-bash"># every lane teamctl ever removed here, and the command that brings each one back
+jq -r &#39;select(.event == &quot;lane-removed&quot;) | &quot;\(.ts) \(.team)/\(.role) \(.trigger): git branch \(.branch) \(.tip)&quot;&#39; ~/.wolfmux/state/reclaimed.jsonl
+</code></pre>
+<h3 id="a-finished-lane-takes-itself-off-the-books"><a class="anchor" href="#a-finished-lane-takes-itself-off-the-books">A finished lane takes itself off the books</a></h3>
+<p>The sweep gives back build output. The checkout itself is the bigger half of a lane —
+33.3 GB of the 52.6 GB left under <code>~/.wolfmux/worktrees</code> after a full sweep, measured
+2026-10-13 — and until v1.17.0 only <code>teamctl remove &lt;role&gt;</code> gave that back, by hand.</p>
+<p>Now a parked lane that is <strong>finished</strong> goes by itself: its worktree, its branch and its
+record. It is asked when a lane is parked — <code>teamctl stop &lt;role&gt;</code>, or a plain
+<code>teamctl destroy</code> — and every other parked lane of the team is asked again at the same
+moment. Integration is a plain <code>git merge</code> in your checkout, which teamctl never sees, so a
+lane that was parked before its merge goes the next time any lane is parked, without
+anybody remembering it. <code>teamctl reclaim</code> asks by hand, and <code>teamctl reclaim --dry-run</code>
+shows the answer for every lane without deleting anything.</p>
+<p>Parking comes first and does not depend on the answer. When the check after it fails, or
+cannot finish — the team&#39;s lock stays held by another <code>teamctl</code> for 30 seconds, say —
+<code>teamctl stop</code> still ends with <code>stopped: &lt;role&gt;</code> and exits 0, with the error printed above
+that line. A plain <code>teamctl destroy</code> does the same. And <code>teamctl reclaim</code> does not report a
+removal that worked as a failure because its bookkeeping afterwards (the remembered disk
+numbers) could not be written.</p>
+<p>A lane goes only when <strong>all</strong> of these hold. They are asked in this order, cheapest first
+and the network last, and <strong>a check that cannot be answered keeps the lane</strong>:</p>
+<ol>
+<li><strong>It is parked.</strong> A running lane is never asked anything more, and neither is one whose
+state cannot be told.</li>
+<li><strong><code>teamctl keep</code> does not protect it.</strong></li>
+<li><strong>Nothing is uncommitted.</strong> No change to a tracked file, and no untracked file that is not
+build output. A file your <code>.gitignore</code> ignores is not work to git and does not count; it
+goes with the worktree, as it does with <code>teamctl remove</code>.</li>
+<li><strong>The worktree&#39;s HEAD is the tip of the lane&#39;s branch.</strong> A detached HEAD, or another
+branch checked out there, holds commits no branch name leads back to once the worktree is
+gone. That is how three commits were lost here on 2026-10-13.</li>
+<li><strong>The branch&#39;s content is in main</strong>, or in <code>origin/main</code>, or in the branch the lane was
+cut from, or in the branch checked out in your repository (where a lead integrates).
+Three ways count: <em>merged</em> (the tip is an ancestor), <em>cherry-picked</em> (<code>git cherry</code> finds
+an equal patch for every commit) and <em>squashed</em> (see below).</li>
+<li><strong>No stash entry was made on the lane&#39;s branch.</strong></li>
+<li><strong>Beads says its work is done</strong>: under the lane&#39;s own name there (<code>&lt;team&gt;.&lt;role&gt;</code>), there
+is no task that is not closed and at least one that is. A lane with no task at all has no
+answer to &quot;is it finished&quot;, so it stays. Unread messages are not tasks. Beads is asked
+once per run for the whole project, not once per lane, and gets 45 seconds to answer.</li>
+<li><strong>No pull request is open on its branch</strong>: <code>gh pr list --head &lt;branch&gt; --state open</code>
+comes back empty. No <code>gh</code>, a <code>gh</code> that fails, or one that does not answer within 45
+seconds: the lane stays.</li>
+</ol>
+<p>The 45 seconds are a measurement: on 2026-10-14, with a load average of 18.8 on this machine,
+the same <code>bd list</code> took 24 s, 33 s, 4 s and 4 s within five minutes, and one question for the
+whole project (1,377 beads) took 12 s. A question that is not answered in time is &quot;cannot
+tell&quot;, the lane stays, and the next check asks again.</p>
+<p>A lane that stays is not silent. <code>teamctl status</code> prints what it holds and why under its
+row, from what the last check wrote into the lane&#39;s record:</p>
+<pre><code>    ⤷ sam   GLM-5.3   stopped   -   skip   lead   ai/review/sam-20261013-101500   3   0   41k 20%   ~/.wolfmux/worktrees/…/sam-…
+        holding 1.9 GB: unmerged at 6c3143f
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>The reason</th>
+<th>What it means, and what lets the lane go</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>unpushed at &lt;sha&gt;</code></td>
+<td>commits that are in no target and on no remote: they exist on this disk only. Merge the branch, or push it</td>
+</tr>
+<tr>
+<td><code>unmerged at &lt;sha&gt;</code></td>
+<td>the same, but the tip is on a remote, so it could be fetched back. Merge it</td>
+</tr>
+<tr>
+<td><code>dirty: N uncommitted files</code></td>
+<td>commit or discard them in that worktree (<code>teamctl diff &lt;role&gt; --working</code>)</td>
+</tr>
+<tr>
+<td><code>its worktree is at &lt;sha&gt;, which is not the tip of its branch</code></td>
+<td>the lane holds commits on no branch. Put a branch on that sha, or check the lane&#39;s own branch out again</td>
+</tr>
+<tr>
+<td><code>N stash entries on its branch, newest &lt;sha&gt;</code></td>
+<td>apply or drop them (<code>git stash list</code>)</td>
+</tr>
+<tr>
+<td><code>task open (&lt;id&gt;)</code></td>
+<td>close the task in Beads</td>
+</tr>
+<tr>
+<td><code>no task bead on record</code></td>
+<td>this lane was never given a task, so nothing says it is finished: <code>teamctl remove &lt;role&gt;</code></td>
+</tr>
+<tr>
+<td><code>open PR #&lt;n&gt;</code></td>
+<td>merge or close the pull request</td>
+</tr>
+<tr>
+<td><code>cannot ask Beads (…)</code> · <code>cannot ask GitHub (…)</code></td>
+<td>the tool is missing, failed, or did not answer in time. The next check asks again</td>
+</tr>
+<tr>
+<td><code>teamctl keep protects this lane</code></td>
+<td><code>teamctl keep &lt;role&gt; off</code></td>
+</tr>
+<tr>
+<td><code>nothing is in the way: …</code></td>
+<td>policy <code>auto-reclaim</code> is off: <code>teamctl reclaim</code> takes it</td>
+</tr>
+</tbody></table>
+</div>
+<p>Status asks nothing itself — no <code>du</code>, no Beads, no GitHub — so the line can be older than the
+lane; it says <code>checked 3 h ago</code> once it is more than ten minutes old. <code>teamctl reclaim --dry-run</code> asks again, and a lane parked before v1.17.0 says <code>not checked yet</code> until
+something does.</p>
+<p><strong>A squash, and where it stops being seen.</strong> <code>git cherry</code> compares commit by commit, so three
+commits squashed into one read as three commits that are nowhere: measured on git 2.50.1,
+<code>git cherry main &lt;branch&gt;</code> prints three <code>+</code> lines, and a containment test
+(<code>git branch --contains</code>) says the same. So teamctl builds one throwaway commit that holds
+the branch&#39;s whole diff (<code>git commit-tree</code>, on the merge base) and asks <code>git cherry</code> about
+that; the commit in main it is equal to is the proof, and it is what the ledger records.
+The throwaway commit is an unreachable object in your repository and goes with <code>git gc</code>.
+<strong>The known limit:</strong> if main changed a line right next to one of the branch&#39;s hunks before
+the squash, the two patches differ in their context, their patch ids differ, and nothing
+matches. That lane is <strong>kept</strong>, as <code>unmerged</code>. It errs toward disk and never toward work,
+and <code>teamctl remove &lt;role&gt;</code> is how it goes. The same holds for a lane that merged main into
+itself: <code>git cherry</code> skips merge commits, so such a lane is only ever judged as a whole.</p>
+<p><strong>The stash, and why it keeps a lane.</strong> Not because it would be lost: a stash does <strong>not</strong>
+die with its worktree. <code>refs/stash</code> lives in the repository&#39;s common git directory and is
+one list for every worktree — measured on git 2.50.1: <code>git stash list</code> gave the same entries
+in a lane and in the main checkout, and after <code>git worktree remove --force</code> and
+<code>git branch -D</code> of the lane its entry was still listed and its commit was still there.
+Nothing is lost either way. The lane is kept because a stash made on its branch is work the
+&quot;content in main&quot; gate cannot see (a stash is not a commit on the branch), and because once
+the branch is deleted the entry reads <code>On ai/x/sam</code> for a branch that no longer exists, in a
+list nobody looks at. Apply or drop the entry and the next check lets the lane go. An entry
+made on a detached HEAD says <code>(no branch)</code> and belongs to no lane; it keeps none, and
+<code>teamctl reclaim --dry-run</code> names it once per repository so that somebody who is missing
+something has a place to look.</p>
+<p><strong>Main that is not pushed.</strong> Content that is only in a local main still counts as &quot;in main&quot;:
+teamctl never deletes main, so it is not at the risk a lane is, and requiring a push would
+block reclaim on a repository somebody keeps local on purpose. The line and the ledger say
+so (<code>main is not pushed</code>, <code>&quot;main_pushed&quot;: false</code>), so the record does not imply a safety
+that is not there.</p>
+<p><strong>Before a branch goes, where it was is said.</strong> <code>sam: branch ai/review/sam-… was at &lt;full sha&gt;</code>, on the screen and in the ledger, before anything is deleted — by <code>reclaim</code>, by
+<code>remove</code>, by <code>destroy --worktrees</code> and by <code>destroy --purge</code>. A removed lane comes back with
+<code>git branch &lt;name&gt; &lt;sha&gt;</code> for as long as git keeps the unreachable commits (two weeks by
+default). The removal itself never passes <code>--force</code> to git and never falls back to <code>rm -rf</code>:
+a worktree git will not remove is a lane that stays.</p>
+<p><strong>What changes for a lead.</strong> <code>teamctl stop</code> on a worker whose task is closed and whose work
+is merged now removes that lane, record included, so <code>teamctl restart</code> on it is gone. That
+is the point for a worker that is done, and wrong for one you mean to bring back:</p>
+<pre><code class="language-bash">teamctl keep sam                     # before stopping a worker you will restart or hand over
+teamctl policy auto-reclaim off      # this team: nothing is removed unless you run teamctl reclaim
+#WOLFMUX_AUTO_RECLAIM=off            # in ~/.config/wolfmux/config: the default for every team
+</code></pre>
+<p>The two knobs fall back the same way on a value nobody can read — off — and for this one it
+is not a matter of taste: <code>auto-prune</code> deletes what a build makes again, <code>auto-reclaim</code>
+deletes a checkout and a branch, so a typo in the config file must never read as &quot;yes&quot;.</p>
+<p><strong>Teams whose lead is gone.</strong> Nobody parks a lane in a team that has ended, so no automatic
+path asks its lanes again. <code>teamctl reclaim --all-teams</code>, from your own terminal, does:
+every team of every project, one line per lane, a total per team and one for the machine.
+A lead is refused with exit 77, as with <code>prune --all-teams</code>, and for the same reason.</p>
+<p><strong>What <code>remove</code> asks about.</strong> It refuses a lane that holds commits your branch does not have
+or files somebody wrote, and lists them. Build output is not &quot;files somebody wrote&quot;: a
+<code>node_modules</code> (including the symlink <code>--link-node-modules</code> makes), the build caches and
+wolfmux&#39;s own cleanup trash are swept without a question. <code>build</code>, <code>dist</code> and <code>target</code> are
+the exception — when git neither tracks nor ignores one of those, <code>remove</code> treats it as work
+and asks, because a <code>dist/deploy.sh</code> somebody wrote by hand lives exactly there.</p>
+<p><strong>When prune refuses.</strong> If a lane&#39;s record says it is running while the team&#39;s tmux session
+shows no pane for it, prune stops the whole sweep and touches nothing: it sweeps lanes
+unattended, and a wrong &quot;parked&quot; would take <code>node_modules</code> out from under a running build.
+<code>teamctl status</code> and <code>teamctl panes</code> show which is right; then <code>teamctl stop &lt;role&gt;</code> or
+<code>teamctl restart &lt;role&gt;</code> and run it again.</p>
+<p><strong>The guard.</strong> <code>teamctl spawn</code> checks free disk before it makes anything. Under
+<code>disk-min-gb</code> (default 20) it refuses and names the number; <code>teamctl policy disk-guard warn</code>
+makes it a warning instead, <code>off</code> removes the check, and <code>teamctl policy disk-min-gb &lt;n&gt;</code>
+moves the limit (<code>0</code> = no limit).</p>
+<p><strong>Sharing one node_modules.</strong> <code>teamctl spawn &lt;role&gt; &lt;model&gt; --link-node-modules</code> points the
+new lane&#39;s <code>node_modules</code> at its repository&#39;s copy instead of letting it install 2+ GB of
+its own; <code>teamctl policy link-node-modules on</code> does it for every spawn. It is off by default
+for a reason: that is ONE directory for every lane and for the checkout itself, so an
+<code>npm install</code> in any lane changes the dependencies of all of them, and two lanes that need
+different versions of a package cannot both be right. Only a brand-new worktree is linked;
+<code>--from-worktree</code> hands over a lane that already has the dependencies it installed, and a
+handover is not asked to clear the free-disk bar either, because it installs nothing.</p>
+<p><strong>Why <code>teamctl status</code> never measures.</strong> A <code>du</code> over one lane&#39;s <code>node_modules</code> walks tens of
+thousands of files, and over 27 lanes it takes seconds. <code>status</code> runs every few minutes, so
+it only reads the number that the last command to change the lanes left behind (and says
+&quot;not measured&quot; when there is none). <code>teamctl teams</code> is the command that measures.</p>
+<h3 id="a-finished-team-takes-itself-off-the-books"><a class="anchor" href="#a-finished-team-takes-itself-off-the-books">A finished team takes itself off the books</a></h3>
+<p><code>teamctl finish</code> is how a lead says the team is done. In order:</p>
+<ol>
+<li>It writes down that the team was finished, and by whom (<code>lead-end.json</code> in the team&#39;s state).</li>
+<li>It parks every lane and asks each one the gates of <code>teamctl reclaim</code>. Every lane that passes
+goes, whatever policy <code>auto-reclaim</code> says; <code>teamctl keep</code> still protects a lane.</li>
+<li>It asks Beads for every task of the team: anything assigned to <code>&lt;team&gt;.&lt;role&gt;</code>, whether that
+role is still on record or not. A message is not a task.</li>
+<li>No lane left and no task open: the team goes — its records, its state directory and its
+session — and one <code>team-destroyed</code> line goes into <code>~/.wolfmux/state/reclaimed.jsonl</code>, with
+the lead&#39;s conversation id. Transcripts are never deleted.</li>
+<li>Something still holds it: the session ends all the same and the team stays, with the reason.
+The next <code>teamctl reclaim --all-teams</code> finishes it once nothing holds it.</li>
+</ol>
+<p>Killing its own session is the very last thing <code>finish</code> does, so a lead can run it from its
+own pane: nothing is left half done when the pane closes. What it said is also in
+<code>~/.wolfmux/state/finish.log</code>.</p>
+<p><strong>Only <code>finish</code> ever takes a team.</strong> A lead that is not running proves nothing: a crashed lead
+and a finished one look the same from outside. <code>teamctl stop lead</code> and a plain <code>teamctl destroy</code>
+write down how the lead&#39;s session ended, but only so that <code>teamctl teams</code> can say it. Two
+teams of this machine, as they read on 2026-10-14 (the first one&#39;s lead had parked itself with
+a note to restart from, which is exactly why a stopped lead never counts as finished):</p>
+<pre><code>nudge-fix is orphaned: its lead is not running. May act on it: you. Bring it back: … · finish it: teamctl finish --team nudge-fix · delete it: …
+  holding 0 KB: lead stopped itself 2026-10-13 10:34Z, 1 task open: fanpro-studio-fe-06ls0, 0 lanes held
+onboarding-storage is orphaned: its lead is not running. May act on it: you. …
+  holding 136 MB: no record of how the lead ended (crash, kill or reboot), 0 tasks open, 2 lanes held: sam-the-backend-guy (unpushed at 8fa6b5be); riley-the-reviewer (unpushed at f1f80681)
+</code></pre>
+<p>The status bar shows <code>orph N</code> when any team is orphaned (the gigabytes are already in <code>held</code>),
+and the dashboard shows <code>orphaned teams: N holding X</code>.</p>
+<h2 id="deleting-a-team-and-what-a-team-costs"><a class="anchor" href="#deleting-a-team-and-what-a-team-costs">Deleting a team, and what a team costs</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>What</th>
+<th>Disk</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>each worker</td>
+<td>a checkout of your tracked files, plus whatever it installs or builds inside (<code>node_modules</code>, <code>.venv</code>, build output). <code>.git</code> is shared, never copied</td>
+</tr>
+<tr>
+<td>the lead</td>
+<td>nothing: it works in your own checkout</td>
+</tr>
+<tr>
+<td>teamctl&#39;s records</td>
+<td>a few KB per team</td>
+</tr>
+<tr>
+<td>the agents&#39; Claude Code transcripts</td>
+<td>some MB, under <code>~/.claude/projects/</code></td>
+</tr>
+<tr>
+<td>tmux</td>
+<td>memory only (scrollback)</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>teamctl teams</code> shows DISK per team.</p>
+<pre><code class="language-bash">teamctl destroy --team review --purge      # look, ask, then delete the whole team
+</code></pre>
+<p>It prints every worker with its size, its uncommitted files and the commits your branch
+does not have, and the total it frees, and has touched nothing at that point. If work
+would be lost you are asked with that list in front of you; <code>--force</code> deletes anyway; with
+nobody to ask and no <code>--force</code> it refuses and the team keeps running. Gone afterwards:
+the session, every worktree, the team&#39;s <code>ai/…</code> branches, its records, its teammates&#39; Claude
+Code transcripts (<code>--keep-transcripts</code> keeps those). Never touched: your checkout, other
+branches, Beads, other teams, the lead&#39;s own conversations (they live in your checkout&#39;s
+folder under <code>~/.claude/projects/</code>), Codex&#39;s sessions.</p>
+<h2 id="the-dashboard-every-team-on-the-machine"><a class="anchor" href="#the-dashboard-every-team-on-the-machine">The dashboard: every team on the machine</a></h2>
+<p><code>teamctl status</code> and <code>teamctl teams</code> answer for ONE project — the one you are standing in.
+When several teams are running at once, across more than one repository, the question is
+usually &quot;what is running on this machine, and what is it costing me?&quot;. That is
+<code>teamctl dashboard</code>, and inside a team session <code>prefix O</code> opens it as a popup.</p>
+<pre><code class="language-bash">teamctl dashboard                    # the popup&#39;s own view: redraws every 5 s, q closes it
+teamctl dashboard --once             # print it once and exit
+teamctl dashboard --once --full      # also read context and transcript times for stopped lanes
+teamctl dashboard --json             # the same facts as JSON
+teamctl dashboard --interval 15      # redraw less often
+</code></pre>
+<p>It walks every project with state under <code>~/.wolfmux/state/</code>, every team of each, and every
+agent of each team:</p>
+<pre><code>🐺 WOLFMUX DASHBOARD   2026-10-10T08:18:40Z
+ 2 projects · 20 teams (13 orphaned) · 75 agents: 12 running · 63 stopped · 0 exited
+
+PROJECT fanpro-studio-fe-099f81   ~/Documents/fpro/fanpro-studio-fe
+  TEAM nudge-fix            running      lead Opus 5.5     agents 1    lanes 4.2 GB
+      🐺 lead             Opus 5.5       running  cpu 2.4    mem 0.5G    ctx 490k 24%   wrote 2s     -
+  TEAM onboarding           running      lead Fable 5.2    agents 25   lanes not measured (teamctl teams measures it)
+      🐶 walk2            Opus 5.5       running  cpu 0.0    mem 0.4G    ctx 192k 19%   wrote 14m    ai/onboarding/walk2-…
+
+MACHINE  load 2.9 · memory 8.1 GB free · disk 109.4 GB free
+</code></pre>
+<p><strong>It is read-only.</strong> It stops nothing, starts nothing and deletes nothing. You look, then
+you use the commands that act.</p>
+<p>What the columns actually mean, because two of them are easy to over-read:</p>
+<ul>
+<li><strong>cpu / mem</strong> — that agent&#39;s whole process tree, not just its pane&#39;s shell (an agent&#39;s
+CLI is a child of that shell, so the shell on its own tells you nothing). It is a
+process reading, not a claim about what the agent is doing.</li>
+<li><strong>wrote</strong> — when the agent&#39;s own transcript file was last written. A file timestamp,
+nothing more. It does move on every turn an agent takes, which makes it the closest
+honest answer to &quot;is this one still going&quot;, and it is why there is no &quot;idle&quot; column:
+tmux cannot tell a waiting agent from a working one, and terminal output is never parsed
+for state.</li>
+<li><strong>ctx</strong> — what the conversation holds, from the same reader <code>teamctl status</code> uses. When
+the model&#39;s window cannot be known you get the token count and no percentage, never a
+made-up one.</li>
+<li><strong>lanes</strong> — the lane total <code>teamctl teams</code> last measured. The dashboard never measures
+it: a <code>du</code> over a busy machine&#39;s lanes takes seconds, and this view redraws. When the
+number is older than fifteen minutes it is shown as <code>STALE</code>, with its age, and
+<code>teamctl teams</code> is named as the command that refreshes it.</li>
+</ul>
+<p>By default the two per-agent file reads — context and <code>wrote</code> — are taken only for agents
+that are RUNNING, which is what keeps a walk of a whole machine inside about a second.
+<code>--full</code> reads them for every agent on record.</p>
+<p>A project whose state cannot be read is named rather than silently dropped, and so is one
+that holds nothing at all (an abandoned <code>teamctl start</code>). One bad project never takes the
+view down.</p>
+<h3 id="the-segment-in-the-status-bar"><a class="anchor" href="#the-segment-in-the-status-bar">The segment in the status bar</a></h3>
+<p><code>status-right</code> carries the same picture in one line, driven by <code>teamctl _overview-badge</code>:</p>
+<pre><code>teams 20 run 12 idle 63 load 2.92 mem 8G disk 109G held 9.2G
+</code></pre>
+<p>Every field carries its name in front of its number, and <code>teamctl bar --explain</code> is the
+legend — a terminal has no hover, so the legend is a command:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teams</code></td>
+<td>teams on this machine, across every project</td>
+</tr>
+<tr>
+<td><code>run</code></td>
+<td>agent panes alive right now</td>
+</tr>
+<tr>
+<td><code>idle</code></td>
+<td>agents on record with no pane: parked, and restartable</td>
+</tr>
+<tr>
+<td><code>exit</code></td>
+<td>panes whose agent exited. Only there when there are any</td>
+</tr>
+<tr>
+<td><code>load</code></td>
+<td>the machine&#39;s one-minute load average</td>
+</tr>
+<tr>
+<td><code>mem</code></td>
+<td>memory a process could still get (free plus inactive)</td>
+</tr>
+<tr>
+<td><code>disk</code></td>
+<td>free space on the disk that holds <code>~/.wolfmux</code></td>
+</tr>
+<tr>
+<td><code>held</code></td>
+<td>what the <strong>parked</strong> lanes of every team hold: the space <code>prune</code> and <code>remove</code> give back. <code>-</code> when no team has been measured yet</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>held</code> is read from what <code>teamctl teams</code> last measured and is never measured here — a <code>du</code>
+over this machine&#39;s lanes is about twelve seconds. An old number is used on purpose, and
+that is the difference from the free-disk and memory fields beside it: a parked lane is one
+in which nothing is running, so its size does not change by itself. What it cannot know is a
+lane parked or removed since; <code>teamctl teams</code> makes it current and
+<code>teamctl prune --all-teams --dry-run</code> says where the space is.</p>
+<p>Before v1.17.0 the line read <code>20t 12run 63stop ld2.92 mem8G dsk109G</code>, which nobody could
+read at a glance, and it had no <code>held</code> field at all. The budget is 72 characters and the
+alphabet is <code>A-Za-z0-9</code>, space and <code>. : / + -</code>: <code>cmd_overview_badge</code> strips everything else
+<strong>silently</strong>, so a middle dot or a pipe between the fields would vanish without a trace. The
+labels do the separating instead, and the line above is 60 characters.</p>
+<p>It redraws every few seconds for every attached client, so it opens no transcript, runs no
+<code>ps</code> and runs no <code>du</code>; it costs about 18 ms of work. If anything at all goes wrong it prints
+nothing: a status bar keeps whatever it is given until the server restarts, so a broken badge
+would be worse than no badge.</p>
+<p><strong>It does not appear immediately, and that is normal.</strong> tmux draws the status line <em>before</em>
+it has run the <code>#()</code> command, and fills the result in on a later refresh. So right after you
+attach a client, and after a tmux server restart, the segment is <strong>blank for up to
+<code>status-interval</code> seconds</strong> before it appears. Nothing is wrong and nothing is lost; it is
+inherent to the way tmux runs <code>#()</code>. Measured on tmux 3.7c: the first rendered draw of a
+<code>#()</code> segment is empty, the next one carries its output.</p>
+<h2 id="teams-working-together"><a class="anchor" href="#teams-working-together">Teams working together</a></h2>
+<p>All teams of a project share its Beads, so they can talk: <code>-a review.lead</code> reaches the lead
+of team review, a plain <code>-a lead</code> the first team&#39;s. A lead can also found a team and hand
+work over, without you relaying anything:</p>
+<pre><code class="language-bash">bd create &quot;Handover: payments&quot; -t message -a next.lead --body-file handover.md    # → id shop-41
+teamctl start fable --team next --no-attach --handover shop-41
+</code></pre>
+<p>The new lead starts by reading that bead, you get a notification, and the founder does not
+manage the new team while that team&#39;s lead runs. <code>teamctl policy lead-teams off</code> keeps
+founding teams to yourself. A lead can never take over a team that already has a lead; a
+worker can never found one.</p>
+<h3 id="after-a-reboot"><a class="anchor" href="#after-a-reboot">After a reboot</a></h3>
+<p>After a reboot, <code>teamctl restore [--dry-run] [--yes] [--no-tabs]</code> brings back the teams
+that were running at the last status-bar snapshot. Run it from your own terminal.
+It prints the plan and asks once: Enter continues, anything else aborts. <code>--dry-run</code>
+shows the plan without changes, <code>--yes</code> skips the question, and <code>--no-tabs</code> skips iTerm2.</p>
+<p>Only leads restart. Claude resumes its stored conversation when the transcript exists;
+Codex uses <code>--continue</code>. A Claude lead with no stored id is skipped, since <code>--continue</code>
+could open another lead&#39;s conversation in the shared folder. The plan and final report
+show how to bring it back by hand: <code>teamctl restart lead --team &lt;name&gt; --resume &lt;session-id&gt;</code>.
+An id with no transcript is reported and starts fresh under that same id.
+Leads already up, teams ended deliberately since the snapshot, and removed
+teams are skipped. An orphan absent from the snapshot stays down. Running restore again
+after an interruption skips the leads already back.</p>
+<p>Restarts happen one at a time, waiting for the session record or 90 seconds with a live
+pane. Under 25% free memory or load over 20, restore waits up to ten minutes and reports
+teams it could not start. Each restored lead gets a Beads message and one nudge. Tabs
+open afterward in the saved order, skipping sessions already attached. If iTerm2 is not
+running or Automation fails, the report prints attach commands to run yourself.</p>
+<p>The status bar saves <code>~/.wolfmux/state/running.json</code> at most once a minute while a client
+is attached. After a server change it keeps the previous view in <code>running.prev.json</code>,
+so attaching one team after a crash does not erase the other teams. Restore records its
+actions in <code>~/.wolfmux/state/restore.log</code> and each team&#39;s event log. The orphan steward
+may restore only human-founded teams in its own project; restart also writes its steward
+ledger. Other agents get exit 77, but anyone may use <code>--dry-run</code>.</p>
+<p><code>teamctl policy restore-on-limit report</code> is the default: a usage limit in a newly restored
+lead&#39;s transcript is reported. <code>teamctl policy restore-on-limit opus</code> asks for one restart
+on that model with the same conversation. <code>WOLFMUX_RESTORE_ON_LIMIT</code> supplies the global
+default. Restore installs no login item; you choose when to run it.</p>
+<h3 id="when-the-lead-of-a-founded-team-is-gone"><a class="anchor" href="#when-the-lead-of-a-founded-team-is-gone">When the lead of a founded team is gone</a></h3>
+<p>A founded team whose lead died (a session restart, a reboot, a lead that is finished) has
+nobody to manage it. <code>teamctl teams</code> marks it <code>orphaned</code> and says who may act on it: you,
+and the lead that founded it. The founder does not need you for this:</p>
+<pre><code class="language-bash">teamctl teams                                            # review: orphaned; may act: you, lead (its founder)
+teamctl restart lead --team review --continue            # bring the lead back in its last conversation
+teamctl stop lead --team review                          # or park it
+teamctl remove tidy --team review --force --yes          # take a stopped teammate off the books
+teamctl destroy --team review --purge --force            # or delete the whole team
+</code></pre>
+<p>That is <code>restart</code>, <code>model</code>, <code>stop</code>, <code>remove</code> and <code>destroy</code> in every form, and <code>teamctl start &lt;model&gt; --team review --continue</code>; never <code>policy</code>, <code>approve</code> or <code>deny</code>. It holds only while the
+team&#39;s lead is not running (its pane exited or is gone, or there is no tmux session at all);
+while that lead runs, the founder is refused (exit 77) and told so. Every time the founder
+acts you get a notification, and the event log records it with the founder&#39;s Beads name
+(<code>by</code>). Another team&#39;s lead and any worker stay refused. A team you started yourself has no
+founder but you. A restart without a session keeps the founder, the handover and the
+creation time in the lead&#39;s record, so the founder keeps its authority after one.</p>
+<p><strong>The orphan steward.</strong> A team you started has no founding lead, so no agent may bring it
+back. You can name one team that may, once, from your own terminal:</p>
+<pre><code class="language-bash">teamctl policy orphan-steward communication-management    # or WOLFMUX_ORPHAN_STEWARD in the config file; off ends it
+</code></pre>
+<p>Its lead, and nobody else in that team, may then run <code>teamctl restart lead --team &lt;name&gt;</code>
+(also <code>--continue</code> and <code>--resume &lt;id&gt;</code>), <code>teamctl model lead &lt;model&gt; --team &lt;name&gt;</code>, and
+<code>teamctl stop &lt;role&gt; --team &lt;name&gt;</code> on a team you
+founded whose lead is not running. Nothing else: not <code>remove</code>, <code>destroy</code>, <code>start</code>, <code>policy</code>,
+<code>approve</code>, <code>deny</code> or <code>spawn</code>, and nothing on a team another lead founded. Each act is written
+to <code>~/.wolfmux/state/&lt;project&gt;/steward.jsonl</code> before it happens (no line, no act), you get a
+notification, and the event log names the steward. An agent cannot set the key (exit 77); a
+name that is not a team of the project is refused. <code>teamctl teams</code> then names it beside you:
+<code>may act: you, communication-management.lead (steward)</code>. In an agent&#39;s pane it says &quot;the
+human&quot; where it says &quot;you&quot; to you.</p>
+<h2 id="team-memory-one-leads-private-notes"><a class="anchor" href="#team-memory-one-leads-private-notes">Team memory: one lead&#39;s private notes</a></h2>
+<p>One team of a project may give its lead a private memory folder. Only the human turns it on:</p>
+<pre><code class="language-bash">teamctl memory enable communication-management   # or: teamctl policy team-memory communication-management
+teamctl memory status                            # anyone: which team, sizes, index vs its 25,000-byte cap, the lead&#39;s state
+                                                 # (the folder&#39;s path and the lead&#39;s conversation id: the human and that lead only)
+teamctl restart lead --team communication-management --resume &lt;its id&gt;   # the lead gets it at its next start
+teamctl memory disable                           # the human, or that lead itself: policy off, the folder stays
+teamctl memory path                              # the human, or that lead itself: the folder
+teamctl memory check                             # the human, or that lead itself: &lt;folder&gt;/bin/mem check
+teamctl memory adopt &lt;team&gt;                      # the human only: a team an agent founded becomes the human&#39;s
+</code></pre>
+<p>The folder is <code>~/.wolfmux/memory/&lt;project&gt;/&lt;team&gt;/</code> (mode 700), copied once from the skeleton that
+<code>install.sh</code> puts in <code>~/.config/wolfmux/memory-skeleton/</code>. That team&#39;s lead, and nobody else, gets the
+three things below, and only while the human founded that team (a team another lead founds under the
+same name after a purge or a <code>finish</code> gets nothing) and the folder&#39;s <code>bin/mem</code> can run. A team keeps its
+founder through every restart, restore and model change, so <code>enable</code> refuses a team an agent founded
+instead of promising a memory its lead would never get. <code>teamctl memory adopt &lt;team&gt;</code> makes such a team
+the human&#39;s first: the lead&#39;s record and the team&#39;s <code>meta.json</code> say <code>operator</code> from then on, the founding
+agent loses what a founder may do while the lead is down, and it is logged in <code>team-memory.jsonl</code> and the
+team&#39;s event log. Then <code>enable</code> works:</p>
+<ul>
+<li>the folder as Claude Code&#39;s <code>autoMemoryDirectory</code>, so its <code>MEMORY.md</code> loads at every start;</li>
+<li>a short &quot;Team memory&quot; block at the end of its system prompt: the folder, the rule (private to that
+lead; nothing from it goes into Beads, Jira, Slack, repositories or reports, which carry counts only),
+the shared project memory folder <code>~/.claude/projects/&lt;project path&gt;/memory/</code>, and the line &quot;Run
+<code>&lt;folder&gt;/bin/mem boot</code> before anything else, and again after every compaction&quot; (the lead is told to
+run it again after every compaction; nothing enforces that in v1.22.0). The card
+(<code>core/card.md</code>) is NOT in the prompt: <code>ps</code> shows every process&#39;s arguments to every other process,
+and <code>teamctl _prompt</code> prints a prompt to anyone, so a prompt is not private;</li>
+<li>a first prompt at every launch, fresh, <code>--continue</code>, <code>--resume</code> and restore alike: run
+<code>&lt;folder&gt;/bin/mem boot</code> (it prints the card), re-create the crons it lists, then read the Beads
+inboxes. With a handover, the boot comes first and the handover after it, in the same prompt.</li>
+</ul>
+<p>While team memory is on, <code>start --continue</code> and <code>restart --continue</code> of EVERY lead of the project are
+refused while that lead has no stored conversation id, because <code>claude --continue</code> would open the newest
+conversation in the folder every lead shares: the memory lead could get another lead&#39;s conversation, and
+any other lead the memory lead&#39;s. The refusal names the memory team. With the policy off, a lead with no
+id continues as before (the newest-transcript guess, with a warning). That lead&#39;s pane shows the card
+after a boot, so <code>teamctl capture</code> of it is the human&#39;s alone (exit 77 for anyone else), also after the
+policy moved, for as long as the running lead&#39;s settings still carry <code>autoMemoryDirectory</code> (until its
+restart). <code>teamctl memory status</code> stays open to anyone and shows sizes, counts and the policy, never what
+a note says; the folder&#39;s path and the lead&#39;s conversation id only to the human and that lead. <code>destroy --purge</code>, <code>finish</code> and <code>install.sh</code> leave the folder alone; <code>teamctl destroy --purge --memory</code> and <code>uninstall.sh --purge --purge-memory</code> delete it. <code>--memory</code> is the human&#39;s alone (the pane
+proof decides: an agent gets exit 77 even when it has a terminal to type the name on), and it also asks
+for the team&#39;s name. <code>uninstall.sh --purge-memory</code> without <code>--purge</code> removes nothing (exit 64).</p>
+<p>Workers are refused the folder by the worktree guard, and also the folder of the leads&#39; conversations
+(<code>~/.claude/projects/&lt;project path&gt;/</code>, except its shared <code>memory/</code>). A worker&#39;s search of a whole tree
+that holds either one is refused too: <code>grep -r x ~</code>, <code>find / …</code>, <code>du -sh ~</code>, and a Grep of the whole
+<code>~/.claude</code> folder. Search a narrower folder instead. Claude Code&#39;s own records (<code>~/.claude/sessions</code>,
+<code>session-env</code>, <code>history.jsonl</code>, <code>file-history</code>, <code>todos</code>, <code>paste-cache</code>) and its temporary folder
+(<code>/private/tmp/claude-&lt;uid&gt;</code>, except the worker&#39;s own scratchpad) are closed too, so a worker searches its
+worktree and its scratchpad, never all of <code>/tmp</code>. A worker never resumes a conversation either:
+<code>claude --resume</code>, <code>-r</code>, <code>--continue</code>, <code>-c</code> or <code>--session-id</code> in its Bash text is refused wherever <code>claude</code>
+is the program (bare, by a path, after <code>env</code>, <code>sudo</code>, <code>nice</code>, <code>timeout</code>, <code>nohup</code>, <code>xargs</code> or <code>script</code>, as
+<code>npx @anthropic-ai/claude-code</code>, inside <code>sh -c</code>, <code>eval</code> or a heredoc fed to a shell), because the CLI
+would read that conversation itself; <code>claude -p</code> and <code>claude --version</code> pass. The guard reads every tool
+call (Bash, Monitor, PowerShell, MCP and any other tool), not only the file tools, and a command over
+64 KB is refused (&quot;split this command&quot;). A quoted word that holds a <code>/</code> is a path even with a blank in
+it, so a commit message that names a private folder by path (<code>see ~/.wolfmux/memory</code>) or climbs out of
+the worktree (<code>see ../README.md</code>) is refused on purpose: rephrase it (&quot;see README.md in the project
+root&quot;). Where that guard ends is in
+<a href="/wolfmux/docs/security/#team-memory-who-can-read-a-leads-private-folder">SECURITY.md</a>.</p>
+<p>Team memory is built for a Claude lead. A Codex lead has no <code>autoMemoryDirectory</code>, so <code>MEMORY.md</code> is not
+loaded for it, and a resumed Codex lead (<code>codex resume --last</code>) opens the newest conversation of the
+folder every lead shares and is given no first prompt. <code>teamctl memory status</code> warns when the memory
+team&#39;s lead runs Codex; move it back with <code>teamctl model lead opus --team &lt;team&gt;</code>.</p>
+<h2 id="the-delivery-loop"><a class="anchor" href="#the-delivery-loop">The delivery loop</a></h2>
+<p>Everything here is off until you turn it on. An existing team sees no change. Most of it needs the
+native store. <a href="https://github.com/ammarfarooqi/wolfmux/blob/main/README.md#the-delivery-loop" rel="noopener">README</a> has the short tour.</p>
+<pre><code class="language-bash">teamctl policy preset delivery    # the team&#39;s lead, or you
+teamctl policy preset classic     # back to the defaults
+</code></pre>
+<p><code>delivery</code> sets <code>lead-rotation auto</code>, <code>reader-model haiku</code>, <code>task-contract require</code>,
+<code>review-gate on</code>, <code>task-context fresh</code>, <code>clocks on</code> and <code>stop-gate workers</code>. All of them or none.
+<code>classic</code> puts them back. Neither touches <code>autonomy</code>.</p>
+<h3 id="policy-keys"><a class="anchor" href="#policy-keys">Policy keys</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Values (default first)</th>
+<th>Who sets it</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>task-contract</code></td>
+<td><code>off</code>, <code>warn</code>, <code>require</code></td>
+<td>the team&#39;s lead or you</td>
+<td>does a task need a contract</td>
+</tr>
+<tr>
+<td><code>review-gate</code></td>
+<td><code>off</code>, <code>on</code></td>
+<td>the team&#39;s lead or you</td>
+<td><code>done</code> runs the checks and goes to review</td>
+</tr>
+<tr>
+<td><code>task-context</code></td>
+<td><code>keep</code>, <code>fresh</code></td>
+<td>the team&#39;s lead or you</td>
+<td>a Claude worker gets a new conversation for each new task</td>
+</tr>
+<tr>
+<td><code>clocks</code></td>
+<td><code>off</code>, <code>on</code></td>
+<td>the team&#39;s lead or you</td>
+<td>reminders, escalations, <code>teamctl ask</code>; <code>on</code> needs the native store</td>
+</tr>
+<tr>
+<td><code>autonomy</code></td>
+<td><code>ask</code>, <code>proceed</code></td>
+<td><strong>you only</strong>, from your own terminal</td>
+<td>may agents make reversible choices without asking</td>
+</tr>
+<tr>
+<td><code>stop-gate</code></td>
+<td><code>off</code>, <code>workers</code>, <code>all</code></td>
+<td>the team&#39;s lead or you</td>
+<td>do not end a turn that still owes work</td>
+</tr>
+<tr>
+<td><code>lead-rotation</code></td>
+<td><code>off</code>, <code>auto</code></td>
+<td>the team&#39;s lead or you</td>
+<td>a Claude lead over its budget gets a fresh conversation</td>
+</tr>
+<tr>
+<td><code>context-budget</code></td>
+<td><code>150000</code> (at least 60000)</td>
+<td>the team&#39;s lead or you</td>
+<td>the size in tokens that <code>lead-rotation auto</code> swaps at</td>
+</tr>
+<tr>
+<td><code>reader-model</code></td>
+<td><code>off</code>, <code>haiku</code>, <code>sonnet</code>, <code>opus</code>, <code>fable</code>, <code>claude:&lt;id&gt;</code></td>
+<td>the team&#39;s lead or you</td>
+<td>cheaper model for reading helpers; for Codex any value but <code>off</code> means <code>gpt-6-luna</code></td>
+</tr>
+<tr>
+<td><code>memory-tidy</code></td>
+<td><code>off</code>, <code>daily</code></td>
+<td>the team&#39;s lead or you</td>
+<td>the daily memory tidy pass (the CTO team sets <code>daily</code>)</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>teamctl policy preset &lt;delivery|classic&gt;</code> is the one command that sets the preset group.</p>
+<h3 id="contract-review-acceptance"><a class="anchor" href="#contract-review-acceptance">Contract, review, acceptance</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl task &lt;role&gt; &quot;&lt;title&gt;&quot; … [--done-when &lt;text&gt;]… [--check &lt;command&gt;]… [--evidence &lt;text&gt;] [--authority act|propose|human] [--review-within &lt;minutes&gt;] [--rounds &lt;n&gt;] [--budget-tokens &lt;n&gt;] [--parent &lt;t-id&gt;]</code></td>
+<td>assign work with a contract</td>
+</tr>
+<tr>
+<td><code>teamctl contract &lt;id&gt; [--done &lt;text&gt;]… [--check &lt;command&gt;]… [--evidence &lt;text&gt;] [--authority act|propose|human] [--review-within &lt;min&gt;] [--rounds &lt;n&gt;] [--budget-tokens &lt;n&gt;]</code></td>
+<td>a manager changes a contract; with no option it prints it</td>
+</tr>
+<tr>
+<td><code>teamctl verify &lt;id&gt;</code></td>
+<td>run the checks on a clean copy of the reported commit. Exit 0 pass, 1 fail, 2 could not run</td>
+</tr>
+<tr>
+<td><code>teamctl accept &lt;id&gt; [--override &quot;&lt;reason&gt;&quot;]</code></td>
+<td>close a reviewed task</td>
+</tr>
+<tr>
+<td><code>teamctl reopen &lt;id&gt; &quot;&lt;why&gt;&quot; [--rounds &lt;n&gt;]</code></td>
+<td>send it back and count a round</td>
+</tr>
+</tbody></table>
+</div>
+<ul>
+<li>Contract options need <code>task-contract warn</code> or <code>require</code>. A worker cannot write the contract of its
+own task.</li>
+<li>At most 50 done-when lines and 50 checks. <code>--review-within</code> is 1 to 10080 minutes. <code>--rounds</code> is 1 to
+20, default 3. At the cap <code>reopen</code> refuses.</li>
+<li>With <code>review-gate on</code>, <code>teamctl done</code> refuses a dirty tree and runs the checks. A failed check keeps
+the task in progress. All green: the task goes to review, not closed.</li>
+<li>Each check has a time limit: <code>WOLFMUX_CHECK_TIMEOUT</code>, default 600 seconds (a timeout records exit 124).</li>
+<li>Nobody verifies or accepts their own task (exit 77). A task with checks needs the newest verify on
+that commit to have passed, unless <code>--override</code> gives a reason.</li>
+<li><code>--budget-tokens</code>: over it, the worker and its lead are told once. Nothing is stopped.</li>
+</ul>
+<h3 id="questions"><a class="anchor" href="#questions">Questions</a></h3>
+<pre><code class="language-bash">teamctl ask &lt;role&gt;|&lt;team&gt;.&lt;role&gt; &quot;&lt;question&gt;&quot; [--default &quot;&lt;fallback&gt;&quot; --within &lt;minutes&gt;] [--task &lt;id&gt;]
+</code></pre>
+<p>With a default and a time, no answer means the default applies and both sides are told. Without them
+the question stays open. Answer with <code>teamctl send &lt;role&gt; &quot;Answer&quot; &quot;...&quot; --re &lt;message-id&gt;</code>. Needs
+<code>clocks on</code>.</p>
+<h3 id="who-decides"><a class="anchor" href="#who-decides">Who decides</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Covers</th>
+<th>The agent</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>act</code></td>
+<td>reading, editing its worktree, choosing an approach, tests, reversible choices</td>
+<td>decides, notes it, goes on</td>
+</tr>
+<tr>
+<td><code>propose</code></td>
+<td>outside the task&#39;s files or team, shared branches, shared dev deploys, scope</td>
+<td>asks one level up with a default</td>
+</tr>
+<tr>
+<td><code>human</code></td>
+<td>production, spending, credentials, deleting data, force-push, messages outside the teams</td>
+<td>waits for a person</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>teamctl policy autonomy proceed</code> lets agents make the reversible <code>act</code> choices without asking. Only
+you may set it: Wolfmux checks that the command comes from your own terminal (<a href="#running-the-human-only-commands">how</a>).
+It asks for no confirmation word.</p>
+<h3 id="the-stop-gate"><a class="anchor" href="#the-stop-gate">The stop gate</a></h3>
+<p>A Claude worker that ends its turn with a task in progress is told to go on, at most 3 times per task.
+Then the turn ends and the lead is told. It says nothing in a pane you are using, and does nothing for
+Codex. The environment variable <code>WOLFMUX_STOP_GATE=off</code> switches it off for processes that see it (the config
+file does not read it).</p>
+<h2 id="clocks-and-questions"><a class="anchor" href="#clocks-and-questions">Clocks and questions</a></h2>
+<p>With <code>clocks on</code>, waits are watched. There is no background daemon: the next <code>teamctl status</code>,
+dashboard, lead tool call or wake looks. Turning clocks off pauses them and keeps the deadlines.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>What waits</th>
+<th>Reminder (to whom), setting and default minutes</th>
+<th>Escalation (to whom), setting and default</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a task in review</td>
+<td>the reviewer; <code>WOLFMUX_CLOCK_REVIEW_REMIND</code> 30</td>
+<td>you; <code>WOLFMUX_CLOCK_REVIEW_ESCALATE</code> 60</td>
+</tr>
+<tr>
+<td>a blocked task</td>
+<td>the lead; <code>WOLFMUX_CLOCK_BLOCKED_REMIND</code> 20</td>
+<td>you; <code>WOLFMUX_CLOCK_BLOCKED_ESCALATE</code> 40</td>
+</tr>
+<tr>
+<td>a quiet worker with a task in progress</td>
+<td>the worker; <code>WOLFMUX_CLOCK_QUIET_REMIND</code> 20</td>
+<td>its lead; <code>WOLFMUX_CLOCK_QUIET_ESCALATE</code> 40</td>
+</tr>
+<tr>
+<td>a hand-over to a lead, not claimed</td>
+<td>that lead; <code>WOLFMUX_CLOCK_HANDOFF_REMIND</code> 20</td>
+<td>the sender; <code>WOLFMUX_CLOCK_HANDOFF_ESCALATE</code> 40</td>
+</tr>
+<tr>
+<td>a question with a default</td>
+<td>none; the default applies at <code>--within</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td>a question with no default</td>
+<td>who was asked; <code>WOLFMUX_CLOCK_HUMAN_REMIND</code> 30</td>
+<td>none</td>
+</tr>
+</tbody></table>
+</div>
+<p>A task with <code>--review-within &lt;n&gt;</code> is reminded at half of n and escalated at n. A quiet Codex worker,
+or a pane you are using, is not reminded. When the CTO team has the project, &quot;you&quot; means the CTO
+lead while it runs.</p>
+<h2 id="spending-fewer-tokens"><a class="anchor" href="#spending-fewer-tokens">Spending fewer tokens</a></h2>
+<ul>
+<li><code>teamctl policy lead-rotation auto</code> with <code>context-budget</code> (Claude only).</li>
+<li><code>teamctl policy reader-model haiku</code>: reading helpers run on the cheaper model. A helper that names
+its own model keeps it. It takes effect for agents started or restarted after.</li>
+<li><code>teamctl policy task-context fresh</code>: a new worker conversation per task.</li>
+<li><code>teamctl metrics</code> shows tokens per call, tokens by model and lead rotations (Claude only).</li>
+</ul>
+<h2 id="the-cto-team"><a class="anchor" href="#the-cto-team">The CTO team</a></h2>
+<p>One team for the whole machine. You create it once; after that it is only resumed. It has a lead,
+<code>comms</code> (the one that writes to you) and <code>checker</code> (runs <code>teamctl verify</code>). Without it, nothing changes.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Who</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl cto start [&lt;model&gt;]</code></td>
+<td>you</td>
+<td>create the CTO team once (you type back a word), or bring it back</td>
+</tr>
+<tr>
+<td><code>teamctl cto grant &lt;path&gt;|--all [--preset delivery]</code></td>
+<td>you</td>
+<td>let the CTO act on a project</td>
+</tr>
+<tr>
+<td><code>teamctl cto grant --reseal</code></td>
+<td>you</td>
+<td>accept a registry that was changed by hand</td>
+</tr>
+<tr>
+<td><code>teamctl cto revoke [--force] &lt;path&gt;|&lt;name&gt;</code></td>
+<td>you</td>
+<td>take a project back</td>
+</tr>
+<tr>
+<td><code>teamctl cto request &lt;path&gt; &quot;&lt;why&gt;&quot;</code></td>
+<td>the CTO lead</td>
+<td>ask you for a project</td>
+</tr>
+<tr>
+<td><code>teamctl cto projects [--json]</code></td>
+<td>anyone</td>
+<td>granted projects</td>
+</tr>
+<tr>
+<td><code>teamctl cto ledger</code></td>
+<td>CTO team or you</td>
+<td>one line per team</td>
+</tr>
+<tr>
+<td><code>teamctl cto digest [--send] [--since &lt;YYYY-MM-DDTHH:MM:SSZ&gt;]</code></td>
+<td>CTO team or you; <code>--send</code>: <code>cto.comms</code> or you</td>
+<td>what happened; <code>--send</code> files it to you</td>
+</tr>
+<tr>
+<td><code>teamctl cto page &lt;name&gt; [--set &lt;file&gt;]</code></td>
+<td><code>--set</code>: the CTO lead or you</td>
+<td>a project&#39;s memory page</td>
+</tr>
+<tr>
+<td><code>teamctl cto page [&lt;name&gt;] --find &lt;words&gt;</code></td>
+<td>the CTO lead or you</td>
+<td>search the pages</td>
+</tr>
+<tr>
+<td><code>teamctl cto tidy [--dry-run]</code></td>
+<td>the CTO lead or you</td>
+<td>run the memory tidy pass now</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="running-the-human-only-commands"><a class="anchor" href="#running-the-human-only-commands">Running the human-only commands</a></h3>
+<p>Open Terminal or iTerm, not a tmux pane, and run the command there. Where it asks, type back the
+random word it shows (not <code>yes</code>). The first <code>cto start</code>, <code>cto grant</code> and <code>cto revoke</code> ask. Once a CTO
+exists, so do <code>policy human-pane-typing</code>, <code>lead-wake</code>, <code>orphan-steward</code> and <code>lead-model</code>. <code>policy autonomy</code> checks the terminal but asks for no word.</p>
+<h3 id="what-is-not-a-hard-lock"><a class="anchor" href="#what-is-not-a-hard-lock">What is not a hard lock</a></h3>
+<p>Agents run as your macOS user, so these are guards against mistakes, not walls.</p>
+<ul>
+<li><strong>Terminals that work:</strong> Terminal, iTerm2, Ghostty, Alacritty. <strong>Refused:</strong> VS Code, Warp, WezTerm,
+kitty, and any shell inside tmux or screen (your own too). The refusal says so and names the command
+to run again.</li>
+<li><strong>When the terminal is checked:</strong> always for <code>cto start</code>, <code>cto grant</code>, <code>cto revoke</code> and <code>policy autonomy</code>. For the other human-only commands, once a CTO exists or a delivery policy is on.</li>
+<li><strong>Agent roles</strong> are proven from the record written at spawn (pane id, process id, start time), not
+from a tmux option. An agent with an older record must be restarted once.</li>
+<li><strong>No role:</strong> when any team of a project has a delivery policy on (<code>task-contract</code>, <code>review-gate</code>,
+<code>stop-gate</code>, <code>clocks</code>, or <code>autonomy proceed</code>), or a CTO exists, a caller with no agent role must pass
+the human proof for commands that change something, including <code>send</code>.</li>
+<li><strong>Check commands</strong> run under <code>sandbox-exec</code>: no writing to the Wolfmux install, its config or
+<code>~/.wolfmux</code> (their own worktree stays writable), and no tmux sockets. There is no opt-out. Where
+<code>sandbox-exec</code> is missing, they run without it and say so.</li>
+<li><strong>Known limits:</strong> an agent that drives your Terminal app through automation (<code>osascript</code>); forging
+the CTO registry, its checksum and its log together; editing the installed library files outside a
+check. A real wall needs a separate macOS user for the agents.</li>
+</ul>
+<p>More in the README: <a href="https://github.com/ammarfarooqi/wolfmux/blob/main/README.md#what-is-not-a-hard-lock" rel="noopener">what is not a hard lock</a>.</p>
+<h2 id="teamctl"><a class="anchor" href="#teamctl">teamctl</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl policy preset delivery|classic</code></td>
+<td>turn <a href="#the-delivery-loop">the delivery loop</a> on or off</td>
+</tr>
+<tr>
+<td><code>teamctl contract &lt;id&gt;</code> · <code>teamctl verify &lt;id&gt;</code> · <code>teamctl accept &lt;id&gt; [--override &quot;&lt;reason&gt;&quot;]</code></td>
+<td><a href="#contract-review-acceptance">contract, review, acceptance</a></td>
+</tr>
+<tr>
+<td><code>teamctl ask &lt;role&gt; &quot;&lt;question&gt;&quot; [--default &quot;&lt;fallback&gt;&quot; --within &lt;minutes&gt;] [--task &lt;id&gt;]</code></td>
+<td>a <a href="#questions">question</a> that does not stop the work</td>
+</tr>
+<tr>
+<td><code>teamctl cto start|grant|revoke|request|projects|ledger|digest|page|tidy</code></td>
+<td><a href="#the-cto-team">the CTO team</a></td>
+</tr>
+<tr>
+<td><code>teamctl start [&lt;model&gt;] [--team &lt;name&gt;] [--no-attach] [--continue] [--resume &lt;session-id&gt;] [--ticket &lt;KEY&gt;] [--init-beads|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]</code></td>
+<td>create the session and the lead pane; attach. No model named: keep an existing lead&#39;s recorded model, or use policy <code>lead-model</code> for a new lead (default Opus). Fable only when asked: <code>teamctl start fable</code>. <code>--ticket</code> sets the team&#39;s default ticket key (<a href="#branch-names-that-fit-your-repository">branch names</a>). Any model can lead (table below). <code>--team</code> names a further team; <code>--continue</code> resumes the lead&#39;s own conversation (the id stored with it), <code>--resume</code> reopens the one you name (<a href="#finding-the-manager-and-being-told-when-someone-finishes">which conversation comes back</a>). With a team already there: see <a href="#finding-the-manager-and-being-told-when-someone-finishes">closing and coming back</a></td>
+</tr>
+<tr>
+<td><code>teamctl start &lt;model&gt; --team &lt;new&gt; --handover &lt;bead-id&gt;</code></td>
+<td>found a fresh team whose lead starts by reading that bead (<a href="#teams-working-together">teams working together</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl policy [&lt;key&gt; &lt;value&gt;]</code></td>
+<td>show or change, per team: <code>lead-permissions</code> (skip|ask), <code>worker-permissions</code> (skip|lead|ask), <code>browser-writes</code> (ask|allow, DEFAULT ask: allow writes an explicit <code>permissions.allow</code> rule for <code>mcp__claude-in-chrome__*</code> into every agent&#39;s settings — lead and workers alike — so a Chrome write resolves before Claude Code&#39;s auto-mode classifier runs on it), <code>worker-spawn</code> (on|off), <code>worker-isolation</code> (on|off: the worktree guard), <code>lead-teams</code> (on|off: may the lead found teams), <code>branch-template</code> (how workers&#39; branches are named: <a href="#branch-names-that-fit-your-repository">branch names</a>), <code>human-pane-typing</code> (off|idle, DEFAULT off: never type a notice into a pane you are watching; only you may change it), <code>lead-wake</code> (unwatched|off, DEFAULT unwatched: an idle lead wakes itself for a notice while you are not using its pane; only you may change it: <a href="#an-idle-lead-wakes-itself">idle leads</a>), <code>orphan-steward</code> (a team of the project, or off; DEFAULT off; one value for the whole project: whose lead may restart or stop a team you founded while its lead is not running; only you may change it: <a href="#when-the-lead-of-a-founded-team-is-gone">the orphan steward</a>), <code>disk-guard</code> (refuse|warn|off), <code>disk-min-gb</code> (a whole number of GB, 0 = no limit), <code>link-node-modules</code> (on|off), <code>auto-prune</code> (on|off, DEFAULT on: sweep a lane&#39;s build output as soon as the lane is parked — <code>teamctl keep &lt;role&gt;</code> protects one lane), <code>auto-reclaim</code> (on|off, DEFAULT on: take a parked lane off the books by itself once its task is closed and its work is all in main — <code>teamctl keep &lt;role&gt;</code> protects one lane; a value that is neither on nor off counts as off: <a href="#a-finished-lane-takes-itself-off-the-books">a finished lane</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl start &lt;model&gt; [--team &lt;name&gt;] [--no-attach] [--continue] [--resume &lt;session-id&gt;] [--ticket &lt;KEY&gt;] [--init-beads|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]</code></td>
+<td>create the session and the lead pane; attach. <code>--ticket</code> sets the team&#39;s default ticket key (<a href="#branch-names-that-fit-your-repository">branch names</a>). A fresh project&#39;s first start creates its store, native by default; <code>--init-beads</code> chooses Beads instead, <code>--skip-beads</code> skips that question for a project already on the Beads backend (<a href="#mail-tasks-and-memory">teamctl store</a>). Any model can lead (table below). <code>--team</code> names a further team; <code>--continue</code> resumes the lead&#39;s own conversation (the id stored with it), <code>--resume</code> reopens the one you name (<a href="#finding-the-manager-and-being-told-when-someone-finishes">which conversation comes back</a>). With a team already there: see <a href="#finding-the-manager-and-being-told-when-someone-finishes">closing and coming back</a></td>
+</tr>
+<tr>
+<td><code>teamctl start &lt;model&gt; --team &lt;new&gt; --handover &lt;bead-id&gt;</code></td>
+<td>found a fresh team whose lead starts by reading that bead (<a href="#teams-working-together">teams working together</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl policy [&lt;key&gt; &lt;value&gt;]</code></td>
+<td>show or change, per team: <code>lead-permissions</code> (skip|ask), <code>worker-permissions</code> (skip|lead|ask), <code>worker-spawn</code> (on|off), <code>worker-isolation</code> (on|off: the worktree guard), <code>worker-context</code> (full|trim|lean: what of <code>~/.claude</code> a worker&#39;s conversation starts with, default <code>trim</code>), <code>lead-context</code> (full|trim: the same reductions for the lead, default <code>full</code>), <code>context-exclude</code> (globs of instruction files a trimmed agent does not load, default none), <code>lead-teams</code> (on|off: may the lead found teams), <code>branch-template</code> (how workers&#39; branches are named: <a href="#branch-names-that-fit-your-repository">branch names</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl approvals [--all]</code>, <code>teamctl approve &lt;id&gt;…|--all</code>, <code>teamctl deny &lt;id&gt; &quot;&lt;reason&gt;&quot;</code></td>
+<td>the lead decides workers&#39; permission requests (<code>worker-permissions lead</code>)</td>
+</tr>
+<tr>
+<td><code>teamctl spawn &lt;role&gt; &lt;model&gt; [--base &lt;ref&gt;] [--branch &lt;name&gt;] [--ticket &lt;KEY&gt;] [--repo &lt;path&gt; | --from-worktree &lt;role&gt;] [--no-kickoff] [--resume &lt;session-id&gt;] [--link-node-modules]</code></td>
+<td>new worker: branch + worktree + pane. Any model, whoever leads (table below). Refused when free disk is under <code>disk-min-gb</code>. <code>--branch</code> / <code>--ticket</code>: <a href="#branch-names-that-fit-your-repository">branch names</a> · <code>--repo</code>: <a href="#a-worker-in-another-repository">a worker in another repository</a>. <code>--from-worktree &lt;role&gt;</code> starts the fresh worker in a stopped worker&#39;s built worktree, on a new branch (the old branch and commits stay): node_modules and build output survive, so install and build are not repeated — <strong>if that lane was protected before it was parked</strong>, because from v1.17.0 <code>teamctl stop</code> sweeps a lane&#39;s build output. <code>teamctl keep &lt;role&gt;</code> before stopping it, and the flag travels with the worktree. Refuses a running worker, and a worktree with uncommitted changes (lists them) (<code>--repo</code> does not combine with it: the worktree stays in its own repository). Only the lead, or you, may hand a worktree over; a worker is refused (exit 77) even with worker-spawn on. <code>--resume &lt;session-id&gt;</code> puts it into an existing conversation instead of a new one (and sends no kickoff). <code>--link-node-modules</code>: a brand-new lane shares its repository&#39;s <code>node_modules</code> instead of installing its own (<a href="#disk-what-a-lane-costs-and-how-it-is-given-back">disk</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl stop &lt;role&gt;</code></td>
+<td>close a pane; worktree, branch and commits stay. Its build output goes, <code>node_modules</code> included (policy <code>auto-prune</code>, on by default; <code>off</code> keeps <code>node_modules</code> as before v1.17.0). The one case where the lane itself goes: its task is closed and its work is all in main (policy <code>auto-reclaim</code>, on by default; <code>teamctl keep &lt;role&gt;</code> first, to keep a worker you mean to restart)</td>
+</tr>
+<tr>
+<td><code>teamctl remove &lt;role&gt;... [--force] [--yes]</code></td>
+<td>take a stopped worker off the books: worktree, branch, record and the gigabytes they held. Refuses when the worker holds uncommitted files or commits your branch does not have, and lists them; <code>--force</code> discards them after one question</td>
+</tr>
+<tr>
+<td><code>teamctl prune [--team &lt;name&gt;] [--all-teams] [--dry-run] [--keep-node-modules]</code></td>
+<td>the build output of every parked lane of the team, with a total in GB. Running lanes untouched; <code>--dry-run</code> deletes nothing; <code>--keep-node-modules</code> takes the build caches only; <code>--all-teams</code> does every team of every project on this machine and is yours alone to run — a lead is refused with exit 77 (<a href="#disk-what-a-lane-costs-and-how-it-is-given-back">disk</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl reclaim [--team &lt;name&gt;] [--all-teams] [--dry-run]</code></td>
+<td>take every finished parked lane of the team off the books: worktree, branch, record. One line per lane, <code>removed</code> or <code>holding</code> with the reason. <code>--dry-run</code> deletes nothing and anyone may run it; <code>--all-teams</code> is every team on the machine and yours alone to run (exit 77 for a lead) (<a href="#a-finished-lane-takes-itself-off-the-books">a finished lane</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl keep [&lt;role&gt; [on|off]]</code></td>
+<td>never sweep that lane&#39;s build output, and never reclaim the lane, automatically — for a checkout that is expensive to rebuild, or a worker you mean to restart. <code>prune</code> and <code>reclaim</code> honour it too; with no role it lists what is protected (<a href="#disk-what-a-lane-costs-and-how-it-is-given-back">disk</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl bar [--explain]</code></td>
+<td>the one line tmux shows in <code>status-right</code>; <code>--explain</code> is the legend naming every field of it (<a href="#the-segment-in-the-status-bar">the segment in the status bar</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl heavy [--timeout &lt;seconds&gt;] [--quiet] &lt;command&gt;...</code></td>
+<td>run a heavy thing — a test gate, a measurement, a long build — holding the machine&#39;s heavy lock, so nothing else heavy runs beside it and no lane is swept while it does. Returns the <strong>command&#39;s</strong> exit status, not the wrapper&#39;s, and says what it waited for. <code>--timeout</code>: give up after that many seconds (exit 75) rather than wait; <code>--quiet</code>: say nothing about waiting. One voice about the lock: <code>lockf</code>&#39;s own &quot;already locked&quot; line is silenced, the command&#39;s own output is not. An exit 75 that is the command&#39;s own is reported as the command&#39;s, not as the lock timing out. Prefer it to <code>lockf</code> by hand (<a href="#disk-what-a-lane-costs-and-how-it-is-given-back">disk</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl restart &lt;role&gt; [--model &lt;model&gt;] [--continue] [--resume &lt;session-id&gt;]</code></td>
+<td>same worktree and branch, on its recorded model; <code>--model</code> records and uses a different model. <code>--continue</code> resumes that agent&#39;s own conversation, <code>--resume</code> the one you name; both require the same CLI family. Without either it starts a new one</td>
+</tr>
+<tr>
+<td><code>teamctl model &lt;role&gt; &lt;model&gt; [--team &lt;name&gt;] [--now]</code></td>
+<td>record the model for the next start, restart or restore. <code>--now</code> also switches a Claude agent by a resume-restart when it is between turns, has a recorded conversation id, and nobody is at its pane. An unsafe switch waits until the next restart, with a reason printed. Same model keys as <code>spawn</code></td>
+</tr>
+<tr>
+<td><code>teamctl policy lead-model &lt;model&gt;|default</code></td>
+<td>only the human may set this project-wide default for new leads. Default Opus, or <code>WOLFMUX_LEAD_MODEL</code> when set; <code>default</code> returns to that config value. Existing teams keep their lead&#39;s model</td>
+</tr>
+<tr>
+<td><code>teamctl memory [status]</code> · <code>teamctl memory enable &lt;team&gt;</code> · <code>teamctl memory adopt &lt;team&gt;</code> · <code>teamctl memory disable</code> · <code>teamctl memory path</code> · <code>teamctl memory check</code></td>
+<td>team memory, see <a href="#team-memory-one-leads-private-notes">Team memory</a>. <code>status</code> anyone; <code>enable</code> the human only (77 for an agent; refused for a team an agent founded); <code>adopt</code> the human only (77 for an agent): the team&#39;s founder becomes the human, logged; <code>disable</code> the human or the memory team&#39;s own lead; <code>path</code> prints the folder (exit 1 when off) and <code>check</code> runs the folder&#39;s own <code>mem check</code> and passes its exit code: both the human&#39;s or the memory team&#39;s own lead&#39;s only (77 for anyone else; <code>check</code> writes the index and prints names)</td>
+</tr>
+<tr>
+<td><code>teamctl policy team-memory &lt;team&gt;|off</code></td>
+<td>project-wide, default <code>off</code>: the same as <code>memory enable</code> / <code>memory disable</code></td>
+</tr>
+<tr>
+<td><code>teamctl nudge &lt;role&gt;|--all [--id &lt;bead&gt;] [--quiet]</code></td>
+<td>re-send the one-line notification. <code>--quiet</code>: nobody to notify is not an error (what the Beads hook passes). A pane somebody is typing in is never typed into: the notice waits for that pane to go idle and arrives by itself (<code>deferred: …</code>, exit 3). Notices that pile up while it waits arrive as one line. Your own lead pane holds a notice back for longer than a worker&#39;s: with a client attached it has to have had no keystroke for <code>WOLFMUX_NUDGE_LEAD_IDLE</code> (300 s) first. <code>filed: …</code> with exit 4 now means only that nothing is ever typed into that pane (<code>WOLFMUX_NUDGE_TYPE=off</code> or <code>workers</code>)</td>
+</tr>
+<tr>
+<td><code>teamctl inbox [&lt;role&gt;] [--all] [--json] [--keep]</code> (alias <code>notices</code>)</td>
+<td>for debugging: the pane notices filed for a role, oldest first. Default: the lead of this team. They are not counted in the status bar (the <code>📨</code> number is your unread Beads messages); reading them does not change whether the agent has had them. <code>--all</code>: every role of the team. <code>--json</code>: one object per notice. <code>--keep</code>: print them and leave them marked new (<a href="#quiet-notices-nothing-is-typed-into-your-conversation">quiet notices</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl status [--json]</code> (alias <code>workers</code>)</td>
+<td>team by team: role, model (the one it runs, as <code>teamctl models</code> says it; <code>*</code> = its last answer names that model and its record does not vouch for it, <code>?</code> = nobody can name it), running / exited(N) / stopped, pane, branch, commits ahead, dirty files, CONTEXT (<code>used/limit share</code>, e.g. <code>142k/167k 85%</code>: tokens in use, the limit its CLI compacts at and the share; tokens alone when the model&#39;s window is not known, never a guessed share; read from the transcript of the agent&#39;s own conversation; <code>-</code> when there is none), plus free disk and what the team&#39;s lanes take</td>
+</tr>
+<tr>
+<td><code>teamctl teams [--json]</code></td>
+<td>the short list per team: state (<code>running</code> or <code>orphaned</code>), lead, number of agents, the disk its teammates&#39; worktrees take, who founded it, session. This is the command that measures that disk. <code>--json</code> and <code>status --json</code> carry <code>founder</code> and <code>orphaned</code>; an orphaned team says who may act on it (<a href="#when-the-lead-of-a-founded-team-is-gone">when the lead of a founded team is gone</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl dashboard [--json] [--once] [--interval &lt;seconds&gt;] [--full]</code></td>
+<td>every team on this machine, across every project, read-only; <code>prefix O</code> opens it as a popup and <code>q</code> closes it. See <a href="#the-dashboard-every-team-on-the-machine">The dashboard</a>. <code>--once</code> prints it and exits, <code>--interval</code> sets the redraw (default 5 s), <code>--full</code> also reads context and the transcript time for agents that are not running, <code>--socket &lt;path&gt;</code> asks that tmux server instead of the default</td>
+</tr>
+<tr>
+<td><code>teamctl panes</code></td>
+<td>tmux&#39;s view: command, pid, cwd</td>
+</tr>
+<tr>
+<td><code>teamctl capture &lt;role&gt; [-n|--lines N] [--all]</code>, <code>teamctl log &lt;role&gt;</code></td>
+<td>recent / full terminal output — for diagnosing a stuck agent, never for task state</td>
+</tr>
+<tr>
+<td><code>teamctl focus &lt;role&gt;</code>, <code>teamctl attach</code> (alias <code>open</code>)</td>
+<td>move your terminal</td>
+</tr>
+<tr>
+<td><code>teamctl layout [lead-left|lead-top|tiled]</code></td>
+<td>how the panes are arranged, for this team; <code>lead-left</code> is the default</td>
+</tr>
+<tr>
+<td><code>teamctl worktrees</code></td>
+<td>branch, commits ahead, dirty count per worker</td>
+</tr>
+<tr>
+<td><code>teamctl diff &lt;role&gt; [--stat|--names|--commits|--working]</code></td>
+<td>the worker&#39;s changes since its base</td>
+</tr>
+<tr>
+<td><code>teamctl completion &lt;zsh|bash&gt;</code></td>
+<td>print the tab-completion script of that shell, so <code>source &lt;(teamctl completion zsh)</code> works (bash: <code>eval &quot;$(teamctl completion bash)&quot;</code>); <code>./install.sh</code> wires it into <code>~/.zshrc</code>, and <code>teamctl &lt;Tab&gt;</code> then offers commands, options and values (roles, teams, models, policy keys, layouts, approvals, branches)</td>
+</tr>
+<tr>
+<td><code>teamctl destroy [--worktrees] [--yes]</code></td>
+<td>end the session; never deletes dirty worktrees, unmerged branches, source, credentials or Beads data. A lane whose task is closed and whose work is all in main is reclaimed (policy <code>auto-reclaim</code>), and every other lane says what it is holding</td>
+</tr>
+<tr>
+<td><code>teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]</code></td>
+<td><code>--memory</code> also deletes the lead&#39;s memory folder: the human&#39;s alone (the pane proof; 77 for an agent, even with a terminal), after you type the team&#39;s name (no <code>--yes</code> for that part). <code>--memory</code> without <code>--purge</code> is a usage error (64). Delete the whole team and free its disk space: reports first, asks, then removes session, worktrees, the branches teamctl created, records and its teammates&#39; Claude Code transcripts (<a href="#deleting-a-team-and-what-a-team-costs">deleting a team</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl metrics [--since &lt;YYYY-MM-DD&gt;] [--team &lt;name&gt;]</code></td>
+<td>a report on tasks and messages: closes per ISO week, accepted and reopened, blocked-to-answered time, messages to the human per closed task, and token use. Native store only (a Beads project gets one line). The numbers start at the upgrade to 1.28.0. Token numbers are an estimate (tokens the assignee used while the task was in progress); Codex agents, overlapping or reassigned tasks, tasks no transcript covers and providers that report zeros are left out. Messages moved in by <code>teamctl store native --migrate</code> after the upgrade count as sent at the move. Anyone may run it; it stops and reminds nobody</td>
+</tr>
+<tr>
+<td><code>teamctl doctor --prompts</code></td>
+<td>reads the project&#39;s instruction files and lists &quot;always ask / never assume&quot; lines, missing paths and copies that differ. Changes nothing; exit 2 when there are findings. Not together with <code>--probe</code></td>
+</tr>
+<tr>
+<td><code>teamctl doctor [--probe]</code></td>
+<td>launcher, credential, settings and login checks; <code>--probe</code> also asks each provider whose key is set up whether its endpoint accepts it. Also: which model each running agent started on, and the restart that moves it to a newer one; and the Beads store&#39;s mode, size and one call&#39;s time, with the compaction command when it is over the limit (run it once a week when doctor says so; wolfmux never runs it)</td>
+</tr>
+<tr>
+<td><code>teamctl models [--json] [--refresh]</code></td>
+<td>what <code>fable</code>, <code>opus</code>, <code>sonnet</code> and <code>haiku</code> mean today (alias, model id, label, where the id came from), and the model each running agent runs, with where that is known from: <code>record</code> (its record names it, and no later answer of its says otherwise) or <code>transcript</code> (its last answer names it, and its record does not). <code>status</code>, <code>teams</code> and the dashboard show the same answer. <code>--refresh</code> asks Claude Code again now; otherwise it is asked at most once a day per alias, when an agent starts (<code>WOLFMUX_MODEL_POLICY</code>)</td>
+</tr>
+</tbody></table>
+</div>
+<p>Roles are lowercase letters, digits and <code>-</code> (max 32). <code>lead</code> is reserved.
+<code>start</code>, <code>stop</code>, <code>restart</code>, <code>model</code>, <code>remove</code>, <code>destroy</code>, <code>approve</code>, <code>deny</code> and changing the <code>policy</code>
+are reserved for the lead of that team and for you; <code>spawn</code> too unless <code>worker-spawn</code> is on.
+A worker gets exit 77. <code>--team &lt;name&gt;</code> goes with any command, before or after it.</p>
+<h3 id="mail-tasks-and-memory"><a class="anchor" href="#mail-tasks-and-memory">Mail, tasks and memory</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl send &lt;role&gt;|&lt;team&gt;.&lt;role&gt;|--all &quot;&lt;subject&gt;&quot; [&quot;&lt;body&gt;&quot;] [--body-file &lt;file&gt;|-] [--re &lt;bead-id&gt;]</code></td>
+<td>message an agent, every agent of this team, or reply to a bead; <code>human</code> (<code>WOLFMUX_HUMAN</code>) reaches the human&#39;s inbox (status-bar number, <code>prefix N</code>), and a message sent from a shell with no agent identity carries the human&#39;s name</td>
+</tr>
+<tr>
+<td><code>teamctl mail [&lt;role&gt;] [--peek] [--json]</code></td>
+<td>your (or that role&#39;s) unread mail and open tasks; <code>--peek</code> leaves it unread</td>
+</tr>
+<tr>
+<td><code>teamctl task &lt;role&gt; &quot;&lt;title&gt;&quot; [-d &quot;&lt;text&gt;&quot;|--body-file &lt;file&gt;|-] [-p &lt;0-4&gt;] [--after &lt;bead-id&gt;]… [--spawn &lt;model&gt;]</code></td>
+<td>assign work; <code>--after</code> adds a dependency, <code>--spawn</code> starts the role if it is not already running</td>
+</tr>
+<tr>
+<td><code>teamctl claim [&lt;id&gt;]</code></td>
+<td>claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker</td>
+</tr>
+<tr>
+<td><code>teamctl done [&lt;id&gt;] &quot;&lt;summary&gt;&quot; [--tests &quot;&lt;command: result&gt;&quot;] [--body-file &lt;file&gt;] [--allow-dirty]</code></td>
+<td>close a task, then report it: the full report (summary, tests, branch, commits, diff stat, <code>--body-file</code>) is written to <code>&lt;state&gt;/reports/&lt;id&gt;.md</code> and the lead gets a <code>Done:</code> notice of at most 600 characters that names it, already marked read. Only the task&#39;s assignee (or the lead) may; a message id, a closed task and a task still waiting on a blocker are refused</td>
+</tr>
+<tr>
+<td><code>teamctl blocked [&lt;id&gt;] &quot;&lt;why&gt;&quot;</code></td>
+<td>mark a task blocked and tell the lead why; only the task&#39;s assignee (or the lead) may</td>
+</tr>
+<tr>
+<td><code>teamctl tasks [&lt;role&gt;|--all] [--status &lt;list&gt;] [--json]</code></td>
+<td>a list of tasks; default is your own team, not closed</td>
+</tr>
+<tr>
+<td><code>teamctl show &lt;id&gt; [--json|--report]</code></td>
+<td>one task (body, notes, blockers; a done task names its report file), or a message with its whole thread; <code>--report</code> prints the stored <code>teamctl done</code> report</td>
+</tr>
+<tr>
+<td><code>teamctl ledger</code></td>
+<td>the team&#39;s table from the store, at most 4,000 characters: open and in-progress tasks, tasks done lately with their report paths, the decisions. The lead gets it by itself after a compaction or a resume</td>
+</tr>
+<tr>
+<td><code>teamctl decide &quot;&lt;text&gt;&quot;|--list|--drop &lt;n&gt;</code> (lead adds and drops)</td>
+<td>a dated decision that outlives a compaction, at most 300 characters; the last 30 are kept and shown in the ledger</td>
+</tr>
+<tr>
+<td><code>teamctl note &lt;id&gt; &quot;&lt;text&gt;&quot;</code></td>
+<td>a durable note on a task; notifies nobody</td>
+</tr>
+<tr>
+<td><code>teamctl reopen &lt;id&gt; &quot;&lt;why&gt;&quot;</code> (lead)</td>
+<td>send a closed task back: open, the reason noted, the assignee told</td>
+</tr>
+<tr>
+<td><code>teamctl close &lt;id&gt; -r &quot;&lt;reason&gt;&quot; [--failed]</code> (lead)</td>
+<td>close or reject any task of this team</td>
+</tr>
+<tr>
+<td><code>teamctl rotate &lt;role&gt; [--reason &lt;text&gt;] [--now]</code></td>
+<td>a worker&#39;s fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (<code>run/&lt;role&gt;/memory/handover.md</code>: the task, the agent&#39;s own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (<code>WOLFMUX_ROTATE_WAIT</code>, 120 s); <code>--now</code> does not. The lead rotates any worker, a worker only itself (it gets &quot;rotation started: end your turn&quot;, and a detached process rotates it once the turn has ended); policy <code>worker-rotation</code> does it by itself (<a href="/wolfmux/docs/adr/0039-rotation/">ADR-0039</a>)</td>
+</tr>
+<tr>
+<td><code>teamctl checkpoint &quot;&lt;text&gt;&quot;|--body-file &lt;file&gt;|-|--show [&lt;role&gt;]</code></td>
+<td>save where you left off, or print a role&#39;s stored checkpoint; shown again at the next <code>SessionStart</code></td>
+</tr>
+<tr>
+<td><code>teamctl run -- &lt;command&gt; [args...]</code></td>
+<td>runs it; a long output goes to a log and you get its head, tail, failure lines and the path, with the command&#39;s own exit code (Codex agents; Claude Code agents get this by hook, policy <code>output-offload</code>, on by default)</td>
+</tr>
+<tr>
+<td><code>teamctl remember &quot;&lt;fact&gt;&quot; [--key &lt;slug&gt;]</code></td>
+<td>add to shared team notes, shown to every agent at session start (a note is at most 1500 characters; one that does not fit the 4000-character block is skipped, the others still show; control characters are removed and a line starting <code>[wolfmux</code> is quoted)</td>
+</tr>
+<tr>
+<td><code>teamctl memories [&lt;query&gt;] [--json]</code></td>
+<td>search shared team notes</td>
+</tr>
+<tr>
+<td><code>teamctl forget &lt;key&gt;</code></td>
+<td>remove one memory</td>
+</tr>
+<tr>
+<td><code>teamctl store [native|beads [--migrate]]</code></td>
+<td>show, or switch, which backend holds this project&#39;s tasks, mail and memory; <code>--migrate</code> moves a Beads project&#39;s open work into the native store</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="models"><a class="anchor" href="#models">Models</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Model key</th>
+<th>Runs</th>
+<th>Pays with</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>glm53</code> · <code>flash</code></td>
+<td>Claude Code + GLM-5.3 / GLM-5.3 Flash</td>
+<td>Z.ai GLM Coding Plan</td>
+</tr>
+<tr>
+<td><code>kimi</code></td>
+<td>Claude Code + Kimi for Coding</td>
+<td>Kimi for Coding subscription</td>
+</tr>
+<tr>
+<td><code>minimax</code></td>
+<td>Claude Code + MiniMax M3</td>
+<td>MiniMax Coding Plan</td>
+</tr>
+<tr>
+<td><code>qwen</code></td>
+<td>Claude Code + Qwen 3.7 Plus</td>
+<td>Alibaba Model Studio coding plan</td>
+</tr>
+<tr>
+<td><code>moonshot</code></td>
+<td>Claude Code + Kimi K3 API</td>
+<td>Moonshot platform API: metered, off until the owner sets <code>WOLFMUX_METERED=on</code></td>
+</tr>
+<tr>
+<td><code>deepseek</code></td>
+<td>Claude Code + DeepSeek V4</td>
+<td>DeepSeek API: metered, off until the owner sets <code>WOLFMUX_METERED=on</code></td>
+</tr>
+<tr>
+<td><code>openrouter</code></td>
+<td>Claude Code + DeepSeek V4 through OpenRouter</td>
+<td>OpenRouter prepaid credits: metered, off until <code>WOLFMUX_METERED=on</code>. <code>openrouter:&lt;vendor/model&gt;</code> picks any OpenRouter model, <code>openrouter:@preset/&lt;slug&gt;</code> a saved preset</td>
+</tr>
+<tr>
+<td><code>fable</code> · <code>opus</code> · <code>sonnet</code> · <code>haiku</code></td>
+<td>Claude Code + that Claude model</td>
+<td>Claude subscription</td>
+</tr>
+<tr>
+<td><code>astra</code></td>
+<td>Codex CLI + GPT-6.2 Astra</td>
+<td>ChatGPT / Codex subscription</td>
+</tr>
+<tr>
+<td><code>sol</code></td>
+<td>Codex CLI + GPT-6.2 Sol</td>
+<td>ChatGPT / Codex subscription</td>
+</tr>
+<tr>
+<td><code>claude:&lt;model-id&gt;</code> · <code>codex:&lt;model-id&gt;</code></td>
+<td>any other model of those two subscriptions</td>
+<td>the same subscription</td>
+</tr>
+<tr>
+<td><code>kimi:&lt;id&gt;</code> · <code>moonshot:&lt;id&gt;</code> · <code>deepseek:&lt;id&gt;</code> · <code>minimax:&lt;id&gt;</code> · <code>qwen:&lt;id&gt;</code> · <code>openrouter:&lt;id&gt;</code></td>
+<td>any other model id of that provider (GLM is not pinnable)</td>
+<td>the same plan, or the same metered account</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Which one to use:</strong> the cheapest model that can do the job, always named explicitly.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Work</th>
+<th>Model</th>
+<th>Billing</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Mechanical: lookups, ticket moves, format and lint fixes, polling, summaries, simple scripted edits</td>
+<td><code>haiku</code></td>
+<td>Claude plan</td>
+</tr>
+<tr>
+<td>Normal implementation, reviews of ordinary code</td>
+<td><code>sonnet</code></td>
+<td>Claude plan</td>
+</tr>
+<tr>
+<td>Hard code, security, money, auth, adversarial review</td>
+<td><code>opus</code></td>
+<td>Claude plan</td>
+</tr>
+<tr>
+<td>Code work and code reviews on the already-paid plan (default GPT for code)</td>
+<td><code>sol</code></td>
+<td>ChatGPT plan</td>
+</tr>
+<tr>
+<td>Writing, visual work, second opinions</td>
+<td><code>codex:gpt-6.1-terra</code></td>
+<td>ChatGPT plan</td>
+</tr>
+<tr>
+<td>Simple, high-volume work on that plan</td>
+<td><code>codex:gpt-6-luna</code></td>
+<td>ChatGPT plan</td>
+</tr>
+<tr>
+<td>Only when the human asks</td>
+<td><code>fable</code>, <code>astra</code></td>
+<td>Claude or ChatGPT plan</td>
+</tr>
+<tr>
+<td>Mechanical work only, never security, money or customer data</td>
+<td><code>moonshot</code>, <code>deepseek</code>, <code>openrouter</code></td>
+<td>metered</td>
+</tr>
+</tbody></table>
+</div>
+<p>The other plan keys (<code>glm53</code>, <code>flash</code>, <code>kimi</code>, <code>minimax</code>, <code>qwen</code>) are still supported; each
+needs its own key. Context windows, prices and their sources are in the table in the Staff
+step of <a href="/wolfmux/docs/team-protocol/#lead">TEAM_PROTOCOL.md</a>.</p>
+<p>New leads run Opus unless you name another model or set <code>teamctl policy lead-model &lt;model&gt;</code>.
+Existing leads keep their recorded model on start, restart and restore. For example, the
+human chose Fable for deployment-manager&#39;s lead:</p>
+<pre><code class="language-bash">teamctl model lead fable --team deployment-manager
+</code></pre>
+<p>This records a choice for that team; it is not a built-in exception. To change a lead and
+keep its conversation, use <code>teamctl model lead opus --now</code>, or explicitly restart it with
+<code>teamctl restart lead --model opus --continue</code>. The first switches only when safe; the
+second restarts immediately. A later answer from another Claude family is adopted into
+the record on a <code>status</code>, <code>teams</code>, or <code>restart</code> read when the project lock is available.
+Adoption needs an existing model id and an answer newer than the last recorded change.
+Typing <code>/model</code> in Claude also writes <code>&quot;model&quot;</code> into <code>~/.claude/settings.json</code>, affecting
+the default for new Claude sessions on the Mac. An explicit model choice overrides it;
+Wolfmux supplies <code>--model</code> when launching an agent. <code>teamctl model --now</code> leaves that file alone.</p>
+<p>An Opus team can take on an Astra teammate for one review (<code>teamctl spawn fe-review astra</code>),
+an Astra team a Sonnet one (<code>teamctl spawn summary sonnet</code>), any team a Kimi one
+(<code>teamctl spawn docs2 kimi</code>); tell the lead, or run it
+yourself. Every teammate gets its own worktree and branch and the same Beads inbox. What
+differs by CLI: Claude-based teammates have the worktree guard and the lead-approval mode;
+Codex-based ones have neither (Codex has no such hooks) but do send notifications.</p>
+<p>A provider worker needs its key in the Keychain first
+(<a href="/wolfmux/docs/setup/#3-the-keys">SETUP.md</a>); <code>teamctl doctor</code> says which are set up. <code>spawn</code> and
+<code>start</code> refuse a metered key (exit 77, and the launcher exit 78) until the owner has set
+<code>WOLFMUX_METERED=on</code>; <code>teamctl status</code> marks a running metered agent with <code>$</code> after its
+label, with a legend line under the table.</p>
+<p><code>teamctl doctor --probe</code> is the check for a provider worker that answers 401. For every provider
+whose Keychain item exists it sends one request to that provider&#39;s endpoint over https: <code>POST /v1/messages</code> with an empty body. That asks for no completion, so nothing is generated and
+nothing is billed, metered providers included. Only the HTTP status is shown. 200, 400, 422 and
+429 mean the key was accepted (the raw status is printed next to it; a good key is expected to get
+400 or 422, which was inferred from the rejected side, measured with a fake key); 401 and 403 are a
+FAIL naming the Keychain slot, the endpoint and the console the key comes from; no answer, or any
+other status, is a warning. The key travels on curl&#39;s stdin only: not in its arguments, not in any
+environment, not in a file, not on screen, and no redirect is followed. Plain <code>teamctl doctor</code> stays
+offline and never reads a key value.</p>
+<h2 id="what-an-agent-starts-with"><a class="anchor" href="#what-an-agent-starts-with">What an agent starts with</a></h2>
+<p>Everything in an agent&#39;s first request is sent again with every later request, and it decides
+how much room a compaction leaves. Measured on Claude Code 2.1.325 (2026-11-16, ADR-0037):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>First request</th>
+<th>Worker</th>
+<th>Lead</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>v1.24.0 (<code>worker-context trim</code>, lead untouched)</td>
+<td>74,171 tokens</td>
+<td>90,006</td>
+</tr>
+<tr>
+<td>v1.25.0 <code>trim</code>, and <code>lead-context trim</code></td>
+<td>51,884</td>
+<td>67,793</td>
+</tr>
+<tr>
+<td>the same with a second-language rules folder left out</td>
+<td>44,099</td>
+<td>60,008</td>
+</tr>
+</tbody></table>
+</div>
+<p>These are print-mode probes (<code>claude -p</code>, Haiku 5.5) with the settings wolfmux generates. A pane
+offers more tools, so both the request and the saving are larger there: 81,024 to 54,289 for a
+worker and 115,652 to 70,017 for a lead in real team runs.</p>
+<p><code>teamctl policy worker-context full|trim|lean</code> (default <code>trim</code>, <code>WOLFMUX_WORKER_CONTEXT</code>):</p>
+<ul>
+<li><code>full</code>: everything in your <code>~/.claude</code>, as you have it.</li>
+<li><code>trim</code>: your rules and settings stay. Off for the worker: every plugin; the tools an agent in
+a pane cannot use (Artifact, AskUserQuestion, SendFeedback, ScheduleWakeup, Workflow,
+ReportFindings, ListAgents); the claude.ai connectors of your account, which otherwise join a
+conversation after its first request with all their tool names; and the files of
+<code>context-exclude</code>.</li>
+<li><code>lean</code>: <code>trim</code>, and nothing from <code>~/.claude</code> is read at all.</li>
+</ul>
+<p><code>teamctl policy lead-context full|trim</code> (default <code>full</code>, <code>WOLFMUX_LEAD_CONTEXT</code>): <code>trim</code> gives
+the lead the same reductions, except that it keeps AskUserQuestion (its way to ask you) and
+your plugins. If you use a claude.ai connector (Gmail, Slack) from the lead&#39;s conversation,
+stay on <code>full</code>.</p>
+<p><code>teamctl policy context-exclude &#39;&lt;glob&gt;&#39; [&#39;&lt;glob&gt;&#39; ...]</code> (default none,
+<code>WOLFMUX_CONTEXT_EXCLUDE</code>, globs separated by spaces): instruction files, <code>CLAUDE.md</code> and rules,
+that a trimmed agent does not load. Nothing of yours is left out unless you name it.
+<code>teamctl policy context-exclude none</code> goes back to the default. <code>teamctl doctor</code> finds a rules
+folder that repeats another one in a second language and prints the line to use, with what it
+saves:</p>
+<pre><code class="language-text">rules: ~/.claude/rules/ecc/zh repeats ~/.claude/rules/ecc/common in a second language. Every agent reads both, with every request.
+       leave it out for workers:  teamctl policy context-exclude &#39;**/rules/ecc/zh/**&#39;   (for the lead too: teamctl policy lead-context trim)
+       saves about 7770 tokens per request (9142 characters; an estimate from its size)
+</code></pre>
+<p>A change applies to agents started or restarted from then on.</p>
+<h2 id="beads-cheat-sheet"><a class="anchor" href="#beads-cheat-sheet">Beads cheat sheet</a></h2>
+<p>For a project kept on the Beads backend (<code>teamctl store</code> says <code>beads</code>): the raw <code>bd</code>
+commands <code>teamctl send</code>, <code>teamctl task</code> and the rest call underneath, useful when you
+want Beads&#39; own view (<code>bd ready</code>, dependency queries) or are scripting against it
+directly. On the default native store these are not available; use the <code>teamctl</code>
+verbs above instead, which work the same on either backend.</p>
+<pre><code class="language-bash">bd list --assignee $BEADS_ACTOR --status open,in_progress,blocked --include-infra   # inbox: your tasks (new, claimed, blocked) + unread messages; $BEADS_ACTOR is your role, or &lt;team&gt;.&lt;role&gt; in a named team
+bd show &lt;id&gt;                  bd show &lt;id&gt; --thread           # read; whole conversation
+bd close &lt;id&gt; -r read                                         # mark a message read
+bd create &quot;Subject&quot; -t message -a &lt;role&gt; -d &quot;body&quot;            # send        (--body-file for long text)
+bd create &quot;Re: …&quot; -t message -a &lt;role&gt; -d &quot;…&quot; --deps replies-to:&lt;id&gt;        # reply
+bd create &quot;Title&quot; -t task -p 1 -a &lt;role&gt; -d &quot;…&quot;               # assign work
+bd update &lt;id&gt; --claim        bd update &lt;id&gt; --status blocked # I&#39;m on it / I&#39;m stuck
+bd close &lt;id&gt; -r &quot;commit &lt;sha&gt;; tests pass&quot;                   # done
+bd update &lt;id&gt; --add-label failed &amp;&amp; bd close &lt;id&gt; -r &quot;FAILED: why&quot;
+bd ready                      bd list --status in_progress,blocked
+bd list --type message --all                                  # message history
+</code></pre>
+<p>Status map: pending = open without assignee · assigned = open with assignee ·
+in_progress · blocked · completed = closed · failed = closed + label <code>failed</code>.
+Comments (<code>bd comment</code>) notify nobody; send a message when someone must act.</p>
+<h2 id="finding-the-manager-and-being-told-when-someone-finishes"><a class="anchor" href="#finding-the-manager-and-being-told-when-someone-finishes">Finding the manager, and being told when someone finishes</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>You see</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the lead large on the left, teammates stacked on the right</td>
+<td>the default arrangement. <code>teamctl layout lead-top</code> or <code>tiled</code> changes it for this team (<code>WOLFMUX_LAYOUT</code> for all); inside the team <code>Ctrl-b Space</code> cycles tmux&#39;s own arrangements and <code>Ctrl-b T</code> puts the last one back</td>
+</tr>
+<tr>
+<td>a popup with the wolf when you open the team</td>
+<td><code>teamctl start</code> / <code>attach</code> worked. Any key closes it (or 3 seconds). Off: <code>WOLFMUX_SPLASH=off</code> in <code>~/.config/wolfmux/config</code></td>
+</tr>
+<tr>
+<td><code>🐺 lead · &lt;model&gt;</code> and an amber pane border</td>
+<td>the manager. Teammates are <code>🐶 &lt;role&gt; · &lt;model&gt;</code> with grey borders (blue when focused)</td>
+</tr>
+<tr>
+<td><code>🐺 WOLFMUX</code> in the status line, <code>🐺 &lt;session&gt;</code> as the tab title</td>
+<td>this terminal tab is a Wolfmux team</td>
+</tr>
+<tr>
+<td>a desktop notification <code>🐺 lead: …</code> or <code>🐶 backend: …</code></td>
+<td>that agent finished a turn. Click it: if the team is open in a tab, that tab comes to the front; if it is on no screen, a new terminal window opens attached to it (the notification then comes from <strong>Wolfmux</strong>, with the wolf as its icon). The first time, macOS asks to allow Wolfmux notifications and to let Wolfmux control your terminal: allow both. Scope: <code>WOLFMUX_NOTIFY=all</code> (default), <code>lead</code>, or <code>off</code>; terminal: <code>WOLFMUX_TERMINAL=iterm|terminal</code></td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Clearing up.</strong> <code>teamctl destroy</code> ends the team and keeps every worktree. <code>teamctl destroy --worktrees</code> also removes the workers that hold nothing: clean worktree, branch fully merged.
+A worker that still holds work is kept and named, with the two ways out: <code>git merge &lt;branch&gt;</code>
+to keep it, <code>teamctl remove &lt;role&gt; --force</code> to discard it.</p>
+<p><strong>Staying in lane.</strong> Each teammate works in its own worktree on its own branch, and a guard
+refuses tool calls that reach outside (changing the lead&#39;s checkout, reading a teammate&#39;s
+worktree, switching or deleting branches, pushing to main, tmux). The refusal tells the
+worker to ask the lead. <code>teamctl policy worker-isolation off</code> turns it off for a project.</p>
+<p><strong>Closing and coming back.</strong> Quitting an agent&#39;s CLI leaves its pane on screen (so you can
+read its last output); quitting all of them leaves a window of finished panes. <code>teamctl start [&lt;model&gt;]</code> deals with both: if only the lead had exited it comes back in its place and the
+workers are not touched; if everyone had exited, the old window is cleared and a new session
+starts. Workers from before are listed as stopped, with their worktrees — <code>teamctl restart &lt;role&gt; --continue</code> brings one back with its conversation. <code>teamctl start … --continue</code> does
+the same for the lead. After a reboot no tmux session is left at all: <code>teamctl restart lead --continue</code> (with <code>--team &lt;name&gt;</code> for a named team) starts the team again in the lead&#39;s last
+conversation, then <code>restart</code> each teammate. To end a team on purpose: <code>teamctl destroy</code>.</p>
+<p><strong>Which conversation comes back.</strong> Every Claude-family agent is given its own conversation id
+when it starts, and <code>--continue</code> reopens exactly that one. So with several teams in one
+project each lead comes back in its own conversation, not in whichever was written to last.
+<code>teamctl status --json</code> prints the stored id per agent (<code>.agents[].session_id</code>; the team-memory
+lead&#39;s is <code>hidden</code> to anyone but the human and that lead), and <code>--resume &lt;session-id&gt;</code> pins a different one; it is stored, and it wins over <code>--continue</code>.
+The lead&#39;s id is kept with the team, so <code>teamctl destroy</code> in the evening and <code>teamctl start &lt;model&gt; --continue</code> in the morning is the same conversation. Four cases are worth knowing:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>What <code>--continue</code> does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the agent never said a word (the CLI wrote no transcript, and refuses to resume an id without one)</td>
+<td>starts that conversation fresh, under the same id, and says so in the pane</td>
+</tr>
+<tr>
+<td>no id on record: an agent from before 1.12, a first <code>start --continue</code>, a team that was purged</td>
+<td>what it did before: the newest conversation in that folder, with one warning line. In a shared folder that is a guess; pin one with <code>--resume &lt;session-id&gt;</code></td>
+</tr>
+<tr>
+<td>a Claude lead after a Codex lead led the team in between</td>
+<td>the last Claude lead&#39;s own conversation: the team keeps that id, and a Codex lead does not overwrite it</td>
+</tr>
+<tr>
+<td>a Codex-family agent (<code>astra</code>, <code>codex:&lt;id&gt;</code>)</td>
+<td><code>resume --last</code>: Codex takes no conversation id from teamctl, so in a shared folder the ambiguity stays. <code>--resume</code> is refused for it (exit 64)</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>--resume</code> of an id that has no transcript anywhere is refused before anything is restarted,
+and so is the id another agent of the project has on record: two agents in one conversation
+write over each other. A restart that produces no pane leaves the id as it was.
+<code>teamctl status</code> reads CONTEXT from the same conversation, by id, so two leads in one folder
+each show their own.</p>
+<p>Notifications and the session names (<code>🐺 team/lead</code>, <code>🐶 team/&lt;role&gt;</code>) reach an agent when it starts:
+after an update, <code>teamctl restart &lt;role&gt; --continue</code>.</p>
+<h2 id="quiet-notices-nothing-is-typed-into-your-conversation"><a class="anchor" href="#quiet-notices-nothing-is-typed-into-your-conversation">Quiet notices: nothing is typed into your conversation</a></h2>
+<p>The lead&#39;s pane is where you talk to the lead. Until v1.15.0 every
+<code>[wolfmux] Beads update for &lt;role&gt; …</code> line was typed straight into it, so a notice
+could land in the middle of what you were saying. It does not any more.</p>
+<p>A notice now goes into a file first — <code>~/.wolfmux/state/&lt;project&gt;/[teams/&lt;team&gt;/]inbox/&lt;role&gt;</code>,
+one line each — and is read from there by whoever needs it:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>who</th>
+<th>how they get it</th>
+<th>does it touch your conversation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>you, for debugging</td>
+<td><code>teamctl inbox</code> / <code>teamctl inbox --all</code>. Not counted on the status line</td>
+<td>no</td>
+</tr>
+</tbody></table>
+</div>
+<p>What the status line shows you is something else: your own Beads messages. <code>📨 3</code> on the left
+is how many messages to <code>human</code> (setting <code>WOLFMUX_HUMAN</code>) are open in this project, counted
+from an index the Beads hook keeps, so the status line never runs bd. <code>🔔</code> as well while a
+permission request of this team waits for your decision. Nothing at all when there is
+neither. <code>prefix N</code>, or a click on the number, opens them in a popup: up/down or a digit
+selects, Enter reads one, <code>r</code> marks it read, <code>a</code> marks them all read after a y/n, <code>q</code> or Esc
+closes. Opening it checks Beads once and corrects the index.</p>
+<p>The badge, the click and <code>prefix N</code> come from <code>config/wolfmux/tmux.conf</code>, which a running tmux server has
+already read. To put them on a server that is already up — teams running in it and all —
+<code>tmux -L wolfmux source-file ~/.config/wolfmux/tmux.conf</code>. That applies the status line and the
+key bindings at once, needs no server restart and <strong>no team restart</strong>; restarting a team for
+this would regenerate every agent&#39;s settings document for nothing. Every setting in that file
+is a <code>set -g</code> overwrite, so re-sourcing is safe to repeat, and it re-reads your own
+<code>~/.tmux.conf</code> as well.
+| you, when an agent is stuck | one desktop notification, at most one per role every two minutes, carrying the count: &quot;team/lead: 4 notices waiting&quot;. A click opens the team | no |
+| the agent | its own session hands them over when its turn ends, or when you next prompt it. In its transcript that is a <code>[wolfmux] You have team notices:</code> block. At a turn&#39;s end only in a pane <strong>you are not using</strong>, under either value of <code>human-pane-typing</code>, and Claude Code labels it <code>Stop hook feedback</code> (before 1.22.1: <code>Stop hook error</code>). Never at the turn end of a Claude lead you are attached to: Claude Code prints that text in full in the pane. In a pane you are using, the next prompt carries them: yours, or the agent&#39;s own loop. An <strong>idle lead</strong> wakes itself (below) | no |
+| the agent, typed | a worker&#39;s idle pane is still typed into, as before, and the lead&#39;s pane while nobody is attached. A pane <strong>you are using</strong> never is (policy <code>human-pane-typing</code>, default <code>off</code>): one your client shows whose terminal has focus, or saw a key in the last 2 minutes. Nor is a Claude lead&#39;s pane while you are attached, in use or not. A tmux read that fails counts as in use. Under <code>human-pane-typing idle</code> the v1.16.1 rule is back: typed in once the pane is quiet, no keystroke in it for <code>WOLFMUX_NUDGE_LEAD_IDLE</code> (5 minutes), nothing half-typed on its input line, not in copy mode | never, under the default |</p>
+<p><code>teamctl policy human-pane-typing idle</code> is yours alone to run, from your own terminal: an
+agent gets exit 77, because its own pane is the one it would be asking to type into.</p>
+<h3 id="an-idle-lead-wakes-itself"><a class="anchor" href="#an-idle-lead-wakes-itself">An idle lead wakes itself</a></h3>
+<p>Since v1.23.0 (issue #34). Before, an idle lead you were attached to was not woken by a
+notice at all: tagging.lead sat 16 hours on 4 messages. Now:</p>
+<ul>
+<li><strong>What &quot;using a pane&quot; means.</strong> Your client shows it, and its terminal has focus (tmux
+tracks focus per client), or you pressed a key there in the last 2 minutes
+(<code>WOLFMUX_WATCH_QUIET</code>, 120). A lead in a background tab, or in iTerm2 while you are in
+another app, is not in use.</li>
+<li><strong>The wake.</strong> Every Claude lead runs a small waiter hook while it is idle
+(<code>teamctl _inbox-wake</code>, on Stop and on SessionStart). It looks every 15 seconds. When a
+notice is waiting and nobody is using the lead&#39;s pane, it hands the notices to the lead,
+which takes a turn. Nothing is typed. The pane shows one line, <code>wolfmux: team notice</code>,
+then the lead&#39;s turn. A half-typed line in its input box stays as it was. Its turn-end
+hook stays silent while you are attached, because it would print the notices in full.</li>
+<li><strong>The tab in front of you</strong> behaves as before: the notice waits for your next prompt.</li>
+<li><strong>What a sender sees.</strong> <code>teamctl nudge</code> says &quot;held for tagging.lead (idle since
+10:46Z): it wakes itself within ~15s&quot;, or why it will not (its pane is in front of you,
+it is in a turn, <code>lead-wake</code> is off, or it was started before v1.23.0).
+<code>teamctl status</code> shows held notices under the lead: how many, the oldest, and whether it
+wakes itself.</li>
+<li><strong>Once a week.</strong> Claude Code kills a hook at its timeout (7 days). The waiter ends
+itself 5 minutes before that, with one short turn: &quot;your notice waiter re-arms ...
+nothing to do&quot;. That turn&#39;s end arms a fresh one.</li>
+<li><strong>Off switch.</strong> <code>teamctl policy lead-wake off</code>, yours alone (an agent gets exit 77). A
+lead started before v1.23.0 gets the waiter at its next start or restart.</li>
+<li><strong>A terminal that never reports focus</strong> reads focused for ever, so its lead never wakes
+itself (it waits, as before). The same holds for a tab attached in the background until
+you first visit it. <code>WOLFMUX_WATCH_FOCUS_MAX=600</code> makes focus count only with a key in the
+last 10 minutes.</li>
+</ul>
+<p>Two things are tracked per notice, and they are independent: whether <strong>you</strong> have
+expanded it (that is the count in the status bar) and whether the <strong>agent</strong> has been
+given it. Reading your notices never hides them from the agent, and an agent reading
+them never clears your count.</p>
+<p>Under <code>human-pane-typing idle</code> only, two cases still put a line in your conversation on
+purpose (under the default <code>off</code>, neither is typed into a pane you are watching). The Stop
+hook is never one of them: since 1.22.1 it says nothing in a pane you watch under <code>idle</code>
+too, where before it printed <code>Stop hook error: [wolfmux] You have team notices: …</code> after
+the agent&#39;s turns.</p>
+<ul>
+<li><strong>A permission request.</strong> It holds a worker until you answer, so if it is still
+PENDING after <code>WOLFMUX_INBOX_APPROVAL_GRACE</code> (20 s) it is typed in after all.
+Answering it (<code>teamctl approve</code> / <code>deny</code>), or its expiring, stops that — looking at it
+does not, because a glance unblocks no worker.
+<code>WOLFMUX_INBOX_APPROVAL_TYPE=never</code> turns the typing off and leaves it to the badge;
+<code>always</code> types it at once. <code>WOLFMUX_NUDGE_TYPE=off</code> outranks all three: nothing is
+typed, pending or not.</li>
+<li><strong>A Codex pane</strong> (<code>astra</code>, <code>codex:&lt;model&gt;</code>), whatever its role. Codex has no hook to
+hand a notice over with, so typing is the only channel that reaches that agent at all.</li>
+</ul>
+<p>The knob for the rest is <code>WOLFMUX_NUDGE_TYPE</code>: <code>off</code> (never type into anybody),
+<code>workers</code>, <code>detached-lead</code> (the default — workers, plus the lead&#39;s pane while nobody is
+attached) and <code>all</code> (the pre-1.15.0 behaviour). <code>human-pane-typing off</code> sits on top of all
+four, so under it <code>all</code> types into the same panes as <code>detached-lead</code>.
+<code>WOLFMUX_NUDGE_LEAD_IDLE</code> is how quiet the lead&#39;s pane has to be first under
+<code>human-pane-typing idle</code>: 300 seconds, and only the keystroke check uses it — a half-typed
+line or copy mode is busy at any setting. <code>WOLFMUX_HUMAN_PANE_TYPING</code> in the config file is
+the policy&#39;s default for every team.
+<code>WOLFMUX_INBOX_STALL_NOTIFY=off</code> drops the desktop notification, and <code>WOLFMUX_NOTIFY=off</code>
+already does.</p>
+<p>These six — <code>WOLFMUX_NUDGE_TYPE</code>, <code>WOLFMUX_NUDGE_LEAD_IDLE</code>,
+<code>WOLFMUX_NUDGE_COLLISION_CHECK</code>, <code>WOLFMUX_INBOX_APPROVAL_TYPE</code>,
+<code>WOLFMUX_INBOX_APPROVAL_GRACE</code> and <code>WOLFMUX_INBOX_STALL_NOTIFY</code> — go in
+<code>~/.config/wolfmux/config</code> as <code>KEY=value</code> lines, which is where a knob has to live to
+reach an agent&#39;s pane: a pane&#39;s environment comes from the tmux server, not from the
+shell you typed <code>teamctl</code> in. Before v1.16.1 none of them was on that file&#39;s allowlist,
+so writing one there was read and dropped, with no error and no effect. And before
+v1.20.0 the six that <code>lib/inbox.sh</code> and <code>lib/agents.sh</code> give a default when they load were
+still ignored there, because <code>teamctl</code> read the file after loading them; it reads the file
+first now, and <code>tests/providers.sh</code> runs the real binary to check.</p>
+<p><strong>v1.16.0 and earlier left one case broken, and v1.16.1 is the fix.</strong> A client attached
+and the lead idle meant the notice was filed and nothing else, and a filed notice reaches
+the agent through its <strong>Stop</strong> hook, which only fires when a turn ENDS. An agent that is
+already idle has no turn left to end, so the notice sat there: measured on 2026-10-12, a
+lead idle from 13:58Z never received P1 notices sent at 16:13Z or 16:53Z and was still
+asleep at 17:35Z. v1.16.1 typed such a notice in once the pane was quiet. v1.20.0 keeps
+that as <code>human-pane-typing idle</code> and does not type into your pane at all by default: a
+quiet pane was often a human reading it.</p>
+<h2 id="tmux-in-the-team-session-only"><a class="anchor" href="#tmux-in-the-team-session-only">tmux, in the team session only</a></h2>
+<p>Mouse: click to focus, drag a border to resize, wheel to scroll. <code>Ctrl-b</code> then
+arrows = move · <code>Ctrl</code>/<code>Alt</code>-arrows = resize · <code>z</code> = zoom · <code>T</code> = re-tile ·
+<code>N</code> = the team&#39;s notices in a popup · <code>q</code> = pane numbers · <code>d</code> = detach (the team
+keeps running).</p>
+<p><code>prefix I</code> is deliberately <strong>not</strong> the notices key: <code>config/wolfmux/tmux.conf</code> sources
+your own <code>~/.tmux.conf</code> first, so a wolfmux binding would quietly win over yours, and
+<code>I</code> belongs to tmux-plugins/tpm on a machine that has it.</p>
+<h2 id="checking-which-model-and-account-a-pane-really-uses"><a class="anchor" href="#checking-which-model-and-account-a-pane-really-uses">Checking which model and account a pane really uses</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Pane</th>
+<th>Type</th>
+<th>Expect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Fable lead</td>
+<td><code>/status</code></td>
+<td>Claude subscription login, no API key, no custom base URL</td>
+</tr>
+<tr>
+<td>Astra/Sol lead</td>
+<td><code>/status</code></td>
+<td>signed in with ChatGPT, model <code>gpt-6.2-astra</code> (or <code>gpt-6.2-sol</code>)</td>
+</tr>
+<tr>
+<td>GLM worker</td>
+<td><code>/status</code></td>
+<td>base URL <code>https://api.z.ai/api/anthropic</code>, auth <code>apiKeyHelper</code> (or <code>ANTHROPIC_AUTH_TOKEN</code> in env mode), model <code>glm-5.3</code> / <code>glm-5.3-flash</code></td>
+</tr>
+<tr>
+<td>other provider worker</td>
+<td><code>/status</code></td>
+<td>that provider&#39;s base URL and model (Kimi auth may be <code>ANTHROPIC_API_KEY</code> in env mode); <code>WOLFMUX_DRY_RUN=1 claude-&lt;provider&gt;</code> prints the exact values</td>
+</tr>
+</tbody></table>
+</div>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/USAGE.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/" aria-current="page">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#upgrading-from-v124">Upgrading from v1.24</a></li><li><a href="#upgrading-from-v1230">Upgrading from v1.23.0</a></li><li><a href="#a-complete-session">A complete session</a></li><li><a href="#several-teams-in-one-project">Several teams in one project</a></li><li><a href="#branch-names-that-fit-your-repository">Branch names that fit your repository</a></li><li><a href="#a-worker-in-another-repository">A worker in another repository</a></li><li><a href="#disk-what-a-lane-costs-and-how-it-is-given-back">Disk: what a lane costs, and how it is given back</a></li><li><a href="#deleting-a-team-and-what-a-team-costs">Deleting a team, and what a team costs</a></li><li><a href="#the-dashboard-every-team-on-the-machine">The dashboard: every team on the machine</a></li><li><a href="#teams-working-together">Teams working together</a></li><li><a href="#team-memory-one-leads-private-notes">Team memory: one lead's private notes</a></li><li><a href="#the-delivery-loop">The delivery loop</a></li><li><a href="#clocks-and-questions">Clocks and questions</a></li><li><a href="#spending-fewer-tokens">Spending fewer tokens</a></li><li><a href="#the-cto-team">The CTO team</a></li><li><a href="#teamctl">teamctl</a></li><li><a href="#what-an-agent-starts-with">What an agent starts with</a></li><li><a href="#beads-cheat-sheet">Beads cheat sheet</a></li><li><a href="#finding-the-manager-and-being-told-when-someone-finishes">Finding the manager, and being told when someone finishes</a></li><li><a href="#quiet-notices-nothing-is-typed-into-your-conversation">Quiet notices: nothing is typed into your conversation</a></li><li><a href="#tmux-in-the-team-session-only">tmux, in the team session only</a></li><li><a href="#checking-which-model-and-account-a-pane-really-uses">Checking which model and account a pane really uses</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

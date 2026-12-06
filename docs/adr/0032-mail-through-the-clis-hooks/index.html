@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0032: Mail reaches an agent through its CLI's hooks,… | Wolfmux</title>
+<meta name="description" content="Since v1.0 a message or a task reached an agent as one fixed line typed into its pane (ADR-0006, ADR-0015). Measured on 2026-11-13 with Claude Code…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0032: Mail reaches an agent through its CLI's hooks,… | Wolfmux">
+<meta property="og:description" content="Since v1.0 a message or a task reached an agent as one fixed line typed into its pane (ADR-0006, ADR-0015). Measured on 2026-11-13 with Claude Code…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0032: Mail reaches an agent through its CLI's hooks, with the body, in the middle of a turn","description":"Since v1.0 a message or a task reached an agent as one fixed line typed into its pane (ADR-0006, ADR-0015). Measured on 2026-11-13 with Claude Code…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-16T15:04:28+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0032: Mail reaches an agent through its CLI's hooks, with the body, in the middle of a turn","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0032: Mail reaches an agent through its CLI's hooks, with the body, in the middle of a turn</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0032: Mail reaches an agent through its CLI's hooks, with the body, in the middle of a turn</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-11-13
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: the owner (the complaint), the memory-management team (lead&#39;s design and seam, workers&#39; modules)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>Since v1.0 a message or a task reached an agent as one fixed line typed into its pane
+(ADR-0006, ADR-0015). Measured on 2026-11-13 with Claude Code 2.1.323 and bd 1.3.0:</p>
+<ul>
+<li>A CLI that is in the middle of a turn queues the typed line until the turn ends. A worker
+inside one long turn did not read &quot;commit now&quot; for two hours (2026-10-04).</li>
+<li>Reading the message then costs three or four model round trips (<code>bd show</code>, the inbox
+<code>bd list</code>, <code>bd close</code>), each with the whole conversation as input. <code>bd</code> itself takes 0.3 to
+0.7 s per call, and six concurrent writers took 3.7 s: embedded Dolt is single-writer.</li>
+<li>A line typed while a dialog is open is swallowed. The debounce drops a notice for the second
+message of a burst; the first notice&#39;s inbox command is what covers it.</li>
+<li>A new worker&#39;s kickoff says &quot;check your inbox&quot;: its first turns go into finding its own task.</li>
+</ul>
+<p>The CLI has a better channel. Verified against the real CLI, not a stub: the answer of a
+SessionStart, UserPromptSubmit or PostToolUse hook may carry <code>additionalContext</code>, which the CLI
+puts into the conversation, and a Stop hook that answers <code>{&quot;decision&quot;:&quot;block&quot;,&quot;reason&quot;:…}</code> makes
+the agent go on with that text. <strong>Amended in v1.24.0</strong>: the Stop hook answers
+<code>{&quot;hookSpecificOutput&quot;:{&quot;hookEventName&quot;:&quot;Stop&quot;,&quot;additionalContext&quot;:…}}</code> instead, v1.22.1&#39;s form
+(lib/inbox.sh cmd_inbox_stop, lib/hooks.sh _hook_emit): the agent goes on the same way, and the
+transcript labels it &quot;Stop hook feedback&quot;, not &quot;Stop hook error&quot;. Every provider that runs through Claude Code (GLM, Kimi, MiniMax,
+Qwen, Moonshot, DeepSeek) has the same hooks.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<ol>
+<li>Beads stays the record of tasks and messages (ADR-0002). What changes is the delivery.</li>
+<li>Every Claude Code agent&#39;s generated settings call <code>teamctl _hook &lt;Event&gt;</code> for SessionStart,
+UserPromptSubmit, PostToolUse, PreCompact and Stop. <code>lib/hooks.sh</code> owns that call: it reads
+the CLI&#39;s JSON, lets the feature modules add text (<code>&lt;module&gt;_hook</code>, <code>hook_context</code>), and
+answers in the shape the event expects. A hook never fails and never delays an agent.</li>
+<li>The hot path is above the module loader in <code>bin/teamctl</code>: PostToolUse with nothing queued
+counts the call and ends, about 3 ms, no module, no fork. A queued <code>attention</code> file, or every
+tenth call, goes through the full hook (about 60 ms).</li>
+<li>Each agent has a run directory, <code>$STATE_DIR/run/&lt;role&gt;/</code>: the call counter (its age is the
+agent&#39;s last sign of life), the turn state (<code>busy</code> from the prompt to the stop, else <code>idle</code>),
+and the modules&#39; own folders. It is deleted with the agent.</li>
+<li>The Beads hook hands the bead it already receives to <code>teamctl _deliver</code>, which writes it into
+the recipient&#39;s spool (<code>run/&lt;role&gt;/mail/new/</code>). The agent&#39;s next tool call, its next prompt or
+its stop shows it: heading, sender, body. A message is marked read for the agent. A new
+conversation is briefed from Beads itself at SessionStart: assignment and inbox are in the
+conversation before the first prompt.</li>
+<li>Something is typed into a pane only to wake an agent that is idle: one fixed line, to which
+the UserPromptSubmit hook attaches the mail. A busy agent is not typed at. Because a busy
+state can be stale (an interrupted turn fires no Stop hook), a detached watchdog types the
+line after <code>WOLFMUX_MAIL_WAKE_AFTER</code> seconds (90) if the mail is still unread and the agent
+has been quiet that long. A line typed into a busy CLI is only queued, so a wrong guess costs
+one short turn and never a message.
+<strong>Amended in v1.24.0</strong> (the merge onto v1.23.0): this point is replaced. Nothing here types
+any more. An item files one notice through v1.23.0&#39;s inbox (ADR-0028), whose gates decide
+whether a line is typed (ADR-0029) and whose wake waiter wakes an idle lead (ADR-0031); the
+inbox hooks attach the spooled body, and the watchdog and <code>WOLFMUX_MAIL_WAKE_AFTER</code> are gone.</li>
+<li>Short verbs for what the protocol asked for in three to five <code>bd</code> calls: <code>teamctl send</code>,
+<code>teamctl mail</code>, <code>teamctl task</code>, <code>teamctl done</code>, <code>teamctl blocked</code>. Plain <code>bd</code> keeps working.</li>
+<li>A Stop hook looks once at Beads and tells an agent, once per task, that it is stopping with a
+task in progress or with an assigned task it never started.</li>
+<li>Codex agents have no such hooks in this version: they keep the typed notice with its <code>bd</code>
+commands, and their kickoff names <code>teamctl mail</code>.</li>
+</ol>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="alternative-1-beads-server-mode-to-make-every-bd-call-faster"><a class="anchor" href="#alternative-1-beads-server-mode-to-make-every-bd-call-faster">Alternative 1: Beads server mode, to make every <code>bd</code> call faster</a></h3>
+<ul>
+<li><strong>Pros</strong>: no single-writer queue; a call no longer opens an embedded database.</li>
+<li><strong>Cons</strong>: needs the <code>dolt</code> binary and a server process that <code>teamctl</code> would have to own;
+it shortens each <code>bd</code> call but keeps the three or four model round trips per message, which
+are the larger cost by an order of magnitude.</li>
+<li><strong>Why not</strong>: the round trips are gone with hooks, and what is left of <code>bd</code> on the path runs
+detached. Server mode stays what ROADMAP.md says: opt-in, when lock waits show.</li>
+</ul>
+<h3 id="alternative-2-claude-codes-own-agent-teams-teammates-mailboxes-sendmessage"><a class="anchor" href="#alternative-2-claude-codes-own-agent-teams-teammates-mailboxes-sendmessage">Alternative 2: Claude Code&#39;s own agent teams (teammates, mailboxes, SendMessage)</a></h3>
+<ul>
+<li><strong>Pros</strong>: delivery between Claude Code sessions is built in.</li>
+<li><strong>Cons</strong>: Claude Code only. A team here mixes Claude, GLM, Kimi and Codex CLIs, and a
+teammate&#39;s manager and permission approver is the session that named it (ADR-0013).</li>
+<li><strong>Why not</strong>: it would replace the one-manager design and leave every other CLI out.</li>
+</ul>
+<h3 id="alternative-3-an-mcp-mail-server-mcp_agent_mail-and-the-like"><a class="anchor" href="#alternative-3-an-mcp-mail-server-mcp_agent_mail-and-the-like">Alternative 3: an MCP mail server (mcp_agent_mail and the like)</a></h3>
+<ul>
+<li><strong>Pros</strong>: tools for send and fetch, file reservations, a web view.</li>
+<li><strong>Cons</strong>: a daemon and a network service (GOALS.md says neither); the agent still has to
+decide to call the fetch tool, so a busy agent reads its mail no earlier than it does today.</li>
+<li><strong>Why not</strong>: a hook is the one channel that puts text in front of an agent that did not ask.</li>
+</ul>
+<h3 id="alternative-4-keep-typing-but-type-the-body"><a class="anchor" href="#alternative-4-keep-typing-but-type-the-body">Alternative 4: keep typing, but type the body</a></h3>
+<ul>
+<li><strong>Why not</strong>: ADR-0006 stands. Free text typed into a prompt has to be quoted, can be
+truncated, and lands as a queued prompt at the end of the turn anyway.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>A message is in the recipient&#39;s conversation at its next tool call, at no extra model round trip.</li>
+<li>A new worker starts on its task in its first turn.</li>
+<li>Nothing is typed into a working agent, so nothing can be swallowed by a dialog.</li>
+<li><code>teamctl</code> knows whether an agent is in a turn, and when its CLI last moved.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>Five hooks per agent, one of them after every tool call. The measured cost is 3 ms in the
+usual case; it is a cost all the same, and a CLI change to hook semantics would be ours to follow.</li>
+<li>Mail text is put into a conversation without the agent asking. It is labelled as data from a
+named sender, capped, and may not imitate wolfmux&#39;s own lines; it is still text from another agent.</li>
+<li>Codex agents are second class until Codex&#39;s hooks are wired.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>A hook that hangs would hold an agent for its timeout (20 s). Everything slow is detached, and
+every failure path ends in &quot;say nothing&quot;.</li>
+<li>A Stop answer that repeats would keep an agent from ever stopping. Mail is consumed when shown,
+and the task reminder is once per task.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0031-idle-lead-wake-waiter/"><span>Previous</span>ADR-0031</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0033-shared-team-notes-context-watch-and-checkpoints/"><span>Next</span>ADR-0033</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0032-mail-through-the-clis-hooks.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

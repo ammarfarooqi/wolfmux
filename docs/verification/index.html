@@ -1,0 +1,1891 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Verification: what was tested and how | Wolfmux</title>
+<meta name="description" content="How Wolfmux is tested without a single model call: the test suites, what each one proves, the check counts and how to review a branch.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/verification/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Verification: what was tested and how | Wolfmux">
+<meta property="og:description" content="How Wolfmux is tested without a single model call: the test suites, what each one proves, the check counts and how to review a branch.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/verification/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Verification: what was tested and how","description":"How Wolfmux is tested without a single model call: the test suites, what each one proves, the check counts and how to review a branch.","url":"https://ammarfarooqi.github.io/wolfmux/docs/verification/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T01:36:46+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Verification: what was tested and how","item":"https://ammarfarooqi.github.io/wolfmux/docs/verification/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Verification: what was tested and how</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Verification: what was tested and how</h1>
+      
+    </header>
+    <div class="prose">
+<p>No model call was made to test this system. Real CLIs were only started as far as
+their first screen; everything else used stub agents or a localhost mock.</p>
+<h2 id="reviewing-a-branch-set-wolfmux_home-first-and-prove-it-switched"><a class="anchor" href="#reviewing-a-branch-set-wolfmux_home-first-and-prove-it-switched">Reviewing a branch: set WOLFMUX_HOME first, and prove it switched</a></h2>
+<p><strong><code>bin/teamctl</code> is a dispatcher, not the program.</strong> It sources every library from
+<code>$WOLFMUX_HOME/lib/</code>, which defaults to <code>~/.config/wolfmux</code> — the <strong>installed</strong> tree. So
+running a branch&#39;s <code>bin/teamctl</code> with <code>WOLFMUX_HOME</code> unset runs that branch&#39;s dispatcher
+against the <em>installed</em> libraries, and a reviewer sees the old behaviour and a
+<code>cmd_&lt;new thing&gt;: command not found</code> for anything the branch added. It looks exactly like
+two defects in the branch. It is not: nothing of the branch was loaded.</p>
+<pre><code class="language-bash">cd &lt;the worktree&gt;
+export WOLFMUX_HOME=&quot;$PWD/config/wolfmux&quot;
+teamctl version          # the CONTROL: it must print the branch&#39;s version, not the installed one
+</code></pre>
+<p>The version line is the control, and it is worth printing before trusting any other result:
+<code>WOLFMUX_VERSION</code> lives in <code>lib/common.sh</code>, so it changes only when the libraries really
+switched.</p>
+<p><strong>Every suite points at the branch; none of them relies on you to.</strong> That is why a suite can
+pass on a branch whose behaviour a hand-run command appears to deny — and it is worth knowing
+that they do it in four different ways, because &quot;they all export <code>WOLFMUX_HOME</code>&quot; is not true
+and a reviewer who assumes it will mis-read the three that do not:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Mechanism</th>
+<th>Suites</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>export WOLFMUX_HOME=&quot;$REPO/config/wolfmux&quot;</code> at the top</td>
+<td><code>smoke</code> <code>disk</code> <code>dashboard</code> <code>inbox</code> <code>nudge-typing</code> <code>providers</code> <code>human-inbox-keys</code></td>
+</tr>
+<tr>
+<td>sets it per command, on the one call that needs the dispatcher (<code>teamctl _complete</code>); everything else is read straight out of <code>$REPO</code></td>
+<td><code>docs</code></td>
+</tr>
+<tr>
+<td>sources the library itself: <code>. &quot;$REPO/config/wolfmux/lib/provider-env.sh&quot;</code> — no dispatcher involved, so nothing to point</td>
+<td><code>credential-routing</code></td>
+</tr>
+<tr>
+<td><code>export HOME=&quot;$WORK/home&quot;</code>, run the repo&#39;s own <code>install.sh</code> into it, then drive <code>$HOME/bin/teamctl</code> — the branch is tested through its installer</td>
+<td><code>migration</code> <code>permissions</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>The last row is the one to remember for another reason: <strong><code>install.sh</code> can be tested without
+touching your real <code>HOME</code></strong>, and those two suites have been doing it for releases. Nothing
+has to be installed against the live machine to find out what the installer does.</p>
+<p>The thing a reviewer must not do is run a hand command with <code>WOLFMUX_HOME</code> unset and read the
+result as the branch&#39;s.</p>
+<p>(Found the hard way during the v1.17.0 review: two blockers were nearly filed against a
+branch that was correct, and what caught it was <code>teamctl version</code> printing the installed
+number.)</p>
+<h2 id="re-run-it"><a class="anchor" href="#re-run-it">Re-run it</a></h2>
+<p><strong>v1.29.0 (the delivery loop and the CTO team).</strong> Every suite in <code>tests/</code> except the opt-in
+<code>credential-routing.sh</code> ran from a clean clone of commit <code>99fcab0</code>, one at a time, with <code>/bin/bash</code>,
+a short <code>TMPDIR</code> and <code>BEADS_DIR</code> unset, in a worker&#39;s Wolfmux pane on 2026-12-05.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Suite (<code>tests/</code>)</th>
+<th align="right">Passed</th>
+<th align="right">Failed</th>
+<th align="right">Skipped</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ask.sh</code></td>
+<td align="right">59</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>authority.sh</code></td>
+<td align="right">60</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>beads-hotpath.sh</code></td>
+<td align="right">17</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>budget.sh</code></td>
+<td align="right">36</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>checks.sh</code></td>
+<td align="right">75</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>clock-task.sh</code></td>
+<td align="right">44</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>clock.sh</code></td>
+<td align="right">222</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>commands.sh</code></td>
+<td align="right">22</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>context.sh</code></td>
+<td align="right">35</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>contract.sh</code></td>
+<td align="right">56</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-address.sh</code></td>
+<td align="right">137</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-e2e.sh</code></td>
+<td align="right">38</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-human.sh</code></td>
+<td align="right">79</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-ledger.sh</code></td>
+<td align="right">41</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-memory.sh</code></td>
+<td align="right">68</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-off.sh</code> (1)</td>
+<td align="right">8</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-registry.sh</code></td>
+<td align="right">163</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>cto-start.sh</code></td>
+<td align="right">70</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>dashboard.sh</code></td>
+<td align="right">136</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>disk.sh</code></td>
+<td align="right">175</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>docs.sh</code></td>
+<td align="right">36</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>finish.sh</code></td>
+<td align="right">59</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>fresh.sh</code></td>
+<td align="right">28</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>human-inbox-keys.sh</code></td>
+<td align="right">73</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>inbox.sh</code></td>
+<td align="right">220</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>integration-off.sh</code> (1)</td>
+<td align="right">5</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>integration-on.sh</code></td>
+<td align="right">24</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>lead-model.sh</code></td>
+<td align="right">48</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>lead-rotate.sh</code></td>
+<td align="right">61</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>lead-state.sh</code></td>
+<td align="right">35</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>ledger.sh</code></td>
+<td align="right">147</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>mail.sh</code></td>
+<td align="right">62</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>measure.sh</code></td>
+<td align="right">32</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>memory-skeleton.sh</code></td>
+<td align="right">299</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>memory.sh</code></td>
+<td align="right">129</td>
+<td align="right">1</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>metrics.sh</code></td>
+<td align="right">85</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>migration.sh</code></td>
+<td align="right">36</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>models.sh</code></td>
+<td align="right">34</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>native-callsites.sh</code></td>
+<td align="right">34</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>nudge-typing.sh</code></td>
+<td align="right">62</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>offload.sh</code></td>
+<td align="right">235</td>
+<td align="right">1</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>operator.sh</code></td>
+<td align="right">94</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>permissions.sh</code></td>
+<td align="right">13</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>policy-1b.sh</code></td>
+<td align="right">52</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>preset.sh</code></td>
+<td align="right">32</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>prompts.sh</code></td>
+<td align="right">63</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>providers.sh</code></td>
+<td align="right">162</td>
+<td align="right">0</td>
+<td align="right">6</td>
+</tr>
+<tr>
+<td><code>reader.sh</code></td>
+<td align="right">32</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>recall.sh</code></td>
+<td align="right">73</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>reclaim.sh</code></td>
+<td align="right">142</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>restore.sh</code></td>
+<td align="right">41</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>review-metrics.sh</code></td>
+<td align="right">22</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>review.sh</code></td>
+<td align="right">78</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>rotate.sh</code></td>
+<td align="right">78</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>smoke.sh</code></td>
+<td align="right">380</td>
+<td align="right">4</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>stall-wedged.sh</code> (2)</td>
+<td align="right">-</td>
+<td align="right">-</td>
+<td align="right">-</td>
+</tr>
+<tr>
+<td><code>stopgate-hook.sh</code> (3)</td>
+<td align="right">38</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>stopgate.sh</code></td>
+<td align="right">96</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>store.sh</code></td>
+<td align="right">313</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>tasks.sh</code></td>
+<td align="right">48</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><code>tokens.sh</code></td>
+<td align="right">47</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td><strong>Total (60 suites with counts)</strong></td>
+<td align="right"><strong>5089</strong></td>
+<td align="right"><strong>6</strong></td>
+<td align="right"><strong>6</strong></td>
+</tr>
+</tbody></table>
+</div>
+<p>Not verified live: no real CTO team was started on the build machine.
+Not verified live: the lead conversation swap was not run against a real lead.
+Not verified live: the stop gate live check used stand-ins for the gate and inbox commands.</p>
+<ol>
+<li>Run with <code>CTO_OFF_OLD_TREE</code> / <code>INTEGRATION_OLD_TREE</code> pointing at a clone of <code>release/v1.28.0</code>.
+A fresh clone of one branch has no local <code>release/v1.28.0</code>, so without these the two suites
+compare nothing and still exit 0.</li>
+<li>Prints no counts. It exited 0: a task store read that sleeps 30 s was cut off after 5 s.</li>
+<li>Stubbed figure. As run from the agent pane it was 16 passed, 22 failed: the suite runs
+<code>teamctl task</code> as the human, and 1.29.0 refuses that from a Wolfmux pane. The 38/0 run used a
+throwaway copy of the clone with <code>operator_is_human</code> returning success. It was not run from the
+human&#39;s own terminal.</li>
+</ol>
+<p>The 6 failures also happen on <code>release/v1.28.0</code>, same check names, same launch shape:</p>
+<ul>
+<li><code>memory.sh</code>: &quot;H2: a worker runs its Bash tool in bash ... a lead keeps its own shell&quot; (a worker&#39;s shell).</li>
+<li><code>offload.sh</code>: &quot;safety net off (not in the settings): no answer, nothing read&quot;. With the pane&#39;s
+<code>WOLFMUX_OFFLOAD_SAFETY</code> unset, 1.29.0 gives 236 passed, 0 failed.</li>
+<li><code>smoke.sh</code>: &quot;models: a Codex teammate in a team that is led by another model&quot;; &quot;wolf: the splash
+draws the wolf, the wordmark and the team line&quot;; &quot;teams: asking for another lead model while a team
+runs never hijacks that team; it says how to start a second one&quot;; &quot;teams: teamctl teams is the short
+list&quot;. Cause not looked into.</li>
+</ul>
+<p>The 6 skips in <code>providers.sh</code> are the closed-gate checks for moonshot, deepseek and openrouter.</p>
+<p><strong>Rerun after the third security round</strong> (branch <code>ai/fixsec4-20261205-231017</code>, a worker&#39;s Wolfmux
+pane, 2026-12-06, <code>/bin/bash</code>, short <code>TMPDIR</code>, <code>BEADS_DIR</code> unset). The branch moved during the run,
+so each figure names its commit. Passed / failed.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Suite (<code>tests/</code>)</th>
+<th align="right"><code>e582544</code></th>
+<th align="right"><code>389bfe1</code></th>
+<th align="right"><code>db3e31a</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>sec3.sh</code></td>
+<td align="right">45/0</td>
+<td align="right">50/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>operator.sh</code></td>
+<td align="right">94/0</td>
+<td align="right">94/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>checks.sh</code></td>
+<td align="right">75/0</td>
+<td align="right">75/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>review.sh</code></td>
+<td align="right">78/0</td>
+<td align="right">78/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>contract.sh</code></td>
+<td align="right">56/0</td>
+<td align="right">56/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>cto-registry.sh</code></td>
+<td align="right">163/0</td>
+<td align="right">163/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>cto-human.sh</code></td>
+<td align="right">79/0</td>
+<td align="right">79/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>cto-address.sh</code></td>
+<td align="right">137/0</td>
+<td align="right">137/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>cto-start.sh</code></td>
+<td align="right">70/0</td>
+<td align="right">70/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>cto-e2e.sh</code></td>
+<td align="right">38/0</td>
+<td align="right">38/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>cto-off.sh</code></td>
+<td align="right">8/0</td>
+<td align="right">6/2</td>
+<td align="right">8/0</td>
+</tr>
+<tr>
+<td><code>integration-off.sh</code></td>
+<td align="right">5/0</td>
+<td align="right">4/1</td>
+<td align="right">5/0</td>
+</tr>
+<tr>
+<td><code>integration-on.sh</code></td>
+<td align="right">24/0</td>
+<td align="right">24/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>lead-rotate.sh</code></td>
+<td align="right">58/3</td>
+<td align="right">61/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>rotate.sh</code></td>
+<td align="right">78/0</td>
+<td align="right">78/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>stopgate.sh</code></td>
+<td align="right">96/0</td>
+<td align="right">96/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>stopgate-hook.sh</code>, as run</td>
+<td align="right">16/22</td>
+<td align="right">16/22</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>stopgate-hook.sh</code>, stubbed (1)</td>
+<td align="right">33/5</td>
+<td align="right">38/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>policy-1b.sh</code></td>
+<td align="right">52/0</td>
+<td align="right">52/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>authority.sh</code></td>
+<td align="right">60/0</td>
+<td align="right">60/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>preset.sh</code></td>
+<td align="right">32/0</td>
+<td align="right">32/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>tasks.sh</code></td>
+<td align="right">48/0</td>
+<td align="right">48/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>mail.sh</code></td>
+<td align="right">55/7</td>
+<td align="right">62/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>inbox.sh</code></td>
+<td align="right">220/0</td>
+<td align="right">220/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>restore.sh</code></td>
+<td align="right">41/0</td>
+<td align="right">41/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>commands.sh</code></td>
+<td align="right">20/2</td>
+<td align="right">22/0</td>
+<td align="right">22/0</td>
+</tr>
+<tr>
+<td><code>native-callsites.sh</code></td>
+<td align="right">34/0</td>
+<td align="right">34/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>store.sh</code></td>
+<td align="right">313/0</td>
+<td align="right">313/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>metrics.sh</code></td>
+<td align="right">85/0</td>
+<td align="right">85/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>tokens.sh</code></td>
+<td align="right">47/0</td>
+<td align="right">47/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>measure.sh</code></td>
+<td align="right">32/0</td>
+<td align="right">32/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>dashboard.sh</code></td>
+<td align="right">136/0</td>
+<td align="right">136/0</td>
+<td align="right"></td>
+</tr>
+<tr>
+<td><code>docs.sh</code></td>
+<td align="right">36/0</td>
+<td align="right">36/0</td>
+<td align="right">36/0</td>
+</tr>
+<tr>
+<td><code>smoke.sh</code> (2)</td>
+<td align="right">368/16</td>
+<td align="right"></td>
+<td align="right">380/4</td>
+</tr>
+</tbody></table>
+</div>
+<ol>
+<li>Throwaway copy with <code>operator_is_human</code> returning success. Not run from a human terminal.</li>
+<li>Also 380/4 on <code>73bf880</code>. The 4 failures are the ones listed above for v1.29.0. The 12 others on
+<code>e582544</code> came from <code>tests/in-pane</code> losing its input.</li>
+</ol>
+<p>Also on <code>389bfe1</code>: <code>beads-hotpath.sh</code> 17/0, <code>disk.sh</code> 175/0, <code>ledger.sh</code> 147/0, <code>lead-state.sh</code>
+35/0, <code>lead-model.sh</code> 48/0. <code>finish.sh</code> failed one check (&quot;finish keeps the team when one lane
+holds an open PR&quot;) and hung in <code>tests/in-pane</code>, so it has no count there.</p>
+<p><strong>Final head: <code>release/v1.29.0</code> at <code>9c3346e</code></strong> (third security round merged), a clean clone, four
+groups of suites in parallel, a time limit on each suite, none reached it. Passed / failed:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Suites</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>smoke.sh</code></td>
+<td>380/4 (the 4 listed above for v1.29.0)</td>
+</tr>
+<tr>
+<td><code>finish.sh</code></td>
+<td>59/0, the open-PR check passes</td>
+</tr>
+<tr>
+<td><code>ledger.sh</code></td>
+<td>147/0</td>
+</tr>
+<tr>
+<td><code>inbox.sh</code>, <code>store.sh</code></td>
+<td>220/0, 313/0</td>
+</tr>
+<tr>
+<td><code>cto-registry.sh</code>, <code>cto-address.sh</code>, <code>cto-human.sh</code>, <code>cto-start.sh</code>, <code>cto-e2e.sh</code>, <code>cto-off.sh</code></td>
+<td>163/0, 137/0, 79/0, 70/0, 38/0, 8/0</td>
+</tr>
+<tr>
+<td><code>operator.sh</code>, <code>stopgate.sh</code>, <code>metrics.sh</code>, <code>review.sh</code>, <code>rotate.sh</code>, <code>checks.sh</code></td>
+<td>94/0, 96/0, 85/0, 78/0, 78/0, 75/0</td>
+</tr>
+<tr>
+<td><code>mail.sh</code>, <code>lead-rotate.sh</code>, <code>authority.sh</code>, <code>contract.sh</code>, <code>policy-1b.sh</code>, <code>sec3.sh</code></td>
+<td>62/0, 61/0, 60/0, 56/0, 52/0, 50/0</td>
+</tr>
+<tr>
+<td><code>tasks.sh</code>, <code>tokens.sh</code>, <code>restore.sh</code>, <code>docs.sh</code>, <code>native-callsites.sh</code></td>
+<td>48/0, 47/0, 41/0, 36/0, 34/0</td>
+</tr>
+<tr>
+<td><code>preset.sh</code>, <code>measure.sh</code>, <code>integration-on.sh</code>, <code>commands.sh</code>, <code>integration-off.sh</code></td>
+<td>32/0, 32/0, 24/0, 22/0, 5/0</td>
+</tr>
+<tr>
+<td><code>stopgate-hook.sh</code>, stubbed as in (1) / as run from the agent pane</td>
+<td>38/0 / 16/22</td>
+</tr>
+</tbody></table>
+</div>
+<p>Not run on <code>9c3346e</code>: <code>dashboard.sh</code> and the other suites not in this table.</p>
+<p><strong>The release before this one is v1.28.0</strong> (measure). Its figures come next. Everything after the
+heading &quot;Earlier releases&quot; below is history.</p>
+<p>Every suite in <code>tests/</code> except the opt-in <code>credential-routing.sh</code> ran from a clean clone of
+commit <code>3e9c885</code> (with the final <code>lib/store.sh</code> and <code>lib/tokens.sh</code>), <code>BEADS_DIR</code> unset, in a
+worker&#39;s shell on 2026-12-05. After that run only <code>tests/measure.sh</code> and this page changed;
+<code>measure.sh</code> was run again at <code>c354e1b</code>.</p>
+<pre><code class="language-bash">tests/beads-hotpath.sh         # 17 passed, 0 failed
+tests/commands.sh              # 22 passed, 0 failed
+tests/context.sh               # 35 passed, 0 failed
+tests/dashboard.sh             # 136 passed, 0 failed
+tests/disk.sh                  # 175 passed, 0 failed
+tests/docs.sh                  # 36 passed, 0 failed
+tests/finish.sh                # 59 passed, 0 failed
+tests/human-inbox-keys.sh      # 73 passed, 0 failed
+tests/inbox.sh                 # 220 passed, 0 failed
+tests/lead-model.sh            # 48 passed, 0 failed
+tests/ledger.sh                # 147 passed, 0 failed
+tests/mail.sh                  # 62 passed, 0 failed
+tests/measure.sh               # 32 passed, 0 failed (new; at c354e1b)
+tests/memory-skeleton.sh       # 283 passed, 0 failed
+tests/memory.sh                # 129 passed, 1 failed (H2; the same on 2930f20: a worker&#39;s shell)
+tests/metrics.sh               # 67 passed, 0 failed
+tests/migration.sh             # 36 passed, 0 failed
+tests/models.sh                # 34 passed, 0 failed
+tests/native-callsites.sh      # 34 passed, 0 failed
+tests/nudge-typing.sh          # 62 passed, 0 failed
+tests/offload.sh               # 235 passed, 1 failed in that shell (the same on 2930f20); 236, 0 with
+                               #   WOLFMUX_OFFLOAD_SAFETY unset, which the worker&#39;s shell had on
+tests/permissions.sh           # 13 passed, 0 failed
+tests/prompts.sh               # 63 passed, 0 failed
+tests/providers.sh             # 162 passed, 0 failed, 6 skipped
+tests/recall.sh                # 73 passed, 0 failed
+tests/reclaim.sh               # 142 passed, 0 failed
+tests/restore.sh               # 41 passed, 0 failed
+tests/rotate.sh                # 76 passed, 0 failed
+tests/smoke.sh                 # 380 passed, 4 failed (the same 4 checks on 2930f20)
+tests/stall-wedged.sh          # exit 0 (prints no count)
+tests/store.sh                 # 156 passed, 0 failed
+tests/tasks.sh                 # 48 passed, 0 failed
+tests/tokens.sh                # 47 passed, 0 failed
+</code></pre>
+<p>The four smoke checks: &quot;models: a Codex teammate in a team that is led by another model&quot;,
+&quot;wolf: the splash draws the wolf, the wordmark and the team line&quot;, &quot;teams: asking for another
+lead model while a team runs never hijacks that team&quot;, &quot;teams: teamctl teams is the short list&quot;.</p>
+<h3 id="earlier-releases"><a class="anchor" href="#earlier-releases">Earlier releases</a></h3>
+<p>For v1.27.0 (v1.26.0 plus OpenRouter and the GPT-6.2 Astra/Sol model update), the 3 suites below
+that run without tmux or agents passed with 0 failures on that release commit, in a clean environment (all <code>WOLFMUX_*</code>,
+<code>TEAM_ROLE</code>, <code>BEADS_ACTOR</code>, <code>ANTHROPIC_BASE_URL</code> and similar variables unset, so an agent&#39;s own
+environment cannot leak into a suite).</p>
+<pre><code class="language-bash">tests/providers.sh             # 162 passed, 0 failed, 6 skipped (openrouter, moonshot, deepseek: the gate is closed)
+tests/docs.sh                  # 36 passed, 0 failed
+tests/commands.sh              # 22 passed, 0 failed
+</code></pre>
+<p>Not run here: <code>tests/smoke.sh</code>, <code>tests/models.sh</code>, <code>tests/lead-model.sh</code> — they spawn tmux sessions.
+On main they fail the same way on this machine (measured on 2026-11-26). The other 23 suites that
+run unattended were not run either: this is a two-feature release (OpenRouter provider, Astra 6.2 +
+Sol model keys), and no library or hook changed outside the model table. The openrouter provider
+was measured with a real lane on <code>deepseek/deepseek-v4-pro</code>: Bash, Read, grep all worked, under 2
+minutes, no errors.</p>
+<p>For <strong>v1.26.0</strong> the full-suite figures at the shipped head are below. For the v1.27.0 release only
+the three suites above were run.</p>
+<pre><code class="language-bash">tests/smoke.sh                 # over 10 minutes, 389 checks, isolated from any running team
+                               # (how many PASS depends on the launch: one skip per signal it
+                               #  leaves ignored, see smoke.sh below)
+tests/disk.sh                  # ~3 minutes, 175 checks, its own tmux server and state
+tests/reclaim.sh               # 10 to 14 minutes, 142 checks, its own tmux server and state, a fake bd and gh: a finished lane goes and every lane with something to lose stays
+tests/inbox.sh                 # ~4 minutes, 220 checks, its own tmux server and its own pty client: nothing is typed into the human&#39;s conversation while they work in it, and the hooks hand mail over with its body
+tests/nudge-typing.sh          # ~2 minutes, 62 checks, its own tmux server and its own pty client: a notice never lands in a half-typed line
+tests/human-inbox-keys.sh      # ~35 seconds, 73 checks, its own tmux server (HOME emptied) and pty: prefix N/O open their popups
+tests/context.sh               # 35 checks: what a trimmed agent starts with (denied tools, connectors, context-exclude, lead-context)
+tests/offload.sh               # ~40 seconds, 236 checks: lib/offload.sh, a long Bash output kept in a log
+tests/dashboard.sh             # ~2 minutes, 136 checks, its own tmux server and state: the machine-wide view and the status segment
+tests/providers.sh             # the provider table and the config allowlist, 147 checks
+tests/models.sh                # ~2.5 minutes, 34 checks, its own tmux server, HOME and state: the newest model of an alias, the drift check
+tests/store.sh                 # under 60 s, 95 checks: lib/store.sh, both backends
+tests/mail.sh                  # 62 checks: lib/mail.sh, one delivery system through the CLI&#39;s hooks and v1.23.0&#39;s inbox
+tests/tasks.sh                 # 48 checks: teamctl task/done/blocked, the Stop reminder, the report file and the short Done notice
+tests/recall.sh                # 73 checks: shared team notes, the context watch, the one context figure, compaction counting, checkpoints, a compaction nobody warned of
+tests/rotate.sh                # ~80 seconds, 76 checks: teamctl rotate, the hand-over and its caps, policy worker-rotation, the Stop path, the lock, who may rotate whom
+tests/ledger.sh                # ~6 minutes, 147 checks, both stores: report files, the 600 character Done notice, teamctl ledger and decide, the lead&#39;s ledger after a compaction
+tests/native-callsites.sh      # 34 checks: the v1.23.0 code that asked bd directly works on a native store and never runs bd there
+tests/memory.sh                # 130 checks: team memory (teamctl memory), the lead&#39;s private folder
+tests/memory-skeleton.sh       # 283 checks: the memory skeleton and its tool, bin/mem
+tests/finish.sh                # 59 checks: teamctl finish
+tests/restore.sh               # 41 checks: teamctl restore
+tests/lead-model.sh            # 48 checks: the lead-model policy, teamctl model, restart --model
+tests/beads-hotpath.sh         # 17 checks: what runs on every notice and status-bar redraw never calls bd
+tests/docs.sh                  # ~3 seconds, 36 checks, starts nothing
+tests/commands.sh              # ~20 seconds, 22 checks, in a throwaway WOLFMUX_INSTALL_HOME: the Claude Code slash commands install.sh writes
+tests/migration.sh             # ~40 seconds, 36 checks, in a throwaway HOME
+tests/permissions.sh           # ~5 seconds, 13 checks, in a throwaway HOME
+tests/credential-routing.sh    # manual; needs claude logged in; exits 0; see the header for side effects
+teamctl doctor
+</code></pre>
+<p>The figures below are earlier releases&#39; records, kept under the release and sha they were
+measured at. Only the list above describes the suites today.</p>
+<p>For <strong>v1.17.0</strong> the figures live in <a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/BUILD-LOG.md#every-suite-at-the-shipped-head" rel="noopener">BUILD-LOG.md</a>:
+1069 passing, 2 failing, 0 skipped across the ten countable suites at one sha. The two
+failures are non-hermetic checks that read the live shared Beads database, so their result
+depends on its contents at the time; they are not this branch&#39;s, and the control is a
+pristine <code>adbc2db</code> failing the same two by name. The mechanism is a hypothesis with its
+evidence in the build log, and a task of its own — not a finding, and not this release&#39;s. The
+paragraph below is the v1.16.1 record and is kept as that release&#39;s measurement, not as a
+description of the suites today — their check counts have grown, as the list above shows.</p>
+<p>For the <strong>reclaim work (stage 2)</strong> the figures live in
+<a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/BUILD-LOG.md#every-suite-at-the-stage-2-head" rel="noopener">BUILD-LOG.md</a>: 1214 passing, 2 failing,
+0 skipped across the twelve countable suites at <code>9243243</code>, each launched in the clean shape
+and all under one acquisition of the team&#39;s own lock. The two failures are the same two
+non-hermetic checks, and the control is a pristine <code>9be145b</code> failing the same two by name in
+the same pass. <code>tests/reclaim.sh</code> took 758 seconds there, at a load average of 9 to 13; on
+<code>9be145b</code>, where it fails 118 of its 122 checks, 181 seconds.</p>
+<p><strong>The 4 checks that pass on <code>9be145b</code> say nothing about this feature</strong>, and are not counted
+as evidence for it. What was already working there, of this feature, is nothing. One of the
+four is an invariant that holds with or without it (<code>every lane is a real worktree teamctl made, with a real record</code>). The other three are named <code>CONTROL:</code> and ask git itself, not
+teamctl: plain <code>git cherry</code> reports a squashed lane as missing, a containment test agrees
+with it, and a lane&#39;s stash is visible from the main checkout. They are there so that the
+checks beside them cannot pass for the wrong reason. The same four pass on the base whatever
+the suite has grown to since.</p>
+<p><strong>After the review of that work</strong> the figures are at <code>1ae1552</code>, and they live in
+<a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/BUILD-LOG.md#every-suite-after-the-review" rel="noopener">BUILD-LOG.md</a>: 1226 passing, 2 failing,
+0 skipped across the twelve countable suites, the same two failures with the same control.
+<code>tests/reclaim.sh</code> is 134 passing, 0 failing there, and 4 passing, 130 failing on <code>9be145b</code>.
+Every one of those figures was measured on a <code>git archive</code> of the sha, or for <code>migration</code>
+on a clone pinned at it, and never in a working tree: a tree that is being edited while a
+suite reads it gives a number about no commit at all, and it gave one that night.</p>
+<p><strong>950 checks across the nine countable suites, smoke counted once in its clean shape, and
+950 passing, 0 failing</strong> (v1.16.1). Every figure measured under the heavy lock, in ONE
+acquisition, with <code>SIGHUP</code> and <code>SIGINT</code> reset to their defaults by a parent that then
+<code>exec</code>s, and <strong>all nine at <code>19e6d4c</code></strong> — <code>smoke</code> 348, <code>disk</code> 93, <code>nudge-typing</code> 61,
+<code>inbox</code> 107, <code>providers</code> 141, <code>docs</code> 36, <code>dashboard</code> 115, <code>migration</code> 36,
+<code>permissions</code> 13.</p>
+<p>All nine figures come from ONE commit and one acquisition, where v1.16.0 needed two of
+each. The tree being shipped is one commit later than <code>19e6d4c</code>, and the difference is
+only the sha you are reading: <code>19e6d4c</code> wrote these documents with a placeholder where its
+own sha had to go, which no commit can contain, and the next commit replaced that
+placeholder in this file and in <code>docs/BUILD-LOG.md</code>. No shell file, library or test
+differs — <code>git diff --name-only 19e6d4c HEAD</code> is the whole check, and it names two
+Markdown files. <code>smoke.sh</code> reads <code>README.md</code> in two checks that assert a pattern is
+<strong>absent</strong> from it (<code>tests/smoke.sh:174</code> and <code>:177</code>, the two inbox-command checks);
+<code>README.md</code> is not one of those two files and its shipping content is what was measured.</p>
+<p><strong>Two suites read these two documents without ever naming them, and that is what a carry
+argument here has to answer.</strong> <code>tests/docs.sh</code> reads both as text, through the
+<code>&quot;$REPO&quot;/docs/*.md</code> globs behind its settings check and its link check, so its figure was
+<strong>re-measured at the head</strong> rather than carried. <code>tests/smoke.sh</code> has zero references to
+either filename, but the same two checks named above (<code>:174</code> and <code>:177</code>) <code>grep -rn</code> over
+<code>$REPO/docs</code>, and <code>-r</code> reaches both files: they assert that a pattern is ABSENT from
+everything under <code>docs/</code>, so writing the wrong string into either document FAILS them.
+Both patterns were re-run against the shipping content and neither appears, which is what
+licenses smoke&#39;s 348 across the sha commit — the re-run, not the absence of a filename.</p>
+<p>The reusable lesson is the glob and the <code>-r</code>, not the filename. &quot;Zero references to
+<code>VERIFICATION.md</code> in <code>tests/</code>&quot; is evidence about filenames only; it is not evidence that no
+suite reads the file, and a later release must not reuse it as though it were. Check what
+the suites read, not what they name.</p>
+<p>Three suites changed in this release and are the ones to look at first: <code>inbox</code> (102 to
+107) and <code>nudge-typing</code> (56 to 61) gained the idle-agent checks that v1.16.0 did not have
+in any suite, and <code>providers</code> (134 to 141) gained the first checks <code>wolfmux_load_config</code>
+has ever had. Each new block was run against v1.16.0&#39;s tree before the fix and failed
+there: 6 of the 61, 10 of the 107 and 3 of the 141 — the failure lists are in
+<code>docs/BUILD-LOG.md</code>.</p>
+<p>The total counts the clean smoke run once: the detached runs are further measurements of the
+same suite, not further suites. <code>tests/credential-routing.sh</code> is outside the total — it has
+no check count and is manual.</p>
+<p><strong>How many skips to expect is a rule, not a number:</strong> one per signal the launch leaves
+ignored. A detached launch can leave {HUP, INT, QUIT} ignored — <code>nohup</code> accounts for HUP,
+and a bare <code>&amp;</code> is enough to lose INT and QUIT — and an inherited <code>SIG_IGN</code> cannot be undone
+from inside the process, so a check that sends itself such a signal cannot hold. A harness
+can reset the dispositions in a parent that then <code>exec</code>s the suite; this release&#39;s gate
+wrapper resets HUP and INT both. Every figure here names the shape it was measured in, so a
+different skip count means a different launch rather than a different tree.</p>
+<p>tests/smoke.sh&#39;s check &quot;a crash is never silent ... (issue #6)&quot; does not fail under nohup
+since v1.14.2: it SKIPS, with the reason printed (&quot;SIGHUP arrives ignored — launched under
+nohup?&quot;), because nohup leaves SIGHUP set to ignore and an inherited SIG_IGN cannot be
+undone from inside the process. Four launch shapes were measured, and the rule held in each:
+row 2 of the four-shape table at the end of this file was measured at <code>9d9f84b</code>, the other
+three at <code>083fe9f</code>. The splits are quoted there, each beside the dispositions it was measured
+under, rather than restated here — and nothing is wrong in any of the four.</p>
+<p><code>smoke.sh</code> tests the checkout it lives in. It uses its own tmux server
+(<code>wolfmux-test-&lt;pid&gt;</code>, <code>wolfmux-test-old-&lt;pid&gt;</code>), its own state directory, a throwaway repository whose path
+contains a space, and <code>tests/stub-agent</code> in place of every CLI. It was run while a
+real team was live on the same machine; the real team was unaffected.</p>
+<h2 id="smokesh-388-checks-v1240--how-many-pass-depends-on-the-launch-issue-17"><a class="anchor" href="#smokesh-388-checks-v1240--how-many-pass-depends-on-the-launch-issue-17">smoke.sh: 388 checks (v1.24.0) — how many pass depends on the launch (issue #17)</a></h2>
+<p>Measured at the release commit, launched through a parent that resets both
+<code>SIGHUP</code> and <code>SIGINT</code> to <code>DEFAULT</code> (HUP default, INT default), where all
+388 checks hold — including the ones a detached run cannot reach.</p>
+<p>The shape is quoted with the figure because the split moves with it and the total does not.
+A check that sends itself a signal and expects to be killed by it cannot hold when the
+launch already set that signal to be ignored, since an inherited <code>SIG_IGN</code> cannot be undone
+from inside the process; it skips with its reason printed rather than reporting a bare,
+unexplained FAIL. The four shapes are measured and named by their <strong>dispositions</strong>,
+which is the cause — a command is only a proxy for it. Worth being exact about one proxy,
+because it is easy to get backwards: a lane&#39;s real launch is <code>nohup … &amp;</code> from a
+non-interactive shell, which leaves HUP <strong>and</strong> INT ignored and is therefore the two-skip
+shape, not the one-skip shape a plain <code>nohup</code> gives.
+What the checks cover:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>launchers</td>
+<td><code>codex-astra</code> starts Codex by its real path, never through a symlink · <code>claude-opus</code>, <code>-sonnet</code>, <code>-haiku</code> are the subscription launcher pinned to their model, each pin configurable · <code>claude-glm</code> declares a 200k context window · <code>1m</code> uses the suffix instead, a number is declared, nonsense falls back with a warning · a context value from outside is scrubbed, never inherited</td>
+</tr>
+<tr>
+<td>context windows (v1.14.1)</td>
+<td>the model table declares its own window for <code>fable</code>, <code>opus</code> and <code>sonnet</code> (1,000,000) and <code>haiku</code> (200,000, unchanged) · <code>glm53</code>/<code>flash</code> take theirs from the glm provider row (<code>PROVIDER_CONTEXT</code>), asserted against that row&#39;s own value, not a second literal · a pinned id with no <code>[1m]</code> suffix and <code>astra</code> have no declared window at all — <code>context_window</code> is 0, not a guessed 200,000, through the same <code>agent_context</code> path <code>status</code> actually uses · the CONTEXT column and <code>status --json</code>&#39;s <code>context</code> string show the tokens with no percentage when the window is unknown · a real 232,010-token conversation (the exact request measured on a live Opus 5 agent) renders <code>232k 23%</code> on opus&#39;s 1M window, not the old fallback&#39;s 116% · a real 150,000-token conversation renders <code>150k 75%</code> on haiku&#39;s unchanged 200k window</td>
+</tr>
+<tr>
+<td>start</td>
+<td>session running and lead registered · repository left clean by the stealth Beads init (no commit, no tracked file)</td>
+</tr>
+<tr>
+<td>spawn</td>
+<td>two workers running · own branch each · worktrees outside the repository · <code>--base</code> recorded · <code>TEAM_ROLE</code> / <code>BEADS_ACTOR</code> / model set inside the pane · no provider or agent-session variable leaks into a pane · kickoff prompt present by default and absent with <code>--no-kickoff</code> · lead is pane 0 · pane titles are <code>&lt;role&gt; · &lt;model&gt;</code></td>
+</tr>
+<tr>
+<td>validation</td>
+<td>duplicate role refused · <code>lead</code> and malformed roles refused · a capital letter is refused under <code>C</code>, <code>en_AU.UTF-8</code> and <code>en_US.UTF-8</code> alike · a role an older version let through can still be listed and stopped · a role name can never leave the registry directory · flag without a value reports usage with exit 64</td>
+</tr>
+<tr>
+<td>any model</td>
+<td>a Codex teammate in a team led by another model · a Claude-subscription teammate (sonnet) beside GLM workers, with the guard · <code>claude:&lt;id&gt;</code> and <code>codex:&lt;id&gt;</code> reach the CLI · a Codex teammate gets the notify program · nonsense (<code>gpt</code>, <code>claude:</code>, <code>claude:bad;id</code>, <code>glm:glm-9</code>, <code>codex:a b</code>) is refused before anything is created</td>
+</tr>
+<tr>
+<td>teams</td>
+<td>asking for another lead model while a team runs never hijacks it and prints how to start a second · a named team gets its own tmux session and lead · with several teams a command must say which (exit 64, lists them) · the same role can exist in two teams; <code>--team</code> before or after the command; branches <code>ai/&lt;team&gt;/…</code>, the record agrees · status draws every team as a tree (TEAM, 🐺, 🐶) · <code>--json</code> lists the teams, with <code>--team</code> it keeps the single-team shape · <code>teamctl teams</code> · Beads names <code>&lt;team&gt;.&lt;role&gt;</code>, the first team keeps plain roles · an agent is told who its lead is in its own team&#39;s terms, the protocol&#39;s examples rewritten · a nudge finds the right team by name · a lead manages its own team only (exit 77) · notifications name the team and a click opens that team · bad team names refused · Beads messages reach the lead of the right team · destroy ends one team and leaves the other</td>
+</tr>
+<tr>
+<td>deleting a team</td>
+<td>a worker may not delete a team (exit 77) · work that exists nowhere else is listed and, without an answer, nothing at all is touched: the team keeps running · the report says how much space the team takes · <code>--purge --force</code>: session, worktrees, <code>ai/</code> branches, records and transcripts are gone · nothing else is touched: other teams, their branches, the checkout, other transcripts · with nothing at risk it still wants a yes when nobody can be asked · deleting the first team leaves the named teams&#39; state alone · <code>teamctl teams</code> shows DISK</td>
+</tr>
+<tr>
+<td>teams together</td>
+<td>teams talk through Beads in both directions · every agent is told that other teams exist and how to reach them · a lead can found a fresh team and hand over (<code>--handover</code>), the founder is recorded, the new lead&#39;s first words name the bead · you are told when an agent founds a team · a lead cannot take over a team that has a lead, a worker cannot found one (exit 77) · <code>lead-teams off</code> keeps founding teams to you</td>
+</tr>
+<tr>
+<td>teams, approvals</td>
+<td>a permission request in a named team is filed with, and announced to, its own lead, never the first team&#39;s · another team&#39;s lead cannot decide it (exit 77), its own lead can, and the worker&#39;s CLI receives allow · the waiting time is also read from the config file, not only from the environment</td>
+</tr>
+<tr>
+<td>lanes</td>
+<td>words are not commands: prose in quotes and heredocs never triggers the guard, a quoted path still does · MCP tools are held to the same lanes · every worker has the guard, the lead does not · a worker may change files in its own worktree (absolute, relative, new) and in temporary directories · not the lead&#39;s checkout, a teammate&#39;s worktree, <code>~/.zshrc</code>, or anything reached with <code>..</code> · it may read the lead&#39;s checkout, never a teammate&#39;s worktree or teamctl&#39;s state · ordinary shell work passes (tests, commits, <code>git checkout -- file</code>, <code>git push -u origin HEAD</code>, copying <code>.env</code> from the lead&#39;s checkout, <code>teamctl</code>, <code>bd</code>, rebase) · reaching into another worktree or writing into the lead&#39;s checkout is refused, in either spelling of the path · switching, creating or deleting branches, <code>git worktree</code>, <code>tmux</code>, pushes to main are refused · the lead is not guarded and an agent the guard cannot place is allowed · <code>worker-isolation off</code> removes it at the next start</td>
+</tr>
+<tr>
+<td>branch names</td>
+<td>the built-in template still produces the names it always did, and the record says teamctl created that branch · <code>--branch</code> gives exactly that name and the pane opens on it · <code>--branch</code> refuses a name git would not take (64) and one that exists (1), leaving no record, worktree or branch · a template with no <code>{ts}</code>, an unknown placeholder, an unclosed brace or nothing at all is refused (64) · a template with <code>{ticket}</code> and no ticket key is a usage error naming the flag, and creates nothing · an invalid ticket key is refused before anything is created · template plus <code>--ticket</code> gives a conforming name with the stamp kept · <code>teamctl start --ticket</code> is the team&#39;s default and a spawn&#39;s own <code>--ticket</code> wins · <code>teamctl policy</code> shows the template and <code>default</code> puts the built-in shape back · only a branch teamctl created is deleted, whatever it is called, a record from before the field keeps the old <code>ai/</code> rule, and a branch teamctl did not make is named and left alone · the guard holds a worker to its own branch whatever it is called</td>
+</tr>
+<tr>
+<td>a worker in another repository</td>
+<td>branch and worktree are created in the sibling repository from a ref of that repository, and the pane opens there · the worktree lives under that repository&#39;s own key, and status names it (a <code>REPO</code> column only when some teammate has one, <code>repo</code> in <code>--json</code>) · <code>--repo</code> refuses a non-directory, a non-repository and a repository without a commit (64), creating nothing · isolation stays on: the worker&#39;s own worktree is writable, the lead&#39;s project and the sibling&#39;s own checkout are not, and it is told which repository it is in · the teammate still reads the team&#39;s own Beads workspace · diff, status and worktrees read that repository · remove without <code>--force</code> still refuses and names the commit and the file · <code>remove --force</code> takes the worktree and the branch there and leaves every other branch of both repositories · <code>destroy --purge</code> does the same</td>
+</tr>
+<tr>
+<td>browser-writes (v1.14.3)</td>
+<td>defaults to <code>ask</code>, <code>teamctl policy</code> shows it · at <code>ask</code> the settings document is unchanged (no <code>permissions</code> key, lead or worker — the default behaves exactly as before this policy existed) · set to <code>allow</code>, read back, back to <code>ask</code>, read back · an invalid value is refused (exit 64) and the stored value is unchanged · <code>allow</code> writes exactly <code>permissions.allow == [&quot;mcp__claude-in-chrome__*&quot;]</code> into the lead&#39;s settings with <code>env</code>/<code>hooks</code> untouched · a worker of the same team gets the identical rule, <code>env</code>/<code>hooks</code> untouched · back to <code>ask</code> removes the rule again</td>
+</tr>
+<tr>
+<td>clearing up</td>
+<td>a running agent is never removed · <code>destroy --worktrees</code> names what it kept and both ways out · without <code>--force</code> work is never discarded and the refusal lists the commit and the files · a worker cannot remove anyone (exit 77) · <code>--force</code> needs a yes when nobody can be asked · <code>remove --force --yes</code> takes worktree, branch and record, the main checkout is untouched · a damaged record can never delete a directory outside the worktrees or a branch that is not <code>ai/*</code> · all or nothing: one worker that holds work stops the whole command · an unknown role is an error · a worker with thousands of unmerged commits and more changed files than a report shows: the report is cut and says how much it left out, <code>remove --force</code> and <code>destroy --purge --force</code> finish (never a silent exit 141) · a teamctl ended by a signal names the signal and the command; Ctrl-C and a closed terminal add nothing</td>
+</tr>
+<tr>
+<td>one manager</td>
+<td>default policy is skip / skip / spawning off / isolation on / worker-context trim · lead and workers start in their CLI&#39;s bypass mode · agent teams switched off inside workers, lead&#39;s settings left alone · a worker cannot spawn while the toggle is off (exit 77) · a worker cannot stop, restart, destroy, approve, deny or change policy · with the toggle on a worker can spawn, the record says who spawned whom, and the lead is told</td>
+</tr>
+<tr>
+<td>worker-context</td>
+<td><code>trim</code> (default) switches off every enabled or installed plugin, by name, and still reads the rest of <code>~/.claude</code> · <code>lean</code> also starts the worker with <code>--setting-sources project,local</code>, and the per-agent hooks and guard still reach it · <code>full</code> leaves a worker everything · nonsense is refused (exit 64) naming the three choices · the policy shows in <code>status --json</code>, and a stored choice outranks the environment</td>
+</tr>
+<tr>
+<td>approvals</td>
+<td>lead mode starts a worker without bypass and with the hook · a request is filed and the lead is told · status shows it pending · a worker cannot approve its own request · approve → the CLI receives <code>allow</code> · deny → the CLI receives <code>deny</code> with the reason · no answer → no decision, so the normal prompt appears · ask mode has neither flag nor hook</td>
+</tr>
+<tr>
+<td>notifications</td>
+<td>fixed line typed into the pane · debounced inside the window · hostile bead id (<code>x;rm -rf ~</code>) dropped, never typed</td>
+</tr>
+<tr>
+<td>the config file&#39;s allowlist (<code>tests/providers.sh</code>, 147 of 147 pass)</td>
+<td><strong>the first checks <code>wolfmux_load_config</code> has ever had, and the reason the second defect of v1.16.1 could sit there for two releases</strong>: an allow-listed key is taken from <code>~/.config/wolfmux/config</code> · spaces around the <code>=</code> and around the value are stripped · <strong>a key that is NOT on <code>WOLFMUX_CONFIG_KEYS</code> is read and DROPPED, with no error and no effect — which is what <code>WOLFMUX_NUDGE_TYPE=all</code> did in that file until this release (measured in the owner&#39;s own config on 2026-10-12: written, next nudge still reported <code>detached-lead</code>, reverted)</strong> · an environment variable that is already set wins over the file · every key on the list is a <code>WOLFMUX_</code> name, so nothing else can be exported from that file · no file at all is not an error. Each case runs in its own subshell with its own throwaway <code>WOLFMUX_HOME</code>, so none of it reaches the real config file. Three of the seven fail on v1.16.0&#39;s tree</td>
+</tr>
+<tr>
+<td>nothing is typed into the human&#39;s conversation while he is working in it (<code>tests/inbox.sh</code>, 220 of 220 pass)</td>
+<td><strong>a client attached + a QUIET lead pane + a bead: it IS typed, exit 0, with no human keystroke anywhere — the v1.16.1 fix, and the check v1.16.0 had in no suite; typing marked it delivered so the Stop hook has nothing to say about it, and the human&#39;s badge still shows <code>📨 1</code> unread, with no banner because the notice reached the agent</strong> · <strong>a client attached + a human WORKING in the lead pane (a half-typed line): exit 3, NOTHING typed into the lead pane, a waiter parked to deliver once it is quiet, the notice in the file as <code>new</code>+<code>undelivered</code>, the badge showing <code>📨 1</code>, <code>nudge-deferred</code> in the event log</strong> · an approval-grace override does not make a BEAD notice borrow the grace: nothing is typed · no client attached: the same bead IS typed, exit 0, naming its bead, and it is in the file too · <strong>the Stop hook blocks ONCE: the reason carries the notices and the agent&#39;s own Beads command, the lines are marked delivered BEFORE it answers, a second turn ending at once says nothing (cooldown), and with the cooldown cleared it STILL says nothing because they are delivered — then a NEW notice blocks again, so neither guard starves the other</strong> · UserPromptSubmit prints the notices for the model&#39;s context and does not repeat a delivered one · <strong>the two states are independent in BOTH directions: <code>teamctl inbox</code> clears new-ness without touching delivered-ness, and the agent&#39;s hook clears delivered-ness without clearing the human&#39;s badge</strong> · a typed notice is marked delivered, so no hook hands it over twice, while the human&#39;s count still stands · three events for ONE bead file one line (the badge reads 1, not 3) and a different bead is never collapsed · <strong>a notice survives a waiter that died: the parked notice is gone from the typed path, the file still has it, and the agent is still given it by its Stop hook</strong> · the badge prints NOTHING and exits 0 for: no notices, no session name, a session that does not exist, a root that is not a directory, an invalid team name, and a damaged inbox file · an approval adds the louder <code>🔔</code>, and reading clears both · <strong>the badge END TO END: the shipped <code>status-left</code>, a real pty client, <code>refresh-client</code> — the segment ran and <code>📨</code> and <code>🔔</code> are in the DRAWN status line, and the first draw is blank (the documented limit)</strong> · who is typed into, every combination of <code>off</code>/<code>workers</code>/<code>detached-lead</code>/<code>all</code> × lead/worker × claude/codex, including the Codex exception · a tmux read that cannot be made sense of counts as attached (fails closed) · the file itself: one line per notice, tabs and newlines stripped, long text cut, capped · <code>prefix N</code> bound to a popup, <code>prefix I</code> left alone, <code>prefix T</code> untouched, <code>status-interval</code> 5 · the stall notification: exactly ONE banner carrying the count for eleven notices inside the window, none with <code>WOLFMUX_NOTIFY=off</code>, none with <code>WOLFMUX_INBOX_STALL_NOTIFY=off</code>, and none for a worker · <strong>the eight findings of the adversarial review, each against its own mechanism</strong>: an awk that cannot write its replacement record destroys nothing and hands nothing over (the lost-notice path, measured by the reviewer at 40,000 records in and 11,773 out) · <code>WOLFMUX_NUDGE_TYPE=off</code> types NOTHING into an attached lead, approval or not, and still files it · temp files are dotfiles AND non-role names are filtered, so ONE notice counts 1 even with a stale <code>lead.taken.4242</code> sibling present · an interleaved create/update pair still files ONE line and two beads read 2 · a Stop hook whose answer fails re-queues its notices instead of eating them, with the human&#39;s count untouched · a DECIDED approval is never typed while one still pending after the grace is, expiry counts as decided, and an unreadable store fails towards typing · three teams inside one stall window ring ONCE, not once each · a non-numeric knob falls back to its default instead of silently disabling a hook · <strong>a teamctl path containing a space still runs the badge</strong> (the program field is quoted; proven with the same pty-client harness, since nothing else proves a <code>#()</code> job ran) · one hand-over is capped and the rest stay UNDELIVERED for the next turn, in order, with the body saying how many are still waiting · a notice longer than the text cap is still marked delivered when it is typed · a bead title holding backslash escapes still dedupes, matches and re-queues (awk processes escapes in a <code>-v</code> assignment, so the text goes through the environment instead) · <strong>a re-queue that cannot write its replacement record FAILS instead of reporting success</strong> (this was the only read-modify-write here with a test for its success path and none for its failure path: an unreadable want file left <code>want[]</code> empty, matched nothing, printed every line unchanged and exited 0, so the chain installed a record in which the notices were still delivered) · the event then says the notices were LOST rather than asserting a re-queue that did not happen · a hand-over that cannot rewrite the record writes an <code>inbox-take-failed</code> event instead of being silent (F1&#39;s chain already made it fail safe; the silence was the finding) · <strong>the settings document carries v1.14.3&#39;s <code>browser-writes</code> arm and this release&#39;s two inbox hooks AT ONCE</strong> — the product neither branch could test alone: at <code>allow</code>, the lead&#39;s and a worker&#39;s documents each hold <code>env</code>, the notification hook, both inbox hooks, the worktree guard where it belongs, and <code>permissions.allow</code> compared as an EXACT array so an appended second matcher FAILS rather than passing quietly; the delta both ways round (no <code>permissions</code> key at the default, and the default document equals the allow document with <code>.permissions</code> deleted, which is what proves that arm adds exactly one key); and the drift the delta cannot see (each role&#39;s key set and every hook command asserted exactly, with <code>$TEAMCTL_SELF</code> normalised, since a quiet change of shape moves both documents together)</td>
+</tr>
+<tr>
+<td>never into a half-typed line (<code>tests/nudge-typing.sh</code>, 62 of 62 pass)</td>
+<td><strong>the new rule itself, three episodes, all with a client attached and the human&#39;s eyes ON the lead pane: an IDLE lead pane is typed into with no human keystroke (<code>nudge</code> event naming the quiet window); a half-typed line in it is NOT, the notice parks, the human&#39;s text is untouched, and the notice arrives by itself once that line is submitted; and a human AT that pane who pressed a key inside <code>WOLFMUX_NUDGE_LEAD_IDLE</code> holds it back, with the wide window written into the marker</strong> — the third measured against the real pty client&#39;s own <code>#{client_activity}</code>, because <code>send-keys</code> does not move it and so no test can type as the human · no client attached and the same bead IS typed, exactly as before · the queued-notice and mid-delivery blocks still drive a LEAD pane, with the client detached so it is still a typed path — every one of the original 52 checks kept and passing · <strong>a non-empty input row defers whether or not anybody is attached — a half-typed line survives a detach, so it is left alone, the notice waits, and the human&#39;s own line later goes off whole</strong> · <strong>a dim placeholder on a pane with nobody attached is the TUI&#39;s own furniture, not typing, so the notice is delivered at once and nothing is parked</strong> · copy mode defers attached or not, and leaving it lets the notice through · <strong>a marker whose waiter died is reaped by the next nudge, which is delivered, and its ghost bead is never typed (<code>nudge-defer-reaped</code>)</strong> · with a client attached: a busy input line defers (exit 3, and the message names the check that fired), nothing is typed, the half-typed text stays unsubmitted, a marker is parked · three nudges while busy become exactly ONE generic line once the pane is idle, counted against a measured one-notice baseline, and the human&#39;s own line was submitted whole · a client that pressed a key seconds ago defers even with an empty input line, and the notice follows once they stop · <strong>queued fixed notices (three policy changes on a busy lead pane): all arrive, in order, each exactly once, nothing glued, marker cleared</strong> · <strong>a human who keeps typing part-way through a five-notice delivery: nothing is delivered twice and nothing is lost</strong> · a pane that never goes idle: the marker is cleaned up at the cap, nothing was typed, <code>nudge-defer-expired</code> in <code>events.jsonl</code> · <code>WOLFMUX_NUDGE_COLLISION_CHECK=0</code> types blind again · <code>WOLFMUX_NUDGE_RETRY=0</code> and nonsense are floored, so a waiter can never spin for ever · the input-line check itself, on plain rows and on rows as <code>capture-pane -e</code> really hands them over: <strong>three rows copied verbatim from the live socket, a dim <code>ESC[2m</code> placeholder and a non-breaking space read CLEAN</strong>, while typed text next to a dim hint reads dirty</td>
+</tr>
+<tr>
+<td>Beads</td>
+<td>a message to a role notifies its pane · body stored intact (<code>&quot;quotes&quot;</code>, <code>$HOME</code>, backticks) and never typed into the pane · a worker reads the shared database from its external worktree</td>
+</tr>
+<tr>
+<td>git</td>
+<td><code>diff</code> commits / stat / patch · uncommitted leftovers visible · main checkout untouched by worker commits · <code>worktrees</code> lists everyone</td>
+</tr>
+<tr>
+<td>the wolf</td>
+<td>the session has the <code>client-attached</code> popup hook · the splash draws wolf, wordmark and team line · no colour codes outside a terminal · it works outside any project · only the manager pane has the mark and the amber border · the manager pane opens with the wolf · status line and tab title carry it · <code>WOLFMUX_SPLASH=off</code> removes the popup and the default restores it · a Claude lead is named <code>🐺 team/lead</code>, workers are not</td>
+</tr>
+<tr>
+<td>arrangement</td>
+<td>by default the lead is the large pane on the left and workers share one column on the right · <code>lead-top</code> puts the lead across the top · <code>tiled</code> is available, the choice is remembered, an unknown name is refused (exit 64) · the arrangement survives a spawn and a stop</td>
+</tr>
+<tr>
+<td>closing and coming back</td>
+<td>a lead that exited comes back in place and the worker keeps its pane · asking for the other lead model brings it back as that model · when every agent has exited, <code>start</code> opens a fresh session with one pane and marks workers stopped · <code>--continue</code> reaches the lead&#39;s CLI on its own conversation id · a stopped worker returns with <code>restart</code> into the arrangement · with no tmux session left (a reboot), <code>restart lead [--continue]</code> starts the team again as the model that led it, in a named team too, and a worker&#39;s refusal names the exact two commands, with <code>--team</code> and <code>--continue</code> · <code>--resume &lt;id&gt;</code> reaches the lead through the <code>start</code> that restart falls back to · <strong>a pre-rename team whose agents have all exited is replaced by a fresh one on the new socket</strong></td>
+</tr>
+<tr>
+<td>conversations</td>
+<td>every Claude-family agent is started with its own id and it is stored; a Codex agent gets none · a plain restart mints a new id · <code>--continue</code> reopens the agent&#39;s own id · an agent that never said a word starts fresh under the same id · <code>--resume &lt;id&gt;</code> wins and is stored; an unknown id, a malformed one, another agent&#39;s (any team) and a Codex agent are refused before anything restarts · a pane run again by hand gets a new id · a restart that produces no pane leaves the id as it was, in the record and with the team · two leads in one folder restarted with <code>--continue</code> each reopen their own conversation, also after <code>destroy</code> and <code>start --continue</code> · with a Codex lead in between, the last Claude lead&#39;s conversation comes back · a first <code>start --continue</code> has none on record and keeps the old behaviour with its warning · <code>status</code> shows each lead the context of its own conversation</td>
+</tr>
+<tr>
+<td>tab completion</td>
+<td><code>teamctl _complete</code> offers every public command with a description, the aliases, <code>--team</code>, never an internal command · each command&#39;s options · roles of the team the line names (workers only for <code>remove</code> and <code>--from-worktree</code>), teams after <code>--team</code> and <code>--team=</code>, models with labels, policy keys and their choices, layouts, pending approval ids, branch names, directories for <code>--repo</code> · with several teams and none named no roles are offered · outside a git repository commands, options, models and policy keys are still offered and what belongs to a project is empty · it leaves the state directory, the tmux sessions and stderr untouched · the zsh shim registers only when compinit has run and is silent without it; the bash shim completes commands, values and directories, loads with <code>eval</code> in macOS bash 3.2, and inserts a hostile branch name quoted · after an option that takes free text nothing is offered · <code>teamctl completion &lt;zsh|bash&gt;</code> prints them</td>
+</tr>
+<tr>
+<td>desktop notifications</td>
+<td>every Claude agent gets the <code>Stop</code> hook, the plugin notifier is silenced and the user&#39;s own disabled hook is kept · OSC 9 to the attached terminal with the first line, markdown dropped · the lead is marked · <strong>an OSC 52 and a clear-screen sequence inside a message never reach the terminal</strong> (exactly two control bytes come out: ours) · long messages are cut · no terminal attached → <code>osascript</code> with the text as an argument, never a failure · nobody attached → the message is handed to Wolfmux.app, not to <code>osascript</code>, and the project is remembered · the app fetches its message exactly once, so its next start is a click · a message it never fetched is not posted late · a click opens a terminal on the team (script with the project and <code>teamctl attach</code>) · <code>WOLFMUX_NOTIFY=lead</code> keeps workers quiet</td>
+</tr>
+<tr>
+<td>rename</td>
+<td>an explicitly chosen socket is never redirected · teamctl follows a team on the old socket · new panes join it · destroy ends it · the next team starts on the new socket · a Beads hook written under the old name is replaced · a hook that is not ours is left alone</td>
+</tr>
+<tr>
+<td>lifecycle</td>
+<td>stop keeps the record · restart reuses worktree and branch · destroy refuses without confirmation when non-interactive · destroy <code>--yes</code> works · dirty worktree with an unmerged commit is <strong>kept</strong> · clean worktree removed and merged branch deleted · session gone</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="disksh-175-of-175-pass-v1240"><a class="anchor" href="#disksh-175-of-175-pass-v1240">disk.sh: 175 of 175 pass (v1.24.0)</a></h2>
+<p>Its own tmux server (<code>wolfmux-disk-test-&lt;pid&gt;</code>), its own state directory, a throwaway
+repository whose path contains a space, stub agents, and build trees of a few megabytes of
+<code>/dev/urandom</code> instead of real installs (<code>/dev/zero</code> compresses to nothing on APFS and would
+have made the freed-kilobyte checks meaningless). Half the checks ask <code>lib/disk.sh</code> its
+questions directly, with teamctl&#39;s libraries loaded under <code>set -euo pipefail</code> — <code>bin/teamctl</code>&#39;s
+own line, so an arithmetic or <code>set -e</code> abort inside a library cannot pass unseen; the other
+half go through the commands in a live throwaway team.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the allowlist and the numbers</td>
+<td>a dry run reports the <strong>exact</strong> kilobytes of the allowlisted directories (compared with <code>du -sk</code>) and deletes nothing · it names what it would take · <code>caches</code> leaves <code>node_modules</code> out of both the number and the deletion · <code>human_size</code> turns KB into MB and GB at the right places · applying <code>caches</code> deletes the caches and keeps <code>node_modules</code> · applying <code>all</code> takes both and leaves sources and git state untouched · nothing is left behind</td>
+</tr>
+<tr>
+<td>what is never deleted</td>
+<td>a <code>dist</code> that git tracks survives, and is not counted as freed, while <code>node_modules</code> still goes · a worktree with an uncommitted change to a tracked file is refused with the reason, and untouched · a worktree with an untracked file that is not build output is refused, the file is named, and it is untouched · a path outside this project&#39;s worktree directory is refused · your own checkout is refused · the worktree directory itself is refused · a worktree whose <code>.git</code> file is gone is refused (git has to be the one that answers) · <code>…/..</code>, <code>…/../..</code> and <code>/</code> are refused, because <code>pwd -P</code> resolves first · <strong>a named team&#39;s lane is never confined for the first team</strong>, nor is the <code>teams/</code> directory itself · a <code>node_modules</code> that is a symlink out: the link goes, never its target · the refusal names the team and never trails off when no worktree directory resolved</td>
+</tr>
+<tr>
+<td>interruption</td>
+<td>a leftover <code>.wolfmux-removing-*</code> is counted, named <code>cleanup-trash</code>, cleared by the next run, left alone by <code>--dry-run</code>, and never makes the lane permanently unclean</td>
+</tr>
+<tr>
+<td>the remembered lane size</td>
+<td>a fresh number is used · garbage, a one-field line, an empty file and negative values are not · a stale number is dropped · <strong>a stamp in the future is dropped</strong> (a clock that went back used to pin status for ever) · <strong>a leading zero in either field is dropped silently, with nothing on stderr</strong> (it used to reach the arithmetic and print <code>08: value too great for base</code>), while a plain <code>0</code> is kept · a command that freed something corrects the number instead of measuring again, and never below zero</td>
+</tr>
+<tr>
+<td>what counts as a person&#39;s work</td>
+<td>an untracked <code>dist</code>, <code>build</code> or <code>target</code> that git neither tracks nor ignores counts as work, and is listed · <code>node_modules</code>, the build caches and our own trash never do · a <code>node_modules</code> <strong>symlink</strong> does not either, which is the case a <code>node_modules/</code> ignore line misses · a changed tracked file always counts, and so does any other untracked file</td>
+</tr>
+<tr>
+<td>a number that is not base ten</td>
+<td><code>policy disk-min-gb</code> refuses <code>08</code>, <code>010</code>, <code>09</code>, <code>twenty</code>, <code>-5</code>, <code>1e3</code> and <code>10001</code> with exit 64 · a leading zero in the environment falls back to the default · so does one already in <code>meta.json</code>, which <code>teamctl policy</code> would no longer accept, while a plain <code>8</code> there is used · and the one arithmetic site forces base ten anyway, so even <code>08</code> cannot abort a spawn</td>
+</tr>
+<tr>
+<td>the commands</td>
+<td><code>stop</code> takes the build caches, keeps <code>node_modules</code> and says how much it freed · <code>stop</code> on a lane with unfinished work keeps its build output and says why · <code>prune --dry-run</code> prints a total, deletes nothing, leaves the trash alone, leaves a running lane out and says so, names the lane it skipped and why · <strong>the printed sizes are checked as values, not as a shape</strong>: the running and the skipped lane each show their real size, and the &quot;still held&quot; total is the swept lane&#39;s leftovers <strong>plus the whole of both</strong> (the first version of that line counted neither, and a shape assertion let it pass) · a worker may run <code>--dry-run</code> but gets exit 77 for the real thing · <code>--keep-node-modules</code> takes the caches only · <code>prune</code> takes <code>node_modules</code> from the parked lane, clears the trash, reports the total, never touches the running lane or the skipped one, and leaves the sources and git state intact · <strong><code>prune</code> refuses the whole sweep, dry run included, when a record says running and the session shows no pane for it, and touches nothing</strong> · a hand-edited record pointing outside is skipped and that directory is untouched · <code>remove</code> sweeps the build output of a lane that is going (so cleanup trash never makes it ask for <code>--force</code>), takes the whole worktree and reports the sweep plus the lane&#39;s whole size as freed · <strong>a <code>remove</code> that refuses changes nothing</strong>: a lane holding one file a person wrote is refused with the linked <code>node_modules</code> and the caches still there, and the count and the listed lines agree · <code>remove</code> also asks about a lane holding an untracked <code>dist/deploy.sh</code>, and that file survives · <code>destroy --worktrees</code> takes each lane&#39;s build output first and still keeps the lane that holds real work</td>
+</tr>
+<tr>
+<td>a lane in ANOTHER repository (<code>spawn --repo</code>)</td>
+<td>a second throwaway repository, its own path with a space in it. The lane really lies under <strong>that</strong> repository&#39;s worktree directory, not this project&#39;s · <code>stop</code> clears its caches and keeps its <code>node_modules</code> · <code>prune</code> takes both, in that repository, names it on the line, and in the same run leaves this project&#39;s running lane alone · neither checkout is touched · rule 4 refuses that repository&#39;s root, its worktree directory, and a parent traversal, and its root <code>node_modules</code> survives · the same lane measured against <strong>this</strong> project&#39;s prefix is refused · a file that repository tracks survives under a name on the list (rule 2 through its git) · <code>--link-node-modules</code> links to <strong>that</strong> repository&#39;s <code>node_modules</code> and not this project&#39;s, and cleaning takes the link and never the target · <code>remove</code> takes the worktree in that repository, says which one, and reports what it freed</td>
+</tr>
+<tr>
+<td>after a reboot</td>
+<td>with the tmux server gone and every record still saying <code>running</code> — the state the machine was left in three times on 2026-10-09 — <code>prune</code> cleans the lane, does <strong>not</strong> read the stale records as a disagreement, and exits 0</td>
+</tr>
+<tr>
+<td>the guard</td>
+<td><code>status</code> shows free disk and what the guard is set to · <code>status</code> never measures and says so, <code>teams</code> measures, and <code>status</code> then shows the number · <code>status --json</code> carries <code>disk.free_kb</code> and the three new policy keys · under the threshold a spawn is refused with <strong>exit 75</strong>, names the number and <code>teamctl prune --dry-run</code>, and creates no branch and no record · <code>disk-guard warn</code> lets the same spawn through with a warning · <code>off</code> asks nothing at all · <code>disk-min-gb 0</code> switches the limit off without switching the guard off</td>
+</tr>
+<tr>
+<td>shared <code>node_modules</code></td>
+<td><code>--link-node-modules</code> links the lane to the project&#39;s copy and says that an install in any lane changes them all · without the flag and with the policy off there is no link · <code>policy link-node-modules on</code> does it for every spawn · the linked <code>node_modules</code> really is what git calls untracked under a <code>node_modules/</code> ignore line (the case below) · <strong><code>remove</code> takes such a lane off the books without <code>--force</code></strong> and never the project&#39;s copy · cleaning a linked lane removes the link and never the project&#39;s copy</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Measured, not assumed.</strong> One real lane <code>node_modules</code> on the owner&#39;s machine: 69,336
+files, 802 MB, <code>du -sk</code> 0.62 s warm. All 36 lane worktrees on that machine: 12.4 s. That is
+why <code>teamctl status</code> reads a cached number and <code>teamctl teams</code> is the command that measures.</p>
+<p><strong>Also measured, by the reviewer, read-only on the same machine.</strong> 38 lane worktrees holding
+25 GB, of which about 4 GB sat in a directory on the allowlist. The other ~21 GB is files
+git tracks: in one project <code>public/</code> alone is 530 MB and 3,097 tracked files, copied into
+every lane, about 0.65 GB per lane before an agent installs anything. <code>prune</code> now prints
+that floor. For the issue&#39;s 27-lane case, <code>prune</code> would have returned roughly 27 × 2.9 GB;
+the ~18 GB of tracked files needs <code>teamctl remove</code>.</p>
+<p><strong>What the review could not break.</strong> Driven directly at the project root, <code>$WORKTREES_DIR/../..</code>,
+<code>/</code>, an empty path, an emptied <code>WORKTREES_DIR</code>, a worktree with its <code>.git</code> file deleted, a
+<code>GIT_DIR</code> exported to point at another repository, a <code>node_modules</code> symlinked to the project
+root, a symlink inside <code>node_modules</code> pointing out, two <code>teamctl prune</code> runs at once, and
+<code>remove --force</code> / <code>destroy --worktrees</code> on a linked lane: every confinement attempt was
+refused, the root&#39;s <code>node_modules</code> survived every one, and the concurrent runs serialised on
+the project lock. Rule 4 refused even the one case (<code>GIT_DIR</code>) where rules 2 and 3 could be
+made to answer about the wrong repository.</p>
+<h2 id="storesh-mailsh-taskssh-recallsh-native-callsitessh-offloadsh-contextsh-standalone-v1250"><a class="anchor" href="#storesh-mailsh-taskssh-recallsh-native-callsitessh-offloadsh-contextsh-standalone-v1250">store.sh, mail.sh, tasks.sh, recall.sh, native-callsites.sh, offload.sh, context.sh: standalone (v1.25.0)</a></h2>
+<p>The store line&#39;s modules each have their own isolated suite (own tmux socket, state
+directory and throwaway repository; stub agents instead of real CLIs), run separately from
+<code>smoke.sh</code>. Counts at the release commit.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>File</th>
+<th>Checks</th>
+<th>Area</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>tests/store.sh</code></td>
+<td>95</td>
+<td><code>lib/store.sh</code>&#39;s contract, the same checks run against both backends (the Beads half skipped and reported, not failed, when <code>bd</code> is not installed), then native-only hostile-input, concurrency and <code>store_kind</code> checks</td>
+</tr>
+<tr>
+<td><code>tests/mail.sh</code></td>
+<td>62</td>
+<td><code>lib/mail.sh</code>: one delivery system (ADR-0032 as amended): an item is spooled for a Claude Code agent and files one notice through v1.23.0&#39;s inbox, the hooks hand it over with its body, a Codex-family agent gets the notice alone, nothing is typed outside the typing gates, <code>_deliver</code>&#39;s refusal of garbage, an unknown identity or no session, and (v1.24.1) that a hook call of an in-process subagent (<code>agent_id</code> in its input) hands nothing over and leaves the mail for the agent&#39;s own next call</td>
+</tr>
+<tr>
+<td><code>tests/tasks.sh</code></td>
+<td>47</td>
+<td><code>teamctl task</code> / <code>done</code> / <code>blocked</code>, the Stop-hook reminder for work left open under an agent&#39;s name, the new kickoff text, and a named team&#39;s <code>&lt;team&gt;.role</code> assignee</td>
+</tr>
+<tr>
+<td><code>tests/recall.sh</code></td>
+<td>69</td>
+<td>shared team notes at <code>SessionStart</code>, the context watch and its two thresholds, checkpoints (write, show, <code>PreCompact</code>&#39;s own note, the max-age mention), that the <code>_ctx_of_transcript</code> refactor changes nothing <code>teamctl status</code> reports, and (v1.24.1) that a subagent&#39;s call neither says nor uses up a threshold</td>
+</tr>
+<tr>
+<td><code>tests/native-callsites.sh</code></td>
+<td>34</td>
+<td>the v1.23.0 code that asked <code>bd</code> directly works on a native-store project and never runs <code>bd</code> there (a stub <code>bd</code> records any call), D8</td>
+</tr>
+<tr>
+<td><code>tests/context.sh</code></td>
+<td>33</td>
+<td>what a trimmed agent starts with (ADR-0037): the denied tools, <code>ENABLE_CLAUDEAI_MCP_SERVERS</code>, <code>claudeMdExcludes</code>, <code>lead-context</code>, the doctor line</td>
+</tr>
+<tr>
+<td><code>tests/offload.sh</code></td>
+<td>220</td>
+<td><code>lib/offload.sh</code> (ADR-0036): the PreToolUse rewrite, an equivalence corpus run plain and wrapped under real bash and under zsh as the CLI starts it (exit code, output, cwd and exports agree: heredoc, <code>exit 3</code>, <code>set -e</code>, pipelines, <code>&amp;</code> and <code>wait</code>, <code>exec</code>, the command&#39;s own traps, an unmatched glob, a syntax error, stdin, binary output), a 5 MB log with a failure in the cut middle (bash and zsh), fail open, a timeout kill (bash and zsh), parallel calls never sharing a log, pruning, the settings entries and the policy switch, <code>teamctl run --</code>, the PostToolUse safety net, and the measured hook times</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="live-checks-with-the-real-clis"><a class="anchor" href="#live-checks-with-the-real-clis">Live checks with the real CLIs</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl start fable</code> in a throwaway repo</td>
+<td>real Claude Code TUI in the lead pane, stopped at its folder-trust prompt; process flags: <code>--model claude-fable-5-2[1m] --append-system-prompt &lt;protocol&gt; --name team/lead</code></td>
+</tr>
+<tr>
+<td><code>teamctl start astra</code> in the same repo</td>
+<td>real Codex TUI, at its folder-trust prompt; flags: <code>forced_login_method=&quot;chatgpt&quot;</code>, <code>model_provider=&quot;openai&quot;</code>, <code>model=&quot;gpt-6-astra&quot;</code>, <code>developer_instructions=…</code>; no <code>OPENAI_*</code> / <code>CODEX_API_KEY</code> in the process environment</td>
+</tr>
+<tr>
+<td>2×2 layout</td>
+<td>lead (0,1) · backend (110,1) · frontend (0,30) · qa (110,30) on a 220×60 window</td>
+</tr>
+<tr>
+<td>real <code>claude-glm</code> with no Keychain item</td>
+<td>pane shows the exact <code>security add-generic-password …</code> command, state <code>exited(78)</code>, pane kept</td>
+</tr>
+<tr>
+<td>worker → lead</td>
+<td><code>Done:</code> message with <code>--body-file</code> notified the lead; closing the task notified the lead again; report body intact in the lead&#39;s inbox</td>
+</tr>
+<tr>
+<td>worker → worker</td>
+<td>backend messaged frontend directly; frontend&#39;s pane was notified</td>
+</tr>
+<tr>
+<td><code>claude-fable</code> with hostile environment (Z.ai base URL, a token, the guard placeholder)</td>
+<td><code>claude-fable auth status</code> → <code>authMethod: claude.ai</code>, <code>subscriptionType: max</code></td>
+</tr>
+<tr>
+<td><code>WOLFMUX_DRY_RUN=1</code> with injected <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>, <code>CODEX_API_KEY</code></td>
+<td>each launcher lists them as scrubbed and shows an empty provider environment</td>
+</tr>
+<tr>
+<td>conversation ids, Claude Code 2.1.289 (2026-10-04; repeat with a new CLI version)</td>
+<td><code>--resume &lt;id&gt;</code> with no transcript of that id: <code>No conversation found with session ID</code>, exit, no model call · <code>--session-id &lt;id&gt;</code> whose transcript exists: <code>Session ID … is already in use</code>, exit · <code>--session-id not-a-uuid</code>: <code>Invalid session ID</code> · <code>--resume &lt;id&gt;</code> from another folder than the transcript&#39;s: found and continued. A resumed conversation keeps its id: by the CLI&#39;s own help it is <code>--fork-session</code> that makes a new one (read, not measured: measuring it costs a model call). <code>tests/stub-agent</code> refuses the same two things, and the transcript is where teamctl looks: <code>~/.claude/projects/&lt;folder with every other character as -&gt;/&lt;id&gt;.jsonl</code> (<a href="/wolfmux/docs/adr/0027-every-agent-resumes-its-own-conversation/">ADR-0027</a>)</td>
+</tr>
+<tr>
+<td>fresh login shell</td>
+<td>no <code>ANTHROPIC_*</code>, <code>OPENAI_*</code>, <code>CODEX_API_KEY</code>, <code>ZAI*</code> or <code>CLAUDE_CODE_USE_*</code> variable; plain <code>claude</code> still resolves to the original binary</td>
+</tr>
+<tr>
+<td>secrets scan of every created file</td>
+<td>no matches</td>
+</tr>
+<tr>
+<td>Codex rules</td>
+<td><code>codex execpolicy check</code>: <code>teamctl …</code> → allow, <code>bd …</code> → allow, <code>teamctl destroy</code> → prompt, unrelated commands → no match</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="what-a-person-sees-on-attach-captured-through-an-outer-tmux-15044"><a class="anchor" href="#what-a-person-sees-on-attach-captured-through-an-outer-tmux-15044">What a person sees on attach (captured through an outer tmux, 150×44)</a></h2>
+<pre><code>── 🐺 lead · GPT-6 Astra ──────────────────────────┬── backend · GLM-5.3 ─────────
+[wolfmux] role=lead  model=GPT-6 Astra  launcher╭──────────────────────────────────────────────────╮
+                                                │          █▄                          ▄█          │
+                                                │         ████████████████████████████████         │
+                                                │       ▄██████▀▀▀▀▀█▀██▀██▀██▀█▀▀▀▀▀██████▄       │
+                                                │                  W O L F M U X                   │
+                                                │             a pack of agents in tmux             │
+                                                │     team-demo · lead GPT-6 Astra · 2 workers     │
+                                                ╰──────────────────────────────────────────────────╯
+ 🐺 WOLFMUX  0:team*                                                          team-demo · 15:08
+</code></pre>
+<p>(abridged). The border line of the lead was emitted in colour 214 (amber), the workers&#39;
+in 244 (grey); the terminal title was set to <code>🐺 team-demo</code>. On an 80×24 terminal tmux
+shrinks the popup and the splash drops lines to fit instead of scrolling.</p>
+<h2 id="probes-of-the-real-claude-code-cli-no-prompt-sent-endpoint--localhost-mock"><a class="anchor" href="#probes-of-the-real-claude-code-cli-no-prompt-sent-endpoint--localhost-mock">Probes of the real Claude Code CLI (no prompt sent, endpoint = localhost mock)</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Probe</th>
+<th>Observation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>session with the owner&#39;s global settings (agent teams = 1)</td>
+<td>Claude Code created <code>~/.claude/teams/session-&lt;id&gt;/</code>: the session is a team lead, and named subagents become its teammates</td>
+</tr>
+<tr>
+<td>same session plus the per-worker settings <code>teamctl</code> generates (<code>env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = &quot;0&quot;</code>, <code>teammateMode = &quot;in-process&quot;</code>)</td>
+<td><strong>no team directory created</strong>: the override passed through <code>--settings</code> beats the global value</td>
+</tr>
+<tr>
+<td><code>--dangerously-skip-permissions</code> through the worker environment</td>
+<td>footer <code>bypass permissions on</code>, prompt ready, no blocking dialog</td>
+</tr>
+<tr>
+<td><code>claude -p --model glm-5.3</code> with the environment a GLM worker had before 1.4</td>
+<td>prints <code>&quot;glm-5.3&quot; isn&#39;t described by this version&#39;s model catalog … auto-compact keeps this session within 200k tokens</code>; the same for <code>glm-5.3-flash</code></td>
+</tr>
+<tr>
+<td>the same with <code>CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000</code>, as <code>claude-glm</code> and <code>claude-glm-flash</code> now export it</td>
+<td><strong>no notice</strong>. Also silent: the <code>[1m]</code> suffix, and <code>CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1</code> (not used: it changes behaviour, the declaration does not)</td>
+</tr>
+<tr>
+<td>banner of a key-authenticated session</td>
+<td>reads <code>API Usage Billing</code> — Claude Code&#39;s label for any key-based login, here the Z.ai Coding Plan key</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="beads-evaluation-sandboxed-home"><a class="anchor" href="#beads-evaluation-sandboxed-home">Beads evaluation (sandboxed <code>HOME</code>)</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Finding</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Can several agents write concurrently without a database server?</td>
+<td>16 parallel <code>bd create</code> + 8 parallel <code>bd list</code> in embedded mode: all succeeded, count exact, 16 unique ids, 20 s total (writers queue on a file lock with backoff)</td>
+</tr>
+<tr>
+<td>Is claiming atomic?</td>
+<td>three simultaneous <code>--claim</code> on one task: one winner, two clean &quot;already claimed by&quot; errors</td>
+</tr>
+<tr>
+<td>Do external worktrees share the database?</td>
+<td>yes, through git&#39;s common directory; no stray <code>.beads</code> appears in the worktree</td>
+</tr>
+<tr>
+<td>What does <code>bd init</code> touch by default?</td>
+<td>it <strong>commits</strong> <code>.beads/*</code> and a <code>.gitignore</code> to the current branch. <code>--stealth --skip-hooks --skip-agents</code> makes no commit, adds no tracked file and leaves global git config alone</td>
+</tr>
+<tr>
+<td>Do event hooks exist and what do they receive?</td>
+<td><code>.beads/hooks/on_create</code>, <code>on_update</code>, <code>on_close</code>; argv <code>&lt;id&gt; &lt;event&gt;</code>, the bead as JSON on stdin, the caller&#39;s environment. Comments fire none</td>
+</tr>
+<tr>
+<td>Are message beads listed by default?</td>
+<td>no — <code>bd list</code> hides them unless <code>--type message</code> or <code>--include-infra</code> is given. Every inbox command in this project carries <code>--include-infra</code></td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="installsh--uninstallsh-fake-home"><a class="anchor" href="#installsh--uninstallsh-fake-home">install.sh / uninstall.sh (fake <code>HOME</code>)</a></h2>
+<p>Second install run changed nothing · existing <code>allow</code> entries not duplicated and
+<code>deny</code> preserved · install then uninstall left <code>~/.zshrc</code> byte-identical · exactly
+the added permission rules removed · uninstall refused while a team was running.</p>
+<h2 id="permissionssh--13-of-13-pass-v1161"><a class="anchor" href="#permissionssh--13-of-13-pass-v1161">permissions.sh — 13 of 13 pass (v1.16.1)</a></h2>
+<p><code>install.sh</code> and <code>uninstall.sh</code> against <code>~/.claude/settings.json</code> in a throwaway <code>HOME</code>
+(no team, no CLI, nothing of yours read). Written first, when it had 9 checks: 4 of the 9
+failed before the change.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a fresh install</td>
+<td><code>teamctl</code> and <code>bd</code> allowed, <code>teamctl destroy</code> asks · no rule that can write a file or run a command through its arguments · <code>claude/permissions.json</code> names what it retired and adds none of it</td>
+</tr>
+<tr>
+<td>over a settings file an earlier version wrote</td>
+<td>the five retired rules are taken out · the installer names each one and the backup still holds them · your own rules, <code>deny</code> and every other key untouched · a second run changes nothing</td>
+</tr>
+<tr>
+<td>uninstall</td>
+<td>an option it does not know is refused (exit 64) before anything is touched · current and retired rules both removed · your own rules stay</td>
+</tr>
+<tr>
+<td>uninstall <code>--purge</code></td>
+<td>a worktree of a named team keeps <code>~/.wolfmux</code>, and says so · the empty <code>teams/</code> folder a named team leaves behind is not a worktree (it used to keep <code>~/.wolfmux</code> for ever) · with no <code>worktrees/</code> folder at all it still finishes and removes <code>~/.wolfmux</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>Not covered: a rule of yours that is spelled exactly like a retired one cannot be told apart
+from ours and is taken out as well; the installer names it and the backup holds it.</p>
+<h2 id="migrationsh-36-of-36-pass-v1161"><a class="anchor" href="#migrationsh-36-of-36-pass-v1161">migration.sh: 36 of 36 pass (v1.16.1)</a></h2>
+<p>A throwaway <code>HOME</code> gets v1.1 installed from git history, a team started with it (lead +
+one worker, stub agents, its own tmux sockets), then <code>migrate-from-ai-team.sh</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>refusals</td>
+<td>new <code>install.sh</code> will not install next to v1.1 · migration refuses while a worker runs inside <code>~/.ai-team</code> and changes nothing · <code>--dry-run</code> changes nothing</td>
+</tr>
+<tr>
+<td>state</td>
+<td>old directories gone, old config parked in backups · a user setting arrives under its new key · program files are the new version · no stored record points into <code>~/.ai-team</code> · a second run finds nothing to do</td>
+</tr>
+<tr>
+<td>the live team</td>
+<td><strong>the running lead is not restarted</strong> (same pid, pane alive) · new <code>teamctl</code> sees lead running and the worker stopped with its worktree</td>
+</tr>
+<tr>
+<td>git</td>
+<td>git lists the worktree at its new path, nothing prunable · uncommitted work in it survived · the worker restarts in the moved worktree</td>
+</tr>
+<tr>
+<td>edited files</td>
+<td><code>~/.zshrc</code>: one block, only its two marker lines changed · <code>settings.json</code>: no rule under the old name, the five retired rules gone, your own rule and every other key kept · Codex rules: new file in place, old one parked · Beads hooks point at the new location</td>
+</tr>
+<tr>
+<td>round trip</td>
+<td><code>uninstall.sh</code> refuses while the pre-rename team is up · after destroy, uninstall leaves <code>~/.zshrc</code> byte-identical to the original and <code>settings.json</code> equal in content</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="observed-in-the-owners-real-team-2026-09-20-after-the-migration"><a class="anchor" href="#observed-in-the-owners-real-team-2026-09-20-after-the-migration">Observed in the owner&#39;s real team (2026-09-20, after the migration)</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Observation</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the lead (Fable, started under v1.1) kept its pid through the migration; <code>teamctl status</code> from 1.2.0 shows it running on socket <code>ai-team</code></td>
+<td>adoption of the old socket works on a real team</td>
+</tr>
+<tr>
+<td>two seconds after the move the lead ran <code>teamctl restart research</code>; the GLM-5.3 worker came up in <code>~/.wolfmux/worktrees/…</code>, read its Beads inbox and answered</td>
+<td><strong>first real Z.ai request: helper mode (<code>apiKeyHelper</code> + login guard) authenticates against the Coding Plan endpoint</strong>; registry rewrite and <code>git worktree repair</code> hold under real use</td>
+</tr>
+<tr>
+<td>the worker&#39;s first screen warns <code>Both CLAUDE_CODE_OAUTH_TOKEN and apiKeyHelper set</code></td>
+<td>expected: that variable is the inert login guard (<a href="/wolfmux/docs/adr/0007-zai-key-delivery-and-login-guard/">ADR-0007</a>); <code>apiKeyHelper</code> wins and the request succeeded</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="one-real-codex-turn-2026-09-20-chatgpt-login-codex-astra-exec"><a class="anchor" href="#one-real-codex-turn-2026-09-20-chatgpt-login-codex-astra-exec">One real Codex turn (2026-09-20, ChatGPT login, <code>codex-astra exec</code>)</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Observation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>does Codex find its command runner when started by <code>codex-astra</code>?</td>
+<td>yes: no &quot;Code Mode is unavailable&quot; warning (it appeared on every turn while <code>~/bin/codex</code> was a symlink)</td>
+</tr>
+<tr>
+<td>can it run a command?</td>
+<td><code>/bin/zsh -lc &#39;echo wolfmux-ok&#39;</code> succeeded</td>
+</tr>
+<tr>
+<td>does Codex&#39;s <code>notify</code> program reach <code>teamctl _notify --codex</code>?</td>
+<td>yes: <code>ESC ] 9 ; 🐺 lead: wolfmux-ok BEL</code> was written to the test tty</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="wolfmuxapp-on-the-owners-machine-2026-09-20"><a class="anchor" href="#wolfmuxapp-on-the-owners-machine-2026-09-20">Wolfmux.app on the owner&#39;s machine (2026-09-20)</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Observation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>teamctl _notify</code> with no terminal attached</td>
+<td><code>pending</code> written, Wolfmux.app launched, message fetched within 3 s, application exited</td>
+</tr>
+<tr>
+<td>Wolfmux.app started with nothing pending (what macOS does on a click)</td>
+<td><code>open-team.command</code> written for the project; a new iTerm2 shell appeared in the project directory once the &quot;control iTerm&quot; prompt was answered</td>
+</tr>
+<tr>
+<td>not observable from a script</td>
+<td>whether the banner was shown (it needs the one-time &quot;allow notifications&quot; answer) and the click itself; both are macOS behaviour, the second is the very behaviour that used to open Script Editor</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="docssh-36-of-36-pass-v1240"><a class="anchor" href="#docssh-36-of-36-pass-v1240">docs.sh: 36 of 36 pass (v1.24.0)</a></h2>
+<p><code>tests/docs.sh</code> reads the code for what exists and the documents for whether it is named.
+Nothing is started; it takes about two seconds.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>What is checked</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>commands</td>
+<td>every public command <code>bin/teamctl</code> dispatches (not the internal <code>_…</code> ones, a retired command&#39;s handler such as <code>removed_command</code>, <code>version</code>, <code>help</code>), and every alias, is in <code>teamctl help</code>, README.md and docs/USAGE.md; every command is in the user manual</td>
+</tr>
+<tr>
+<td>options</td>
+<td>every option a command&#39;s argument loop accepts stands next to that command in <code>teamctl help</code>, README.md and docs/USAGE.md (spellings on one <code>case</code> label count as one)</td>
+</tr>
+<tr>
+<td>policy keys, models</td>
+<td>every key of <code>POLICY_KEYS</code> and of <code>model_info</code> is in all four, as a word of its own</td>
+</tr>
+<tr>
+<td>settings</td>
+<td>every key of <code>WOLFMUX_CONFIG_KEYS</code> is in the config template, and explained in the user manual or under <code>docs/</code></td>
+</tr>
+<tr>
+<td>launchers, installer</td>
+<td>every launcher in <code>bin/</code> or linked by <code>install.sh</code> is in README.md, the user manual and docs/SETUP.md; every option of every top-level script (<code>install.sh</code>, <code>uninstall.sh</code>, <code>migrate-from-ai-team.sh</code>) is in docs/SETUP.md</td>
+</tr>
+<tr>
+<td>indexes, links</td>
+<td>README.md links every <code>docs/*.md</code>; the ADR index lists every record; the diagrams page shows every SVG; every relative link leads to a file, and its <code>#anchor</code> to a heading that exists</td>
+</tr>
+</tbody></table>
+</div>
+<p>A file that git ignores (<code>.gitignore</code>, <code>.git/info/exclude</code>) is not part of the
+documentation and is left alone: the check&#39;s first run in the owner&#39;s checkout failed on
+a private audit note that lives there unversioned, which the worktree it was written in
+did not have.</p>
+<p>Its first run on the tree before it (2026-09-20) failed 13 of 28: README.md named 5 of 22
+commands, neither alias and no options; <code>teamctl help</code> lacked <code>lead-teams</code>,
+<code>--keep-transcripts</code>, <code>--quiet</code> and <code>--lines</code>; the user manual lacked two policy keys and
+ten settings; docs/SETUP.md still described two symlinks and knew nothing of <code>Wolfmux.app</code>,
+the <code>codex</code> wrapper or <code>--no-notifier-app</code>.</p>
+<p>v1.24.0 added sixteen commands (<code>store</code>, <code>send</code>, <code>mail</code>, <code>checkpoint</code>, <code>task</code>, <code>done</code>,
+<code>blocked</code>, <code>claim</code>, <code>tasks</code>, <code>show</code>, <code>note</code>, <code>reopen</code>, <code>close</code>, <code>remember</code>, <code>memories</code>,
+<code>forget</code>), the <code>worker-context</code> policy key, and five settings, none of them documented
+anywhere yet: the check ran 21 of 36, 15 failed. <code>broadcast</code> and <code>message-history</code> were
+excluded again, the same way <code>moved_to_beads</code> commands always were, since <code>main()</code> now
+dispatches them to <code>removed_command</code> instead of a <code>cmd_*</code> handler.</p>
+<p>Does it notice drift? Thirteen mutations, each on a copy of the repository, each caught: a
+command dropped from the README · a new command nobody documented · a new option · an
+option renamed in the README only · a new policy key · a new setting · a link to a heading
+that does not exist · a linked document deleted · a new document the README does not link ·
+a policy key that survives only inside the flag <code>--worker-spawn</code> · a model key that
+survives only inside <code>codex-astra</code> · the one option of <code>uninstall.sh</code> dropped from SETUP.md
+· a link to a <code># comment</code> inside a code block. The last four came out of the review of the
+check itself: its first version matched substrings, never saw <code>uninstall.sh --purge</code>
+(that script did not parse its option as a <code>case</code> label; it does now, and refuses an option
+it does not know with exit 64 instead of ignoring it), and took comments in fenced
+examples for headings.</p>
+<h2 id="dashboardsh-136-of-136-pass-v1240"><a class="anchor" href="#dashboardsh-136-of-136-pass-v1240">dashboard.sh: 136 of 136 pass (v1.24.0)</a></h2>
+<p>Measured at <code>083fe9f</code>, base <code>e431740</code>. This suite starts its own tmux
+server and never uses <code>nohup</code>, so it has no signal-skip split and its launch shape does
+not move the figure.</p>
+<p>The machine-wide view (<code>teamctl dashboard</code>, <code>prefix O</code>) and the status-bar segment
+(<code>teamctl _overview-badge</code>). Its own tmux server (<code>wolfmux-dash-test-&lt;pid&gt;</code>), its own state
+directory, two throwaway repositories — one whose path contains a space — and
+<code>tests/stub-agent</code> in place of every CLI. It was run while real teams were live on the same
+machine; they were unaffected, because the view is read-only and the suite&#39;s own socket and
+state are separate.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>an empty machine</td>
+<td>no state directory at all is valid JSON with no projects, not an error · the text view draws and says 0 teams · the segment prints <code>0t 0run 0stop</code></td>
+</tr>
+<tr>
+<td>the machine-wide walk</td>
+<td>the project and its root appear · the team appears with <code>session_running</code> · all three agents appear, <strong>lead first</strong> · each one&#39;s state · a worker reports its own branch and the lead reports none · cpu and memory are measured per agent from the process tree · the footer carries load, memory and free disk · a SECOND project in another repository appears, and the same two projects appear whichever project you run it from · the segment counts the teams and agents of both</td>
+</tr>
+<tr>
+<td><strong>equivalence: every fast path agrees with the helper it stands in for</strong></td>
+<td><code>dash_teams</code> lists exactly what <code>team_list</code> lists, in the same order · <code>dash_team_records</code> yields exactly the roles <code>reg_list</code> yields, in the same order, and the same field VALUES <code>reg_field</code> reads · <code>dash_pane_row</code> finds the pane <code>tm_pane_for_role</code> finds and agrees with <code>tm_pane_state</code> · it gives nothing for a role with no pane and <strong>never matches one role inside a longer one</strong> (<code>lead</code> inside <code>sublead</code>) · <code>dash_orphaned</code> agrees with <code>team_orphaned</code>, both while the lead runs and after it is stopped · <code>dash_meta_session</code> reads the session <code>meta_get</code> reads</td>
+</tr>
+<tr>
+<td>the lane total is read, never measured</td>
+<td>with nothing measured the view says so and names <code>teamctl teams</code> · a fresh number is shown as a size, through <code>human_size</code> like every other view · a number older than the cache window is shown as <code>STALE</code> <strong>with its age</strong>, and still names what refreshes it · a garbled cache file falls back to not-measured instead of failing (the leading-zero shape that once broke <code>teamctl status</code>) · a missing file is the normal case</td>
+</tr>
+<tr>
+<td>the context column: three cases</td>
+<td>a known window gives a count and a share · an unknown window, a zero window and a non-numeric window each give the count and <strong>no share — never 0%</strong> · no reading at all is a dash, not a zero · no <code>%</code> is ever printed for an unknown window · a team whose agent has an unknown window still renders</td>
+</tr>
+<tr>
+<td>when the transcript was last written</td>
+<td>the context reader reports the file it opened (<code>CTX_FILE</code>), so there is no second piece of code working out where a transcript lives · the dashboard reports that file&#39;s mtime to the second · the column reaches the view for a running agent · an agent with no transcript reports nothing rather than a zero · the <strong>Codex</strong> rollout path reports its file too</td>
+</tr>
+<tr>
+<td>the budget</td>
+<td>the segment never runs <code>du</code> · the segment never runs <code>ps</code> · the popup never runs <code>du</code> either (all three with <code>du</code> and <code>ps</code> shadowed on <code>PATH</code> by spies that would leave a marker) · the popup takes ONE <code>ps</code> for the whole view · the <strong>process tree</strong>, not the pane&#39;s own process, is what is summed · a tree with a cycle in it still terminates · a pid that is not in the snapshot is zero, and no pid at all is no reading rather than a zero</td>
+</tr>
+<tr>
+<td>the segment is silent on any error</td>
+<td>a failing segment prints nothing and still exits 0 · one that somehow prints several lines is cut to one · <strong>no control character ever reaches the status bar</strong>, and neither the escape introducer nor the bell survives · an over-long line is bounded · without tmux it says nothing rather than claiming <code>0run</code> · a state directory that is not there is not an error, and the stopped count never goes negative when records and panes disagree</td>
+</tr>
+<tr>
+<td>a stopped agent, an orphaned team</td>
+<td>a stopped worker is on record with no pane and reports no cpu reading rather than a zero · by default a stopped agent is not read from disk and the view says so · <code>--full</code> reads every agent and drops that note · the segment counts it stopped, not running · with its lead stopped the team is <code>orphaned</code>, as <code>teamctl teams</code> says</td>
+</tr>
+<tr>
+<td>one bad project never takes it down</td>
+<td>an unreadable state directory (<code>chmod 000</code>) does not stop the view and is <strong>named rather than silently dropped</strong> · a project with nothing on record is reported apart from it, as a start that never became a team · a half-written <code>meta.json</code> does not stop the view · the segment survives all of it</td>
+</tr>
+<tr>
+<td>options, and read-only</td>
+<td><code>--interval</code> takes a number and refuses nonsense, zero and a missing value (exit 64) · an unknown option is a usage error naming the command · tab completion offers <code>dashboard</code> and every option its parser accepts · <strong>the view changes nothing</strong>: the whole JSON of every project is identical before and after drawing the popup and the segment</td>
+</tr>
+<tr>
+<td>the key</td>
+<td><code>prefix O</code> is bound to the popup, <code>status-right</code> carries the segment, and the other lane&#39;s <code>status-left</code> and <code>status-interval</code> are untouched</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="how-tmuxconf-resolves-teamctl-and-how-that-was-verified"><a class="anchor" href="#how-tmuxconf-resolves-teamctl-and-how-that-was-verified">How <code>tmux.conf</code> resolves <code>teamctl</code>, and how that was verified</a></h3>
+<p>Both entries — <code>bind O</code> and the <code>status-right</code> segment — resolve <code>teamctl</code> through one
+shared spelling, agreed with the quiet-nudges lane and approved by the lead:</p>
+<pre><code>#{?@wolfmux_teamctl,#{@wolfmux_teamctl},teamctl}
+</code></pre>
+<p><code>teamctl</code> sets <code>@wolfmux_teamctl</code> to its own absolute path at team start, and the
+conditional falls back to a bare <code>teamctl</code> when it is unset, which is exactly the previous
+behaviour. So the file is correct on its own, in either merge order, and on a session
+started by an older <code>teamctl</code>. This module declares no <code>set -g @wolfmux_teamctl</code> of its own;
+the quiet-nudges region owns that line.</p>
+<p>Three checks in <code>tests/dashboard.sh</code> measure this against a real tmux server with a real pty
+client: with the option unset the bare <code>teamctl</code> on <code>PATH</code> runs; with it set that absolute
+path runs and <code>PATH</code> is not used; and a nested <code>#{...}</code> really is expanded inside <code>#()</code>.</p>
+<p>The method matters, because the obvious ones all give false negatives. Reading the result
+back through a format (<code>#{T:status-right}</code>, <code>#{E:status-left}</code>) returns <strong>empty even in a run
+that demonstrably rendered</strong>, and with no client attached tmux never runs the <code>#()</code> job at
+all — so a plain absolute-path <em>control</em> fails too, which is what makes the false negative
+convincing. Two things work: have the command <strong>touch a marker file</strong> (what the tests do, and
+what proves execution rather than rendering), or attach a real pty client, wait, force a
+refresh, and grep a captured typescript for a <strong>literal marker</strong> placed around the segment
+(what the lead used to prove the output also draws).</p>
+<p><strong>One consequence, documented rather than fixed:</strong> tmux draws the status line <em>before</em> the
+<code>#()</code> job has produced anything, so the first rendered draw of the segment is <strong>empty</strong> and
+the next one carries its output. After a client attaches, or a server restarts, the segment
+is blank for up to <code>status-interval</code> seconds. It is inherent to how tmux runs <code>#()</code>. No
+document here claims the segment appears immediately.</p>
+<h3 id="the-socket-is-handed-in-never-assumed"><a class="anchor" href="#the-socket-is-handed-in-never-assumed">The socket is handed in, never assumed</a></h3>
+<p><code>tmx</code> targets <code>$WOLFMUX_TMUX_SOCKET</code>, default <code>wolfmux</code>. A <code>#()</code> status job inherits the tmux
+<strong>server&#39;s</strong> environment, and nothing in it says which socket the job is being drawn on — so
+a badge that asked tmux itself would silently report the <em>default</em> socket&#39;s state instead of
+the one it is drawn on. On the live server the default happens to be the right answer, which
+is the same kind of luck as a bare <code>teamctl</code> on <code>PATH</code>, and this segment is silent on error,
+so it would never say otherwise. Found by the quiet-nudges lane in their own badge; same
+class of bug, same fix.</p>
+<p>So <code>tmux.conf</code> passes <code>#{socket_path}</code> to the segment, and the popup reads the socket out of
+<code>$TMUX</code> (which tmux sets inside a pane or a <code>display-popup</code>). A path that is not a socket is
+ignored and the previous behaviour stands, because a view that asked a socket which is not
+there would report an empty machine — worse than asking the default.</p>
+<p>Measured, and the difference is the proof: against a second tmux server carrying none of the
+suite&#39;s agents the segment reports <code>0run</code>; against the default, in the same run, it still
+reports this suite&#39;s own running agents. Were the argument ignored the two answers would be
+identical. Also checked: a non-socket path and a path that does not exist both fall back
+without failing and without the segment speaking out of turn.</p>
+<h3 id="measured-on-the-machine-it-was-written-on"><a class="anchor" href="#measured-on-the-machine-it-was-written-on">Measured, on the machine it was written on</a></h3>
+<p>Taken with 2 projects, 20 teams, 75 agents on record and 12 of them running, under a system
+load between 2 and 13.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th></th>
+<th>Measured</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the segment, own work</td>
+<td><strong>18 ms</strong></td>
+<td>20 runs averaged; 82 ms per invocation in all, of which <strong>64 ms is <code>teamctl</code>&#39;s own startup</strong> — sourcing the eighteen library files the source list held when this was measured (nineteen on this base, so the share is now marginally higher), a cost every <code>teamctl</code> command pays, including the other lane&#39;s <code>_inbox-badge</code></td>
+</tr>
+<tr>
+<td>the popup, full walk</td>
+<td><strong>1.42 – 1.95 s</strong></td>
+<td>budget was 2 s</td>
+</tr>
+<tr>
+<td>the popup, first version</td>
+<td>6.17 s</td>
+<td>before the bulk reads: <code>reg_list</code> spawns a <code>jq</code> per record, <code>reg_field</code> one per field, <code>team_orphaned</code> asks tmux three times per team — about 600 processes</td>
+</tr>
+</tbody></table>
+</div>
+<p>The 6.17 s is why the fast-path helpers exist, and the equivalence group above is what keeps
+them honest. The order the savings came in: bulk record read 6.17 → 2.54 s; fork-free pane
+lookup, team enumeration and orphan test, plus reading per-agent transcripts only for
+RUNNING agents, 2.54 → 1.5 s.</p>
+<h3 id="the-signal-skip-rule-a-rule-not-a-number"><a class="anchor" href="#the-signal-skip-rule-a-rule-not-a-number">The signal-skip rule: a rule, not a number</a></h3>
+<p>An earlier draft of this document described the check &quot;a crash is never silent … (issue
+#6)&quot; as a <strong>failure</strong> of unknown cause, and recorded a pass count that assumed it. That
+description was correct when it was written and is no longer true: the cause was found and
+fixed upstream, so this section now records the rule that replaced it.</p>
+<p><code>nohup</code> leaves <code>SIGHUP</code> ignored in the child, and an inherited <code>SIG_IGN</code> cannot be undone
+from inside the process. A background job started from a non-interactive shell inherits
+<code>SIGINT</code> and <code>SIGQUIT</code> as <code>SIG_IGN</code> the same way — a bare <code>&amp;</code> alone is enough. The check
+cannot test a signal the launch has already made untestable, so rather than fail it now
+<strong>skips, and prints its reason</strong>: v1.14.2 did this for <code>SIGHUP</code> and v1.14.4 for <code>SIGINT</code>.</p>
+<p>So the skip count is a <strong>rule, not a figure</strong>:</p>
+<blockquote>
+<p>One skip per signal the launch leaves ignored.</p>
+</blockquote>
+<p>A detached launch can leave <code>{HUP, INT, QUIT}</code> ignored and skip up to three. Launched
+through a parent that resets the signals, nothing is skipped. Two consequences worth
+stating, because both have cost this project time:</p>
+<ul>
+<li><strong>A pass count without its launch shape is not a fact.</strong> The same tree, the same sha and
+the same checks report a different pass/skip split under a different launch. A figure
+quoted without its shape becomes false without any count changing — which is how a
+stale <code>327 of 327</code> survived three releases in this file.</li>
+<li><strong>Launched wrong, checks skip for reasons that have nothing to do with the code under
+test.</strong> To reproduce the clean-shape figures above, launch the suite through a parent
+that resets both signals:</li>
+</ul>
+<pre><code class="language-bash">perl -e &#39;$SIG{HUP}=&quot;DEFAULT&quot;; $SIG{INT}=&quot;DEFAULT&quot;; exec @ARGV&#39; bash tests/smoke.sh
+</code></pre>
+<p>Base <code>e431740</code> (v1.15.0).
+Each shape is named by its <strong>dispositions</strong>, which are the cause; the command is only the
+way to reproduce them. The total is 348 in every shape — only the pass/skip split moves:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Dispositions</th>
+<th>How to reproduce it</th>
+<th>smoke.sh</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>HUP default, INT default</td>
+<td>a parent that resets both, then <code>exec</code></td>
+<td><strong>348 passed, 0 failed, 0 skipped</strong></td>
+</tr>
+<tr>
+<td>HUP ignored, INT default</td>
+<td>a real <code>nohup</code> run</td>
+<td>347 passed, 0 failed, 1 skipped (SIGHUP)</td>
+</tr>
+<tr>
+<td>HUP default, INT <strong>ignored</strong></td>
+<td>a bare <code>… &amp;</code> from a non-interactive shell</td>
+<td>347 passed, 0 failed, 1 skipped (SIGINT)</td>
+</tr>
+<tr>
+<td>HUP ignored, INT ignored</td>
+<td><code>nohup … &amp;</code> — <strong>a lane&#39;s real launch</strong></td>
+<td>346 passed, 0 failed, 2 skipped</td>
+</tr>
+</tbody></table>
+</div>
+<p>Row 1 was re-measured for v1.16.1 at <code>19e6d4c</code>, in one acquisition of the heavy lock, and
+is the figure the total at the top of this file uses. Rows 3 and 4 are v1.16.0&#39;s measurements
+at <code>083fe9f</code> and row 2 is v1.15.0&#39;s at <code>9d9f84b</code>: <strong>v1.16.1 did not re-measure the three
+detached shapes.</strong> They are carried because this release changes no signal handler and no
+check that sends itself a signal — its diff is <code>_nudge_one</code>&#39;s ordering, one tmux helper&#39;s
+argument list, two marker accessors, the config allowlist and documents — and because what
+those three rows assert is a RULE, one skip per signal the launch leaves ignored, which row 1
+cannot contradict. A reader who wants them at this release&#39;s sha has to run them; nothing
+here claims they were. Zero FAIL lines in every run quoted.</p>
+<p>Rows 2 and 3 are the point of the table. They skip the SAME NUMBER of checks for
+DIFFERENT signals, and row 3 is the one that proves the two skip paths are <strong>independent</strong>:
+with HUP left at its default the SIGHUP check PASSES while the SIGINT check skips, so
+v1.14.4&#39;s SIGINT arm is not riding on v1.14.2&#39;s SIGHUP arm. Across the four shapes the skip
+count is exactly the number of signals the launch left ignored — 0, 1, 1, 2 — which is the
+rule, measured rather than argued. Together the four cover every combination of the two
+dispositions.</p>
+<p>Measured in the same acquisition, clean shape, at <code>19e6d4c</code>: <code>tests/inbox.sh</code> 107
+passed, 0 failed; <code>tests/nudge-typing.sh</code> 61 passed, 0 failed; <code>tests/providers.sh</code> 141
+passed, 0 failed, 0 skipped; <code>tests/docs.sh</code> 36 passed, 0 failed; <code>tests/dashboard.sh</code> 115
+passed, 0 failed, 0 skipped; <code>tests/disk.sh</code> 93 passed, 0 failed; <code>tests/migration.sh</code> 36
+passed, 0 failed; <code>tests/permissions.sh</code> 13 passed, 0 failed.</p>
+<p><strong>What the suite total at the top of this file is, and is not.</strong> Nothing in the repository
+runs the suites as a set — there is no runner, no build file and no CI (see
+<a href="/wolfmux/docs/roadmap/#known-limits-of-v1">ROADMAP.md</a>). So that 950 is a <strong>hand-assembled sum of one
+measured acquisition</strong> (v1.16.0&#39;s 933 was a sum of two), each figure carrying the commit and
+launch shape it was measured in, not a figure any tool produces. It is therefore correct for
+that commit and that launch shape and for nothing else, and <strong>nothing checks it
+afterwards</strong>: the moment a suite grows, the sum goes stale silently and looks exactly as
+right as it did before. That is why every count in this document still carries its own suite
+name, sha and shape — those are the facts, and the total is a convenience derived from them.</p>
+<p>Read a bare total here as a claim about the one acquisition those nine figures came from,
+never as a property of the repository.</p>
+<h3 id="not-verified-in-this-suite"><a class="anchor" href="#not-verified-in-this-suite">Not verified in this suite</a></h3>
+<ul>
+<li><strong>A live Codex agent.</strong> The <code>wrote</code> column reads the mtime of the file <code>agent_context</code>
+opened, and for the Codex family that is the rollout under <code>WOLFMUX_CODEX_SESSIONS</code>. No
+Codex agent was running on this machine, so that path is verified against a rollout
+<strong>built by the test</strong>, not against a live Codex session. The Claude path was verified both
+ways: by the test, and live — a running agent&#39;s transcript showed <code>wrote 2s</code> and the
+number tracked its turns.</li>
+<li><strong>The unknown-window case against the real v1.14.1 code.</strong> v1.14.1 is the commit that
+makes <code>model_context_window</code> able to return nothing. This branch was written on v1.14.0,
+so the three context cases are exercised against <code>dash_context_label</code> directly and
+through a stubbed <code>agent_context</code>, not against the shipped 1.14.1 behaviour.</li>
+<li><strong>More than about 25 teams or 75 agents on one machine</strong>, which is what was here.</li>
+</ul>
+<h2 id="not-verified"><a class="anchor" href="#not-verified">Not verified</a></h2>
+<ul>
+<li><code>WOLFMUX_GLM_AUTH_MODE=env</code> against the real endpoint (helper mode worked, so the
+fallback was never needed).</li>
+<li>Model ids sent by background features of an <em>interactive</em> session (titles,
+suggestions). The <code>-p</code> runs showed only <code>glm-5.3</code>; the alias mapping covers the
+rest by configuration, not by observation.</li>
+<li>Behaviour with more than about eight concurrent agents.</li>
+<li><strong>shellcheck is not installed on this machine</strong>, so no shell file in this release was
+linted. <code>bash -n</code> was run on every file that changed and the suites exercise them, but
+nothing here stands in for shellcheck and this document does not imply it ran.</li>
+<li><strong>A real human&#39;s keystrokes against <code>WOLFMUX_NUDGE_LEAD_IDLE</code>.</strong> The keystroke check
+reads an attached client&#39;s <code>#{client_activity}</code>, which <code>tmux send-keys</code> does not move,
+so no test can type as the human. <code>tests/nudge-typing.sh</code> compares the window against
+the real pty client&#39;s own activity timestamp instead — the same comparison the code
+makes — and the half-typed-line arm of the same rule is driven directly. What is NOT
+measured is a person at a keyboard: whether 300 s is the right number for how long
+somebody reads the lead&#39;s answer before a notice may go in is a judgement, and
+<code>docs/ROADMAP.md</code> carries it as one.</li>
+<li><strong>v1.16.1&#39;s fix in the owner&#39;s own running teams.</strong> It was measured only in the suites&#39;
+throwaway tmux servers. The production evidence quoted here (a lead idle from 13:58Z,
+P1 notices at 16:13Z and 16:53Z never delivered) is evidence of the BUG on the installed
+v1.16.0, not of the fix: this release is not installed, by instruction.</li>
+</ul>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/VERIFICATION.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/" aria-current="page">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#reviewing-a-branch-set-wolfmux_home-first-and-prove-it-switched">Reviewing a branch: set WOLFMUX_HOME first, and prove it switched</a></li><li><a href="#re-run-it">Re-run it</a></li><li><a href="#smokesh-388-checks-v1240--how-many-pass-depends-on-the-launch-issue-17">smoke.sh: 388 checks (v1.24.0) — how many pass depends on the launch (issue #17)</a></li><li><a href="#disksh-175-of-175-pass-v1240">disk.sh: 175 of 175 pass (v1.24.0)</a></li><li><a href="#storesh-mailsh-taskssh-recallsh-native-callsitessh-offloadsh-contextsh-standalone-v1250">store.sh, mail.sh, tasks.sh, recall.sh, native-callsites.sh, offload.sh, context.sh: standalone (v1.25.0)</a></li><li><a href="#live-checks-with-the-real-clis">Live checks with the real CLIs</a></li><li><a href="#what-a-person-sees-on-attach-captured-through-an-outer-tmux-15044">What a person sees on attach (captured through an outer tmux, 150×44)</a></li><li><a href="#probes-of-the-real-claude-code-cli-no-prompt-sent-endpoint--localhost-mock">Probes of the real Claude Code CLI (no prompt sent, endpoint = localhost mock)</a></li><li><a href="#beads-evaluation-sandboxed-home">Beads evaluation (sandboxed HOME)</a></li><li><a href="#installsh--uninstallsh-fake-home">install.sh / uninstall.sh (fake HOME)</a></li><li><a href="#permissionssh--13-of-13-pass-v1161">permissions.sh — 13 of 13 pass (v1.16.1)</a></li><li><a href="#migrationsh-36-of-36-pass-v1161">migration.sh: 36 of 36 pass (v1.16.1)</a></li><li><a href="#observed-in-the-owners-real-team-2026-09-20-after-the-migration">Observed in the owner's real team (2026-09-20, after the migration)</a></li><li><a href="#one-real-codex-turn-2026-09-20-chatgpt-login-codex-astra-exec">One real Codex turn (2026-09-20, ChatGPT login, codex-astra exec)</a></li><li><a href="#wolfmuxapp-on-the-owners-machine-2026-09-20">Wolfmux.app on the owner's machine (2026-09-20)</a></li><li><a href="#docssh-36-of-36-pass-v1240">docs.sh: 36 of 36 pass (v1.24.0)</a></li><li><a href="#dashboardsh-136-of-136-pass-v1240">dashboard.sh: 136 of 136 pass (v1.24.0)</a></li><li><a href="#not-verified">Not verified</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

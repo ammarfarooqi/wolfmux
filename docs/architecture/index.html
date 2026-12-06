@@ -1,0 +1,1120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Architecture: components, flows and file layout | Wolfmux</title>
+<meta name="description" content="How Wolfmux is built: teamctl as the control plane, the store as the data plane, launchers, hooks, data flows, the context number and where state lives.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/architecture/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Architecture: components, flows and file layout | Wolfmux">
+<meta property="og:description" content="How Wolfmux is built: teamctl as the control plane, the store as the data plane, launchers, hooks, data flows, the context number and where state lives.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/architecture/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Architecture: components, flows and file layout","description":"How Wolfmux is built: teamctl as the control plane, the store as the data plane, launchers, hooks, data flows, the context number and where state lives.","url":"https://ammarfarooqi.github.io/wolfmux/docs/architecture/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-27T00:18:42+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Architecture: components, flows and file layout","item":"https://ammarfarooqi.github.io/wolfmux/docs/architecture/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li aria-current="page">Architecture: components, flows and file layout</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>Architecture: components, flows and file layout</h1>
+      
+    </header>
+    <div class="prose">
+<h2 id="two-tools-two-planes"><a class="anchor" href="#two-tools-two-planes">Two tools, two planes</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Plane</th>
+<th>Tool</th>
+<th>Owns</th>
+<th>Never touches</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Control</td>
+<td><code>teamctl</code></td>
+<td>tmux panes, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Data</td>
+<td><code>teamctl</code>&#39;s store interface (<code>lib/store.sh</code>, <code>store_*</code>)</td>
+<td>tasks, dependencies, messages, shared team notes, history, who-did-what</td>
+<td>tmux, worktrees</td>
+</tr>
+</tbody></table>
+</div>
+<p>The glue between them is a three-line Beads event hook that calls
+<code>teamctl nudge &lt;role&gt;</code>, and one question going the other way. Beads does not know tmux
+exists; <code>teamctl</code> never writes a bead, and it reads Beads in exactly one place: before a
+finished lane is taken off the books, <code>lib/reclaim.sh</code> asks which tasks are closed
+(<code>bd list</code>, once per run, read-only). Until v1.17.0 it read nothing at all; the question is
+the price of not deleting a lane whose task is still open.
+Tasks, messages and memory sit behind one interface with two backends: a native
+<code>sqlite3</code> file per project (the default for one with nothing on disk yet) or Beads
+(<code>bd</code>), kept for a project already on it (<code>teamctl store</code>, <a href="/wolfmux/docs/adr/0035-a-store-of-our-own/">ADR-0035</a>).
+Every module above the interface (<code>mail.sh</code>, <code>tasks.sh</code>, <code>memory.sh</code>) calls <code>store_*</code>
+only, so neither they nor an agent&#39;s commands differ by backend. On the native
+backend, a write that should notify someone calls <code>mail_announce</code> itself; on the
+Beads backend a three-line event hook calls <code>teamctl _deliver</code> instead. Delivery
+itself is one more seam below both: a Claude Code agent&#39;s CLI hooks carry the body
+straight into its conversation (<a href="/wolfmux/docs/adr/0032-mail-through-the-clis-hooks/">ADR-0032</a>);
+a role with no running pane, or a Codex-family agent (no such hooks), still gets the
+one-line notice v1.23.0 gave it, typed only where the typing gates allow.</p>
+<p><img src="/wolfmux/assets/diagrams/architecture.svg" alt="Two tools, two planes: teamctl, the tmux server with lead and workers, Beads, and the hook between them" loading="lazy" decoding="async"></p>
+<h2 id="components"><a class="anchor" href="#components">Components</a></h2>
+<h3 id="launchers-bin"><a class="anchor" href="#launchers-bin">Launchers (<code>~/bin</code>)</a></h3>
+<p>Each launcher cleans <strong>its own process environment</strong> and then <code>exec</code>s the real CLI.
+The user&#39;s shell is never modified. The list of variables to remove lives in one
+file, <code>lib/provider-env.sh</code>, shared with <code>teamctl doctor</code> so scrubbing and
+diagnostics can never drift apart.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Launcher</th>
+<th>CLI</th>
+<th>Billing</th>
+<th>What it pins</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>claude-fable</code></td>
+<td>Claude Code</td>
+<td>Claude subscription (<code>/login</code>)</td>
+<td><code>--model &lt;id&gt;</code>: the id teamctl resolved and recorded for the agent (<code>lib/models.sh</code>); run by hand, a pin, or Claude Code&#39;s own alias <code>fable</code> (its newest Fable). No key, no endpoint</td>
+</tr>
+<tr>
+<td><code>claude-opus</code> · <code>claude-sonnet</code> · <code>claude-haiku</code></td>
+<td>symlinks to <code>claude-fable</code></td>
+<td>same</td>
+<td>the family named by the link, resolved the same way (<code>claude-opus-5-5</code>, <code>claude-sonnet-5-5</code>, <code>claude-haiku-5-5</code> on 2026-10-13)</td>
+</tr>
+<tr>
+<td><code>codex-astra</code></td>
+<td>Codex CLI</td>
+<td>ChatGPT / Codex subscription</td>
+<td><code>forced_login_method=&quot;chatgpt&quot;</code>, <code>model_provider=&quot;openai&quot;</code>, <code>model=&quot;gpt-6.2-astra&quot;</code>. Starts Codex by its <strong>real path</strong>: Codex looks for its helper programs next to the path it was started as</td>
+</tr>
+<tr>
+<td><code>claude-glm</code></td>
+<td>Claude Code</td>
+<td>the provider named by the link: a plan (Z.ai, Kimi, MiniMax, Qwen) or a metered API (Moonshot platform, DeepSeek: refused until <code>WOLFMUX_METERED=on</code>)</td>
+<td>endpoint, key, model ids and context window from one table (<code>lib/providers.sh</code>); every model alias → that provider&#39;s main id, background tier → its fast id; a declared window so Claude Code prints no unknown-model notice</td>
+</tr>
+<tr>
+<td><code>claude-glm-flash</code>, <code>claude-kimi</code>, <code>claude-moonshot</code>, <code>claude-deepseek</code>, <code>claude-minimax</code>, <code>claude-qwen</code></td>
+<td>symlinks to <code>claude-glm</code></td>
+<td>same</td>
+<td>the link name picks the provider; <code>-flash</code> picks GLM&#39;s fast tier</td>
+</tr>
+</tbody></table>
+</div>
+<p>Scrubbed in every Claude launcher: all <code>ANTHROPIC_*</code> and <code>CLAUDE_CODE_USE_*</code>
+variables (explicit list plus a prefix sweep for future ones), model and subagent
+overrides, and the session variables Claude Code sets in its own subprocesses
+(<code>CLAUDECODE</code>, <code>CLAUDE_CODE_CHILD_SESSION</code>, …) — otherwise a CLI started from an
+agent&#39;s shell believes it is a child session and stops persisting transcripts.
+Scrubbed in <code>codex-astra</code>: all <code>OPENAI_*</code>, <code>CODEX_API_KEY</code>, <code>CODEX_ACCESS_TOKEN</code>.</p>
+<p><code>WOLFMUX_DRY_RUN=1 &lt;launcher&gt;</code> prints exactly what would be executed, without
+secrets and without starting anything.</p>
+<p>Persistent launcher settings come from <code>~/.config/wolfmux/config</code> (parsed as
+<code>KEY=value</code>, never sourced). A file is needed because a pane&#39;s environment comes
+from the tmux server, not from the shell that ran <code>teamctl spawn</code>.</p>
+<h3 id="teamctl-binteamctl--configwolfmuxlib"><a class="anchor" href="#teamctl-binteamctl--configwolfmuxlib">teamctl (<code>~/bin/teamctl</code> + <code>~/.config/wolfmux/lib/</code>)</a></h3>
+<p>About 8,600 lines of bash in small modules, written for macOS <code>/bin/bash</code> 3.2
+under <code>set -euo pipefail</code>, depending only on <code>tmux</code>, <code>git</code>, <code>jq</code> and, for the native
+store, <code>sqlite3</code> 3.38+ (Beads stays optional: needed only to keep a project on that
+backend, or to switch to it with <code>teamctl store beads</code>).</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>provider-env.sh</code></td>
+<td>the scrub lists, binary resolution, the login guard (every provider), config parsing</td>
+</tr>
+<tr>
+<td><code>providers.sh</code></td>
+<td>the provider table: vendor, label, endpoint, Keychain service, billing, default model ids, context window, auth variable, key URL per provider</td>
+</tr>
+<tr>
+<td><code>common.sh</code></td>
+<td>output, validation, tool lookup, <strong>the model table</strong>, project resolution</td>
+</tr>
+<tr>
+<td><code>registry.sh</code></td>
+<td>the only module that touches state files; project lock; nudge debounce and deferred notices</td>
+</tr>
+<tr>
+<td><code>tmuxctl.sh</code></td>
+<td>every tmux call, including &quot;is a human typing in this pane&quot;</td>
+</tr>
+<tr>
+<td><code>worktree.sh</code></td>
+<td>worktree and branch creation, <code>worktrees</code>, <code>diff</code></td>
+</tr>
+<tr>
+<td><code>disk.sh</code></td>
+<td>the build-output allowlist and its safety rules, <code>prune</code>, free-disk reading, the spawn guard, shared <code>node_modules</code></td>
+</tr>
+<tr>
+<td><code>reclaim.sh</code></td>
+<td>taking a finished lane off the books by itself: the eight gates (parked, not kept, nothing uncommitted, HEAD on its branch, content in main, no stash on its branch, task closed in Beads, no open PR), the removal, <code>reclaim</code>, what a kept lane is holding, and the ledger line every removed lane gets. The one module that asks Beads and GitHub a question, each with a time limit</td>
+</tr>
+<tr>
+<td><code>beads.sh</code></td>
+<td>Beads bootstrap (stealth init) and hook installation</td>
+</tr>
+<tr>
+<td><code>policy.sh</code></td>
+<td>who is calling (<code>caller_role</code>), manager-only commands, the policy keys</td>
+</tr>
+<tr>
+<td><code>beads.sh</code></td>
+<td>Beads bootstrap (stealth init) and hook installation, for a project on that backend</td>
+</tr>
+<tr>
+<td><code>policy.sh</code></td>
+<td>who is calling (<code>caller_role</code>), manager-only commands, the policy keys (<code>POLICY_KEYS</code>)</td>
+</tr>
+<tr>
+<td><code>approvals.sh</code></td>
+<td>the lead decides workers&#39; permission requests (<code>_permission-hook</code>, <code>approvals</code>, <code>approve</code>, <code>deny</code>)</td>
+</tr>
+<tr>
+<td><code>agents.sh</code></td>
+<td><code>start</code>, <code>spawn</code>, the pane process (<code>_run-agent</code>), <code>stop</code>, <code>restart</code>, <code>destroy</code>, <code>nudge</code></td>
+</tr>
+<tr>
+<td><code>views.sh</code></td>
+<td><code>status</code>, <code>panes</code>, <code>capture</code>, <code>log</code>, <code>focus</code>, <code>attach</code></td>
+</tr>
+<tr>
+<td><code>doctor.sh</code></td>
+<td><code>teamctl doctor</code></td>
+</tr>
+<tr>
+<td><code>models.sh</code></td>
+<td>what <code>fable</code>, <code>opus</code>, <code>sonnet</code>, <code>haiku</code> mean today (<code>WOLFMUX_MODEL_POLICY</code>): pins, the daily probe of Claude Code and its cache, labels derived from ids, the drift check, <code>teamctl models</code>, <code>_model-badge</code>. Also the one answer to &quot;which model does this agent run&quot; (<code>models_running</code>, fed by one pass over the transcript&#39;s tail, <code>models_transcript_tail</code>): <code>status</code>, <code>teams</code>, the dashboard, <code>models</code> and <code>doctor</code> all call it, so no two views can name different models for one agent. Sourced by <code>common.sh</code> and by <code>claude-fable</code></td>
+</tr>
+<tr>
+<td><code>completion.sh</code></td>
+<td><code>teamctl _complete</code>, the one backend behind the zsh and bash tab-completion shims</td>
+</tr>
+<tr>
+<td><code>hooks.sh</code></td>
+<td><code>teamctl _hook &lt;Event&gt;</code>: reads the CLI&#39;s hook JSON, lets <code>mail_hook</code> / <code>tasks_hook</code> / <code>memory_hook</code> add text, answers in the shape the event expects. Never fails, never delays an agent</td>
+</tr>
+<tr>
+<td><code>store.sh</code></td>
+<td><code>store_*</code>: one interface over the two task/message/memory backends, plus <code>teamctl store</code></td>
+</tr>
+<tr>
+<td><code>mail.sh</code></td>
+<td><code>send</code>, <code>inbox</code>, delivery (<code>mail_announce</code>, <code>_deliver</code>, the hook drain)</td>
+</tr>
+<tr>
+<td><code>tasks.sh</code></td>
+<td><code>task</code>, <code>claim</code>, <code>done</code>, <code>blocked</code>, <code>tasks</code>, <code>show</code>, <code>note</code>, <code>reopen</code>, <code>close</code>, and the Stop-hook reminder for work left open</td>
+</tr>
+<tr>
+<td><code>memory.sh</code></td>
+<td>shared team notes and checkpoints at <code>SessionStart</code>, the context watch at <code>PostToolUse</code>, <code>PreCompact</code>&#39;s own note, <code>checkpoint</code>, <code>remember</code>, <code>memories</code>, <code>forget</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>The <strong>model table</strong> in <code>common.sh</code> is the single place that knows which launcher
+serves which model key (<code>fable</code>, <code>astra</code>, <code>glm53</code>, <code>flash</code>) and which CLI family it
+belongs to. Nothing else in the code is model-specific, which is what makes the
+two leads interchangeable.</p>
+<p>Four of its keys also declare their own context window (<code>MODEL_CONTEXT</code>), the number
+<code>teamctl status</code>&#39;s CONTEXT column shows a share of: <code>fable</code>, <code>opus</code> and <code>sonnet</code> are
+1,000,000 tokens, <code>haiku</code> 200,000 — Anthropic&#39;s model table, confirmed against this
+machine&#39;s own transcripts (the largest prompt each model has actually accepted; see
+<code>docs/BUILD-LOG.md</code> entry 28). A model id <code>model_context_window</code> cannot place — a
+pinned <code>claude:&lt;id&gt;</code> or <code>codex:&lt;id&gt;</code> without the <code>[1m]</code> marker, <code>astra</code>, anything
+unrecognised — has no declared window at all: the function returns nothing rather
+than a guess, and the CONTEXT column falls back to the token count alone, with no
+percentage.</p>
+<p>Beside it, the <strong>provider table</strong> in <code>lib/providers.sh</code> is the single place that knows a
+provider: vendor, endpoint, Keychain service, billing (<code>plan</code> or <code>metered</code>), default model
+ids, context window, auth variable, key URL. The model table, <code>teamctl</code>, <code>doctor</code>, the
+dry run and this documentation read it instead of carrying their own copies, which is
+what keeps a vendor change a one-row fix.</p>
+<h3 id="tmux"><a class="anchor" href="#tmux">tmux</a></h3>
+<p>Teams run on a <strong>dedicated tmux server</strong> (<code>tmux -L wolfmux</code>) started with its own
+config file (<code>~/.config/wolfmux/tmux.conf</code>). The user&#39;s default tmux server and any
+<code>~/.tmux.conf</code> are untouched; the team config sources the user&#39;s config first if one
+exists. It adds mouse support, 100k lines of scrollback, role titles on pane
+borders, <code>remain-on-exit</code> (a crashed agent keeps its pane and its error), and
+current-directory inheritance for new panes. One extra key: <code>prefix T</code> re-tiles.</p>
+<ul>
+<li>The server is started with a scrubbed environment, so panes never inherit
+provider or agent-session variables from whoever started it.</li>
+<li>A pane runs the agent <strong>directly</strong> (<code>tmux split-window … teamctl _run-agent &lt;root&gt; &lt;role&gt;</code>, passed as separate arguments, so there is no <code>sh -c</code> and no quoting
+layer). <code>_run-agent</code> exports the role, changes into the worktree, builds the
+protocol prompt and <code>exec</code>s the launcher, so the pane&#39;s process <em>is</em> the agent.</li>
+<li>Panes are found by a pane option, <code>@ai_role</code>, not by index or title. tmux is the
+source of truth for &quot;is this agent alive&quot; (<code>pane_dead</code>, <code>pane_dead_status</code>).</li>
+<li>New panes are split off the last pane, then the window is re-tiled, which keeps
+spawn order: lead top-left, then workers left-to-right, top-to-bottom.</li>
+</ul>
+<h3 id="git-worktrees"><a class="anchor" href="#git-worktrees">Git worktrees</a></h3>
+<p><code>teamctl spawn &lt;role&gt; &lt;model&gt;</code> creates a branch named by the team&#39;s branch template
+(by default <code>ai/&lt;role&gt;-&lt;timestamp&gt;</code>, <code>ai/&lt;team&gt;/&lt;role&gt;-&lt;timestamp&gt;</code>; <code>teamctl policy branch-template</code>, <code>--branch</code>, <code>--ticket</code>) from the
+lead&#39;s current <code>HEAD</code> (or <code>--base &lt;ref&gt;</code>) in a worktree at
+<code>~/.wolfmux/worktrees/&lt;project&gt;-&lt;hash&gt;/&lt;role&gt;-&lt;timestamp&gt;/</code> — outside the
+repository, so nothing is nested in the project. Git itself refuses to check one
+branch out twice, and <code>teamctl</code> refuses a duplicate role, so two agents can never
+share a working tree. Claude Code keys folder trust on the main checkout, so
+trusting the project once covers every worker worktree.</p>
+<p><strong>What a worktree grows, and who takes it back.</strong> <code>.git</code> is shared, so a worktree starts
+as a copy of the tracked files, but whatever the agent installs and builds inside it is
+its own: on one project here 2.3 GB of <code>node_modules</code>, 0.9 GB of <code>.next</code> and half a
+gigabyte of copied assets per lane. Nothing used to remove it, 27 parked lanes of one
+project reached 65 GB, and the machine filled its disk. The copy of the tracked files is
+the bigger half, and <code>lib/reclaim.sh</code> gives that back by removing a whole lane once it is
+finished — its own rules are in that file&#39;s header, and the short of them is that a lane
+goes only when every gate says yes and a gate that cannot be answered says no. Of what the
+agent installed and built, <code>lib/disk.sh</code> is the one module that deletes any: one allowlist of regenerable directory names, and four rules —
+only a name on the list, never a path git tracks, never a worktree holding uncommitted or
+untracked work of its own, and only inside the worktree directory of that lane&#39;s own
+repository (<code>worker_trees_dir</code>, so a lane spawned with <code>--repo</code> is checked against that
+repository and not this project) with every path resolved by <code>pwd -P</code>. <code>stop</code> takes the
+build caches, <code>remove</code> and
+<code>destroy --worktrees</code> take everything, <code>prune</code> sweeps the parked lanes, <code>spawn</code> refuses
+under <code>disk-min-gb</code>, and each directory is renamed inside its worktree before deletion so
+an interrupted cleanup leaves recognizable trash rather than a half-deleted
+<code>node_modules</code>. <code>teamctl status</code> never measures (a <code>du</code> over 36 lanes here costs 12.4 s):
+the commands that change the lanes leave the number in <code>~/.wolfmux/state/&lt;project&gt;/disk-kb</code>
+and status reads it.</p>
+<h3 id="beads"><a class="anchor" href="#beads">Beads</a></h3>
+<h3 id="the-store-libstoresh"><a class="anchor" href="#the-store-libstoresh">The store (<code>lib/store.sh</code>)</a></h3>
+<p><code>store_kind</code> picks the backend: the file <code>$PROJECT_STATE/store</code> wins if one exists;
+else <code>WOLFMUX_STORE</code>; else <code>beads</code> for a project that already has agent state and no
+<code>store</code> file (a registry record, or <code>meta.json</code>: it was started before v1.24.0); else <code>native</code>. A public <code>store_*</code>
+function validates what both backends share the same way, then dispatches to
+<code>store_native_&lt;name&gt;</code> or <code>store_beads_&lt;name&gt;</code>.</p>
+<p><strong>Native.</strong> <code>$PROJECT_STATE/store.db</code>, <code>sqlite3</code> in WAL mode, created on first use:
+<code>task</code> and <code>msg</code> (one table each, a task&#39;s id printed as <code>t&lt;n&gt;</code>, a message&#39;s as
+<code>m&lt;n&gt;</code>), <code>task_dep</code>, <code>memory</code> (key, text, author), <code>event</code> (an append-only log) and
+<code>migrated</code> (old Beads id → new native id, for <code>--migrate</code>). A call&#39;s parameters
+travel as one JSON document, hex-encoded and fed to <code>sqlite3</code> on stdin rather than
+interpolated into the SQL text, bound in a <code>WITH</code> clause for a single statement
+(<code>_sq</code>) or a temp table for several under one <code>BEGIN IMMEDIATE … COMMIT</code> (<code>_sqx</code>); the
+SQL text itself is always a constant. WAL mode is what lets several agents write at
+once without the embedded-Dolt single-writer queue (<a href="/wolfmux/docs/adr/0035-a-store-of-our-own/">ADR-0035</a>,
+with the measurements that motivated it).</p>
+<p><strong>Beads</strong>, kept for a project already on it. Initialized per project in <strong>stealth,
+embedded</strong> mode: <code>bd init --stealth --skip-hooks --skip-agents --non-interactive --prefix &lt;name&gt;</code>. That makes no commit, adds no tracked file (it uses
+<code>.git/info/exclude</code>), installs no git hooks and edits no AGENTS.md. Embedded means
+Dolt runs inside each <code>bd</code> process; there is no server. Linked worktrees find the
+main checkout&#39;s <code>.beads/</code> through git&#39;s common directory, so every agent shares one
+database with no configuration. <code>store_beads_*</code> shells out to <code>bd</code>, bounded to 5
+seconds inside a hook (<code>_bd_bounded</code>, lib/store.sh): a hook may never hang an agent
+on a slow write queue (Beads issue #6039); the native backend is fast enough that
+nothing bounds it.</p>
+<p>Conventions on the Beads backend (the full set is in <code>TEAM_PROTOCOL.md</code>; an agent
+never runs these directly — <code>teamctl send</code> / <code>task</code> / … call them underneath):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Beads primitive</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>task</td>
+<td><code>bd create &quot;Title&quot; -t task -a &lt;role&gt;</code>; claim with <code>bd update &lt;id&gt; --claim</code> (atomic)</td>
+</tr>
+<tr>
+<td>dependency</td>
+<td><code>bd dep add &lt;task&gt; &lt;blocker&gt;</code></td>
+</tr>
+<tr>
+<td>message</td>
+<td>a bead of type <code>message</code>; assignee = recipient, open = unread, <code>bd close &lt;id&gt; -r read</code> = read</td>
+</tr>
+<tr>
+<td>thread</td>
+<td><code>--deps replies-to:&lt;id&gt;</code>, shown with <code>bd show &lt;id&gt; --thread</code></td>
+</tr>
+<tr>
+<td>inbox</td>
+<td><code>bd list --assignee &lt;role&gt; --status open,in_progress,blocked --include-infra</code> (without <code>--include-infra</code>, message beads are hidden)</td>
+</tr>
+<tr>
+<td>identity</td>
+<td><code>BEADS_ACTOR=&lt;role&gt;</code>, exported into every pane</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="flows"><a class="anchor" href="#flows">Flows</a></h2>
+<h3 id="spawning-a-worker"><a class="anchor" href="#spawning-a-worker">Spawning a worker</a></h3>
+<ol>
+<li>validate role and model key (a metered model is refused while <code>WOLFMUX_METERED</code> is off); take the project lock (<code>mkdir</code>, released on exit)</li>
+<li><code>git worktree add -b &lt;branch from the template&gt; &lt;path&gt; &lt;base&gt;</code>, in the project or,
+with <code>--repo &lt;path&gt;</code>, in that repository (its own worktrees directory and its own base)</li>
+<li>write the registry record (role, model, launcher, worktree, branch, base)</li>
+<li>split a pane that runs <code>teamctl _run-agent &lt;root&gt; &lt;role&gt;</code>; tag it with <code>@ai_role</code></li>
+<li>re-tile; record the pane id. If the pane cannot be created, the fresh worktree,
+branch and record are rolled back.</li>
+</ol>
+<h3 id="a-message-from-lead-to-worker"><a class="anchor" href="#a-message-from-lead-to-worker">A message from lead to worker</a></h3>
+<p><img src="/wolfmux/assets/diagrams/message-flow.svg" alt="Sequence: a task goes out through the store, the worker's hooks hand it over, the result comes back the same way" loading="lazy" decoding="async"></p>
+<ol>
+<li>lead: <code>teamctl send backend &quot;Subject&quot; &quot;…&quot;</code> — durable in the store, native or Beads</li>
+<li>on the native backend the write calls <code>mail_announce</code> itself; on Beads, Beads
+fires <code>.beads/hooks/on_create</code> with the bead as JSON on stdin and the hook calls
+<code>teamctl _deliver backend --event create</code> in the background. Either way the next
+step is <code>_mail_deliver_to</code>, the one path to a recipient.</li>
+<li>for a Claude-family agent whose pane runs, the item is spooled to
+<code>$STATE_DIR/run/backend/mail/new/</code> and flagged for attention. Then, for every agent,
+exactly one notice through <code>_nudge_one</code> (v1.24.0, ADR-0032): one line in the inbox file
+(<code>lib/inbox.sh</code>: the badge, the popup, the desktop notification, the lead&#39;s wake waiter)
+and, only where v1.23.0&#39;s typing gates allow, the typed line. A Codex-family agent gets
+just that, as in v1.23.0</li>
+<li>whichever channel comes first hands the item over with its body: the next <code>PostToolUse</code>
+(mid-turn) drains the spool and marks the inbox line delivered; the <code>Stop</code> hook, the
+<code>UserPromptSubmit</code> hook or the lead&#39;s wake waiter hand the notice over with the spooled
+body attached and move it to <code>mail/seen</code>. Nothing is shown twice</li>
+<li>the worker reads the body in its own conversation and acts on it directly — no
+round trip through <code>teamctl show</code> or <code>teamctl mail</code> just to see what arrived</li>
+</ol>
+<p>The message body never travels through tmux on the hook path, so there is nothing
+to quote, escape or truncate. The same path tells the lead when a worker closes a
+task or marks one blocked (<code>mail_announce</code> / the Beads hook, by the same rule:
+the assignee when someone else changed its task, the lead when a worker blocks or
+closes one, never the actor itself). Comments fire no hook, on either backend.</p>
+<h3 id="never-into-a-half-typed-line"><a class="anchor" href="#never-into-a-half-typed-line">Never into a half-typed line</a></h3>
+<p>A pane is a keyboard somebody may be using. Typing a notice into it mid-sentence
+submitted the human&#39;s unfinished text and the notice together as one message, which
+is what GitHub issue #9 reported.</p>
+<p><strong>Why type at all, rather than use the status line or a popup?</strong> Because the notice is
+for the AGENT in that pane, not for the human. The agent reads it as input and runs the
+inbox command it names. <code>display-message</code> and <code>display-popup</code> put text in front of a
+human only, so an agent would never see it, and the lead&#39;s pane — the one a human sits
+at, which is exactly where issue #9 happens — would stop being notified at all. Typing
+is the only channel that reaches the agent, so detect-and-defer is the shape the channel
+forces. Do not &quot;simplify&quot; it into a popup.</p>
+<p>Before anything is typed, <code>tm_pane_human_busy</code> asks three cheap questions, and any yes
+means busy:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>How</th>
+<th>Needs a client attached?</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>the pane is in copy mode or scrollback</td>
+<td><code>#{pane_in_mode}</code> is 1, so keys would drive the mode, not the prompt</td>
+<td>no</td>
+</tr>
+<tr>
+<td>somebody is at this pane and pressed a key moments ago</td>
+<td>it is the active pane of the active window of an attached session, and that client&#39;s <code>#{client_activity}</code> is less than the caller&#39;s window old — <code>WOLFMUX_NUDGE_HUMAN_IDLE</code> (5 s) for a worker, <code>WOLFMUX_NUDGE_LEAD_IDLE</code> (300 s) for the lead&#39;s own pane, which is the human&#39;s conversation. tmux moves <code>client_activity</code> on real keystrokes only: not on pane output, not on <code>send-keys</code> from outside, and a detached session lists no client at all</td>
+<td>yes, by construction</td>
+</tr>
+<tr>
+<td>the input line already holds something</td>
+<td>the row at <code>#{cursor_y}</code>, captured with <code>-e</code>, with escape sequences and DIM runs removed, then box glyphs, non-breaking spaces, whitespace and ONE leading prompt marker removed, is not empty</td>
+<td>no</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Only the keystroke check needs a client</strong>, and it needs one by construction: the sole
+evidence that a key was pressed is an attached client&#39;s <code>#{client_activity}</code>. The
+input-line check runs whether or not anybody is attached.</p>
+<p>It used to need a client too, on the reasoning that with nobody attached nobody can be
+typing. That is false, and it reopened issue #9: type a line, do not submit it, then
+detach — or just walk away from <code>teamctl attach --team X</code> — and the notice was typed over
+the half-typed line and submitted with it. Review round 2 reproduced exactly the reported
+symptom on a detached session.</p>
+<p>What separates a TUI&#39;s own furniture from somebody&#39;s typing is <strong>dim</strong>, not the client
+list. Measured 2026-10-09 against a real Claude Code in a throwaway tmux socket, nothing
+submitted:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>the input box</th>
+<th>the row as <code>capture-pane -e</code> hands it over</th>
+<th>read as</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>empty</td>
+<td><code>❯&lt;NBSP&gt; ESC[2m Try &quot;fix typecheck errors&quot;</code></td>
+<td>clean — the placeholder IS dim</td>
+</tr>
+<tr>
+<td>typed into</td>
+<td><code>❯&lt;NBSP&gt; i said install bun if requir</code></td>
+<td><strong>dirty</strong> — no escape sequences at all</td>
+</tr>
+</tbody></table>
+</div>
+<p>So the dim strip cannot eat text a human typed, and dropping the client gate cannot bring
+back the regression it was there for (an idle agent whose hint made it read busy for as
+long as the hint showed, so every nudge waited out the expiry and was dropped). The price
+is the other direction: a placeholder drawn in a plain colour rather than dim now reads as
+typing on a <strong>detached</strong> pane as well as an attached one, and that agent&#39;s notices wait out
+the cap and are dropped. Nobody has seen such a placeholder — every Claude Code one
+measured, live and in the probe, was <code>ESC[2m</code> — and Codex is unmeasured.
+<code>WOLFMUX_NUDGE_COLLISION_CHECK=0</code> is the way out. <a href="/wolfmux/docs/roadmap/">ROADMAP</a> carries it as a
+known limit.</p>
+<p>Everything from the point where the row is looked at <strong>fails closed</strong>: a capture that
+fails, a cursor row that makes no sense, and a client list that cannot be read all count
+as busy. The one exception is the first <code>display-message</code>: when that fails there is no
+session and no pane to fail closed for. A false busy only delays, and every delay is
+bounded by the expiry.</p>
+<p>Busy means the notice is <strong>parked, not dropped</strong>: a per-role marker under
+<code>~/.wolfmux/state/&lt;project&gt;/nudge/&lt;role&gt;.pending</code> holds it and ONE detached waiter per
+role looks again every <code>WOLFMUX_NUDGE_RETRY</code> (3 s, floored at 1) for up to the marker&#39;s
+cap — <code>WOLFMUX_NUDGE_DEFER_MAX</code> (600 s), or <code>WOLFMUX_NUDGE_APPROVAL_DEFER_MAX</code> (60 s) for
+an approval notice, which is worthless once the worker has stopped waiting for the
+decision. It looks once BEFORE its first sleep, so an already-idle pane is notified at
+once. Beads nudges that pile up while it waits <strong>collapse into one line</strong> (two different
+bead ids, or an empty id beside a real one, give the generic line, which names the whole
+inbox anyway); spawn, approval and policy notices each name their own event, so they
+queue instead, and the pane is asked again before EVERY queued line, each line leaving
+the marker as it is typed so a stop part-way can never re-send what already went out.
+On expiry the marker is removed and <code>nudge-defer-expired</code> goes into <code>events.jsonl</code>.</p>
+<p>The per-role lock is never held across the wait. A marker whose waiter died is <strong>reaped</strong>
+by the next notice for that role (<code>nudge_pending_reap</code>, under the lock): without that it
+would swallow every later notice for ever. The waiter itself ignores <code>HUP</code>, <code>INT</code> and
+<code>TERM</code> — macOS has no <code>setsid(1)</code> — so closing the terminal that ran <code>teamctl</code> does not
+kill it. <code>teamctl nudge</code> says <code>deferred: …</code>, names the check that fired, and exits 3.
+<code>WOLFMUX_NUDGE_COLLISION_CHECK=0</code> brings the old blind typing back.</p>
+<p>One window stays open: <code>tm_type_line</code> sends the text, waits 300 ms so a TUI does not read
+the Enter as part of a paste, then sends Enter. A human who had been quiet for the pane&#39;s
+whole keystroke window — <code>WOLFMUX_NUDGE_HUMAN_IDLE</code> for a worker, <code>WOLFMUX_NUDGE_LEAD_IDLE</code>
+for the lead&#39;s own pane — can start typing inside those 300 ms and have their first
+keystrokes land after the notice. Closing it needs tmux to report a key arriving
+mid-line, and there is no such channel. Measured with a watcher typing from the moment a
+notice appears, re-checking between queued lines cut the glued lines from 5 of 5 to 2 of
+5 and kept the other 3 for later.</p>
+<p><strong>What that number does and does not bound.</strong> The watcher types with <code>tmux send-keys</code>,
+which does not move <code>#{client_activity}</code>, so the keystroke check can never fire for it:
+the figures bound the input-line check alone. A real person at a real keyboard also trips
+the keystroke check, so they are protected by more than this, and a review round-2 run
+with a much more aggressive send-keys watcher glued 6 of 6 — same reason. An honest
+measurement needs keystrokes pushed through an attached client&#39;s own stdin; that harness
+does not exist yet (one attempt deadlocked) and is a named follow-up. What both runs did
+confirm, which is what matters for correctness, is that no notice was ever delivered twice
+and none was lost.</p>
+<p>The message body never travels through tmux, so there is nothing to quote, escape
+or truncate. The same hook tells the lead when a worker closes a task or marks
+one blocked. Comments fire no hook, by Beads&#39; design.</p>
+<h3 id="the-notice-inbox-v1150"><a class="anchor" href="#the-notice-inbox-v1150">The notice inbox (v1.15.0)</a></h3>
+<p>Everything above is about not typing a notice <strong>over</strong> something. Issue #11 is the
+different complaint underneath it: the lead&#39;s pane <strong>is</strong> the human&#39;s conversation, so a
+notice typed into it perfectly is still an interruption. The answer is to stop treating
+typing as the channel and make it one of five.</p>
+<p><code>lib/inbox.sh</code> appends every notice to <code>$STATE_DIR/inbox/&lt;role&gt;</code> before anything else
+happens to it, one line per notice:</p>
+<pre><code>&lt;epoch&gt;\t&lt;kind&gt;\t&lt;state&gt;\t&lt;text&gt;        kind: beads | spawn | approval | policy
+</code></pre>
+<p><code>&lt;state&gt;</code> is two letters because a notice has two readers with opposite needs, and the
+two facts are <strong>independent</strong>: the first letter is <code>n</code>ew or <code>s</code>een — whether the HUMAN
+has expanded it, which is what the status-bar count shows — and the second is
+<code>u</code>ndelivered or <code>d</code>elivered, whether the AGENT has been given it. Handing a notice to
+the agent must not clear the human&#39;s badge, and the human expanding it must not hide it
+from the agent. One <code>&gt;&gt;</code> append of one short line per notice, so two notifiers writing
+at the same moment cannot interleave; the read-modify-write paths take a per-role lock
+and give up rather than wait. Same rule as <code>lib/notify.sh</code>: a notice may never fail or
+delay a caller. The file is capped at 200 lines, oldest dropped.</p>
+<p>Who is <strong>typed</strong> into, and why each row is what it is:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>pane</th>
+<th>typed into</th>
+<th>why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a worker, Claude-family</td>
+<td>yes, when idle (unchanged)</td>
+<td>nobody is sitting in front of it, and it wakes the agent at once</td>
+</tr>
+<tr>
+<td>the lead, Claude-family, <strong>no client attached</strong></td>
+<td>yes</td>
+<td>nobody is looking; the line only goes to scrollback, and the agent wakes at once. <code>#{client_activity}</code> moves on real keystrokes only, and a detached session lists no client at all, so &quot;is anybody watching&quot; is one cheap tmux read</td>
+</tr>
+<tr>
+<td>the lead, Claude-family, <strong>a client attached</strong></td>
+<td>only while that pane is <strong>quiet</strong></td>
+<td>this is the whole point, and v1.16.1 is where it stopped being &quot;never&quot; (issue #12). Quiet means all three <code>tm_pane_human_busy</code> checks say no, with the keystroke window widened to <code>WOLFMUX_NUDGE_LEAD_IDLE</code> (300 s): no keystroke in that pane for five minutes, nothing on the input line, no copy mode. Busy instead, and the notice waits in the per-role marker for the one waiter, exactly as a busy worker pane does. v1.15.0 answered &quot;a client is attached&quot; by filing only, and filing reaches the agent through its <strong>Stop</strong> hook, which fires on a turn boundary — an agent that is already idle has no further boundary, so such a notice was never handed over at all</td>
+</tr>
+<tr>
+<td>any pane, <strong>Codex-family</strong> (<code>astra</code>, <code>codex:&lt;id&gt;</code>)</td>
+<td>yes, lead included</td>
+<td>Codex has no hooks, so typing is the only channel that reaches that agent at all. A Codex lead is deliberately noisier than a Claude lead; this row is the exception to the one above, not an oversight</td>
+</tr>
+<tr>
+<td>the lead, an <strong>approval</strong>, a client attached</td>
+<td>after a grace period, if still pending</td>
+<td>an approval holds a WORKER until the lead answers; see below</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>WOLFMUX_NUDGE_TYPE</code> decides WHO is typed into: <code>off</code> · <code>workers</code> · <code>detached-lead</code>
+(default) · <code>all</code> (the pre-1.15.0 behaviour). For the attached lead under the default,
+<code>WOLFMUX_NUDGE_LEAD_IDLE</code> decides WHEN: how long that pane must have had no keystroke
+first. Everything the v1.14.0 fix built is kept and only narrowed — the human-busy check, the per-role marker, the one detached waiter, the
+heartbeat, the stale takeover, the per-marker caps, the reap, and <code>trap &#39;&#39; HUP INT TERM</code>
+— because the typed paths above still go through all of it.</p>
+<p><strong>How the agent learns about the bead</strong>, with nothing typed. <code>write_agent_settings</code>
+writes a per-agent Claude Code settings file at run time, and that is where the hooks
+go; nothing is added to <code>~/.claude/settings.json</code>.</p>
+<ul>
+<li><code>teamctl _inbox-stop</code> is a <strong>second entry in the Stop array</strong>, beside the notification
+hook rather than instead of it. When the role&#39;s inbox holds undelivered notices it
+answers <code>{&quot;hookSpecificOutput&quot;:{&quot;hookEventName&quot;:&quot;Stop&quot;,&quot;additionalContext&quot;:&quot;&lt;the notices + the agent&#39;s own Beads command&gt;&quot;}}</code>,
+so the agent carries straight on and reads its beads. Claude Code shows that as
+<code>Stop hook feedback</code>; v1.22.1 replaced <code>{&quot;decision&quot;:&quot;block&quot;,&quot;reason&quot;:…}</code>, which it shows
+as <code>Stop hook error</code>, and both go through the same loop protections (<code>stop_hook_active</code>,
+the 8-continuation cap). A loop is impossible here for two reasons and both are needed:
+the lines are marked delivered <strong>before</strong> the answer is printed, so one notice can never
+continue a turn twice, and no turn is continued again inside
+<code>WOLFMUX_INBOX_STOP_COOLDOWN</code> (10 s), so a burst of beads one a second cannot continue
+one turn a second. In a pane a human is using (an attached client shows it and its
+terminal has focus or saw a key in the last 2 minutes: <code>tm_pane_in_use</code>, v1.23.0), and
+in a Claude lead&#39;s pane whenever a client is attached, it answers <strong>nothing</strong>, under
+either value of <code>human-pane-typing</code> (v1.20.0 for <code>off</code>, v1.22.1 for <code>idle</code>): Claude Code
+prints the answer in full in the pane. The notices wait for the next prompt, or for the
+lead&#39;s wake waiter (below).</li>
+<li><code>teamctl _inbox-prompt</code> runs on <strong>UserPromptSubmit</strong>: Claude Code adds such a hook&#39;s
+stdout to the model&#39;s context, so the notices arrive alongside whatever the human just
+typed. No cooldown — a human pressed Enter.</li>
+</ul>
+<p>One hand-over carries at most <code>WOLFMUX_INBOX_HANDOVER_MAX</code> (20) notices. The cap matters
+because <code>WOLFMUX_INBOX_MAX</code> × <code>WOLFMUX_INBOX_TEXT_MAX</code> is ~80 KB, reachable with nothing
+going wrong — an attached lead, an idle agent, a busy hour — and the first prompt would
+otherwise hand over the lot. The OLDEST batch goes first and the rest stay <strong>undelivered</strong>,
+so the next turn takes the next batch and the body says how many are still waiting. A cap
+that marked them delivered without showing them would be the lost-notice bug in a new
+place, which is why it is written this way round.</p>
+<p>Neither hook fires for an agent that is simply <strong>sitting idle</strong>, and that was the hole in
+this design: a bead landing for an idle lead with a client attached waited for the human
+(tagging.lead, 16 hours, issue #34). Three things close it:</p>
+<ul>
+<li><p><strong>The wake waiter</strong> (v1.23.0, <a href="/wolfmux/docs/adr/0031-idle-lead-wake-waiter/">ADR-0031</a>).
+<code>teamctl _inbox-wake</code> is a Claude Code hook with <code>asyncRewake</code> on the lead&#39;s Stop and
+SessionStart. It runs in the background while the lead is idle and looks every
+<code>WOLFMUX_WAKE_POLL</code> (15) s. With a notice waiting and nobody using the lead&#39;s pane, it
+takes the notices, prints them and exits 2: Claude Code gives the text to the model and
+the lead takes a turn; the pane shows only <code>wolfmux: team notice</code>. Nothing is typed. One
+waiter per role (a token in <code>inbox/.wake.&lt;role&gt;</code>; UserPromptSubmit replaces it), exit 2
+only with notices, a re-arm before Claude Code&#39;s 7-day hook timeout, and it ends itself
+when its agent, its pane or its team is gone. Policy <code>lead-wake</code> (default <code>unwatched</code>)
+is the human&#39;s off switch.</p>
+</li>
+<li><p><strong>The badge.</strong> <code>status-left</code> calls <code>teamctl _inbox-badge &lt;session-name&gt;</code> every 5 s. It
+resolves the project and team from the session&#39;s own <code>@wolfmux_root</code> and
+<code>@wolfmux_team</code> options, so it needs no working directory; it prints <code>📨 &lt;count&gt;</code>, plus
+<code>🔔</code> while a permission request of the team is pending, and <strong>nothing at all</strong> on any error,
+because a badge may never break a status bar. (U+1F4E8 rather than U+1F54A DOVE: the
+dove is neither <code>Emoji_Presentation</code> nor East Asian Wide, so it needs U+FE0F to draw as
+an emoji and tmux miscounts its width, which pushes the rest of the line about.
+<code>WOLFMUX_INBOX_MARK</code> and <code>WOLFMUX_INBOX_APPROVAL_MARK</code> change both.)</p>
+</li>
+<li><p><strong>One desktop notification</strong>, through the <code>notify_deliver</code> path that already exists, so
+a click opens the team and nothing reaches the conversation. It is raised the moment we
+<strong>decline to type</strong> for the lead, not after a timer: nothing can tell us whether the
+agent&#39;s turn will ever end, so &quot;it cannot reach the agent now&quot; is the honest trigger,
+and if the agent was mid-turn its next prompt delivers the notice as well (its Stop
+hook keeps out of a pane the human is watching). It
+<strong>collapses</strong> — one banner per role per <code>WOLFMUX_INBOX_STALL_NOTIFY_DEBOUNCE</code> (120 s,
+deliberately not the 3 s nudge debounce: a banner with a sound is the one channel that
+interrupts whatever the human is doing, and this machine runs dozens of teams whose
+Beads events fire on create, update and close) — and it carries the <strong>count</strong> from the
+file, &quot;team/lead: 4 notices waiting&quot;, rather than the one notice that triggered it.
+Inside the window the notice still lands in the file and the badge still rises.
+<code>WOLFMUX_INBOX_STALL_NOTIFY=off</code>, or <code>WOLFMUX_NOTIFY=off</code>, drops it.</p>
+</li>
+</ul>
+<p>What is left: a lead whose pane the human IS using (focused, or a key lately) waits for
+his next prompt, by design; and a terminal that never reports focus reads focused for
+ever, so its lead waits too (<code>WOLFMUX_WATCH_FOCUS_MAX</code> caps that). Nothing is lost — the
+bead is in Beads and the notice is in the file.</p>
+<p><strong>Approvals may not get slower than they were.</strong> A permission request blocks a worker
+until the lead decides, which is why its deferral cap is 60 s rather than 600. So: a
+detached lead is typed into immediately, exactly as before; an attached lead gets the
+louder <code>🔔</code> mark at once, and if the request is <strong>still pending</strong>
+<code>WOLFMUX_INBOX_APPROVAL_GRACE</code> (20 s) later it is typed in after all, through the same
+busy-and-park machinery as any other notice. <code>WOLFMUX_INBOX_APPROVAL_TYPE=never</code> leaves
+it to the badge, <code>always</code> types it at once, and <code>WOLFMUX_NUDGE_TYPE=off</code> outranks all
+three. The existing 60 s cap and the worker&#39;s own fallback prompt are untouched
+underneath.</p>
+<p><strong>Pending, not unread, and the difference matters.</strong> The timer asks the approvals store
+whether the request is still <code>pending</code>; approved, denied and expired all cancel it,
+because in each of those nothing is blocked any more. It deliberately does NOT ask
+whether the human has read the notice: <code>teamctl inbox --all</code> (what <code>prefix N</code> opened
+before v1.20.0) marks every role&#39;s notices seen, so a glance at a <em>worker&#39;s</em> line used to cancel the typing of an approval
+the human had never read, handing a blocked worker back to the attention the grace
+exists to avoid. A store that cannot be read fails towards typing — a stalled worker is
+the harm, one line in a pane is the cost. An approval is the one notice that can still
+put a line in the human&#39;s conversation, and a blocked worker is the reason.</p>
+<p><strong>Consequence to be plain about</strong>: <code>notify_lead</code>&#39;s spawn and policy notices go through
+the same route, so an <strong>approval request reaches an idle, attached lead only when the
+human expands it, when the desktop notification is noticed, or when the lead is next
+prompted</strong> — plus the 20 s grace above. The worker&#39;s own 10-minute fallback prompt still
+covers the case underneath. No new timer was invented for it.</p>
+<p><strong>v1.20.0: the count is the human&#39;s Beads messages, not the notices.</strong> Since v1.20.0 the
+<code>&lt;count&gt;</code> above is the number of open Beads messages assigned to the human (<code>human</code>, or
+<code>WOLFMUX_HUMAN</code>) in the project, and pane notices are not counted at all. The Beads hook
+hands every message bead to <code>teamctl _human-inbox-hook</code> in the background, which keeps
+<code>~/.wolfmux/state/&lt;project&gt;/human-inbox</code> (id, sender, subject, created; <code>\037</code> between
+fields; whole-file rewrite, temp file and <code>mv</code>, under a mkdir lock): an open message for
+the human is added, one closed or reassigned is dropped. The badge counts that file&#39;s
+rows and never runs bd. <code>prefix N</code>, and a click on the badge (<code>#[range=user|inbox]</code> in
+<code>status-left</code>; on tmux 3.7c a click on a user range fires <code>MouseDown1Status</code> with
+<code>#{mouse_status_range}</code> = <code>inbox</code>), open <code>teamctl _human-inbox</code>: it draws the file at
+once, makes ONE targeted <code>bd list --assignee human --type message --status open</code>,
+rewrites the file and draws again, so an index that drifted is put right whenever the
+human looks. Marking read runs <code>bd close</code> as the human (<code>BEADS_ACTOR=human</code>), because bd
+refuses to close a bead assigned to somebody other than the actor.</p>
+<p><code>teamctl inbox [&lt;role&gt;] [--all] [--json] [--keep]</code> (alias <code>notices</code>) shows the pane
+notices, for debugging. Reading marks the notices not-new and leaves the delivered
+column alone. The key is <code>N</code> and not <code>I</code> because <code>config/wolfmux/tmux.conf</code> sources the user&#39;s own
+<code>~/.tmux.conf</code> first: every wolfmux binding comes later and wins inside the wolfmux
+server, and <code>I</code> is tmux-plugins/tpm&#39;s on a machine that has it.</p>
+<h3 id="completion"><a class="anchor" href="#completion">Completion</a></h3>
+<p>Worker tests → commits on its branch → sends <code>Done: …</code> to the lead (summary, test
+status, commit hash, risks) → closes its task. Lead runs <code>teamctl diff &lt;role&gt;</code>,
+reviews, then requests changes, cherry-picks, rejects, or asks another worker to
+review. Only the lead changes the main checkout.</p>
+<h2 id="one-manager"><a class="anchor" href="#one-manager">One manager</a></h2>
+<p>The lead is the only manager. Three mechanisms keep it that way:</p>
+<ol>
+<li><p><strong>Manager-only commands.</strong> <code>caller_role</code> reads the <code>@ai_role</code> of the pane a command
+runs in (falling back to <code>TEAM_ROLE</code>; empty means the human), and the pane proof
+below checks that claim. <code>start</code>, <code>stop</code>,
+<code>restart</code>, <code>destroy</code>, <code>policy</code>, <code>approve</code> and <code>deny</code> require the lead or the human;
+<code>spawn</code> does too unless the <code>worker-spawn</code> policy is <code>on</code>.</p>
+</li>
+<li><p><strong>No native teams inside workers.</strong> <code>_run-agent</code> writes a per-agent settings file; for a worker it holds
+<code>env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = &quot;0&quot;</code> and <code>teammateMode = &quot;in-process&quot;</code>. teamctl
+hands the file to the launcher through <code>WOLFMUX_EXTRA_SETTINGS</code>; the launcher merges it
+into its single <code>--settings</code> value. With Claude Code&#39;s agent-teams feature on, any
+subagent a session names becomes a teammate whose team lead — and permission
+approver — is that session, so a worker would become a second manager.</p>
+</li>
+<li><p><strong>Awareness.</strong> A spawn by a worker records <code>spawned_by</code>, shows in <code>teamctl status</code>,
+and types <code>[wolfmux] Team change: &lt;spawner&gt; spawned teammate &lt;role&gt; (&lt;model&gt;)</code> into
+the lead&#39;s pane. Policy changes made from outside are announced the same way.</p>
+</li>
+<li><p><strong>Lanes.</strong> A worker&#39;s generated settings carry a <code>PreToolUse</code> hook, <code>teamctl _guard</code>
+(<code>lib/guard.sh</code>). It knows the worker&#39;s worktree and branch from the environment
+<code>_run-agent</code> exports (<code>WOLFMUX_WORKTREE</code>, <code>WOLFMUX_BRANCH</code>, <code>WOLFMUX_ROOT</code>) and
+answers <code>deny</code> with a reason for tool calls that leave the lane. File tools are
+resolved to real paths; shell commands are matched after every spelling of the known
+directories has been replaced by a token. See <a href="/wolfmux/docs/adr/0016-worktree-guard/">ADR-0016</a>.</p>
+</li>
+<li><p><strong>Identity is the pane.</strong> An agent&#39;s identity lives in its environment (<code>TEAM_ROLE</code>,
+<code>WOLFMUX_TEAM</code>, <code>BEADS_ACTOR</code>, <code>TMUX_PANE</code>), and everything the agent starts inherits
+it. On 2026-10-19 the comms lead was sent to the background (<code>/bg</code>): Claude Code turned
+its pane into the agent view, the agent view started Claude&#39;s daemon from inside the
+pane, and every background chat of that daemon carried the lead&#39;s environment. Three
+chats acted as the comms lead for two days. So a claim counts only with the <strong>pane
+proof</strong> (<code>identity_in_own_pane</code>, <code>lib/common.sh</code>): <code>TMUX_PANE</code> is a pane of the team&#39;s
+server, one tmux read shows that pane&#39;s <code>@ai_role</code> and session match, and the pane&#39;s
+process is the caller or one of its ancestors (one <code>ps -axo pid=,ppid=</code>, walked in
+awk). A daemon&#39;s chat runs under <code>claude daemon run</code>, whose parent is pid 1, so it fails.</p>
+<ul>
+<li>The inbox hooks (<code>_inbox-prompt</code>, <code>_inbox-stop</code>) and the notification hook
+(<code>_notify</code>) give an unproven chat nothing, take nothing from its inbox and block
+nothing. <code>_inbox-prompt</code> tells it, on every prompt, that it is NOT that agent. One
+<code>identity-refused</code> line goes to the event log, at most once a minute per role.</li>
+<li><code>caller_role</code> keeps an unproven claim (it never turns into the human), and every
+check of who may act (<code>is_operator</code>, <code>is_manager</code>, <code>is_founder</code>, <code>is_steward</code>, so
+every manager-only command, plus <code>start</code> and <code>restore</code>) refuses it with exit 77.
+Read-only commands (<code>status</code>, <code>teams</code>, <code>dashboard</code>, <code>inbox</code>, <code>diff</code>, <code>capture</code>,
+<code>doctor</code>, <code>version</code>) keep working for it.</li>
+<li>Prevention: every Claude agent runs with Claude Code&#39;s agent view off
+(<code>disableAgentView: true</code> and <code>env.CLAUDE_CODE_DISABLE_AGENT_VIEW = &quot;1&quot;</code> in its
+settings file, and <code>CLAUDE_CODE_DISABLE_AGENT_VIEW=1</code> in its environment), so <code>/bg</code>
+cannot turn its pane into the agent view. A running agent gets this at its next
+start or restart, not before.</li>
+<li>The tmux server never starts with an agent&#39;s identity (<code>tmx_boot</code> removes it), so a
+pane you split for yourself, and tmux&#39;s own <code>run-shell</code> and <code>#()</code> commands, run as you.
+Like the rest of this section it is a cooperative check, not a security boundary: every
+agent is your macOS user.</li>
+</ul>
+</li>
+</ol>
+<h3 id="permission-modes"><a class="anchor" href="#permission-modes">Permission modes</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Claude Code</th>
+<th>Codex</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>skip</code></td>
+<td><code>--dangerously-skip-permissions</code></td>
+<td><code>--dangerously-bypass-approvals-and-sandbox</code></td>
+</tr>
+<tr>
+<td><code>lead</code> (workers)</td>
+<td>a <code>PermissionRequest</code> hook → <code>teamctl _permission-hook</code></td>
+<td>not available; behaves as <code>ask</code></td>
+</tr>
+<tr>
+<td><code>ask</code></td>
+<td>the CLI&#39;s own prompts</td>
+<td>the CLI&#39;s own approvals and sandbox</td>
+</tr>
+</tbody></table>
+</div>
+<p>In <code>lead</code> mode the hook files <code>approvals/A&lt;n&gt;.json</code> (tool, a 400-character summary of
+the input, role, time), types <code>[wolfmux] Permission request A&lt;n&gt; from &lt;role&gt;</code> into the
+lead&#39;s pane, and polls for up to <code>WOLFMUX_APPROVAL_TIMEOUT</code> seconds. <code>teamctl approve</code>
+/ <code>deny</code> flip the record; the hook returns Claude Code&#39;s documented decision object
+(<code>behavior: allow</code> or <code>deny</code> with the lead&#39;s reason). On timeout, or when no lead pane
+is alive, it returns nothing, which means &quot;show the normal prompt&quot;.</p>
+<p><img src="/wolfmux/assets/diagrams/approval-flow.svg" alt="Sequence: a worker's permission request is filed, the lead approves or denies, the decision returns to the worker's CLI" loading="lazy" decoding="async"></p>
+<h3 id="browser-writes"><a class="anchor" href="#browser-writes">Browser writes</a></h3>
+<p><code>skip</code> mode&#39;s <code>--dangerously-skip-permissions</code> auto-approves ordinary permission checks, but
+it does not switch off Claude Code&#39;s auto-mode classifier: that runs separately and can still
+deny a call its own way, for example an &quot;External System Writes&quot; decision on a
+<code>mcp__claude-in-chrome__*</code> write. The classifier only runs while the permission decision is
+still <code>ask</code>; an explicit <code>permissions.allow</code> rule for the tool resolves the call before the
+classifier ever sees it. <code>write_agent_settings</code> (<code>lib/agents.sh</code>) writes that rule into every
+agent&#39;s settings — lead and workers alike — when the team&#39;s <code>browser-writes</code> policy
+(<code>lib/policy.sh</code>) is <code>allow</code>. Default is <code>ask</code> (no rule, byte-identical settings document to
+before this existed): it is a team-wide opt-in, not a blanket exemption for every skip-mode
+agent, because the rule also removes the External System Writes check for every Chrome write
+that team&#39;s agents make, which is the trade being made.</p>
+<h2 id="the-context-number"><a class="anchor" href="#the-context-number">The context number</a></h2>
+<p>One figure per agent, <code>used/limit share</code> (ADR-0038). <code>used</code> is the last request of the agent&#39;s
+transcript (<code>models_transcript_tail</code>). <code>limit</code> comes from one function, <code>context_limit_for</code>
+(<code>lib/policy.sh</code>): the smaller of the window the agent&#39;s CLI was told to compact at and its
+model&#39;s window, minus the 33,000 tokens Claude Code keeps in reserve.</p>
+<pre><code>teamctl spawn / restart      WOLFMUX_WORKER_COMPACT_WINDOW of that command -&gt; record.compact_override
+  pane: teamctl _run-agent   worker_compact_plan: override, else F + K + 33000 + room; raised when it
+                             would thrash; capped by the model -&gt; settings env CLAUDE_CODE_AUTO_COMPACT_WINDOW
+                             and record.compact_window
+the agent&#39;s hooks            PostToolUse (every 10th call; every call while run/&lt;role&gt;/near exists):
+                             used and limit -&gt; run/&lt;role&gt;/memory/ctx, warn and rotate once each
+                             first request F -&gt; $STATE_DIR/context/&lt;kind&gt;, for the next worker&#39;s window
+                             SessionStart source=compact: kept part K, memory/compactions; two within
+                             10 tool calls -&gt; one message to the lead
+teamctl status, dashboard    agent_context: transcript tail + record.compact_window -&gt; CTX_LIMIT
+</code></pre>
+<p>The watch returns at once when the hook input carries <code>agent_id</code> (an in-process subagent). The
+lead gets no compact window; its limit is its model&#39;s window minus the reserve. Codex is counted
+against the window its rollout states.</p>
+<h3 id="a-stalled-agent-libstallsh"><a class="anchor" href="#a-stalled-agent-libstallsh">A stalled agent (lib/stall.sh)</a></h3>
+<p>A turn that ends on an API error row (<code>isApiErrorMessage</code>, model <code>&lt;synthetic&gt;</code>: a 529, a usage
+limit, or the CLI&#39;s own &quot;Autocompact is thrashing&quot; stop) is followed by <code>turn_duration</code> and
+nothing else. No hook of that agent runs again, so the look comes from outside it:</p>
+<pre><code>lead idle:   Stop/SessionStart -&gt; _inbox-wake loop (every 15 s) --every 60 s--&gt; stall_scan
+lead busy:   10th tool call -&gt; _hook PostToolUse -&gt; recall_hook -&gt; _recall_stall_look --60 s stamp--&gt; stall_scan &amp;
+anyone:      teamctl status -&gt; stall_scan (each team) -&gt; &quot;stalled&quot; lines under the table
+stall_scan:  per agent on the books (not the lead), cheapest test first:
+             record (one jq): claude, running, a conversation id -&gt; stat the transcript: quiet &gt;= WOLFMUX_STALL_AFTER
+             -&gt; tail 40 + jq: the last main-thread row is an error row -&gt; store: a task of it in_progress
+             -&gt; mkdir state/stall/&lt;role&gt;.&lt;error timestamp&gt; (once per error row) -&gt; message to the lead
+</code></pre>
+<p>The message names the error&#39;s first line, since when, the task, and <code>teamctl restart &lt;role&gt; --continue</code> followed by a message. Nothing is typed into a pane and nothing restarts an agent.
+It cannot see an agent stuck any other way, a Codex agent, or the lead itself.</p>
+<h2 id="teams"><a class="anchor" href="#teams">Teams</a></h2>
+<p>A project has one or more teams (<a href="/wolfmux/docs/adr/0018-several-teams-per-project/">ADR-0018</a>).
+<code>load_project</code> resolves the repository, then the team: <code>--team</code>, else the caller&#39;s own
+(<code>@wolfmux_team</code> on the tmux session, <code>WOLFMUX_TEAM</code> in the agent&#39;s environment), else the
+only one there is. Everything per team hangs off two variables it sets, <code>STATE_DIR</code> and
+<code>WORKTREES_DIR</code>, which is why policy, approvals, arrangement, guard and notifications
+needed no team logic of their own.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th></th>
+<th>first team (<code>default</code>)</th>
+<th>named team</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>tmux session</td>
+<td><code>team-&lt;project&gt;</code></td>
+<td><code>team-&lt;project&gt;-&lt;team&gt;</code></td>
+</tr>
+<tr>
+<td>state</td>
+<td><code>~/.wolfmux/state/&lt;project&gt;/</code></td>
+<td><code>…/&lt;project&gt;/teams/&lt;team&gt;/</code></td>
+</tr>
+<tr>
+<td>worktrees</td>
+<td><code>~/.wolfmux/worktrees/&lt;project&gt;/&lt;role&gt;-&lt;stamp&gt;</code></td>
+<td><code>…/&lt;project&gt;/teams/&lt;team&gt;/&lt;role&gt;-&lt;stamp&gt;</code></td>
+</tr>
+<tr>
+<td>branches</td>
+<td><code>ai/&lt;role&gt;-&lt;stamp&gt;</code></td>
+<td><code>ai/&lt;team&gt;/&lt;role&gt;-&lt;stamp&gt;</code></td>
+</tr>
+<tr>
+<td>Beads name</td>
+<td><code>&lt;role&gt;</code></td>
+<td><code>&lt;team&gt;.&lt;role&gt;</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>The Beads hook reads the team out of the assignee&#39;s name (<code>review.backend</code>) and the lead to
+tell out of the actor&#39;s (<code>review.lead</code>); <code>teamctl nudge</code> accepts the same names. For an agent
+of a named team the protocol&#39;s examples are rewritten at launch (<code>-a lead</code> → <code>-a review.lead</code>).</p>
+<p><img src="/wolfmux/assets/diagrams/teams.svg" alt="Several teams in one project" loading="lazy" decoding="async"></p>
+<p>Founding and deleting (<a href="/wolfmux/docs/adr/0019-deleting-a-team-and-founding-one/">ADR-0019</a>). <code>teamctl start</code> is yours and, for its own team, the lead&#39;s. One thing more: a lead may start a team
+that does not exist yet (<code>start_permitted</code>; policy <code>lead-teams</code> of the founder&#39;s team,
+default on), and <code>--handover &lt;bead-id&gt;</code> is stored in the new lead&#39;s record and becomes its
+first prompt. The founder is
+recorded as <code>spawned_by</code>, you are notified, and the founder does not manage the new team
+while that team&#39;s lead runs. When it does not (<code>team_lead_running</code> asks tmux: no session,
+a dead pane or none), <code>require_manager</code> and <code>start_permitted</code> let the founder run <code>restart</code>,
+<code>stop</code>, <code>remove</code>, <code>destroy</code> and <code>start --continue</code> on it, announce each one to you and log it
+with the founder&#39;s Beads name (<a href="/wolfmux/docs/adr/0023-founder-recovers-an-orphaned-team/">ADR-0023</a>).
+<code>teamctl destroy --purge</code> is the reverse: <code>_purge_report</code> measures and lists first (size per
+worktree, uncommitted files, commits the checked-out branch does not have, transcripts).
+Nothing is touched until the answer is yes, <code>--force</code> was given, or <code>--yes</code> with nothing at
+risk. <code>_purge_team</code> then ends the session and removes the team&#39;s own state files; a
+worktree named in a record only when it lies inside the team&#39;s worktree directory (with
+the transcript folder derived from its path); a branch only when teamctl created it
+(<code>branch_created</code> in the record; a record from before that field counts its <code>ai/…</code> branch as
+teamctl&#39;s) and it is not the
+one checked out in your checkout.</p>
+<p>What teams do not have apart: your checkout. Every lead works in the project root.</p>
+<h2 id="the-dashboard-one-view-of-the-whole-machine"><a class="anchor" href="#the-dashboard-one-view-of-the-whole-machine">The dashboard: one view of the whole machine</a></h2>
+<p><code>status</code> and <code>teams</code> are per project. <code>teamctl dashboard</code> (<code>lib/dashboard.sh</code>, <code>prefix O</code>)
+walks every project with state under <code>$WOLFMUX_DATA/state/</code>, every team of each, and every
+agent of each team, and <code>status-right</code> carries a one-line summary of the same picture
+(<code>teamctl _overview-badge</code>). Both are strictly read-only: they take no action on any team.</p>
+<h3 id="the-house-rule-show-what-is-known-say-nothing-where-it-is-not"><a class="anchor" href="#the-house-rule-show-what-is-known-say-nothing-where-it-is-not">The house rule: show what is known, say nothing where it is not</a></h3>
+<p><strong>Never a number that looks precise and is not.</strong> This decided three things in this module,
+and it is worth stating once because it keeps being the right answer:</p>
+<ul>
+<li>There is <strong>no &quot;idle&quot; column</strong>, because there is no honest signal for one.
+<code>#{pane_activity}</code> is empty on tmux 3.7c; a whole team shares one window, so
+<code>#{window_activity}</code> cannot speak for a single agent; and an agent waiting at its prompt
+and an agent working both run <code>node</code>. The alternative was to parse pane output, which
+<code>lib/views.sh</code> forbids outright. So the view reports the states tmux really knows —
+running, stopped, exited — and two measurements under their own names.</li>
+<li><strong><code>cpu</code> / <code>mem</code> is a process reading, not a claim about what the agent is doing.</strong> It is
+the whole process tree under the pane&#39;s pid, because an agent&#39;s CLI is a <em>child</em> of that
+pane&#39;s shell and the shell alone would report every agent asleep.</li>
+<li><strong><code>wrote</code> is a file timestamp, nothing more</strong> — the mtime of the very transcript file the
+context reader opened (<code>CTX_FILE</code>, set by <code>agent_context</code>). It happens to move on every
+turn an agent takes, which is what makes it useful, but it is not labelled as activity.</li>
+<li><strong>Context shows three cases, not two</strong>: a known share, a token count with <em>no</em> share when
+the model&#39;s window genuinely cannot be known, and nothing at all when there is no
+transcript. A percentage of a guessed window is worse than no percentage, so the share is
+dropped rather than invented — never <code>0%</code>, never <code>100%</code>. <code>ctx_display</code> does the
+formatting and decides the share; the dashboard only decides whether it may be shown.</li>
+</ul>
+<h3 id="two-costs-it-is-built-around"><a class="anchor" href="#two-costs-it-is-built-around">Two costs it is built around</a></h3>
+<p><strong>It never runs <code>du</code>.</strong> A <code>du</code> over a busy machine&#39;s lane worktrees takes seconds, which is
+why <code>teamctl status</code> never measures either. Lane totals are the number <code>teamctl teams</code>
+left behind in <code>state/&lt;project&gt;/disk-kb</code>, under the same fifteen-minute rule
+(<code>disk_team_kb_cached</code>); when the number is older than that the view shows it as <code>STALE</code>
+with its age and names <code>teamctl teams</code> as what refreshes it. A missing number is normal and
+says so.</p>
+<p><strong>One <code>ps</code> and one <code>tmux list-panes</code> for the whole view</strong>, never one per agent — and
+neither of them at all on the badge&#39;s path, which redraws every few seconds for every
+attached client. The badge opens no transcript either; it costs about 18 ms of work.</p>
+<h3 id="the-fast-path-and-the-test-that-keeps-it-honest"><a class="anchor" href="#the-fast-path-and-the-test-that-keeps-it-honest">The fast path, and the test that keeps it honest</a></h3>
+<p>Every other view answers for one team, where a <code>jq</code> process per field is invisible. This
+one walks 25 teams and 74 agents, and measured 6.1 s that way — <code>reg_list</code> spawns a <code>jq</code>
+per record, <code>reg_field</code> one per field, and <code>team_orphaned</code> asks tmux three times per team.
+So four helpers answer the <em>same</em> question from data already in hand, by globbing and bash
+string matching instead of a process each:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>fast path</th>
+<th>stands in for</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>dash_team_records</code></td>
+<td><code>reg_list</code> + <code>reg_field</code> (one slurped read, the registry&#39;s own sort key)</td>
+</tr>
+<tr>
+<td><code>dash_teams</code></td>
+<td><code>team_list</code></td>
+</tr>
+<tr>
+<td><code>dash_orphaned</code></td>
+<td><code>team_orphaned</code></td>
+</tr>
+<tr>
+<td><code>dash_pane_row</code></td>
+<td><code>tm_pane_for_role</code> + <code>tm_pane_state</code></td>
+</tr>
+</tbody></table>
+</div>
+<p><code>tests/dashboard.sh</code> asserts that <strong>each one agrees with the helper it replaces</strong>. If they
+ever diverge the suite fails, which is the point: these are faster routes to the same
+answer, not second opinions. Everything else is reused as it stands — <code>agent_context</code>,
+<code>ctx_display</code>, <code>disk_team_kb_cached</code>, <code>disk_free_kb</code>, <code>team_paths</code>, <code>human_size</code>,
+<code>short_path</code>.</p>
+<p>Two further details that are not obvious from the code. The project root comes from the
+first readable <code>meta.json</code>, <strong>including a team&#39;s</strong>: the project-level one belongs to the
+default team and is simply absent on a project that only ever had named teams. And a
+project that cannot be read, or holds nothing at all, is <em>named</em> in the output rather than
+dropped — the two are reported separately, because &quot;I cannot read this&quot; and &quot;there is
+nothing here&quot; are different things to tell whoever is looking.</p>
+<h3 id="the-badge-may-never-break-a-status-bar"><a class="anchor" href="#the-badge-may-never-break-a-status-bar">The badge may never break a status bar</a></h3>
+<p>tmux displays whatever a <code>#()</code> command prints, for as long as it is given it, so a
+half-written line or an error message would sit in the status bar of every attached client
+until the server restarted. <code>cmd_overview_badge</code> therefore prints <strong>nothing at all</strong> on any
+failure: one line only, printable characters only, bounded length.</p>
+<h2 id="arrangement-and-coming-back"><a class="anchor" href="#arrangement-and-coming-back">Arrangement and coming back</a></h2>
+<p><code>lib/layout.sh</code>: <code>lead-left</code> (default: the lead is tmux&#39;s main pane at 55 % of the width,
+workers stacked on the right), <code>lead-top</code>, <code>tiled</code>. Applied after every start, spawn, stop
+and restart; the lead is first moved to the first pane, because a re-created lead pane
+would otherwise not be tmux&#39;s &quot;main&quot; one. Stored per project in <code>meta.json</code>.</p>
+<p><code>remain-on-exit</code> keeps a finished agent&#39;s pane, so a session can outlive every process in
+it. <code>teamctl start</code> therefore looks at what is alive: lead alive → attach; lead gone but a
+worker alive → the lead is restarted in place; nothing alive → the session is killed,
+worker records become <code>stopped</code> (worktrees and branches stay), and a new session starts —
+on the new socket if that was the last session of a pre-rename server.</p>
+<h2 id="notifications"><a class="anchor" href="#notifications">Notifications</a></h2>
+<p>Every Claude-based agent gets a <code>Stop</code> hook, <code>teamctl _notify</code>, through its generated
+settings file. It takes the first line of the agent&#39;s last message, strips control
+characters, and writes an OSC 9 notification to the tty of each terminal attached to
+the team (<code>tmux list-clients</code>, terminals known to support it: iTerm2, kitty, Ghostty,
+WezTerm). The notification therefore belongs to the terminal, and clicking it brings
+the tab with the team to the front. The usual notifiers cannot do that from inside
+tmux: they fall back to <code>osascript</code>, whose notifications macOS files under Script
+Editor. With nothing attached — a team left to work in the background — the message is
+posted by <code>~/.config/wolfmux/Wolfmux.app</code>, a small application <code>install.sh</code> builds with
+<code>osacompile</code>. macOS opens the owner of a notification when you click it; Wolfmux.app,
+started with no message waiting, takes that as the click and runs <code>teamctl _open-team</code>,
+which opens a terminal window attached to the team. The ECC plugin&#39;s own notifier is switched off inside team agents
+(<code>ECC_DISABLED_HOOKS</code>, merged with whatever you already disable) so you get one
+notification, not two. <code>WOLFMUX_NOTIFY=all|lead|off</code>. See
+<a href="/wolfmux/docs/adr/0015-notifications-through-the-attached-terminal/">ADR-0015</a>.</p>
+<p><img src="/wolfmux/assets/diagrams/notification-flow.svg" alt="Sequence: Stop hook, teamctl asks tmux for attached terminals, OSC 9 to that terminal, click returns to the team" loading="lazy" decoding="async"></p>
+<h2 id="the-wolf"><a class="anchor" href="#the-wolf">The wolf</a></h2>
+<p>Cosmetic, and built so it can never fail a command (<code>lib/brand.sh</code>):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>opening a team (<code>teamctl start</code>, <code>teamctl attach</code>, plain <code>tmux attach</code>)</td>
+<td>a popup with the wolf, the wordmark and a line about the team; a <code>client-attached</code> hook set per session. Any key closes it, or 3 seconds. <code>WOLFMUX_SPLASH=off</code> removes it</td>
+</tr>
+<tr>
+<td>the manager&#39;s pane</td>
+<td><code>🐺 lead · &lt;model&gt;</code> in the border title and an amber border, focused or not; the pane opens with the wolf; a Claude lead is named <code>🐺 team/lead</code> inside Claude Code</td>
+</tr>
+<tr>
+<td>every teammate&#39;s pane</td>
+<td><code>🐶 &lt;role&gt; · &lt;model&gt;</code> in the border title, <code>🐶 team/&lt;role&gt;</code> inside Claude Code, <code>🐶 &lt;role&gt;: …</code> in notifications</td>
+</tr>
+<tr>
+<td>status line and terminal tab</td>
+<td><code>🐺 WOLFMUX</code> on the left of the status line; the tab title is <code>🐺 &lt;session&gt;</code></td>
+</tr>
+<tr>
+<td><code>teamctl status</code></td>
+<td><code>manager: 🐺 lead</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>One pixel drawing (<code>tools/wolf-art.py</code>) produces the terminal art in <code>lib/brand.sh</code>,
+<code>docs/diagrams/wolf.svg</code> and the wolf inside the hero image.</p>
+<h2 id="state-and-file-layout"><a class="anchor" href="#state-and-file-layout">State and file layout</a></h2>
+<pre><code>~/bin/                          teamctl + launchers
+~/.config/wolfmux/              code, tmux.conf, TEAM_PROTOCOL.md, README.md, config, glm-worker-settings.json
+~/.wolfmux/state/&lt;project&gt;/     meta.json (incl. policy), agents/&lt;role&gt;.json, settings/&lt;role&gt;.json, approvals/, events.jsonl, nudge/ (debounce stamps, &lt;role&gt;.lock, &lt;role&gt;.pending), disk-kb
+~/.wolfmux/state/&lt;project&gt;/     meta.json (incl. policy), agents/&lt;role&gt;.json, settings/&lt;role&gt;.json, approvals/, events.jsonl, nudge/
+                                store (which backend), store.db (native tasks, mail, memory)
+                                run/&lt;role&gt;/ (call counter, turn state, mail spool, memory/checkpoint.md)
+~/.wolfmux/worktrees/&lt;project&gt;/ one directory per worker
+&lt;project&gt;/.beads/               tasks and messages, for a project kept on the Beads backend
+macOS Keychain                  one service per provider: &quot;zai-coding-plan&quot; (Z.ai),
+                                &quot;wolfmux-kimi&quot;, &quot;wolfmux-moonshot&quot;, &quot;wolfmux-deepseek&quot;,
+                                &quot;wolfmux-minimax&quot;, &quot;wolfmux-qwen&quot;
+</code></pre>
+<p><code>&lt;project&gt;</code> is <code>&lt;directory-name&gt;-&lt;6 hex of the path hash&gt;</code>. Nothing of <code>teamctl</code>&#39;s
+is written inside the repository. The registry holds process and worktree facts
+only and is reached exclusively through <code>reg_*</code> functions, so the JSON files could
+be replaced by another store without touching a command.</p>
+<h2 id="how-agents-learn-the-rules"><a class="anchor" href="#how-agents-learn-the-rules">How agents learn the rules</a></h2>
+<p><code>_run-agent</code> builds a prompt from a short header (role, kind, model, worktree,
+branch, base) plus <code>TEAM_PROTOCOL.md</code> and injects it at launch:
+<code>--append-system-prompt</code> for Claude Code, <code>-c developer_instructions=&#39;&#39;&#39;…&#39;&#39;&#39;</code> for
+Codex. No CLAUDE.md or AGENTS.md is edited, and only team sessions see the
+protocol. Workers also get a one-sentence kickoff prompt telling them to read
+their inbox (<code>--no-kickoff</code> skips it); the lead gets none, because the human
+drives it.</p>
+
+    </div>
+    
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/ARCHITECTURE.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/" aria-current="page">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#two-tools-two-planes">Two tools, two planes</a></li><li><a href="#components">Components</a></li><li><a href="#flows">Flows</a></li><li><a href="#one-manager">One manager</a></li><li><a href="#the-context-number">The context number</a></li><li><a href="#teams">Teams</a></li><li><a href="#the-dashboard-one-view-of-the-whole-machine">The dashboard: one view of the whole machine</a></li><li><a href="#arrangement-and-coming-back">Arrangement and coming back</a></li><li><a href="#notifications">Notifications</a></li><li><a href="#the-wolf">The wolf</a></li><li><a href="#state-and-file-layout">State and file layout</a></li><li><a href="#how-agents-learn-the-rules">How agents learn the rules</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0036: A long command output stays out of the context… | Wolfmux</title>
+<meta name="description" content="Measured on 2026-11-16: Bash output is 33% of everything a worker adds to its context and 40% of what the lead adds; a tenth of the steps make 36% of the…">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0036-long-output-stays-out-of-the-context/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0036: A long command output stays out of the context… | Wolfmux">
+<meta property="og:description" content="Measured on 2026-11-16: Bash output is 33% of everything a worker adds to its context and 40% of what the lead adds; a tenth of the steps make 36% of the…">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0036-long-output-stays-out-of-the-context/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0036: A long command output stays out of the context window","description":"Measured on 2026-11-16: Bash output is 33% of everything a worker adds to its context and 40% of what the lead adds; a tenth of the steps make 36% of the…","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0036-long-output-stays-out-of-the-context/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-11-17T14:04:35+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0036: A long command output stays out of the context window","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0036-long-output-stays-out-of-the-context/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.1</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0036: A long command output stays out of the context window</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0036: A long command output stays out of the context window</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-11-16
+<strong>Status</strong>: accepted
+<strong>Deciders</strong>: the memory-management lead, from the v1.25.0 research (wolfmux-618, proposal 3)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>Measured on 2026-11-16: Bash output is 33% of everything a worker adds to its context and 40% of
+what the lead adds; a tenth of the steps make 36% of the growth. Claude Code never clears an old
+tool result, so a test log read once is sent again with every later request until a compaction.</p>
+<p>Claude Code 2.1.325 lets a <code>PostToolUse</code> hook replace a result (<code>updatedToolOutput</code>). Six probes
+against the real CLI (<code>tests/research/results/offload-probes.md</code>) showed where that stops:</p>
+<ul>
+<li>For Bash the replacement must be the result OBJECT (<code>stdout</code>, <code>stderr</code>, <code>interrupted</code>, ...); a
+string is refused and the original kept.</li>
+<li>A command that exits non-zero fires <code>PostToolUseFailure</code> only, and its answer cannot replace
+anything. The CLI cuts that result to its first ~10,000 characters and saves nothing: the FAIL
+lines at the end of a failing suite never reached the model.</li>
+<li>Above 30,000 characters a successful result is saved by the CLI, with a 2 KB head preview.</li>
+<li>A <code>PreToolUse</code> hook&#39;s <code>updatedInput</code> may rewrite the command, and the exit code still arrives.</li>
+</ul>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<ol>
+<li><strong>Rewrite the command (PreToolUse, Claude family).</strong> <code>teamctl _offload-pre</code>, its own hook entry
+next to the worktree guard, puts one prefix on the first line of every Bash command: stdout and
+stderr go to <code>$STATE_DIR/run/&lt;role&gt;/out/&lt;n&gt;.log</code> and an EXIT trap (TERM and INT too) prints the
+result, whole when it is at most <code>WOLFMUX_OFFLOAD_MIN</code> characters (4000), else shortened: the
+first and last 40 lines, the lines between that match <code>FAIL|[Ee]rror|panic|not ok</code> (at most 60),
+the counts, the exit code and the path with &quot;search it with grep; do not cat it&quot;. The command
+runs once, unchanged, in the same shell: cd, export and its exit status stay as they were. No
+permission decision is made; a call another hook denies stays denied.</li>
+<li><strong>Never wrapped</strong>: <code>run_in_background</code>, a command with the word <code>exec</code> (it would replace the
+shell and its trap), a command with the word <code>trap</code> (its own EXIT trap, or <code>trap - EXIT</code>,
+replaced ours: the output stayed in a log the model was never told about), a command already
+wrapped. When the prefix cannot set itself up (helper
+missing, log not writable) it does nothing; when the helper fails at the end, the log is printed
+whole.</li>
+<li><strong>Safety net (PostToolUse)</strong>: a long exit-0 result the rewrite did not cover is replaced by the
+shortened form, as the result object; above 30k the CLI&#39;s own saved file is the full text.
+Mail comes first: with something queued (<code>attention</code>) or on the tenth call the full hook runs
+with the whole stdin and the safety net stays out of that call (the backstop still caps it),
+so a queued message reaches the agent at its next tool call (D7). Otherwise the hot path learns
+the size with the <code>read</code> builtin (at most <code>WOLFMUX_OFFLOAD_MIN</code> characters), so a short result
+costs no fork, and a long one loads the module only when it is a Bash result: the CLI writes
+<code>&quot;tool_name&quot;</code> before <code>&quot;tool_input&quot;</code> (verified on the recorded inputs in
+<code>tests/research/results/</code>), so the name is taken from what was read by parameter expansion. A
+long Read, Edit or Write result costs no fork; when the name is not in what was read, jq decides.</li>
+<li><strong>Backstop</strong>: <code>bashOutputMaxChars</code> and <code>BASH_MAX_OUTPUT_LENGTH</code> at 16000 for every agent with the
+feature on.</li>
+<li><strong>Codex family</strong>: no hook can rewrite its results, so <code>teamctl run -- &lt;command&gt;</code> does the same
+with the same code; the protocol tells agents so.</li>
+<li><strong>Switch</strong>: policy <code>output-offload</code> (on by default, lead and workers alike) and
+<code>WOLFMUX_OFFLOAD=off</code>. Off: not one hook entry of this feature is written. Logs are pruned to the
+newest 200 per role.</li>
+</ol>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<ul>
+<li>A failing test&#39;s last lines and its failure lines in the middle now reach the model, where
+before they were cut away; the full log stays one <code>grep</code> away.</li>
+<li>Proven under both shells the CLI uses: <code>tests/offload.sh</code> runs its plain-against-wrapped corpus
+(output, exit code, cwd, exports) under <code>/bin/bash</code> (a worker&#39;s) and <code>/bin/zsh</code> started as the
+CLI starts it (the user&#39;s shell on a Mac, so a lead&#39;s), plus the long-output and TERM checks.
+No shape differed under zsh, so none is excluded for it.</li>
+<li>stderr is merged into stdout in the order written (it was stdout first, then stderr).</li>
+<li>Cost per Bash call, measured on the owner&#39;s Mac: PreToolUse 6 ms (3 ms with the feature off; jq
+alone 3 ms). PostToolUse for a short result unchanged (no fork), for a 20 KB Read result
+unchanged (no fork); a long Bash result 34 ms.</li>
+<li>Two Bash calls run in parallel never share a log: its name is <code>&lt;n&gt;-&lt;pid&gt;.log</code>, the pid being
+the hook&#39;s own process (no lock, no fork).</li>
+<li>A command that <code>exec</code>s, sets or resets a trap (any command with the word <code>trap</code>, <code>grep trap</code>
+too), or runs in the background, is covered only by the safety net and the backstop.</li>
+<li>An agent can still <code>cat</code> the log; the protocol says not to, and the shortened form says so.</li>
+<li>The prefix is visible in the CLI&#39;s own record of the call only as the hook&#39;s rewrite; the
+transcript keeps the agent&#39;s command (probe 6).</li>
+</ul>
+<h2 id="amended-in-v1260"><a class="anchor" href="#amended-in-v1260">Amended in v1.26.0</a></h2>
+<p>Two findings of the v1.25.0 review. (1) The prefix was about 700 characters on the first line of
+the command, and bash quotes that line in a syntax error message, so the model read all of it. The
+line is now <code>[ -r &lt;lib&gt;/offload-wrap.sh ] &amp;&amp; . &lt;lib&gt;/offload-wrap.sh &lt;log&gt;; </code> (about 250 characters
+with real paths): the file, sourced into the agent&#39;s own shell, holds the redirections and the traps
+that were in the prefix. The mark that tells a wrapped command is now <code>offload-wrap.sh</code>. Exit codes and
+the equivalence corpus (bash and zsh) are unchanged; a syntax error&#39;s message is under 600 characters.
+(2) One log had no size cap, only the number of logs per role did. <code>WOLFMUX_OFFLOAD_LOG_MAX</code> (bytes,
+default 50 MB): when the command has ended and its log is over the cap, the log keeps its first and
+last half-cap bytes with a marker line between, and the summary says how many bytes were left out. It
+runs after the command, on the long path only, so the command is neither slowed nor killed and a
+short result costs nothing more. Known limit: the disk a runaway command fills while it runs is not
+bounded, only what stays afterwards. Cost of a wrapped <code>echo hi</code> end to end (bash start, source,
+traps, show script), 50 runs: 15 ms before, 16 to 18 ms after; the PreToolUse hook alone stays at 6 to 7 ms.</p>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0035-a-store-of-our-own/"><span>Previous</span>ADR-0035</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0037-what-a-trimmed-agent-starts-with/"><span>Next</span>ADR-0037</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0036-long-output-stays-out-of-the-context.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#consequences">Consequences</a></li><li><a href="#amended-in-v1260">Amended in v1.26.0</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>
