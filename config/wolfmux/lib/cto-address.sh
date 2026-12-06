@@ -144,9 +144,12 @@ _cto_target_root() {
 # _cto_re <re> <store-label> <other-label> — map a --re word to an id of the store written to.
 # Sets CTO_RE (id, or empty) and CTO_RE_NOTE (a "re: <label>:<id>" line for a reply that cannot
 # thread because it names the other store). Exit 64 for a project neither side is.
+# The other store is the one loaded when this runs (the caller's own): for a reply into it,
+# CTO_RE_FROM is who wrote the message replied to, as stored there, so the front door can still
+# send a reply to a lead's own message back to that lead (review round 2 point 5).
 _cto_re() {
   local re="$1" here="$2" other="$3" p id
-  CTO_RE="" CTO_RE_NOTE=""
+  CTO_RE="" CTO_RE_NOTE="" CTO_RE_FROM=""
   [ -n "$re" ] || return 0
   case "$re" in
     *:*) p="${re%%:*}" id="${re#*:}" ;;
@@ -157,6 +160,7 @@ _cto_re() {
     CTO_RE="$id"
   elif [ "$p" = "$other" ]; then
     CTO_RE_NOTE="re: $other:$id"
+    CTO_RE_FROM="$(store_item_json "$id" 2>/dev/null | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
   else
     die_usage "--re '$re' names project '$p'; this message goes to '$here' (use $here:<id>, or an id of your own store)"
   fi
@@ -246,7 +250,9 @@ $body}"
         die_usage "no such agent '$word'; roles of team '$CTO_A_TEAM' in '$name': ${role:-none}"
       fi
       MAIL_ADDR_ROLE="$CTO_A_ROLE" # the front door (#61); the sender is in another project ("-"):
-      ! type mail_address >/dev/null 2>&1 || mail_address "$CTO_A_TEAM" "$CTO_A_ROLE" "$sender" "$CTO_RE" -
+      # A reply to a message from this project's agent: the CTO home stored it as <project>:<id>.
+      case "$CTO_RE_FROM" in "$name":*) CTO_RE_FROM="${CTO_RE_FROM#*:}" ;; *) CTO_RE_FROM="" ;; esac
+      ! type mail_address >/dev/null 2>&1 || mail_address "$CTO_A_TEAM" "$CTO_A_ROLE" "$sender" "$CTO_RE" - "$CTO_RE_FROM"
       recipient="$(team_identity "$CTO_A_TEAM" "$MAIL_ADDR_ROLE")"
       ;;
     *)
@@ -272,7 +278,9 @@ $body}"
         die_usage "no such agent '$word'; roles of the CTO team: ${recipient:-none}"
       fi
       MAIL_ADDR_ROLE="$role" # the front door (#61):
-      ! type mail_address >/dev/null 2>&1 || mail_address cto "$role" "$sender" "$CTO_RE"
+      # A reply to a message the CTO team wrote into this project: its lead signs there as "cto".
+      case "$CTO_RE_FROM" in cto) CTO_RE_FROM=cto.lead ;; cto.*) ;; *) CTO_RE_FROM="" ;; esac
+      ! type mail_address >/dev/null 2>&1 || mail_address cto "$role" "$sender" "$CTO_RE" - "$CTO_RE_FROM"
       recipient="cto.$MAIL_ADDR_ROLE"
       ;;
   esac
