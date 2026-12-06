@@ -744,6 +744,9 @@ real_policy() { # [VAR=value...] — teamctl policy as the binary runs it, with 
 check "real load order: WOLFMUX_NUDGE_TYPE in the config file takes effect in teamctl" 'real_policy | grep -q "WOLFMUX_NUDGE_TYPE=off"'
 check "real load order: so does the human-pane-typing default" 'real_policy | grep -qE "^  human-pane-typing +idle "'
 check "real load order: and the orphan-steward default (v1.20.0)" 'real_policy | grep -qE "^  orphan-steward +comms "'
+# t80 r2 B: the orphan steward is a right only the human gives; one word in front of a command must not
+# give it. The caller's WOLFMUX_ORPHAN_STEWARD is dropped; the config file (the human's) still sets it.
+check "[t80 r2 B] WOLFMUX_ORPHAN_STEWARD=ops from the caller's environment: the config file's comms stands" 'real_policy WOLFMUX_ORPHAN_STEWARD=ops | grep -qE "^  orphan-steward +comms "'
 # WOLFMUX_HUMAN (v1.20.0) is read back off the one bd call the messages popup makes: a fake
 # bd on PATH writes down its arguments and answers an empty list.
 /bin/mkdir -p "$WORK/fakebd"

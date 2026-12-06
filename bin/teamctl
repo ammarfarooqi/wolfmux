@@ -143,6 +143,10 @@ if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
   unset _wm_user _wm_pinned _wm_keep _wm_self _wm_link _wm_n _wm_pdata _wm_asked
 fi
 unset _wm_home_given _wm_data_given
+# t80 r2 B: settings that hand out a right only the human gives are never taken from the caller's
+# environment (one word in front of a command would give it). The config file below, the human's,
+# and `teamctl policy` still set them.
+unset WOLFMUX_ORPHAN_STEWARD
 
 for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify codex inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
