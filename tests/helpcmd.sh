@@ -130,8 +130,8 @@ for c in $NAMES help version; do spec_names | /usr/bin/grep -Fxq -- "$c" || out=
 report "every public command and alias teamctl dispatches has a stanza" "$out"
 out=""
 for s in $CTO_SUBS; do spec_names | /usr/bin/grep -Fxq -- "cto $s" || out="$out cto-$s"; done
-for n in $(spec_names | /usr/bin/grep '^cto '); do
-  case " $CTO_SUBS " in *" ${n#cto } "*) ;; *) out="$out extra:$n" ;; esac
+for n in $(spec_names | /usr/bin/grep '^cto ' | /usr/bin/tr ' ' '_'); do
+  case " $CTO_SUBS " in *" ${n#cto_} "*) ;; *) out="$out extra:$n" ;; esac
 done
 report "cto stanzas are exactly CTO_SUBCOMMANDS (lib/cto.sh:11)" "$out"
 out=""

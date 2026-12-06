@@ -339,6 +339,7 @@ command: metrics
 usage: teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]
 summary: what happened to tasks and messages (native store only)
 option: --since <YYYY-MM-DD> | count from that day
+option: --team <name> | count that team only (the global --team also works)
 text: what happened to tasks and messages: closed, accepted,
 text: reopened, blocked time, messages to the human, tokens (an estimate).
 text: Native store only; the numbers start at the upgrade to 1.28.0
