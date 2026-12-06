@@ -2772,6 +2772,28 @@ Run from a parent folder or `$HOME`, `teamctl teams`, `teamctl policy preset del
 
 `tests/anywhere.sh` covers each case from a folder that is not a repository.
 
+## 55. The memory map: hubs, links, a fast recall index (v1.29.3)
+
+A big team memory showed a few dozen notes in `MEMORY.md` and left the rest to a slow `mem recall`.
+The memory skeleton's `bin/mem` now keeps a map:
+
+- A note may carry `hub:`. `mem map` writes `map/index.md` and `map/<hub>.md` (generated, capped).
+  A hub name that breaks the naming rules (`../x`, `/x`, `.x`, `index`, too long, a newline) never
+  becomes a file name: such a note counts as `unsorted` and `mem check` reports it.
+- `mem link <a> <b>` links two notes both ways; `mem map --suggest` proposes hubs and links and
+  applies nothing. `mem recall` answers from an SQLite full-text index, `.meta/index.db`, and adds
+  each hit's linked notes and hub neighbours.
+- `mem erase` and `purge` rebuild the map, the index and the suggestions in the same run. Backups
+  leave all three out, and erase removes them from older backups.
+- `bin/mem` carries `# mem-tool-version: N`. `teamctl memory enable <team>` on an existing folder
+  puts in the installed `bin/mem` and `.meta/schema.md` only when that number is higher (old copies
+  to `.meta/backups/`), then runs `mem check`. A missing line, or one longer than 9 digits, counts
+  as 0.
+
+Upgrading: after `install.sh`, the owner runs `teamctl memory enable <team>` once per team that has a
+memory folder. Whoever changes `bin/mem` must raise its `# mem-tool-version:` line; otherwise
+existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

@@ -296,6 +296,7 @@ and the lead keep the feature exactly as you configured it.
 
 ```bash
 teamctl memory enable <team>     # yours alone (77 for an agent): policy team-memory, the folder from the skeleton, mem init
+                                 # v1.29.3: again after install.sh, once per team with a folder: newer bin/mem, then mem check
 teamctl memory status            # anyone: which team, sizes (25,000-byte cap), lead state; path and id: you and that lead
 teamctl memory disable           # you or that team's own lead: policy off; nothing is deleted
 teamctl memory path              # you or that team's own lead: the folder (exit 1 when off)
