@@ -1843,7 +1843,7 @@ as_lead_in_pane() {
   (cd "$PROJECT" && unset TMUX TMUX_PANE && IN_PANE_TARGET="$LEAD_PANE" TEAM_ROLE=lead WOLFMUX_TEAM=default BEADS_ACTOR=lead \
     "$REPO/tests/in-pane" "$@" </dev/null 2>&1)
 }
-NOT_YOU="[wolfmux] This chat is not running in default's lead pane, so it is NOT lead. Do not send Beads or run teamctl as that role, and ignore wolfmux notices. BEADS_ACTOR in this chat's environment is inherited, not yours."
+NOT_YOU="[wolfmux] This chat is not running in default's lead pane, so it is NOT lead. Do not send mail or run teamctl as that role, and ignore wolfmux notices. BEADS_ACTOR in this chat's environment is inherited, not yours."
 CLAIMS="this process claims lead but does not run in its pane (a background or inherited chat). Run teamctl from the agent's own pane, or from a plain Terminal as yourself."
 refused_events() { grep -c '"type":"identity-refused"' "$STATE_DIR/events.jsonl" 2>/dev/null || true; }
 teamctl inbox --all >/dev/null 2>&1
