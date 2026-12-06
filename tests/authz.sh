@@ -580,7 +580,55 @@ check "[r2 D] the CTO's finish, something holds raceh by the time of the lock: 7
 check "[r2 D] ...and nothing was touched (no end written)" '(load_at "$P1" raceh; reg_exists lead && [ "$(team_end_how)" != finish ])'
 under_lock_finish raceh ':'
 check "[r2 D] control: nothing changes at the lock: raceh is finished (0)" '[ "$RC" = 0 ] && ! (load_at "$P1" raceh; reg_exists lead)'
+# r3 #4: the team's lock is held through the kill of its session, so a lead started after the last
+# check is not killed: no lock_release between the last lock_acquire and the kill-session. The
+# session "exists" from the second lock on (a fake: the lead panes table stays empty).
+ORDER="$WORK/order"
+SESS_ON="$WORK/sess.on"
+kill_order_ok() { # the line before the (first) kill is an acquire, and a release follows the kill
+  awk '$0 == "kill" { k = NR; exit } { last = $0 } END { exit !(k && last == "acquire") }' "$ORDER" &&
+    awk 'f && $0 == "release" { r = 1 } $0 == "kill" { f = 1 } END { exit !r }' "$ORDER"
+}
+order_finish() { # <team> [<eval at the 2nd lock>] — the current caller's cmd_finish, the order logged
+  : >"$ORDER"
+  /bin/rm -f "$SESS_ON"
+  OUT="$( (load_at "$P1" "$1"; export WOLFMUX_TEAM_ARG="$1"; AT2="${2:-}"
+    lock_acquire() { echo acquire >>"$ORDER"; [ "$(grep -c acquire "$ORDER")" -lt 2 ] || { : >"$SESS_ON"; eval "$AT2"; }; }
+    lock_release() { echo release >>"$ORDER"; }
+    tm_session_exists() { [ -e "$SESS_ON" ] || tmx has-session -t "=$1"; }
+    eval "orig_$(declare -f tmx)"
+    tmx() { if [ "$1" = kill-session ]; then echo kill >>"$ORDER"; else orig_tmx "$@"; fi; }
+    cmd_finish) 2>&1)"
+  RC=$?
+}
 as_human
+(load_at "$P1" release && add_agent killg lead lead release.lead && add_agent killk lead lead release.lead)
+long_down killg
+long_down killk
+as_agent cto lead
+running
+order_finish killg
+check "[r3 #4] the CTO's finish of killg (gone): 0, its session was killed" '[ "$RC" = 0 ] && grep -qx kill "$ORDER"'
+check "[r3 #4] ...under the lock: no release between the last acquire and the kill, a release after it" 'kill_order_ok'
+order_finish killk 'team_reason() { TEAM_CLEAR=0; TEAM_WHY="held for the test"; }'
+check "[r3 #4] the CTO's finish of killk (kept): 0, its session was killed" '[ "$RC" = 0 ] && grep -qx kill "$ORDER"'
+check "[r3 #4] ...under the lock, as for a team that goes" 'kill_order_ok'
+as_human
+(load_at "$P1" release && add_agent kills lead lead release.lead)
+: >"$ORDER"
+OUT="$( (load_at "$P1" kills; export WOLFMUX_TEAM_ARG=kills; SESSION=s-kills
+  lock_acquire() { echo acquire >>"$ORDER"; }
+  lock_release() { echo release >>"$ORDER"; }
+  tm_session_exists() { return 0; }
+  team_orphaned() { return 0; }
+  team_reason() { TEAM_CLEAR=1; TEAM_WHY="nothing holds it"; }
+  team_end_how() { echo finish; }
+  acting_still_holds() { return 0; }
+  tmx() { if [ "$1" = kill-session ]; then echo kill >>"$ORDER"; fi; }
+  RECLAIM_HOLD_N=0 RECLAIM_HOLD_LIST="" RECLAIM_HOLD_KB=0
+  finish_sweep_team 1 "  "; echo "swept=$FINISH_SWEPT") 2>&1)"
+check "[r3 #4] the sweep takes kills and kills its session" 'printf "%s" "$OUT" | grep -q "swept=1" && grep -qx kill "$ORDER"'
+check "[r3 #4] ...under the lock, as finish does" 'kill_order_ok'
 
 echo "== 5. #55: policy orphan-steward validates before it asks for the word"
 as_human
