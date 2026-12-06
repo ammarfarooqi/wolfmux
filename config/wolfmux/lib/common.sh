@@ -2,7 +2,7 @@
 # common.sh — output helpers, validation, tool lookup, model table, project resolution.
 # Compatible with macOS /bin/bash 3.2 (no associative arrays, no mapfile, no ${var,,}).
 
-WOLFMUX_VERSION="1.29.1"
+WOLFMUX_VERSION="1.29.2"
 WOLFMUX_HOME="${WOLFMUX_HOME:-$HOME/.config/wolfmux}"
 WOLFMUX_DATA="${WOLFMUX_DATA:-$HOME/.wolfmux}"
 # This project was first called "ai-team". A team started under that name keeps
@@ -703,7 +703,10 @@ identity_refused_log() {
 # "any" is for the commands that can show all of them (TEAM stays empty).
 load_project() {
   local wanted teams count
-  ROOT="$(resolve_root)" || die "not inside a git repository (teams need git worktrees). cd into your project first."
+  ROOT="$(resolve_root)" || {
+    if type anywhere_no_repo_die >/dev/null 2>&1; then anywhere_no_repo_die; fi
+    die "not inside a git repository (teams need git worktrees). cd into your project first."
+  }
   PROJECT_KEY="$(project_key "$ROOT")"
   PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
   PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
