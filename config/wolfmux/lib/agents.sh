@@ -1584,12 +1584,12 @@ cmd_restart() {
     # that was started before ids were recorded (it also fills in by itself when its next turn finishes).
     [ "$(reg_field "$role" family)" = "codex" ] || die_usage "--adopt is for Codex agents: a Claude agent has its conversation id from birth (teamctl status --json)"
     [ "$resume" -eq 0 ] && [ -z "$new_model" ] || die_usage "--adopt only records the id; give it alone: teamctl restart $role --adopt <id>"
-    codex_pin_check "$adopt" "$role"
+    codex_pin_check "$adopt" "$role" --adopt
     [ "$(codex_thread_cwd "$adopt")" = "$(reg_field "$role" workdir)" ] ||
       die "--adopt: conversation $adopt was started in $(short_path "$(codex_thread_cwd "$adopt")"), not in $role's directory $(short_path "$(reg_field "$role" workdir)")."
-    _codex_id_lock "$role" || die "another teamctl is writing $role's record; try again"
+    reg_lock "$role" || die "another teamctl is writing $role's record; try again"
     reg_set "$role" session_id "$adopt"
-    _codex_id_unlock "$role"
+    reg_unlock "$role"
     say "recorded: $role is on conversation $adopt (nothing was restarted). teamctl restart $role --continue brings it back there."
     return 0
   fi
