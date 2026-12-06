@@ -524,7 +524,7 @@ cmd_tasks() {
   done
   [ -z "$target" ] || [ "$all" -eq 0 ] || die_usage "usage: teamctl tasks [<role>|--all] [--status <list>] [--json]"
   require_tools
-  load_project
+  load_project_for "$target"
   if [ -z "$statuses" ]; then
     # release 2: a task waiting in review is not closed (only the native store has that status)
     statuses="open,in_progress,blocked"

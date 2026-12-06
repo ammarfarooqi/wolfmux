@@ -79,7 +79,7 @@ cmd_ask() {
   fi
 
   require_tools
-  load_project
+  load_project_for "$word"
   [ "$(store_kind)" = native ] || die "teamctl ask needs the native store: teamctl store native --migrate" 78
   store_backend_ready
   _ask_self

@@ -819,6 +819,30 @@ _load_project_team() {
   esac
 }
 
+# load_project_for <address> — t80 step 7 (#57): send, ask and tasks. With no --team and no team
+# of the caller's own (the human at a terminal), an address <team>.<role> loads <team>, which must
+# be a team of this project (64 otherwise, nothing done). A bare role, an address with ':' and a
+# cto.* address the CTO routes keep load_project's own rule. TEAM is never left empty.
+load_project_for() {
+  local addr="${1:-}" t
+  if [ -z "${WOLFMUX_TEAM_ARG:-}" ] && [ -z "$(caller_team)" ]; then
+    case "$addr" in
+      *:*) ;;
+      *.*)
+        t="${addr%%.*}"
+        valid_team_name "$t" || die_usage "$(team_name_error "$t")"
+        if ! { [ "$t" = cto ] && type cto_route_target >/dev/null 2>&1 && cto_route_target "$addr"; }; then
+          WOLFMUX_TEAM_ARG="$t" load_project
+          team_list | grep -qx -- "$t" ||
+            die_usage "there is no team '$t' in this project, so nothing was done. Teams: $(team_list | tr '\n' ' ')"
+          return 0
+        fi
+        ;;
+    esac
+  fi
+  load_project
+}
+
 ensure_state_dirs() {
   /bin/mkdir -p "$STATE_DIR/agents" "$STATE_DIR/nudge" "$WORKTREES_DIR"
   /bin/chmod 700 "$WOLFMUX_DATA" 2>/dev/null || true
