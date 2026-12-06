@@ -78,15 +78,22 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
    Esc. The Esc counts as a fresh key: the waiter waits `WOLFMUX_WAKE_KEY_QUIET` (30 s) from the
    moment it saw the row, under every value of `lead-wake` (review change 8). Then it is an idle
    lead's waiter like any other.
-6. A transcript it cannot read (no path, unreadable, shorter than its offset, or rows of no kind
+6. **A turn that ends on an API error (review round 2 point 7).** Claude Code writes an
+   assistant row with `isApiErrorMessage: true`, no `turn_duration`, and runs StopFailure, not
+   Stop ("Measurements" below). So no Stop waiter is armed, and before this the prompt waiter
+   held until the next prompt or the end of its 7-day life. Now the waiter reads that row as
+   `failed`, logs `inbox-wake-turn-failed`, and becomes the idle waiter: it hands the notices
+   over at that look, under the usual gates. No waiter is armed on StopFailure, because Claude
+   Code ignores that hook's exit code, so it could not wake anyone.
+7. A transcript it cannot read (no path, unreadable, shorter than its offset, or rows of no kind
    it knows): it holds, logs `inbox-wake-format` once, and never wakes for a notice. Its life ends
    with the usual "nothing to do" re-arm.
-7. **One reader of the format.** `CC_ROW_JQ` (lib/common.sh) defines the jq function `cc_row`,
+8. **One reader of the format.** `CC_ROW_JQ` (lib/common.sh) defines the jq function `cc_row`,
    which names a row: ended, interrupt, answer, error, user, command, meta, other.
    `models_turn_idle`, `stall_of` and the waiter map those names; none of them reads Claude
    Code's fields itself. Their old behaviour is unchanged (an interrupt row is "running" to
    `models_turn_idle` and a user row to `stall_of`, as before).
-8. **The race at the prompt (review change 1).** Hooks of one event run in parallel. An agent
+9. **The race at the prompt (review change 1).** Hooks of one event run in parallel. An agent
    whose settings carry the prompt waiter no longer has `_inbox-prompt` write `busy`: the prompt
    waiter's own token ends the Stop waiter. `tests/wake.sh` runs both orders.
 
@@ -200,6 +207,17 @@ background and wakes Claude on exit code 2"; "an `asyncRewake` hook that exits w
 Claude immediately even when the session is idle"; "When an event fires, its matching hooks run
 in parallel." The docs do not list which events accept `asyncRewake`, and say nothing about a
 mid-turn exit 2 or the input line.
+
+**A turn that ends on an API error (review round 2 point 7).** Command: a local stub
+(`python3 -I srv.py 47911`) that answers every request with HTTP 400 `invalid_request_error`,
+then `ANTHROPIC_BASE_URL=http://127.0.0.1:47911 ANTHROPIC_API_KEY=<dummy> claude -p --settings
+<file> "say hi"`, the settings holding one Stop and one StopFailure hook that each save their
+input. Seen: `API Error: 400 …` after 5 s, exit 1. StopFailure ran (`"error":"unknown"`,
+`last_assistant_message` the error text); Stop did not. The transcript got an `assistant` row
+with `isApiErrorMessage: true` and no `turn_duration` row. Docs (code.claude.com/docs/en/hooks,
+read 2026-12-06): StopFailure "runs instead of Stop when the turn ends due to an API error.
+Claude Code ignores the hook's output and exit code, apart from `terminalSequence`." One run, in
+print mode; the interactive session was not forced into an API error.
 
 **Under `lead-wake on` (review m261 point 8).**
 

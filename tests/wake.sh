@@ -637,13 +637,13 @@ WAKE_RESULTS="$WORK/wake-results"
 
   # Round 2 point 7: the turn ends on an API error (look 3). Claude Code 2.1.337 then writes an
   # assistant row with isApiErrorMessage and no turn_duration, and runs StopFailure, not Stop:
-  # no Stop waiter comes. The prompt waiter becomes the idle waiter and wakes at the next look.
+  # no Stop waiter comes. The prompt waiter becomes the idle waiter and wakes at that same look.
   new_turn
   add a-1
   on_tick() { [ "$TICKS" -ne 3 ] || row '{"type":"assistant","isApiErrorMessage":true,"error":"unknown","message":{"role":"assistant","content":[{"type":"text","text":"API Error: 400"}]}}'; }
   run prompt
   on_tick() { :; }
-  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 4 ] && grep -q "(a-1)" "$OUT" && [ "$(left)" = 0 ]; then result api-error ok; else result api-error "rc=$RC ticks=$TICKS left=$(left)"; fi
+  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 3 ] && grep -q "(a-1)" "$OUT" && [ "$(left)" = 0 ]; then result api-error ok; else result api-error "rc=$RC ticks=$TICKS left=$(left)"; fi
 
   # A transcript that cannot be read (here: none at that path) holds, logs ONE event, never wakes;
   # the waiter's life ends with the usual "nothing to do" re-arm (600 s: life 300 s, 20 looks).
@@ -665,7 +665,7 @@ check "#35 a prompt-armed waiter holds through a 20-look tool call that writes n
 check "#35 ... then the Stop waiter hands the notice over once: nothing delivered twice" '[ "$(wake_result end-stop)" = ok ]'
 check "#35 after Esc the prompt-armed waiter wakes only once the key-quiet time has passed (the Esc is a key), and a prompt hook that ran after it armed did not end it (change 1)" '[ "$(wake_result esc)" = ok ]'
 check "#35 a lead killed mid-turn: the prompt-armed waiter took nothing, the notice is still waiting (change 9)" '[ "$(wake_result killed)" = ok ]'
-check "#35 a turn that ends on an API error (no turn_duration, no Stop): the prompt-armed waiter wakes at its next look, not after 7 days (round 2 point 7)" '[ "$(wake_result api-error)" = ok ]'
+check "#35 a turn that ends on an API error (no turn_duration, no Stop): the prompt-armed waiter wakes at the look that sees it, not after 7 days (round 2 point 7)" '[ "$(wake_result api-error)" = ok ]'
 check "#35 a transcript it cannot read: holds, logs one event, never wakes for a notice" '[ "$(wake_result format)" = ok ]'
 cc_kinds() {
   printf '%s\n' "$END_ROW" "$ESC_ROW" '{"type":"user","message":{"content":"[Request interrupted by user]"}}' \
