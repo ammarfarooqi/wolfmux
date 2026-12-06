@@ -71,9 +71,9 @@ unset WOLFMUX_INBOX_APPROVAL_TYPE WOLFMUX_INBOX_STOP_COOLDOWN WOLFMUX_INBOX_MARK
 HTREE="$WORK/htree"
 /bin/mkdir -p "$HTREE"
 /bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
-printf '\noperator_is_human() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
+printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
 teamctl() {
-  if { [ "${1:-}" = inbox ] || [ "${1:-}" = notices ]; } && [ -z "${TEAM_ROLE:-}" ]; then
+  if { [ "${1:-}" = inbox ] || [ "${1:-}" = notices ] || [ "${1:-}" = _human-inbox ]; } && [ -z "${TEAM_ROLE:-}" ]; then
     WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@"
   else
     "$REPO/bin/teamctl" "$@"
@@ -1348,6 +1348,7 @@ check "F7: a Stop hook whose answer fails re-queues the notices instead of eatin
   . "$WOLFMUX_HOME/lib/operator.sh"
   . "$WOLFMUX_HOME/lib/mailwait.sh"
   operator_is_human() { return 0; }
+  operator_is_human_reader() { return 0; }
   STATE_DIR="$WORK/f5"
   /bin/mkdir -p "$STATE_DIR/inbox"
   inbox_add lead approval "Permission request A7 from backend"
@@ -1417,6 +1418,7 @@ check "F8: three teams inside one window ring ONCE, not once each" '[ "$F8_STATU
   . "$WOLFMUX_HOME/lib/operator.sh"
   . "$WOLFMUX_HOME/lib/mailwait.sh"
   operator_is_human() { return 0; }
+  operator_is_human_reader() { return 0; }
   STATE_DIR="$WORK/f5a"
   /bin/mkdir -p "$STATE_DIR/inbox"
   WOLFMUX_INBOX_APPROVAL_GRACE=3
