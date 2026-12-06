@@ -240,6 +240,90 @@ _operator_is_human_walk() {
   return 1
 }
 
+# --- the human as a READER (t83 review #2) -------------------------------------------------------
+#
+# operator_is_human asks for a login anchor (a Terminal window, an ssh login), because what it
+# guards acts AS the human: send, grant, approve. Reading the human's own view (teamctl mail
+# <role>, inbox, show, the `prefix N` popup) asks less, so the human is not locked out of VS Code,
+# Warp, kitty or a shell inside tmux, where they work all day:
+#   - the process has a terminal of its own,
+#   - no agent CLI (claude, codex) is among its parents,
+#   - it does not run in, or on the terminal of, a pane a Wolfmux record names as an agent's,
+#   - and not BASH_ENV/ENV, nor an ssh login while an ssh connection to this machine is open.
+# A plain shell pane in the Wolfmux session that no record names is the human's. A plain Claude
+# Code chat outside any team is not (an agent CLI above it). Like the rest of this file it stops
+# accidents and mistaken identities, not an agent set on passing (a double fork that reparents to
+# launchd, then `script` for a terminal, passes; see ADR-0047 section 2).
+
+# _op_agent_panes <pid|tty> — the pane pids (or terminals, no /dev/) of the Wolfmux panes that an
+# agent record of any project on this machine names (pane_id in state/*/agents/*.json and
+# state/*/teams/*/agents/*.json), one per line
+_op_agent_panes() {
+  local what="$1" ids bin name col
+  ids=" $(/usr/bin/grep -h -o -E '"pane_id": *"%[0-9]+"' "${WOLFMUX_DATA:-$HOME/.wolfmux}"/state/*/agents/*.json \
+    "${WOLFMUX_DATA:-$HOME/.wolfmux}"/state/*/teams/*/agents/*.json 2>/dev/null |
+    /usr/bin/sed -E 's/.*"(%[0-9]+)"$/\1/' | /usr/bin/tr '\n' ' ')"
+  [ "$ids" != " " ] || return 0
+  col='#{pane_pid}'
+  [ "$what" != tty ] || col='#{pane_tty}'
+  while IFS= read -r bin; do
+    [ -n "$bin" ] || continue
+    for name in wolfmux ai-team "${WOLFMUX_TMUX_SOCKET:-}" "${WOLFMUX_LEGACY_SOCKET:-}"; do
+      case "$name" in "" | *[!A-Za-z0-9._-]*) continue ;; esac
+      {
+        /usr/bin/env -u TMUX "$bin" -S "/private/tmp/tmux-$UID/$name" list-panes -a -F "#{pane_id} $col" 2>/dev/null </dev/null
+        /usr/bin/env -u TMUX "$bin" -L "$name" list-panes -a -F "#{pane_id} $col" 2>/dev/null </dev/null
+      } | /usr/bin/awk -v ids="$ids" 'index(ids, " " $1 " ") { sub(/^\/dev\//, "", $2); print $2 }'
+    done
+  done <<EOF
+$(_op_tmux_bins)
+EOF
+  return 0
+}
+
+# operator_is_human_reader — 0 when this process may read as the human (the rule above).
+# OPERATOR_WHY says why not, and what to run instead.
+operator_is_human_reader() {
+  local table rc me
+  OPERATOR_WHY=""
+  if [ -n "${BASH_ENV:-}" ] || [ -n "${ENV:-}" ]; then
+    OPERATOR_WHY="BASH_ENV or ENV is set (a script that runs before teamctl's own code)"
+    return 1
+  fi
+  table="$(_op_ps_table)" || table=""
+  if [ -z "$table" ]; then
+    OPERATOR_WHY="the process table could not be read"
+    return 1
+  fi
+  OP_PANES="$(_op_agent_panes pid)"
+  OP_PANE_TTYS="$(_op_agent_panes tty)"
+  OP_SSH_LOOP=0
+  _op_ssh_loopback && OP_SSH_LOOP=1
+  rc=0
+  printf '%s\n' "$table" | _op_walk "$$" || rc=$?
+  case "$rc" in
+    4 | 6)
+      me="$(printf '%s\n' "$table" | /usr/bin/awk -v self="$$" '$1 == self { print $4; exit }')"
+      case "$me" in
+        '' | '??' | '?' | -*) OPERATOR_WHY="it has no terminal of its own (a detached or background process)" ;;
+        *)
+          case " $(printf '%s' "$OP_PANE_TTYS" | /usr/bin/tr '\n' ' ') " in
+            *" $me "*) OPERATOR_WHY="its terminal is an agent's pane" ;;
+            *) return 0 ;;
+          esac
+          ;;
+      esac
+      ;;
+    0) return 0 ;;
+    1) OPERATOR_WHY="it runs inside an agent's pane" ;;
+    2) OPERATOR_WHY="it runs under an agent CLI (Claude Code or Codex): a chat outside any team is not the human" ;;
+    5) OPERATOR_WHY="its only login is an ssh session while an ssh connection from this machine to itself is open" ;;
+    *) OPERATOR_WHY="its parent processes could not be followed" ;;
+  esac
+  OPERATOR_WHY="$OPERATOR_WHY; the human runs 'teamctl ${TEAMCTL_ARGS:-<command>}' in a terminal of their own (any app, inside tmux too), and an agent in a team runs 'teamctl mail' or 'teamctl inbox' in its own pane for its own"
+  return 1
+}
+
 # --- inside a check run? (second security round, fix 1) -----------------------------------------
 #
 # The check runner (lib/checks.sh) starts each check under `/usr/bin/perl -e <code> <MARK> ...`;

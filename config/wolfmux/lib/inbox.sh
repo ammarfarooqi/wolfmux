@@ -1803,6 +1803,12 @@ cmd_human_inbox() {
   fi
   require_tools
   load_project any
+  # t83 review: this is the human's own mail (prefix N, the 📨 click), so it takes the read rule
+  # of teamctl mail human: an agent is refused (77), a caller with no role must be the human by
+  # its process tree (operator_is_human_reader: any terminal app, tmux and its popups too)
+  declare -F mail_read_gate >/dev/null ||
+    die "lib/mailwait.sh is not loaded, so the reader cannot be checked; nothing was shown" 77
+  mail_read_gate _human-inbox "${WOLFMUX_HUMAN:-human}"
   # release 5 (P6, t29): the popup of a project the CTO speaks for opens the CTO home's inbox
   if type cto_inbox_enter >/dev/null 2>&1; then cto_inbox_enter "$ROOT" "$PROJECT_KEY" || true; fi
   if [ "$print" -eq 1 ]; then
