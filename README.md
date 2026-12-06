@@ -932,6 +932,7 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 
 | Read this | To learn |
 |-----------|----------|
+| [the website](https://ammarfarooqi.github.io/wolfmux/) | the same documentation as a site, with a wiki of short guides; built from [site/](site/README.md) |
 | [docs/GOALS.md](docs/GOALS.md) | what this is for, the hard constraints, the non-goals |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, process and environment model, data flows, file layout |
 | [docs/diagrams/](docs/diagrams/README.md) | every diagram on one page: architecture, several teams, billing isolation, how work travels, approvals, notifications |
