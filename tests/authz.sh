@@ -702,6 +702,30 @@ check "[r1#6] control: zf, founded from s-xo: this project's xo.lead is its foun
 check "[r1#6] control: a team with no founder session on record keeps the old rule (pr, founded by release.lead)" '(as_agent release lead; load_at "$P1" pr; is_founder)'
 as_human
 
+echo "== r1 fence: reclaim asks again per lane under the lock"
+REMOVED="$WORK/reclaim-removed"
+rc_lane() { # <race: 1 = r3's lead starts while the lock is taken> — reclaim_one w3 as r3's founder
+  : >"$REMOVED"
+  (
+    load_at "$P1" r3
+    as_agent release lead
+    FOUNDER_ACTING=release.lead RECLAIM_RUNNING="" # set by cmd_reclaim around its lanes
+    reclaim_check() { RECLAIM_WHY="" RECLAIM_RUNNING="" RECLAIM_BRANCH=b RECLAIM_TIP=t; return 0; }
+    reclaim_local() { RECLAIM_BRANCH=b RECLAIM_TIP=t; return 0; }
+    reclaim_remove() { printf '%s\n' "$1" >>"$REMOVED"; RECLAIM_FREED_KB=1; return 0; }
+    if [ "$1" = 1 ]; then lock_acquire() { running r3; }; else lock_acquire() { :; }; fi
+    lock_release() { :; }
+    reclaim_one w3 reclaim 1 "" "" known
+    printf '%s|%s\n' "$RECLAIM_RESULT" "$RECLAIM_WHY"
+  ) 2>&1
+}
+running
+OUT="$(rc_lane 1)"
+running
+check "[r1 fence] the founder's reclaim of a lane, r3's lead starting under the lock: not removed" '! grep -q w3 "$REMOVED" && printf "%s" "$OUT" | grep -q "is running again" && ! printf "%s" "$OUT" | grep -q "^gone|"'
+OUT="$(rc_lane 0)"
+check "[r1 fence] control: nobody back under the lock: the lane is removed" 'grep -q w3 "$REMOVED" && printf "%s" "$OUT" | grep -q "^gone|"'
+
 # --- review round 1 #2: permission flags never come in from the environment ---
 FLAGS_LINE="$(grep -E '^WOLFMUX_INTERNAL_FLAGS=' "$REPO/bin/teamctl" | head -1)"
 check "[r1#2] CTO_ACTING and CTO_RECORDED are in bin/teamctl's drop list" \
