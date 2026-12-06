@@ -1188,7 +1188,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl remember "<fact>" [--key <slug>]` | add to shared team notes, shown to every agent at session start (a note is at most 1500 characters; one that does not fit the 4000-character block is skipped, the others still show; control characters are removed and a line starting `[wolfmux` is quoted) |
 | `teamctl memories [<query>] [--json]` | search shared team notes |
 | `teamctl forget <key>` | remove one memory |
-| `teamctl store [native\|beads [--migrate]]` | show, or switch, which backend holds this project's tasks, mail and memory; `--migrate` moves a Beads project's open work into the native store |
+| `teamctl store [native\|beads [--migrate]]` | show, or switch, which backend holds this project's tasks, mail and memory (the unread count is the whole store's and names whose it is: `unread messages: 3 (lead 2, human 1)`); `--migrate` moves a Beads project's open work into the native store |
 
 ### Models
 

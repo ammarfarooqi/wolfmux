@@ -108,6 +108,13 @@ run_contract() { # <label>
   check "msg_read: no longer in bob's inbox" \
     '[ "$(store_inbox_json bob | "$JQ_BIN" -r --arg id "$mid" "[.[] | select(.id==\$id)] | length")" = 0 ]'
   check "msg_read: a foreign id is skipped, not an error" 'store_msg_read bob "$rid"'
+  # #68: a count of unread messages says whose they are, never a bare total
+  check "unread_by_recipient: alice holds unread messages, bob (all read) is not listed" \
+    'out="$(store_unread_by_recipient)"; printf "%s\n" "$out" | grep -q "^alice	[1-9]" && ! printf "%s\n" "$out" | grep -q "^bob	"'
+  check "unread_by_recipient: the counts add up to the store's total" \
+    '[ "$(store_unread_by_recipient | awk -F"\t" "{n+=\$2} END {print n+0}")" = "$(store_$(store_kind)_unread_count)" ]'
+  check "store status: the unread count names the recipient (not a bare number)" \
+    'out="$(_store_cmd_status)"; printf "%s" "$out" | grep -Eq "unread messages: [0-9]+ \(alice [0-9]+\)"'
 
   echo "== $label: memories"
   store_memory_set release-notes "first draft" alice
