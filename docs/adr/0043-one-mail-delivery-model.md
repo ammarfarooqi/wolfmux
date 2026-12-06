@@ -73,6 +73,38 @@ The measurement that step 2 relied on did not hold; the lead decides the rule. S
    TUI, not the SDK. `teamctl status` says under a Codex lead with held notices: "a Codex lead
    has no hooks, so nothing wakes it".
 
+### Step 4 (#61): a team's front door, `policy mail-front <role>|off`
+
+1. A team may name one teammate its front door. Only the human sets it (`require_operator`, as
+   `lead-wake`). At set time the value must be a plain role of that team, not `lead`, on
+   record. The default is `off`: nothing changes for a team that does not set it.
+2. `mail_address` (lib/mail.sh) decides the recipient once, at send time, for **messages only**.
+   Task assignments keep their assignee (`cto_task_remote` is unchanged). A message goes to the
+   front door when all of these hold:
+   - it is addressed to that team's lead;
+   - the sender is outside that team and is not the human (wolfmux's own clock mail counts as
+     outside);
+   - it is not a reply (`--re`) to a message that lead itself sent;
+   - the front door is valid, on record and its pane is running.
+3. The policy is read from the **recipient** team's record (`team_paths` + `meta_get`), never the
+   caller's (`policy_get` reads the loaded team).
+4. **Fallback.** A front door not on record or not running: the lead gets the message, and the
+   recipient team logs the event `mail-front-fallback` with the reason. `teamctl status` shows
+   notices a stopped front door still holds, under its row: "the front door is not running:
+   they wait for it, and new mail from other teams goes to the lead".
+5. **No bounce.** The front door's address is never resolved again. Only mail for a `lead` is
+   redirected, so a message between two front doors stays where it is sent.
+6. **The lead's delivery treatment.** The front door's settings get the wake waiter on Stop and
+   SessionStart (`write_agent_settings`, at its spawn or restart). From then on
+   (`inbox_wake_role`): its own waiter wakes it, its Stop hook is silent while a client is
+   attached, and nothing is typed into its pane while a client is attached (ADR-0031). The
+   stall and clock looks stay in the lead's waiter only. A role named front door while it
+   runs keeps the worker's path until its restart, so it is never left deaf; `policy
+   mail-front` says so when it is set.
+7. **The clock names the blocker.** The clock's reminder and escalation for a blocked task now
+   carry `Why:` (the task's last note, which `teamctl blocked` writes) and `Blocked by:` (each
+   unclosed blocker's id and title).
+
 ### Measurements (Claude Code 2.1.337, this Mac, 2026-12-06)
 
 Command: `python3 /tmp/wk/live/drive2.py <idle|midturn|gen|escgen> <tag>`. It runs

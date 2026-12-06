@@ -277,6 +277,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       lead-wake unwatched|on|off (may an idle lead wake itself for a notice while
                                                       you are not using its pane? on = also while you watch it, after 30 s
                                                       with no key; nothing is typed. default unwatched. Yours alone: 77)
+                                                      mail-front <role>|off (the teammate that gets the messages other teams
+                                                      send this team's lead; tasks are not moved. default off. Yours alone: 77)
                                                       orphan-steward <team>|off (for the whole project: whose lead may restart or
                                                       stop a team you founded while its lead is not running. Yours alone: 77)
                                                       lead-model <model>|default (for the whole project: what a NEW lead starts
