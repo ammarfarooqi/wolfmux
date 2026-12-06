@@ -254,7 +254,8 @@ complete_options() {
     accept) options="--override" ;;
     ask) options="--default --within --task" ;;
     metrics) options="--since --team" ;;
-    done) options="--tests --body-file --allow-dirty" ;;
+    done) options="--task --tests --body-file --allow-dirty" ;;
+    blocked) options="--task" ;;
     tasks) options="--all --status --json" ;;
     show) options="--json --report" ;;
     close) options="--failed" ;;

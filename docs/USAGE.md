@@ -174,6 +174,10 @@ teamctl destroy --worktrees          # later: drops clean worktrees and fully me
 
 ![Several teams in one project: own session, lead and worktrees each; one Beads for all](diagrams/teams.svg)
 
+Everywhere a command takes a role (`task`, `send`, `nudge`, `stop`, `diff`, `capture` …), `<team>.<role>`
+names the same agent as the bare role when `<team>` is the team the command works on. For another team
+the command refuses and says how to reach it: `teamctl --team <team> <command> <role>`.
+
 ```bash
 teamctl start astra                       # the first team ("default")
 teamctl start --team review               # a second one, named by you, in its own tmux session; defaults to Opus
@@ -1169,8 +1173,8 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl mail [<role>] [--peek] [--json]` | your (or that role's) unread mail and open tasks; `--peek` leaves it unread |
 | `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn <model>]` | assign work; `--after` adds a dependency, `--spawn` starts the role if it is not already running |
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
-| `teamctl done [<id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | close a task, then report it: the full report (summary, tests, branch, commits, diff stat, `--body-file`) is written to `<state>/reports/<id>.md` and the lead gets a `Done:` notice of at most 600 characters that names it, already marked read. Only the task's assignee (or the lead) may; a message id, a closed task and a task still waiting on a blocker are refused |
-| `teamctl blocked [<id>] "<why>"` | mark a task blocked and tell the lead why; only the task's assignee (or the lead) may |
+| `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | close a task, then report it: the full report (summary, tests, branch, commits, diff stat, `--body-file`) is written to `<state>/reports/<id>.md` and the lead gets a `Done:` notice of at most 600 characters that names it, already marked read. Only the task's assignee (or the lead) may; a message id, a closed task and a task still waiting on a blocker are refused. With no id it takes your one task, if it is claimed; with more than one open or in-progress task it refuses (64) and lists them, and `--task <id>` names one |
+| `teamctl blocked [<id>] "<why>" [--task <id>]` | mark a task blocked and tell the lead why; only the task's assignee (or the lead) may |
 | `teamctl tasks [<role>\|--all] [--status <list>] [--json]` | a list of tasks; default is your own team, not closed |
 | `teamctl show <id> [--json\|--report]` | one task (body, notes, blockers; a done task names its report file), or a message with its whole thread; `--report` prints the stored `teamctl done` report |
 | `teamctl ledger` | the team's table from the store, at most 4,000 characters: open and in-progress tasks, tasks done lately with their report paths, the decisions. The lead gets it by itself after a compaction or a resume |
@@ -1184,7 +1188,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl remember "<fact>" [--key <slug>]` | add to shared team notes, shown to every agent at session start (a note is at most 1500 characters; one that does not fit the 4000-character block is skipped, the others still show; control characters are removed and a line starting `[wolfmux` is quoted) |
 | `teamctl memories [<query>] [--json]` | search shared team notes |
 | `teamctl forget <key>` | remove one memory |
-| `teamctl store [native\|beads [--migrate]]` | show, or switch, which backend holds this project's tasks, mail and memory; `--migrate` moves a Beads project's open work into the native store |
+| `teamctl store [native\|beads [--migrate]]` | show, or switch, which backend holds this project's tasks, mail and memory (the unread count is the whole store's and names whose it is: `unread messages: 3 (lead 2, human 1)`); `--migrate` moves a Beads project's open work into the native store |
 
 ### Models
 
@@ -1439,7 +1443,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   hook stays silent while you are attached, because it would print the notices in full.
 - **The tab in front of you** behaves as before: the notice waits for your next prompt.
 - **What a sender sees.** `teamctl nudge` says "held for tagging.lead (idle since
-  10:46Z): it wakes itself within ~15s", or why it will not (its pane is in front of you,
+  10:46Z): it is woken within ~15s of nobody using its pane; when it answers is up to it", or why it will not (its pane is in front of you,
   it is in a turn, `lead-wake` is off, or it was started before v1.23.0).
   `teamctl status` shows held notices under the lead: how many, the oldest, and whether it
   wakes itself.
