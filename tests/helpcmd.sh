@@ -113,7 +113,11 @@ spec_names() { /usr/bin/awk '/^command: / { n = split(substr($0, 10), a, /, */);
 spec_options_of() { # <primary name> — the flags of one stanza
   /usr/bin/awk -v name="$1" '
     /^command: / { if (found) exit; n = split(substr($0, 10), a, /, */); for (i = 1; i <= n; i++) if (a[i] == name) found = 1; next }
-    found && /^option: / { s = substr($0, 9); sub(/ \|.*/, "", s); sub(/ .*/, "", s); print s }' "$SPEC"
+    found && /^option: / {
+      s = substr($0, 9); k = index(s, " | "); if (k > 0) s = substr(s, 1, k - 1)
+      m = split(s, a, /, */)
+      for (i = 1; i <= m; i++) { sub(/ .*/, "", a[i]); print a[i] }
+    }' "$SPEC"
 }
 
 COMMANDS="$(public_commands)"
@@ -182,6 +186,50 @@ done <<EOF
 $COMMANDS
 EOF
 report "spec -> code: no option: line names a flag that appears nowhere in the library" "$out"
+# the usage line and the option: lines list the same flags, both ways (long and short)
+out="$(/usr/bin/awk '
+  function flush(   i, n, t, k) {
+    if (name == "") return
+    n = split(usage, t, /[][ |<>()"=]+/)
+    for (i = 1; i <= n; i++) if (t[i] ~ /^--?[a-zA-Z][a-zA-Z-]*$/) uf[t[i]] = 1
+    for (k in uf) if (!(k in of)) printf " %s: usage has %s, no option: line;", name, k
+    for (k in of) if (!(k in uf)) printf " %s: option %s not in usage;", name, k
+    delete uf; delete of
+  }
+  /^command: / { flush(); usage = ""; name = substr($0, 10); sub(/,.*/, "", name); next }
+  /^usage: / { usage = substr($0, 8); next }
+  /^option: / {
+    s = substr($0, 9); k = index(s, " | "); if (k > 0) s = substr(s, 1, k - 1)
+    m = split(s, a, /, */)
+    for (i = 1; i <= m; i++) { sub(/ .*/, "", a[i]); of[a[i]] = 1 }
+  }
+  END { flush() }' "$SPEC")"
+report "every stanza: each option: flag is in its usage line and each flag of the usage line has an option: line" "$out"
+# short flags the parsers accept (case labels like  --yes | -y)  or  -d) ) are option: lines too
+out=""
+while IFS= read -r line; do
+  set -- $line
+  primary="$1"
+  handler="$2"
+  [ "$handler" = "cmd_$(printf '%s' "$primary" | /usr/bin/tr '-' '_')" ] || continue
+  for flag in $(body_of "$handler" | /usr/bin/awk '/^ +[-a-zA-Z_=*| ]+\)/ {
+      labels = $0; sub(/\).*/, "", labels); count = split(labels, label, /[ |]+/)
+      for (i = 1; i <= count; i++) if (label[i] ~ /^-[a-zA-Z]$/) print label[i] }' | /usr/bin/sort -u); do
+    spec_options_of "$primary" | /usr/bin/grep -Fxq -- "$flag" || out="$out $primary:$flag"
+  done
+done <<EOF
+$COMMANDS
+EOF
+report "parser -> spec: every short flag a handler's case labels accept is an option: line" "$out"
+report "no stanza holds placeholder text" "$(/usr/bin/grep -nEi 'one of these|TODO|TBD|FIXME|placeholder|lorem' "$SPEC" | /usr/bin/head -3)"
+spec_value_of() { /usr/bin/awk -v f="$1" '/^option: / && index($0, "option: " f " ") == 1 { s = substr($0, 9 + length(f) + 1); sub(/ \|.*/, "", s); print s; exit }' "$SPEC"; }
+out=""
+for key in lead-permissions worker-permissions worker-spawn; do
+  want="$(/usr/bin/awk -v k="policy $key" '$0 == "command: " k { f = 1; next } f && /^usage: / { s = $0; sub(/^.*\[/, "", s); sub(/\].*/, "", s); print s; exit }' "$SPEC")"
+  [ -n "$want" ] && [ "$(spec_value_of "--$key")" = "$want" ] || out="$out --$key:$(spec_value_of "--$key")!=$want"
+done
+report "start: the values of --lead-permissions, --worker-permissions and --worker-spawn are the policy's own" "$out"
+report "the spec header says help is answered before --team is checked" "$(/usr/bin/grep -q 'wrong --team' "$SPEC" || echo " no note in the header")"
 
 echo "== one run per command: --help, -h, help <command>"
 for c in $NAMES; do
@@ -241,6 +289,18 @@ run_tc "$WORK/repo" nosuch --help
 report "nosuch --help: rc 64 and 'unknown command: nosuch', not the full help" "$({ [ "$RC" -eq 64 ] && printf '%s' "$OUT" | /usr/bin/grep -q "unknown command: nosuch" && [ "$(lines "$OUT")" -le 3 ]; } || echo " rc=$RC")"
 run_tc "$WORK/repo" help nosuch
 report "help nosuch: rc 64 and 'unknown command: nosuch', not the full help" "$({ [ "$RC" -eq 64 ] && printf '%s' "$OUT" | /usr/bin/grep -q "unknown command: nosuch" && [ "$(lines "$OUT")" -le 3 ]; } || echo " rc=$RC")"
+out=""
+for words in "send lead" "start x" "task t1 t2"; do
+  run_tc "$WORK/repo" help $words
+  { [ "$RC" -eq 64 ] && printf '%s' "$OUT" | /usr/bin/grep -q "too many words" && ! printf '%s' "$OUT" | /usr/bin/grep -q "unknown" && [ "$(lines "$OUT")" -le 3 ]; } || out="$out [$words rc=$RC]"
+done
+report "help <command> <word> for a command without sub-commands: rc 64, 'too many words' (not 'sub-command')" "$out"
+out=""
+for flag in --help -h; do
+  run_tc "$WORK/repo" help "$flag"
+  { [ "$RC" -eq 0 ] && [ "$(first_line "$OUT")" = "usage: teamctl help [<command> [<sub-command>]]" ] && [ "$(lines "$OUT")" -le 10 ]; } || out="$out [help $flag rc=$RC]"
+done
+report "help --help and help -h print the help of help, not the full help" "$out"
 for c in _deliver _rotate-run _complete; do
   run_tc "$WORK/repo" $c --help
   report "internal command $c --help prints no help" "$(printf '%s' "$OUT" | /usr/bin/grep -q "^usage: teamctl\|unknown command" && echo " printed help or 'unknown command'")"
@@ -315,7 +375,7 @@ report "uninstall.sh removes ~/.config/wolfmux as a whole, so help/ goes with it
 
 echo "== one source: a change in the spec changes what the user reads"
 /bin/rm -rf "$WORK/mut" && /bin/mkdir -p "$WORK/mut" && /bin/cp -R "$REPO/config/wolfmux/." "$WORK/mut/"
-/usr/bin/sed -i '' 's/^option: --no-attach | .*/option: --no-attach | MUTATED-DESCRIPTION-XYZ/' "$WORK/mut/help/commands.spec"
+/usr/bin/sed -i '' 's/^option: --no-attach, -d | .*/option: --no-attach, -d | MUTATED-DESCRIPTION-XYZ/' "$WORK/mut/help/commands.spec"
 HC_HOME="$WORK/mut" run_tc "$WORK/repo" start --help
 report "mutation: changing one option description in the spec changes 'start --help'" "$(printf '%s' "$OUT" | /usr/bin/grep -q MUTATED-DESCRIPTION-XYZ || echo " not seen")"
 HC_HOME="$WORK/mut" run_tc "$WORK/repo" help start
