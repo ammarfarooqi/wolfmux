@@ -1272,8 +1272,21 @@ def cmd_init(tree, args):
     return 0
 
 
+OLD_BOOT_MAIL = "List the Beads inboxes"
+BOOT_MAIL_NOTE = "note: read your mail with `teamctl mail` (your core/boot.md still says Beads inboxes: that is old wording).\n"
+
+
+def old_boot_note(tree):
+    """A memory folder made from an older skeleton keeps its boot.md, which tells the agent to
+    list Beads inboxes. boot says the right thing under the card, whatever boot.md says."""
+    boot = tree.read_or_none("core/boot.md")
+    if boot is not None and OLD_BOOT_MAIL.encode("utf-8") in boot:
+        return BOOT_MAIL_NOTE
+    return ""
+
+
 def cmd_boot(tree, args):
-    sys.stdout.write(write_card(tree, now()))
+    sys.stdout.write(write_card(tree, now()) + old_boot_note(tree))
     return 0
 
 
@@ -1281,7 +1294,7 @@ def boot_unsaved(tree):
     """boot while another writer holds the lock: a session must still read its card, so it gets
     a fresh one at once, and the next boot saves it."""
     sys.stderr.write("mem: another writer holds %s; the card below is current but not saved\n" % tree.lock)
-    sys.stdout.write(card_text(tree, now()))
+    sys.stdout.write(card_text(tree, now()) + old_boot_note(tree))
     return 0
 
 
