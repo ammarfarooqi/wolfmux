@@ -988,7 +988,7 @@ _inbox_hook_ready() {
 # once: after a compaction it may have forgotten. A UserPromptSubmit hook's stdout reaches
 # the model, not the human, so this is said to the chat alone.
 inbox_not_you() {
-  printf "[wolfmux] This chat is not running in %s's %s pane, so it is NOT %s. Do not send Beads or run teamctl as that role, and ignore wolfmux notices. BEADS_ACTOR in this chat's environment is inherited, not yours.\n" \
+  printf "[wolfmux] This chat is not running in %s's %s pane, so it is NOT %s. Do not send mail or run teamctl as that role, and ignore wolfmux notices. BEADS_ACTOR in this chat's environment is inherited, not yours.\n" \
     "${WOLFMUX_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$INBOX_ROLE" "$INBOX_IDENTITY"
 }
 
@@ -1820,7 +1820,7 @@ cmd_human_inbox() {
   # release 5 (P6, t29): the popup of a project the CTO speaks for opens the CTO home's inbox
   if type cto_inbox_enter >/dev/null 2>&1; then cto_inbox_enter "$ROOT" "$PROJECT_KEY" || true; fi
   if [ "$print" -eq 1 ]; then
-    human_inbox_reconcile || warn "could not refresh from Beads; this is the list as last seen"
+    human_inbox_reconcile || warn "could not refresh from the store; this is the list as last seen"
     (
       set +eu
       _hi_load
@@ -2526,7 +2526,7 @@ _hi_ui() {
   [ -n "${LC_ALL:-}${LC_CTYPE:-}${LANG:-}" ] || export LC_CTYPE=en_US.UTF-8
   HI_CLEAR="$(tput clear 2>/dev/null)" HI_BOLD="$(tput bold 2>/dev/null)" HI_REV="$(tput rev 2>/dev/null)"
   HI_DIM="$(tput dim 2>/dev/null)" HI_OFF="$(tput sgr0 2>/dev/null)"
-  HI_SEL=0 HI_TOP=0 HI_STATUS="refreshing from Beads…" HI_TTY=0 HI_CLOSE="" HI_CLOSE_KEY=""
+  HI_SEL=0 HI_TOP=0 HI_STATUS="refreshing from the store…" HI_TTY=0 HI_CLOSE="" HI_CLOSE_KEY=""
   [ ! -t 0 ] || HI_TTY=1 in_tty=yes
   [ ! -t 1 ] || out_tty=yes # here, not inside a $( ), where stdout is always a pipe
   _hi_size
@@ -2541,8 +2541,8 @@ _hi_ui() {
   if human_inbox_reconcile; then
     HI_STATUS=""
   else
-    HI_STATUS="could not refresh from Beads; this is the list as last seen"
-    _hi_log "refresh from Beads failed"
+    HI_STATUS="could not refresh from the store; this is the list as last seen"
+    _hi_log "refresh from the store failed"
   fi
   _hi_load
   _hi_draw
