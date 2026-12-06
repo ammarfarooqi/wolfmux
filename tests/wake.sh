@@ -616,7 +616,7 @@ WAKE_RESULTS="$WORK/wake-results"
   HOOK_IN=""
   run() { TICKS=0 RC=0; printf '%s' "$HOOK_IN" >"$WORK/hook-in"; cmd_inbox_wake "$@" <"$WORK/hook-in" >"$OUT" 2>/dev/null || RC=$?; }
   result() { printf '%s %s\n' "$1" "$2" >>"$WAKE_RESULTS"; }
-  clear_inbox() { : >"$STATE_DIR/inbox/lead"; /bin/rm -f "$STATE_DIR/inbox/.wake.lead"; }
+  clear_inbox() { : >"$STATE_DIR/inbox/lead"; /bin/rm -f "$STATE_DIR/inbox/.wake.lead" "$STATE_DIR/inbox/.wake-sent.lead" "$STATE_DIR/inbox/.wake-fail.lead"; }
 
   # #60 guard: under lead-wake unwatched (today's default), a focused pane holds the notice.
   clear_inbox
@@ -713,13 +713,76 @@ WAKE_RESULTS="$WORK/wake-results"
 
   # Round 2 point 7: the turn ends on an API error (look 3). Claude Code 2.1.337 then writes an
   # assistant row with isApiErrorMessage and no turn_duration, and runs StopFailure, not Stop:
-  # no Stop waiter comes. The prompt waiter becomes the idle waiter and wakes at that same look.
+  # no Stop waiter comes. The prompt waiter becomes the idle waiter. Round 3 item 2: it does not
+  # hand over at the look that saw the error but waits a back-off first, 60 s after a first failed
+  # turn (4 looks of 15 s): a wake right after an error would likely fail again. It wakes at look 7.
+  API_ERR='{"type":"assistant","isApiErrorMessage":true,"error":"unknown","message":{"role":"assistant","content":[{"type":"text","text":"API Error: 400"}]}}'
+  WSENT="$STATE_DIR/inbox/.wake-sent.lead" WFAIL="$STATE_DIR/inbox/.wake-fail.lead"
   new_turn
   add a-1
-  on_tick() { [ "$TICKS" -ne 3 ] || row '{"type":"assistant","isApiErrorMessage":true,"error":"unknown","message":{"role":"assistant","content":[{"type":"text","text":"API Error: 400"}]}}'; }
+  on_tick() { [ "$TICKS" -ne 3 ] || row "$API_ERR"; }
   run prompt
   on_tick() { :; }
-  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 3 ] && grep -q "(a-1)" "$OUT" && [ "$(left)" = 0 ]; then result api-error ok; else result api-error "rc=$RC ticks=$TICKS left=$(left)"; fi
+  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 7 ] && grep -q "(a-1)" "$OUT" && [ "$(left)" = 0 ] && [ "$(cat "$WFAIL" 2>/dev/null)" = 1 ] && grep -q "(a-1)" "$WSENT" 2>/dev/null; then result api-error ok; else result api-error "rc=$RC ticks=$TICKS left=$(left) fail=$(cat "$WFAIL" 2>/dev/null)"; fi
+
+  # Round 3 item 2: the wake turn itself fails. A Stop waiter wakes the lead with w-1 and records
+  # it as sent; the wake turn (its prompt waiter armed by UserPromptSubmit, measured on 2.1.337)
+  # ends on an API error at look 2. w-1 counts as undelivered again, and the waiter hands it over
+  # once more after the 60 s back-off (look 6), not at once and not never.
+  clear_inbox
+  add w-1
+  HOOK_IN='{"hook_event_name":"Stop"}'
+  run
+  WAKE1="rc=$RC sent=$(grep -c "(w-1)" "$WSENT" 2>/dev/null) left=$(left)"
+  : >"$TRANSCRIPT"; row "$END_ROW"; row '{"type":"user","message":{"role":"user","content":"<task-notification>wolfmux: team notice</task-notification>"}}'
+  HOOK_IN="{\"hook_event_name\":\"UserPromptSubmit\",\"transcript_path\":\"$TRANSCRIPT\"}"
+  on_tick() { [ "$TICKS" -ne 2 ] || row "$API_ERR"; }
+  run prompt
+  on_tick() { :; }
+  if [ "$WAKE1" = "rc=2 sent=1 left=0" ] && [ "$RC" -eq 2 ] && [ "$TICKS" -eq 6 ] && grep -q "(w-1)" "$OUT" && [ "$(left)" = 0 ] && [ "$(cat "$WFAIL" 2>/dev/null)" = 1 ]; then result wake-failed ok; else result wake-failed "$WAKE1 / rc=$RC ticks=$TICKS left=$(left) fail=$(cat "$WFAIL" 2>/dev/null)"; fi
+
+  # ... and that second wake turn fails too: the back-off doubles to 120 s (look 2 + 8 = 10).
+  : >"$TRANSCRIPT"; row "$END_ROW"; row '{"type":"user","message":{"role":"user","content":"<task-notification>wolfmux: team notice</task-notification>"}}'
+  on_tick() { [ "$TICKS" -ne 2 ] || row "$API_ERR"; }
+  run prompt
+  on_tick() { :; }
+  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 10 ] && grep -q "(w-1)" "$OUT" && [ "$(cat "$WFAIL" 2>/dev/null)" = 2 ]; then result wake-failed-twice ok; else result wake-failed-twice "rc=$RC ticks=$TICKS fail=$(cat "$WFAIL" 2>/dev/null)"; fi
+
+  # ... the back-off stops growing at 1800 s: after 9 failed turns the 10th waits 1800 s (120 looks).
+  printf '9\n' >"$WFAIL"
+  : >"$TRANSCRIPT"; row "$END_ROW"; row "$PROMPT_ROW"
+  export WOLFMUX_WAKE_TIMEOUT=7200
+  on_tick() { [ "$TICKS" -ne 1 ] || row "$API_ERR"; }
+  run prompt
+  on_tick() { :; }
+  export WOLFMUX_WAKE_TIMEOUT=1200
+  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 121 ] && [ "$(cat "$WFAIL" 2>/dev/null)" = 10 ]; then result backoff-cap ok; else result backoff-cap "rc=$RC ticks=$TICKS fail=$(cat "$WFAIL" 2>/dev/null)"; fi
+
+  # A turn after it that ends well (turn_duration) clears the count and the sent record: what was
+  # handed over is now delivered, and the next failure starts again at 60 s.
+  : >"$TRANSCRIPT"; row "$END_ROW"; row "$PROMPT_ROW"
+  on_tick() { [ "$TICKS" -ne 2 ] || row "$END_ROW"; }
+  run prompt
+  on_tick() { :; }
+  if [ "$RC" -eq 0 ] && [ ! -e "$WFAIL" ] && [ ! -e "$WSENT" ] && [ "$(left)" = 0 ]; then result good-end ok; else result good-end "rc=$RC fail=$(cat "$WFAIL" 2>/dev/null) sent=$(wc -l <"$WSENT" 2>/dev/null)"; fi
+
+  # A Stop (only a turn that ended well runs it) clears them too, at the waiter's start.
+  printf '3\n' >"$WFAIL"; printf 'x-1 notice\n' >"$WSENT"
+  HOOK_IN='{"hook_event_name":"Stop"}'
+  run
+  if [ ! -e "$WFAIL" ] && [ ! -e "$WSENT" ]; then result stop-clears ok; else result stop-clears "fail=$(cat "$WFAIL" 2>/dev/null)"; fi
+
+  # A fresh conversation (SessionStart) after a wake whose turn never ended well, e.g. the lead
+  # was killed or rotated during it: the notices of that wake are handed over again.
+  clear_inbox
+  add r-1
+  HOOK_IN='{"hook_event_name":"Stop"}'
+  run
+  R1="rc=$RC left=$(left)"
+  HOOK_IN='{"hook_event_name":"SessionStart"}'
+  run
+  if [ "$R1" = "rc=2 left=0" ] && [ "$RC" -eq 2 ] && grep -q "(r-1)" "$OUT"; then result session-requeue ok; else result session-requeue "$R1 / rc=$RC left=$(left)"; fi
+  HOOK_IN="{\"hook_event_name\":\"UserPromptSubmit\",\"transcript_path\":\"$TRANSCRIPT\"}"
 
   # Round 3 item 3: a subagent's rows (isSidechain) never end the main turn. On 2.1.337 a
   # subagent's API error goes to its own file under subagents/, but rows marked isSidechain are
@@ -758,7 +821,13 @@ check "#35 a prompt-armed waiter holds through a 20-look tool call that writes n
 check "#35 ... then the Stop waiter hands the notice over once: nothing delivered twice" '[ "$(wake_result end-stop)" = ok ]'
 check "#35 after Esc the prompt-armed waiter wakes only once the key-quiet time has passed (the Esc is a key), and a prompt hook that ran after it armed did not end it (change 1)" '[ "$(wake_result esc)" = ok ]'
 check "#35 a lead killed mid-turn: the prompt-armed waiter took nothing, the notice is still waiting (change 9)" '[ "$(wake_result killed)" = ok ]'
-check "#35 a turn that ends on an API error (no turn_duration, no Stop): the prompt-armed waiter wakes at the look that sees it, not after 7 days (round 2 point 7)" '[ "$(wake_result api-error)" = ok ]'
+check "round 3.2 a turn that ends on an API error: the waiter waits a 60 s back-off before it hands over, and records the failure and what it handed over" '[ "$(wake_result api-error)" = ok ]'
+check "round 3.2 a wake turn that itself fails: its notices count as undelivered again and are handed over after the back-off" '[ "$(wake_result wake-failed)" = ok ]'
+check "round 3.2 ... a second failed turn in a row doubles the back-off to 120 s" '[ "$(wake_result wake-failed-twice)" = ok ]'
+check "round 3.2 ... the back-off stops at 1800 s" '[ "$(wake_result backoff-cap)" = ok ]'
+check "round 3.2 a turn that ends well clears the failure count and the sent record" '[ "$(wake_result good-end)" = ok ]'
+check "round 3.2 a Stop waiter's start clears them too" '[ "$(wake_result stop-clears)" = ok ]'
+check "round 3.2 a fresh conversation (SessionStart) gets the notices of a wake whose turn never ended well" '[ "$(wake_result session-requeue)" = ok ]'
 check "#35 a subagent's API error or Esc row (isSidechain) does not end the main turn: the prompt-armed waiter holds until the main turn_duration (round 3 item 3)" '[ "$(wake_result sidechain)" = ok ]'
 check "#35 a transcript it cannot read: holds, logs one event, never wakes for a notice" '[ "$(wake_result format)" = ok ]'
 cc_kinds() {
