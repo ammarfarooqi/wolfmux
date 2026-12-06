@@ -1525,11 +1525,12 @@ restart_undone() {
 }
 
 cmd_restart() {
-  local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on=""
+  local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on="" all_auth=0
   RESTART_PREV_RECORD="" RESTART_PREV_LEAD_MODEL=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --continue) resume=1 ;;
+      --auth-failed) all_auth=1 ;;
       --resume)
         [ "$#" -ge 2 ] || die_usage "--resume needs the conversation id to reopen (teamctl status --json shows the stored one)"
         valid_session_id "$2" || die_usage "--resume: '$2' is not a conversation id (a uuid, 8-4-4-4-12 hex)"
@@ -1554,6 +1555,22 @@ cmd_restart() {
     esac
     shift
   done
+  if [ "$all_auth" -eq 1 ]; then
+    # After `codex login`: every agent of this team whose login failed, back in its own conversation (#45).
+    # A running pane keeps the login it started with, so only a new pane can use the new one.
+    [ -z "$role$pin$adopt$new_model" ] && [ "$resume" -eq 0 ] || die_usage "--auth-failed stands alone: teamctl restart --auth-failed [--team <name>]"
+    require_tools
+    load_project
+    local failed_roles="" r n=0 bad=0
+    for r in $(reg_list 2>/dev/null); do agent_auth_failed "$r" && failed_roles="$failed_roles $r"; done
+    [ -n "$failed_roles" ] || { say "no agent of team ${TEAM:-$WOLFMUX_DEFAULT_TEAM} is auth-failed (teamctl status shows the state)"; return 0; }
+    for r in $failed_roles; do
+      if (cmd_restart "$r" --continue); then n=$((n + 1)); else bad=$((bad + 1)); say "  $r: not restarted (see the reason above)"; fi
+    done
+    say "restarted $n auth-failed agent(s) on --continue"
+    [ "$bad" -eq 0 ]
+    return
+  fi
   require_role_arg "$role"
   if [ -n "$new_model" ]; then
     model_info "$new_model"
