@@ -941,7 +941,7 @@ LEGEND = [
     "- ledger: append-only decisions (owner's words), sends, asks, sweeps",
     "- archive: drained files; `mem recall --archive`, `mem unarchive`",
     "## Boot (every start)",
-    "- `bin/mem boot`; re-create state/crons.json crons; list Beads inboxes",
+    "- `bin/mem boot`; re-create state/crons.json crons; teamctl mail",
 ]
 REGION_TITLES = (("rules", "Rules"), ("people", "People"), ("teams", "Teams"), ("topics", "Topics"))
 
@@ -1184,7 +1184,7 @@ BOOT_TEMPLATE = """# Boot checklist (hand-written; at most 2,000 bytes)
 
 1. `bin/mem boot`: read the card it prints (role, oldest asks, crons, machine, newest decisions).
 2. Re-create every enabled cron in state/crons.json, with its prompt file.
-3. List the Beads inboxes and close what is read.
+3. Read your mail (`teamctl mail`) and close what is read.
 4. Open the 5 oldest asks on the card; chase whoever is waited on.
 5. `bin/mem recall <words>` before you answer from memory.
 6. Record the owner's words with `bin/mem decide`, every send with `bin/mem sent`.
@@ -1272,8 +1272,21 @@ def cmd_init(tree, args):
     return 0
 
 
+OLD_BOOT_MAIL = "List the Beads"
+BOOT_MAIL_NOTE = "note: read your mail with `teamctl mail` (your core/boot.md still has the old Beads wording).\n"
+
+
+def old_boot_note(tree):
+    """A memory folder made from an older skeleton keeps its boot.md, which tells the agent to
+    list the old store. boot says the right thing under the card, whatever boot.md says."""
+    boot = tree.read_or_none("core/boot.md")
+    if boot is not None and OLD_BOOT_MAIL.encode("utf-8") in boot:
+        return BOOT_MAIL_NOTE
+    return ""
+
+
 def cmd_boot(tree, args):
-    sys.stdout.write(write_card(tree, now()))
+    sys.stdout.write(write_card(tree, now()) + old_boot_note(tree))
     return 0
 
 
@@ -1281,7 +1294,7 @@ def boot_unsaved(tree):
     """boot while another writer holds the lock: a session must still read its card, so it gets
     a fresh one at once, and the next boot saves it."""
     sys.stderr.write("mem: another writer holds %s; the card below is current but not saved\n" % tree.lock)
-    sys.stdout.write(card_text(tree, now()))
+    sys.stdout.write(card_text(tree, now()) + old_boot_note(tree))
     return 0
 
 

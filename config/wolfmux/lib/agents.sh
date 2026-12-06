@@ -977,7 +977,7 @@ build_role_prompt() {
     printf -- '- Your private worktree (work ONLY here): %s\n' "$workdir"
     printf -- '- Your branch: %s   (base: %s @ %s)\n' "$(reg_field "$role" branch)" "$(reg_field "$role" base_ref)" "$(reg_field "$role" base_commit | cut -c1-12)"
     if [ -n "$repo" ]; then
-      printf -- '- Your worktree is a worktree of ANOTHER repository: %s. Your branch lives there, and your work belongs there. The project root above is your lead'"'"'s repository: you may read it, you may not change it. Your team, your Beads inbox and your lead are unchanged.\n' "$repo"
+      printf -- '- Your worktree is a worktree of ANOTHER repository: %s. Your branch lives there, and your work belongs there. The project root above is your lead'"'"'s repository: you may read it, you may not change it. Your team, your mail and your lead are unchanged.\n' "$repo"
     fi
   fi
   printf -- '- Your team: %s\n' "$TEAM"
@@ -2261,7 +2261,7 @@ _purge_report() {
   printf '  %-21s %9s   records, approvals, event log\n' "teamctl's state" "$(human_size "$kb")"
   say ""
   printf '  %-21s %9s   is what this frees%s\n' "total" "$(human_size "$PURGE_KB")" "$([ "$PURGE_TRANSCRIPTS" -eq 1 ] && printf ' (worktrees, and the agents'"'"' Claude Code transcripts)' || printf ' (transcripts are kept)')"
-  say "  Not touched: your checkout and its branch, every branch teamctl did not create, Beads, other teams."
+  say "  Not touched: your checkout and its branch, every branch teamctl did not create, the task store, other teams."
 }
 
 # _purge_team — the deleting itself. Every path comes from a record, so every path is checked.
@@ -2376,7 +2376,7 @@ cmd_destroy() {
     return 0
   fi
   say "About to stop every agent of this project's team ($SESSION)."
-  say "Kept in all cases: your source files, every branch whose work is not all in main and every commit on it, credentials, Beads data."
+  say "Kept in all cases: your source files, every branch whose work is not all in main and every commit on it, credentials, the task store."
   if [ "$remove_worktrees" -ne 1 ] && [ "$(policy_get auto-reclaim)" = "on" ]; then
     say "A lane whose task is closed and whose work is all in main is taken off the books (policy auto-reclaim); where its branch was is printed first."
   fi
@@ -2988,6 +2988,6 @@ cmd_nudge() {
       return 4
       ;;
     5) die "$NUDGE_FILE_ERR (the bead itself is stored; $role reads it with teamctl mail)" ;;
-    *) die "'$role' has no running pane (its beads are waiting in Beads; start it with: teamctl restart $role)" ;;
+    *) die "'$role' has no running pane (its tasks and mail are waiting in the store; start it with: teamctl restart $role)" ;;
   esac
 }
