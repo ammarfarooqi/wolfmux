@@ -211,11 +211,35 @@ alias. The `<message-id>|<task-id>` argument of the first draft is dropped: not 
 - **The read gate comes first** (the gap above). The caller is the PROVEN one
   (`caller_require_proven`: the pane it runs in), never `BEADS_ACTOR`. An agent reads only its own
   mail. A lead may name a role of its own team and LOOKS: read-only, nothing marked read or seen (the
-  protocol has the lead review its workers; it never needed to consume their mail). Only the human,
-  proven at a real terminal (`operator_is_human`), reads anyone's. Everything else exits 77.
-  `show` of a message: only a party to its thread, the lead of the team, or the human. `inbox <role>`
-  and `inbox --all`: the same rule, and another role's notices are never marked seen. `tasks` and
-  `show` of a task stay open to the team. Fenced in tests/mailgate.sh (35 checks; v1.29.4 fails 27).
+  protocol has the lead review its workers; it never needed to consume their mail). Only the human
+  reads anyone's. Everything else exits 77.
+- **Who is the human, as a reader** (review round 1, #2): `operator_is_human_reader`
+  (lib/operator.sh). A caller with no agent role is the human when it has a terminal of its own, no
+  agent CLI (claude, codex) is among its parents, and it does not run in, or on the terminal of, a
+  pane that a Wolfmux record names as an agent's. Any terminal app passes (VS Code, Warp, kitty), and
+  so does a shell inside tmux: a plain pane with no role, and the `prefix N` popup. A Claude Code
+  chat outside any team does not (an agent CLI is above it): `/team-inbox` there fails with exit 77
+  and says why and what to run. Acting AS the human (send, grant, approve) still asks the stricter
+  `operator_is_human` (a login anchor: Terminal, iTerm2, Ghostty, Alacritty).
+- `show` of a message (review #1, the blocker): only the sender or addressee of THAT message, the
+  lead of a team one of them is in, or the human. Being a party never comes from the rest of the
+  thread: a reply someone attached, or sent you, makes you no party to the message it answers, and
+  the printed thread keeps only the messages the caller passes the same rule for.
+  `send --re <message-id>` is refused (77) before anything is written unless the caller passes that
+  rule; a `<project>:<id>` or `cto:<id>` reply is checked the same way in the other store
+  (`_cto_re_party`). `claim` refuses a message id (on Beads it printed the body). `inbox <role>`,
+  `inbox --all` and `_human-inbox` (what `prefix N` opens; it had no check at all): the same rule,
+  and another role's notices are never marked seen. `tasks` and `show` of a task stay open to the
+  team. Fenced in tests/mailgate.sh (55 checks) and tests/cto-address.sh (one).
+- **What the gate is for, and what it is not.** It is cooperative. It stops accidental reads and
+  reads by a mistaken identity: an agent that runs `teamctl mail lead`, a forged `BEADS_ACTOR`, a
+  background chat that inherited another role's environment, a reply id guessed by counting up.
+  It does not stop an agent set on reading. Agents run as the human's macOS user, so one that copies
+  the tree and changes lib/operator.sh, or opens store.db by a path built at run time (the guard,
+  guard.sh:231 and :1555, blocks only a literal path), reads everything. So does a process that
+  double-forks to leave its agent CLI behind and then takes a terminal with `script`: the reader rule
+  then sees a terminal and no agent above it. Mail is private by convention and by the tool's own
+  paths, not by the operating system. Secrets do not belong in team mail.
 - Snapshot of the caller's open items at start (store and spool): they are not new. Then once a
   second, builtins only: a glob of the spool (`run/<role>/mail/new`, `seen`), a `-nt` test of the
   role's notice file (`$STATE_DIR/inbox/<role>`), which every agent gets, Codex included (Codex has
