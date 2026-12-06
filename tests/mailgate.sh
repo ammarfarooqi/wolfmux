@@ -106,7 +106,7 @@ check "[gate] a claim without the pane (env -u TMUX_PANE) is refused, not taken 
 check "[gate] no role at all and no human terminal (a detached process) may not read the lead's mail" \
   'out="$(env -u TEAM_ROLE -u BEADS_ACTOR -u TMUX_PANE "$REPO/bin/teamctl" --team default mail lead 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Lead secret"'
 check "[keep] the lead may look at a worker of its own team, and it stays unread for that worker" \
-  'as lead mail qa | grep -q "Qa secret" && unread qa | grep -q "Qa secret"'
+  'as docs send qa "Qa secret 2" "for qa only" >/dev/null 2>&1; as lead mail qa | grep -q "Qa secret 2" && unread qa | grep -q "Qa secret 2"'
 check "[gate] the lead may not read another team's lead (exit 77)" \
   'out="$(as lead mail other.lead 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Other secret"'
 check "[gate] the lead may not read the human's mail (exit 77)" \
@@ -129,7 +129,7 @@ echo "== inbox <role> (notices) =="
 check "[gate] a worker may not read the lead's notices (exit 77)" 'as qa inbox lead >/dev/null 2>&1; [ $? -eq 77 ]'
 check "[gate] a worker may not run inbox --all (exit 77)" 'as qa inbox --all >/dev/null 2>&1; [ $? -eq 77 ]'
 check "[gate] a bare teamctl inbox in a worker's pane shows its own notices, not the lead's" \
-  'as qa inbox --json | jq -e "all(.[]; .role == \"qa\")"'
+  'as qa inbox --json --keep | jq -e "all(.[]; .role == \"qa\")"'
 check "[gate] the lead looking at a worker's notices does not mark them seen" \
   'before="$(human --team default inbox qa --json --keep | jq "[.[] | select(.new)] | length")"; as lead inbox qa >/dev/null 2>&1; after="$(human --team default inbox qa --json --keep | jq "[.[] | select(.new)] | length")"; [ "$before" -ge 1 ] && [ "$before" = "$after" ]'
 
