@@ -12,7 +12,7 @@ export WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_PROVIDERS=""
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY BEADS_DIR
 
-for module in provider-env common registry tmuxctl worktree beads policy approvals agents store; do
+for module in provider-env common registry tmuxctl worktree beads policy approvals agents store preset; do
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
@@ -315,16 +315,36 @@ check "projects when nothing is granted" 'WOLFMUX_DATA="$WORK/empty" cto_cmd_pro
 echo "== --preset"
 new_repo "$WORK/code/pre"
 mk_team "$WORK/code/pre" default
+# the REAL preset_apply (lib/preset.sh, loaded above); nothing about it is stubbed. A project is
+# native when its state folder says so; the delivery policies sit in each team's meta.json.
+pol() { # <root> <team> <key> — the stored value of policy <key> of that team
+  local st="$WOLFMUX_DATA/state/$(project_key "$1")"
+  [ "$2" = default ] || st="$st/teams/$2"
+  "$JQ_BIN" -r --arg k "policy_${3//-/_}" '.[$k] // empty' "$st/meta.json" 2>/dev/null
+}
+mk_native() { /bin/mkdir -p "$WOLFMUX_DATA/state/$(project_key "$1")" && echo native >"$WOLFMUX_DATA/state/$(project_key "$1")/store"; }
+new_repo "$WORK/code/pre"
+mk_team "$WORK/code/pre" default
+mk_team "$WORK/code/pre" ops
+mk_native "$WORK/code/pre"
 out="$(cto_cmd_grant "$WORK/code/pre" --preset delivery 2>&1)"
-check "without release 4: says so and grants" 'printf "%s\n" "$out" | grep -q -- "--preset needs release 4; nothing applied" && cto_granted_root "$WORK/code/pre"'
-PRESETLOG="$WORK/preset.log"
-policy_preset_apply() { printf '%s %s %s\n' "$1" "$ROOT" "$TEAM" >>"$PRESETLOG"; }
-new_repo "$WORK/code/pre2"
-mk_team "$WORK/code/pre2" default
-mk_team "$WORK/code/pre2" ops
-cto_cmd_grant "$WORK/code/pre2" --preset delivery >/dev/null 2>&1
-check "with release 4: applied to each team" '[ "$(grep -c "^delivery $WORK/code/pre2 " "$PRESETLOG")" = 2 ] && grep -q " ops$" "$PRESETLOG"'
-unset -f policy_preset_apply
+check "grant --preset delivery: granted, and no 'needs release 4'" 'cto_granted_root "$WORK/code/pre" && ! printf "%s\n" "$out" | grep -q "needs release 4"'
+check "the delivery policies are on for the default team" '[ "$(pol "$WORK/code/pre" default review-gate)" = on ] && [ "$(pol "$WORK/code/pre" default stop-gate)" = workers ]'
+check "and for the other team of the project" '[ "$(pol "$WORK/code/pre" ops review-gate)" = on ] && [ "$(pol "$WORK/code/pre" ops task-contract)" = require ]'
+check "it says how many teams" 'printf "%s\n" "$out" | grep -q "preset delivery: applied to 2 team(s) of pre"'
+out="$(cto_cmd_grant "$WORK/code/pre" --preset delivery 2>&1)"
+check "a second run on a granted project applies it again, same result" 'printf "%s\n" "$out" | grep -q "already granted" && printf "%s\n" "$out" | grep -q "applied to 2 team(s)" && [ "$(pol "$WORK/code/pre" ops review-gate)" = on ]'
+# a Beads project is refused by preset_apply (die); that ends only its own subshell
+new_repo "$WORK/code/prebeads"
+mk_team "$WORK/code/prebeads" default
+/bin/mkdir -p "$WOLFMUX_DATA/state/$(project_key "$WORK/code/prebeads")" && echo beads >"$WOLFMUX_DATA/state/$(project_key "$WORK/code/prebeads")/store"
+new_repo "$WORK/code/pre3"
+mk_team "$WORK/code/pre3" default
+mk_native "$WORK/code/pre3"
+out="$(cto_cmd_grant "$WORK/code/prebeads" --preset delivery 2>&1)"
+check "a Beads project: granted, skipped with its plain message, nothing set" 'cto_granted_root "$WORK/code/prebeads" && printf "%s\n" "$out" | grep -q "needs the native store" && [ -z "$(pol "$WORK/code/prebeads" default review-gate)" ]'
+out="$(cto_cmd_grant "$WORK/code/pre3" --preset delivery 2>&1)"
+check "the next project still gets it" '[ "$(pol "$WORK/code/pre3" default review-gate)" = on ]'
 check "an unknown preset: 64" '(cto_cmd_grant "$WORK/code/pre2" --preset bogus); [ $? = 64 ]'
 
 echo "== 14. a registry changed by hand (security fix 1)"
