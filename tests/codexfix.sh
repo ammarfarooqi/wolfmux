@@ -144,6 +144,7 @@ wd_of() { teamctl status --json --team "$1" | "$JQ" -r --arg r "${2:-lead}" '[.a
 resumed() { argv_of "$1" "${2:-lead}" | grep -q "STUB resumecodex=$3"; }
 check "restart --continue: the lead comes back on codex resume <its own id>" 'teamctl restart lead --continue --team default </dev/null && sleep 1 && resumed default lead "$ID_DEFAULT"'
 check "restart --continue: never resume --last" '! argv_of default | tail -30 | grep -q "STUB lastarg=--last"'
+check "two Codex leads of ONE directory started at the same moment: each comes back on its own id" '(teamctl restart lead --continue --team default </dev/null >/dev/null 2>&1 & teamctl restart lead --continue --team night </dev/null >/dev/null 2>&1 & wait); sleep 2; resumed default lead "$ID_DEFAULT" && resumed night lead "$ID_NIGHT" && [ "$(sid_of default)" = "$ID_DEFAULT" ] && [ "$(sid_of night)" = "$ID_NIGHT" ]'
 check "restart --continue: the other team's lead is on ITS id, not the first team's" 'teamctl restart lead --continue --team night </dev/null && sleep 1 && resumed night lead "$ID_NIGHT"'
 ID_C=99999999-9999-4999-8999-999999999999
 rollout "$ID_C"
@@ -185,7 +186,8 @@ check "worker, no id, one thread in its worktree that another role holds: --cont
 # C: a Codex lead with no id of its own: start --continue is refused up front, nothing is started
 out="$(teamctl start astra --team fresh1 --continue --no-attach --skip-beads </dev/null 2>&1)"; rc=$?
 check "start --continue of a Codex lead with no id on record is refused with the reason and the way out, before a pane exists" '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep -q "no conversation of its own" && printf "%s" "$out" | grep -q -- "--resume <id>" && ! teamctl status --team fresh1 2>&1 | grep -q "TEAM fresh1 · .* · running"'
-check "a resumed Codex lead of a memory team is given its first prompt (no --last, the id first)" 'grep -q "resume <id> \[PROMPT\]\|takes the prompt after the id" "$REPO/config/wolfmux/lib/agents.sh"'
+teamctl memory enable night >/dev/null 2>&1
+check "a resumed Codex lead of a memory team is given its first prompt (the real launch: id first, the boot text last, no --last)" 'teamctl restart lead --resume "$ID_NIGHT" --team night </dev/null && sleep 1 && resumed night lead "$ID_NIGHT" && argv_of night lead | grep "STUB lastarg=" | tail -1 | grep -qi "memory\|boot" && ! argv_of night lead | tail -30 | grep -q "STUB lastarg=--last"'
 
 echo "== #45 step 4: auth-failed state, one sweep, one message"
 # A rollout line as Codex writes it: {"timestamp","type":"event_msg","payload":{...}}. The error is told by its
