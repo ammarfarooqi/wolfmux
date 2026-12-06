@@ -1062,7 +1062,7 @@ as_agent() { # <team> <role> <teamctl args…>: what that agent's own pane runs 
 }
 lead_pane_of() { teamctl status --json --team "$1" | jq -r '.agents[] | select(.role == "lead") | .pane'; }
 # refused_for "<team> <role>" <yes|no> <command>...: each is refused with exit 77 (on team child); yes/no: with the founder's hint or without it
-FOUNDER_HINT="you founded it: once its lead has stopped you may restart or destroy it"
+FOUNDER_HINT="you founded it: once its lead has stopped you may restart, prune, reclaim or destroy it"
 refused_for() {
   local who="$1" hint="$2" command out
   shift 2

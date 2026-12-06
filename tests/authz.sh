@@ -501,6 +501,13 @@ check "[t80#5] ...after a line of kind cto (the act), and before the records wen
 as_agent release lead
 fin old
 check "[t80#2] the founder's finish of a team a lane holds: 77 as well" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "something still holds team"'
+(load_at "$P1" && add_agent done2 lead lead release.lead)
+long_down done2
+running release
+OUT="$( (load_at "$P1" done2; export WOLFMUX_TEAM_ARG=done2; lock_acquire() { running release done2; }; lock_release() { :; }; cmd_finish) 2>&1)"
+RC=$?
+running
+check "[t80 r1#1] the founder's finish, the lead starting while the lock is taken: 77, nothing touched" '[ "$RC" = 77 ] && (load_at "$P1" done2; reg_exists lead)'
 
 echo "== 5. #55: policy orphan-steward validates before it asks for the word"
 as_human
