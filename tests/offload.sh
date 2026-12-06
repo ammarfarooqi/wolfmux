@@ -303,7 +303,7 @@ check "above 30k the CLI's persisted file is the full text" "seq 1 60000 >$WORK/
 check "a command that only names offload-wrap.sh (grep -c . <path>) IS wrapped by PreToolUse" "[ -n \"\$(hook_json \"grep -c . $WOLFMUX_HOME/lib/offload-wrap.sh\" | $REPO/bin/teamctl _offload-pre)\" ]"
 check "a long result of a command that only names offload-wrap.sh IS shortened by PostToolUse" "post_json \"grep -c . $WOLFMUX_HOME/lib/offload-wrap.sh\" \"\$(cat $WORK/big.txt)\" | post | jq -e '.hookSpecificOutput.updatedToolOutput.stdout | startswith(\"[wolfmux] long output shortened\")'"
 check "a wrapped command's result is not shortened twice" "[ -z \"\$(post_json \"\$(rewritten 'cat x')\" \"\$(cat $WORK/big.txt)\" | post)\" ]"
-check "safety net off (not in the settings): no answer, nothing read" "[ -z \"\$(post_json 'cat x' \"\$(cat $WORK/big.txt)\" | $REPO/bin/teamctl _hook PostToolUse)\" ]"
+check "safety net off (not in the settings): no answer, nothing read" "[ -z \"\$(post_json 'cat x' \"\$(cat $WORK/big.txt)\" | env -u WOLFMUX_OFFLOAD_SAFETY $REPO/bin/teamctl _hook PostToolUse)\" ]"
 
 echo "== the safety net never stands in the way of mail, and costs nothing for another tool"
 # A stand-in jq first on the PATH writes down every start; a stand-in WOLFMUX_HOME whose
