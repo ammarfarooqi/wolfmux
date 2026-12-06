@@ -434,6 +434,46 @@ out="$(cto_send_remote p1:fe.lead "" "Re: your note" "" "$w1_msg" 2>&1)"
 check "round 2.5 guard: a reply to fe.w1's message for fe.lead still reaches the front door" '[ -n "$w1_msg" ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.w1" ]'
 load_at "$P1" fe
 meta_put policy_mail_front off
+# Review round 3 item 1: the same for the DEFAULT team, whose lead is the bare "lead" here and is
+# stored in the CTO home as p1:default.lead. Its front door is frontdesk.
+load_at "$P1" default
+meta_put policy_mail_front frontdesk
+as_agent default lead
+dhome_msg="$(cto_send_remote cto.lead "" "a question from the default lead" "" "" 2>/dev/null | tail -1)"
+load_at "$HOME_DIR" cto
+as_agent cto lead
+out="$(cto_send_remote p1:default.lead "" "Re: your question" "" "$dhome_msg" 2>&1)"
+check "round 3.1 the CTO's reply to the default team lead's own message reaches lead, not frontdesk" '[ -n "$dhome_msg" ] && [ "$(recipients_of "$P1" | tail -1)" = "lead" ]'
+out="$(cto_send_remote p1:lead "" "Re: your question" "" "$dhome_msg" 2>&1)"
+check "round 3.1 ... and so does the reply addressed p1:lead" '[ "$(recipients_of "$P1" | tail -1)" = "lead" ]'
+load_at "$P1" default
+as_agent default frontdesk
+dfd_msg="$(cto_send_remote cto "" "a note from frontdesk" "" "" 2>/dev/null | tail -1)"
+load_at "$HOME_DIR" cto
+as_agent cto lead
+out="$(cto_send_remote p1:default.lead "" "Re: your note" "" "$dfd_msg" 2>&1)"
+check "round 3.1 guard: a reply to frontdesk's message for the default lead still reaches frontdesk" '[ -n "$dfd_msg" ] && [ "$(recipients_of "$P1" | tail -1)" = "frontdesk" ]'
+dcto_msg="$(cto_send_remote p1:default.lead "" "a question from the CTO lead" "" "" 2>/dev/null | tail -1)"
+load_at "$P1" default
+as_agent default lead
+out="$(cto_send_remote cto "" "Re: the question" "" "$dcto_msg" 2>&1)"
+check "round 3.1 the default lead's reply to the CTO lead's own message reaches cto.lead" '[ -n "$dcto_msg" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.lead" ]'
+# Inside the project: fe.lead's reply to the default lead's own message, and the default lead's
+# local clock mail, and an ask its front door holds, answered by that lead.
+load_at "$P1" default
+as_agent default lead
+dlocal_msg="$(_mail_send_one fe lead "question from the default lead" "" "" "$(team_identity default lead)" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+check "round 3.1 fe.lead's reply to the default lead's own message goes to lead" '[ -n "$dlocal_msg" ] && ( _mail_send_target default.lead "$(team_identity fe lead)" "$dlocal_msg" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+check "round 3.1 identity_norm: default.lead, lead, p1:default.lead, fe.lead" '[ "$(identity_norm default.lead) $(identity_norm lead) $(identity_norm p1:default.lead) $(identity_norm fe.lead)" = "lead lead p1:lead fe.lead" ]'
+dask="$( _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask default.lead "Which branch?" --default main --within 30 2>/dev/null | tail -1 )"
+load_at "$P1" default
+as_agent default lead
+( operator_send_guard() { OPERATOR_SENDER=lead; }; cmd_send fe.lead "Answer" "dev" --re "$dask" ) >/dev/null 2>&1
+check "round 3.1 the default lead's own reply answers an ask its front door frontdesk received in its place" '[ -n "$dask" ] && [ "$(store_item_json "$dask" | "$JQ_BIN" -r ".ask.state")" = answered ]'
+check "round 3.1 the default lead's clock mail goes to frontdesk" '[ "$(mail_front_identity lead wolfmux)" = frontdesk ]'
+meta_put policy_mail_front off
 # Review round 2 point 2: the clocks' own mail follows the front door, through the real paths.
 # A local escalation (clock_dispatch -> store_clock_dispatch): ops' front door is desk, from above.
 load_at "$P1" ops
