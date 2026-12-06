@@ -1132,7 +1132,8 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl keep [<role> [on\|off]]` | never sweep that lane's build output, and never reclaim the lane, automatically — for a checkout that is expensive to rebuild, or a worker you mean to restart. `prune` and `reclaim` honour it too; with no role it lists what is protected ([disk](#disk-what-a-lane-costs-and-how-it-is-given-back)) |
 | `teamctl bar [--explain]` | the one line tmux shows in `status-right`; `--explain` is the legend naming every field of it ([the segment in the status bar](#the-segment-in-the-status-bar)) |
 | `teamctl heavy [--timeout <seconds>] [--quiet] <command>...` | run a heavy thing — a test gate, a measurement, a long build — holding the machine's heavy lock, so nothing else heavy runs beside it and no lane is swept while it does. Returns the **command's** exit status, not the wrapper's, and says what it waited for. `--timeout`: give up after that many seconds (exit 75) rather than wait; `--quiet`: say nothing about waiting. One voice about the lock: `lockf`'s own "already locked" line is silenced, the command's own output is not. An exit 75 that is the command's own is reported as the command's, not as the lock timing out. Prefer it to `lockf` by hand ([disk](#disk-what-a-lane-costs-and-how-it-is-given-back)) |
-| `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>]` | same worktree and branch, on its recorded model; `--model` records and uses a different model. `--continue` resumes that agent's own conversation, `--resume` the one you name; both require the same CLI family. Without either it starts a new one |
+| `teamctl restart --auth-failed [--team <name>]` | after `codex login`: restart every agent of the team that shows `auth-failed`, each on `--continue` |
+| `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>] [--adopt <id>]` | same worktree and branch, on its recorded model; `--model` records and uses a different model. `--continue` resumes that agent's own conversation, `--resume` the one you name; both require the same CLI family. Without either it starts a new one |
 | `teamctl model <role> <model> [--team <name>] [--now]` | record the model for the next start, restart or restore. `--now` also switches a Claude agent by a resume-restart when it is between turns, has a recorded conversation id, and nobody is at its pane. An unsafe switch waits until the next restart, with a reason printed. Same model keys as `spawn` |
 | `teamctl policy lead-model <model>\|default` | only the human may set this project-wide default for new leads. Default Opus, or `WOLFMUX_LEAD_MODEL` when set; `default` returns to that config value. Existing teams keep their lead's model |
 | `teamctl memory [status]` · `teamctl memory enable <team>` · `teamctl memory adopt <team>` · `teamctl memory disable` · `teamctl memory path` · `teamctl memory check` | team memory, see [Team memory](#team-memory-one-leads-private-notes). `status` anyone; `enable` the human only (77 for an agent; refused for a team an agent founded); `adopt` the human only (77 for an agent): the team's founder becomes the human, logged; `disable` the human or the memory team's own lead; `path` prints the folder (exit 1 when off) and `check` runs the folder's own `mem check` and passes its exit code: both the human's or the memory team's own lead's only (77 for anyone else; `check` writes the index and prints names) |
@@ -1383,6 +1384,26 @@ and so is the id another agent of the project has on record: two agents in one c
 write over each other. A restart that produces no pane leaves the id as it was.
 `teamctl status` reads CONTEXT from the same conversation, by id, so two leads in one folder
 each show their own.
+
+**A Codex agent that cannot sign in (`auth-failed`).** A Codex pane whose login was revoked or expired stays
+alive and answers every prompt with an error, so tmux alone calls it `running`. Codex writes that error into
+the agent's own conversation file (`~/.codex/sessions`) as a structured record (`codex_error_info`:
+`unauthorized`). `teamctl status` (the one named sweep: it runs whenever status runs, and for a lead also from
+its wake waiter and tenth tool call, at most once a minute) reads the newest such record of each running Codex
+agent that has an id on record, and only when that file changed. It writes a small file under the project's
+state (`auth/<role>`); status, `status --json`, `teams` and the dashboard show the state `auth-failed` from
+that file and read nothing else. The match is on the structured field, never on message text, so a prompt or
+a log line that quotes the error does not trip it. An error older than the pane's own start is the last
+pane's, so a relaunch clears it, and so does a later finished turn.
+
+The team's lead (the founder, when the lead itself failed) gets ONE message per failure, and the attached
+terminal a banner. Nothing here can sign in for you: run `codex login`, then `teamctl restart <role> --continue`
+for one agent, or `teamctl restart --auth-failed [--team <name>]` for every `auth-failed` agent of the team
+(each comes back in its own conversation). A running pane keeps the login it started with.
+What it cannot see: a failure at startup or at the resume dialog writes no record, and a Codex agent with no
+id on record is not looked at. `teamctl doctor --probe` prints `codex login status` as the backstop (it reads
+the local login file only). Code that must not feed a prompt to such a pane asks `agent_auth_failed <role>`
+(exit 0 when failed).
 
 Notifications and the session names (`🐺 team/lead`, `🐶 team/<role>`) reach an agent when it starts:
 after an update, `teamctl restart <role> --continue`.

@@ -211,6 +211,13 @@ check "the same agent, a real error line: auth-failed" '[ "$(state_of default de
 add_event "$ID_D" 7 '{"type":"task_complete","turn_id":"t2"}'
 teamctl status --team default >/dev/null 2>&1
 check "a later finished turn clears it (the login works again)" '[ "$(state_of default dev)" = running ]'
+add_event "$ID_D" 1 "$ERR"
+sleep 2
+teamctl status --team default >/dev/null 2>&1
+check "dev failed again: auth-failed" '[ "$(state_of default dev)" = auth-failed ]'
+check "restart --auth-failed alone only: with a role it is refused" 'teamctl restart dev --auth-failed --team default </dev/null; [ $? -ne 0 ]'
+check "restart --auth-failed brings the failed agent back in its own conversation, others untouched" 'before="$(teamctl status --json --team default | "$JQ" -r "[.agents[]|select(.role==\"qa\")][0].pane")"; teamctl restart --auth-failed --team default </dev/null && sleep 1 && resumed default dev "$ID_D" && [ "$(state_of default dev)" = running ] && [ "$before" = "$(teamctl status --json --team default | "$JQ" -r "[.agents[]|select(.role==\"qa\")][0].pane")" ]'
+check "restart --auth-failed with nothing failed says so and exits 0" 'teamctl restart --auth-failed --team default </dev/null 2>&1 | grep -q "is auth-failed"'
 check "agent_auth_failed <role> reads the state file: 0 for a failed agent, 1 otherwise, no rollout read" '(
   set -u; export JQ_BIN="$JQ"; STATE_DIR="$TOP/unitstate"; mkdir -p "$STATE_DIR/auth"
   for m in provider-env common registry tmuxctl worktree beads policy agents; do . "$WOLFMUX_HOME/lib/$m.sh"; done

@@ -224,7 +224,7 @@ complete_options() {
   case "$cmd" in
     start) options="--no-attach --continue --handover --ticket --init-beads --skip-beads --lead-permissions --worker-permissions --worker-spawn --resume" ;;
     spawn) options="--base --from-worktree --branch --ticket --repo --no-kickoff --resume --link-node-modules" ;;
-    restart) options="--continue --resume --model" ;;
+    restart) options="--continue --resume --adopt --auth-failed --model" ;;
     model) options="--now" ;;
     remove) options="--force --yes" ;;
     destroy) options="--worktrees --purge --force --keep-transcripts --memory --yes" ;;
