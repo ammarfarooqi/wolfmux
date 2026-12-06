@@ -331,7 +331,7 @@ memory_status() {
   fi
   family="$("$JQ_BIN" -r '.family // empty' "$(memory_team_state "$team")/agents/$WOLFMUX_LEAD_ROLE.json" 2>/dev/null || true)"
   if [ "$family" = "codex" ]; then
-    warn "the lead of $team runs Codex: Codex has no autoMemoryDirectory, so MEMORY.md is not loaded for it, and a resumed Codex lead (resume --last) opens the newest conversation of the folder every lead shares. Team memory is built for a Claude lead: teamctl model lead opus --team $team"
+    warn "the lead of $team runs Codex: Codex has no autoMemoryDirectory, so MEMORY.md is not loaded for it, and a Codex lead is resumed by the id it reported at its last finished turn (codex resume <id>). Team memory is built for a Claude lead: teamctl model lead opus --team $team"
   fi
   settings="$(memory_team_state "$team")/settings/$WOLFMUX_LEAD_ROLE.json"
   session="$( (team_paths "$team" && session_name_for_project) 2>/dev/null || true)"
@@ -406,7 +406,7 @@ memory_unpinned_reason() {
 # --continue opens the NEWEST conversation in it: the memory team's lead could be handed another lead's conversation,
 # and any other lead the memory lead's, where mem boot printed the card. Refused before anything is changed. With the
 # policy off, nothing here refuses (_run-agent warns and guesses, as before team memory). Codex resumes with
-# `resume --last` whatever is said here; memory_status warns about a Codex memory lead.
+# `resume <id>` of its own recorded conversation (lib/codex.sh); memory_status warns about a Codex memory lead.
 memory_require_pinned() {
   local team
   [ "$1" = "$WOLFMUX_LEAD_ROLE" ] && [ "$2" -eq 1 ] && [ -z "$3" ] && [ -z "$4" ] && [ "$5" != "codex" ] || return 0

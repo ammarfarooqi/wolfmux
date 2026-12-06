@@ -436,6 +436,8 @@ dash_team_json() {
       state="exited"
     else
       state="running"
+      # A pane whose CLI cannot sign in is alive and useless: the same file status reads (agent_auth_failed)
+      if [ -f "$STATE_DIR/auth/$role" ]; then state="auth-failed"; fi
     fi
     usage="$(dash_tree_usage "$snapshot" "$pid")"
     cpu="${usage%% *}"
