@@ -664,7 +664,7 @@ is_manager() {
 # all) nobody would be left to restart, stop or delete the team, so its founder may: restart, stop,
 # remove and destroy, and start --continue. Never policy, approve or deny. The founder is the Beads
 # identity in the lead's spawned_by ("lead", "review.lead"), written when the team was started.
-FOUNDER_COMMANDS="restart stop remove destroy finish model"
+FOUNDER_COMMANDS="restart stop remove destroy finish model prune reclaim"
 
 # caller_identity: what the calling agent is called in Beads ("lead", "review.backend"); empty for you
 caller_identity() {
@@ -768,7 +768,7 @@ founder_may_act() {
   is_founder && ! team_lead_running
 }
 
-FOUNDER_HINT="you founded it: once its lead has stopped you may restart or destroy it"
+FOUNDER_HINT="you founded it: once its lead has stopped you may restart, prune, reclaim or destroy it"
 
 # --- the orphan steward ------------------------------------------------------------------
 # A team YOU start has no founding lead (team_founder says "operator"), so once its lead is gone no agent may
@@ -778,7 +778,7 @@ FOUNDER_HINT="you founded it: once its lead has stopped you may restart or destr
 # on a team another lead founded (that is its founder's) or on one whose lead runs (that is its lead's).
 # Each act is written to the project's steward.jsonl BEFORE it happens, and not done when that line cannot be
 # written; you are told, and the event log names the steward.
-STEWARD_HINT="you are the orphan steward: once its lead has stopped you may restart its lead or stop its agents"
+STEWARD_HINT="you are the orphan steward: once its lead has stopped you may restart its lead, stop its agents, prune it or reclaim it"
 
 # orphan_steward: the team policy orphan-steward names, empty when it is off
 orphan_steward() {
@@ -805,6 +805,7 @@ steward_command() {
   case "$1" in
     restart | model) [ "${2:-}" = "$WOLFMUX_LEAD_ROLE" ] ;;
     stop) [ -n "${2:-}" ] ;;
+    prune | reclaim) [ -z "${2:-}" ] ;; # t80 #56: the team's lanes, never a lane of a running lead
     *) return 1 ;;
   esac
 }
@@ -812,6 +813,30 @@ steward_command() {
 # steward_may_act <command> <role>: is_steward, the command is the steward's, and the loaded team's lead is not running
 steward_may_act() {
   steward_command "$1" "${2:-}" && is_steward && ! team_lead_running
+}
+
+# acting_still_holds — t80 #3: asked again once the team's lock is held, because the first answer came
+# before it (a restart, a rotation or a crash window reads as "not running" for a moment). 0 when the
+# caller acts as the team's own manager (nothing to ask again), or when the right it was given still
+# holds: for its founder, the team's lead is not running; for the orphan steward and the CTO lead, nobody
+# running answers for the team (team_unanswered: neither its lead nor its founder).
+acting_still_holds() {
+  if [ -n "${FOUNDER_ACTING:-}" ] && [ -z "${CTO_ACTING:-}" ]; then
+    ! team_lead_running
+    return
+  fi
+  if [ -n "${STEWARD_ACTING:-}${CTO_ACTING:-}" ]; then
+    team_unanswered
+    return
+  fi
+  return 0
+}
+
+# acting_recheck <command> — die 77, after releasing the lock, when acting_still_holds says no
+acting_recheck() {
+  acting_still_holds && return 0
+  lock_release 2>/dev/null || true
+  die "'teamctl $1' was not done: team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}' has a running lead (or founder) again, and it is theirs. Nothing was touched." 77
 }
 
 steward_log_file() { printf '%s/steward.jsonl\n' "$PROJECT_STATE"; }

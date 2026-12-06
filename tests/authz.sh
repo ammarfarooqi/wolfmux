@@ -274,6 +274,7 @@ gate prune
 check "[#56] the orphan steward may prune a human-founded orphaned team" '[ "$RC" = 0 ]'
 gate reclaim
 check "[#56] the orphan steward may reclaim a human-founded orphaned team" '[ "$RC" = 0 ]'
+check "[t80] the steward's prune and reclaim are each written to steward.jsonl first" '[ "$("$JQ_BIN" -r "select(.team == \"fe\" and (.command == \"prune\" or .command == \"reclaim\")) | .steward" "$PROJECT_STATE/steward.jsonl" | sort -u)" = steward.lead ] && [ "$(grep -c "\"command\":\"prune\"" "$PROJECT_STATE/steward.jsonl")" -ge 1 ]'
 for c in remove destroy finish; do
   gate "$c" worker1
   check "[keep] the orphan steward may not $c" '[ "$RC" = 77 ]'
@@ -287,6 +288,34 @@ as_agent ui lead
 load_at "$P1" pr
 gate prune
 check "[keep] another team's lead (not the founder, not the steward) may not prune pr" '[ "$RC" = 77 ]'
+# t80 fences: the steward only on a team the human founded, only its lead, only while nobody runs it
+as_agent steward lead
+load_at "$P1" pr
+gate prune
+check "[t80] the orphan steward may not prune pr (founded by release.lead: its founder's)" '[ "$RC" = 77 ]'
+load_at "$P1" fe
+running fe
+gate prune
+check "[t80] the orphan steward may not prune fe while fe's lead runs" '[ "$RC" = 77 ]'
+running
+as_agent steward worker1
+load_at "$P1" fe
+for c in prune reclaim finish; do
+  gate "$c"
+  check "[t80] a worker of the steward team may not $c fe" '[ "$RC" = 77 ]'
+done
+# t80 #3: asked again under the team's lock (the lead came back in the window)
+check "[t80#3] the founder's right, asked again: holds while pr's lead is not running" '(load_at "$P1" pr; FOUNDER_ACTING=release.lead; acting_still_holds)'
+check "[t80#3] ...and not once pr's lead runs" '(load_at "$P1" pr; FOUNDER_ACTING=release.lead; running pr; acting_still_holds); r=$?; running; [ "$r" = 1 ]'
+check "[t80#3] the steward's right, asked again: not once fe's lead runs" '(load_at "$P1" fe; STEWARD_ACTING=steward.lead; running fe; acting_still_holds); r=$?; running; [ "$r" = 1 ]'
+check "[t80#3] the CTO's right, asked again: not once pr's founder runs" '(load_at "$P1" pr; CTO_ACTING=cto.lead; running release; acting_still_holds); r=$?; running; [ "$r" = 1 ]'
+check "[t80#3] the team's own lead: nothing to ask again" '(load_at "$P1" pr; running pr; acting_still_holds); r=$?; running; [ "$r" = 0 ]'
+as_agent release lead
+OUT="$( (load_at "$P1" pr; export WOLFMUX_TEAM_ARG=pr; lock_acquire() { running pr; }; lock_release() { :; }; cmd_prune) 2>&1)"
+RC=$?
+running
+check "[t80#3] the founder's prune, pr's lead starting while the lock is taken: 77" '[ "$RC" = 77 ]'
+check "[t80#3] ...refused by the check under the lock, and nothing was touched" 'printf "%s" "$OUT" | grep -q "has a running lead (or founder) again" && printf "%s" "$OUT" | grep -q "Nothing was touched"'
 
 echo "== 2. #56/#72: the refusal never sends you to a lead that is not running"
 as_agent fe worker1

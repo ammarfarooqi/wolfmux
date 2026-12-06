@@ -916,6 +916,7 @@ cmd_prune() {
   if [ "$apply" -eq 1 ]; then
     ensure_state_dirs
     lock_acquire
+    acting_recheck prune
   fi
   if [ "$dry" -eq 1 ]; then
     say "prune team '$TEAM' of $(short_path "$ROOT")   ·   DRY RUN: nothing is deleted"
