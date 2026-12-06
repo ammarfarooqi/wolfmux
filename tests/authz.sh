@@ -815,22 +815,39 @@ if /bin/ps -wwE -o command= -p "$LEADPID" 2>/dev/null | /usr/bin/grep -q 'BEADS_
   printf 's-r4 %%r4x w9 0 %s\n' "$W9PID" >"$PANES"
   check "[r1#4] control: the live pane runs only a worker (r4.w9): not running" '(load_at "$P1" r4; ! team_lead_running)'
 else
-  # (and a ps that shows no environment of any process in the session's live panes counts as running,
-  # r2 C, so the worker-only control cannot hold here either)
+  # (and a ps that shows no environment of any process outside this shell's own tree counts as running,
+  # r2 C / r3 #1, so the worker-only control cannot hold here either)
   printf '  skip  [r1#4] r4 runs r4.lead (x2) and the worker-only control: ps cannot read process environments here (a sandboxed check run); run tests/authz.sh outside it\n'
 fi
-# r2 C: a ps that gives a table but hides the environments (as a sandbox does) hides the lead's too, so it
-# must count as running. "Not running" needs a process in the session's live panes whose environment ps
-# shows. Stubbed table, so these run everywhere.
+# r2 C / r3 #1 #2: a ps that gives a table but hides the environments (as a sandbox does) hides the lead's
+# too, so it counts as running. Whether ps shows environments here is asked once, of the machine: some
+# process outside the caller's own tree must show one, its ps -E line being its plain command line plus
+# more. A pane that runs only a system binary (zsh, sleep: macOS never shows those) is then read normally.
+# Stubbed tables, so these run everywhere. ps_tables <outside env> <pane command> <pane env> [own env]
+ps_tables() {
+  printf '%s 1 bash tests/authz.sh\n4001 %s python3 own\n4002 1 node claude%s\n%s 1 %s\n' "$$" "$$" "${5:-}" "$LEADPID" "$2" >"$WORK/ps-p"
+  printf '%s 1 bash tests/authz.sh%s\n4001 %s python3 own%s\n4002 1 node claude%s%s\n%s 1 %s%s\n' "$$" "${4:-}" "$$" "${4:-}" "${5:-}" "$1" "$LEADPID" "$2" "$3" >"$WORK/ps-e"
+}
+PS_STUB='lead_ps_table() { /bin/cat "$WORK/ps-e"; }; lead_ps_plain() { /bin/cat "$WORK/ps-p"; }'
 printf 's-r4 %%r4x w9 0 %s\n' "$LEADPID" >"$PANES"
+ps_tables "" "python3 -c sleep" ""
 check "[r2 C] ps shows a table but no environment at all (sandbox): the retagged r4 lead counts as running" \
-  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh\n%s 1 python3 -c sleep\n" "$$" "$LEADPID"; }; team_lead_running)'
-check "[r2 C] ps shows the caller's own environment but none in the pane (a sandbox that shows its own): running" \
-  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh PATH=/bin HOME=/x\n%s 1 python3 -c sleep\n" "$$" "$LEADPID"; }; team_lead_running)'
-check "[r2 C] control: the pane's process shows its environment, a worker's: not running" \
-  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh\n%s 1 python3 -c sleep PATH=/bin TEAM_ROLE=w9 BEADS_ACTOR=r4.w9\n" "$$" "$LEADPID"; }; ! team_lead_running)'
+  '(load_at "$P1" r4; eval "$PS_STUB"; team_lead_running)'
+ps_tables "" "python3 -c sleep" "" " PATH=/bin HOME=/x"
+check "[r2 C] ps shows environments only in the caller's own tree (a sandbox that shows its own): running" \
+  '(load_at "$P1" r4; eval "$PS_STUB"; team_lead_running)'
+ps_tables "" "python3 -c sleep" "" "" " PATH=x"
+check "[r3 #2] a command line that holds ' PATH=x' is no visible environment: running" \
+  '(load_at "$P1" r4; eval "$PS_STUB"; team_lead_running)'
+ps_tables " PATH=/bin HOME=/x" "/bin/zsh" ""
+check "[r3 #1] ps shows environments here, the live pane runs a system binary only (zsh): not running" \
+  '(load_at "$P1" r4; eval "$PS_STUB"; ! team_lead_running)'
+ps_tables " PATH=/bin HOME=/x" "python3 -c sleep" " PATH=/bin TEAM_ROLE=w9 BEADS_ACTOR=r4.w9"
+check "[r2 C] control: the pane's process shows a worker's environment: not running" \
+  '(load_at "$P1" r4; eval "$PS_STUB"; ! team_lead_running)'
+ps_tables " PATH=/bin HOME=/x" "python3 -c sleep" " PATH=/bin TEAM_ROLE=lead BEADS_ACTOR=r4.lead"
 check "[r2 C] control: ... and the lead's: running" \
-  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh\n%s 1 python3 -c sleep PATH=/bin TEAM_ROLE=lead BEADS_ACTOR=r4.lead\n" "$$" "$LEADPID"; }; team_lead_running)'
+  '(load_at "$P1" r4; eval "$PS_STUB"; team_lead_running)'
 printf 's-r4 %%r4x w9 1 %s\n' "$LEADPID" >"$PANES"
 check "[r1#4] control: the lead process is there but its pane is dead: not running" '(load_at "$P1" r4; ! team_lead_running)'
 kill "$LEADPID" "$W9PID" 2>/dev/null; wait "$LEADPID" "$W9PID" 2>/dev/null
