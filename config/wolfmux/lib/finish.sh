@@ -571,31 +571,40 @@ finish_who_line() {
   local wait=""
   FINISH_MAY_OTHER=0
   if finish_caller_may; then
-    [ "$FINISH_MAY_OTHER" -eq 0 ] || wait="$(finish_other_wait)"
-    printf "to take it: teamctl finish%s (you may run it%s). %s. This dry run is open to anyone; the real command is not.\n" "$1" "${wait:+ once $wait}" "$who"
+    [ "$FINISH_MAY_OTHER" -eq 0 ] || wait="$(finish_other_wait "$1")"
+    printf "to take it: teamctl finish%s (you may run it%s). %s. This dry run is open to anyone; the real command is not.\n" "$1" "$wait" "$who"
   else
     printf "you may not run the real command (teamctl finish%s). %s. This dry run is open to anyone; the real command is not.\n" "$1" "$who"
   fi
 }
 
-# finish_other_wait — read only, for the dry run: what finish_by_other_check would still refuse a
-# founder or the CTO lead for, as words after "once" (a live pane, the quiet time, something that
-# holds the team: TEAM_CLEAR of this dry run); empty when nothing. No clock is written: with no stop
-# and no first sighting on record the real finish starts the clock now, so it reads "0 so far".
+# finish_other_wait <hint> — read only, for the dry run: what finish_by_other_check would still refuse
+# a founder or the CTO lead for, as words after "you may run it" (" once <a live pane, the quiet time,
+# something that holds the team: TEAM_CLEAR of this dry run>"); empty when nothing. No clock is
+# written. With no stop and no first sighting on record the clock starts only at the first REAL finish
+# by another (team_lead_down_since writes lead-down.json, and that finish is refused): the line says
+# so, since every dry run before it would otherwise read "0 so far" for ever.
 finish_other_wait() {
-  local p ts since age reasons=""
+  local p ts since age reasons="" clock=""
   p="$(finish_live_pane)"
   [ -z "$p" ] || reasons="pane $p is no longer alive"
   ts="$(team_lead_down_ts)"
-  since=""
-  [ -z "$ts" ] || since="$(_finish_epoch "$ts" || true)"
-  [ -n "$since" ] || since="$(now_epoch)"
-  age=$(($(now_epoch) - since))
-  if [ "$age" -lt $((FINISH_QUIET_MIN * 60)) ]; then
-    reasons="${reasons:+$reasons, and }its lead has been down for $FINISH_QUIET_MIN minutes: $((age / 60)) so far"
+  if [ -z "$ts" ]; then
+    clock=" $FINISH_QUIET_MIN minutes after a first real 'teamctl finish$1', which is refused that once and starts the clock: no stop of its lead is on record"
+  else
+    since="$(_finish_epoch "$ts" || true)"
+    [ -n "$since" ] || since="$(now_epoch)"
+    age=$(($(now_epoch) - since))
+    if [ "$age" -lt $((FINISH_QUIET_MIN * 60)) ]; then
+      reasons="${reasons:+$reasons, and }its lead has been down for $FINISH_QUIET_MIN minutes: $((age / 60)) so far"
+    fi
   fi
   [ "${TEAM_CLEAR:-0}" -eq 1 ] || reasons="${reasons:+$reasons, and }nothing holds the team"
-  printf '%s\n' "$reasons"
+  if [ -n "$clock" ]; then
+    printf '%s%s\n' "$clock" "${reasons:+, and once $reasons}"
+  else
+    printf '%s\n' "${reasons:+ once $reasons}"
+  fi
 }
 
 # finish_caller_may — 0 when this caller would pass require_manager finish on the loaded team, asked
