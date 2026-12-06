@@ -196,8 +196,9 @@ Then bring it back in its own conversation: teamctl restart $role --continue$([ 
 # auth_scan — one look over the loaded team's running Codex agents. Prints the roles it told about.
 # Never fails.
 auth_scan() {
-  local role dir id rollout launched key seen err state_pane
+  local role dir id rollout launched key seen err state_pane SESSION
   [ -d "$STATE_DIR/agents" ] || return 0
+  SESSION="$(session_name_for_project 2>/dev/null)" || return 0
   declare -F codex_rollout_of >/dev/null 2>&1 || return 0
   dir="$STATE_DIR/auth"
   for role in $(reg_list 2>/dev/null); do

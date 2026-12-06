@@ -183,14 +183,15 @@ sleep 1
 check "before any error: the agents are running" '[ "$(state_of default qa)" = running ] && [ "$(state_of default)" = running ]'
 add_event "$ID_Q" 5 "$ERR"
 check "an unauthorized error after the pane started: status --json says auth-failed" '[ "$(state_of default qa)" = auth-failed ]'
-check "the plain status table says auth-failed, not running" 'teamctl status --team default | grep -E "^ *qa " | grep -q "auth-failed"'
+check "the plain status table says auth-failed, not running" 'teamctl status --team default | grep -E " qa  " | grep -q "auth-failed"'
 check "other agents (no error in their rollout) are still running" '[ "$(state_of default)" = running ] && [ "$(state_of night)" != auth-failed ]'
 check "the dashboard says auth-failed too (it reads the same file, runs no look)" 'teamctl dashboard --once --json 2>/dev/null | "$JQ" -e "[.. | objects | select(.role? == \"qa\") | .state] | any(. == \"auth-failed\")"'
 teamctl status --team default >/dev/null 2>&1
 teamctl status --team default >/dev/null 2>&1
-told() { as lead default inbox 2>/dev/null | grep -c "qa: Codex login failed"; }
+
+told() { local i n=0; for i in 1 2 3 4; do as lead default show "m$i" 2>/dev/null | grep -q "qa: Codex login failed" && n=$((n+1)); done; echo "$n"; }
 check "two sweeps, ONE message, and it went to the team's lead" '[ "$(told)" = 1 ]'
-check "the message names the way out (codex login, teamctl restart qa --continue)" 'as lead default inbox 2>/dev/null | grep -q "Codex login" || as lead default mail 2>/dev/null | grep -q "teamctl restart qa --continue"'
+check "the message names the way out (codex login, teamctl restart qa --continue)" 'as lead default show m1 2>/dev/null | grep -q "teamctl restart qa --continue"'
 teamctl restart qa --continue --team default </dev/null >/dev/null 2>&1
 sleep 1
 teamctl status --team default >/dev/null 2>&1
