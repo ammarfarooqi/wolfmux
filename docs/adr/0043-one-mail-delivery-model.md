@@ -84,7 +84,9 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
    held until the next prompt or the end of its 7-day life. Now the waiter reads that row as
    `failed`, logs `inbox-wake-turn-failed`, and becomes the idle waiter: it hands the notices
    over at that look, under the usual gates. No waiter is armed on StopFailure, because Claude
-   Code ignores that hook's exit code, so it could not wake anyone.
+   Code ignores that hook's exit code, so it could not wake anyone, and it also runs for a
+   subagent's error. Retries and model fallback write no error row ("Measurements"). A
+   subagent's rows (`isSidechain`) never mark the main turn.
 7. A transcript it cannot read (no path, unreadable, shorter than its offset, or rows of no kind
    it knows): it holds, logs `inbox-wake-format` once, and never wakes for a notice. Its life ends
    with the usual "nothing to do" re-arm.
@@ -218,6 +220,27 @@ with `isApiErrorMessage: true` and no `turn_duration` row. Docs (code.claude.com
 read 2026-12-06): StopFailure "runs instead of Stop when the turn ends due to an API error.
 Claude Code ignores the hook's output and exit code, apart from `terminalSequence`." One run, in
 print mode; the interactive session was not forced into an API error.
+
+**Retried errors and model fallback (review round 3 item 4).** Same set-up, stub `srv2.py`
+answering the first N `/v1/messages` requests with a status, then a streamed `hello`:
+- 529, 429 (`retry-after: 1`) and 500, each twice and then 200: three requests, answer `hello`,
+  exit 0, Stop ran. Each retry wrote a `system` row with `subtype: api_error`, never an
+  `assistant` row with `isApiErrorMessage`. cc_row names such rows `other`, so they do not end
+  the waiter's hold.
+- `--model opus --fallback-model haiku`, every opus request 529: three opus requests, then one
+  haiku request answered. Rows: two `api_error`, one `system` / `model_fallback`, the answer.
+  No error row.
+- 529 on every request (`CLAUDE_CODE_MAX_RETRIES=2`): three requests, then ONE `assistant` row
+  with `isApiErrorMessage: true` (`error: server_error`, "Repeated 529 Overloaded errors"), at
+  the end of the turn, and StopFailure. So the error row is written once, when the turn is over.
+
+**A subagent's API error (review round 3 item 3).** The stub answered the main request with an
+Agent tool call (prompt `SUBPROBE say hi`), every subagent request with 400, the rest with
+`hello`. The subagent's error row (`isApiErrorMessage: true`, `isSidechain: true`) went to its
+own file, `<session>/subagents/agent-<id>.jsonl`, not the main transcript. The main transcript
+had no error row and the turn ended normally. StopFailure ran for the subagent too, with
+`agent_id` and `agent_type` set, and Stop ran for the main turn. inbox_turn_mark drops rows
+with `isSidechain` anyway, as stall_of does.
 
 **Under `lead-wake on` (review m261 point 8).**
 
