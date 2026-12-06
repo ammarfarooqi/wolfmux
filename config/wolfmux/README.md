@@ -949,10 +949,14 @@ teamctl cto grant <path>                   # you only; also --all [--preset deli
 teamctl cto revoke <path>                  # you only; --force
 teamctl cto request <path> "<why>"         # the CTO lead
 teamctl cto projects [--json]
+teamctl --project <name|path> <command>      # v1.29.2: from any folder; or -C <path>. `cto` is the CTO home
+teamctl teams                                # outside a repository: every known project's teams
+teamctl --team cto attach                    # outside a repository: the CTO home
 teamctl cto ledger
 teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]
 teamctl cto page <name> [--set <file>]     # or: page [<name>] --find <words>
 teamctl cto tidy [--dry-run]
+teamctl cto attach                           # the CTO team's session, from any folder
 ```
 
 `policy autonomy` and the human-only `cto` commands check that you are at your own terminal. Where a command

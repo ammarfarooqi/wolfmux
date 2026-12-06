@@ -97,10 +97,13 @@ teamctl checkpoint "<done so far / next / watch out>"    where you left off, for
 A message to `human` (`teamctl send human "<subject>" "<body>"`) is what the number next to
 the wolf in the status bar counts, and the human reads it with `prefix N` or a click on that
 number. A message the human sends from a plain terminal carries the name `human`, so you
-answer it with `teamctl send human ...` too. Only the
+answer it with `teamctl send human ...` too. When a CTO team exists, the CTO team is the one
+voice to the human: any other team that needs the human sends its message to `cto`
+(`teamctl send cto "<subject>" "<body>"`). Without a CTO team, only the
 communication-management lead (`communication-management.lead`) writes messages to
 `human`; any other team that needs the human sends its message to that lead. This is a
-rule of the protocol: nothing in the code enforces it.
+rule of the protocol: nothing in the code enforces it (while the CTO lead runs, `teamctl send
+human` from a granted project is refused and points at `cto`).
 
 To reach everyone: `teamctl send --all`. Assigning a task or sending a message notifies the
 recipient automatically, with one notice line that names the item; its body comes with it.

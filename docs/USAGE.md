@@ -1018,6 +1018,7 @@ One team for the whole machine. You create it once; after that it is only resume
 | `teamctl cto page <name> [--set <file>]` | `--set`: the CTO lead or you | a project's memory page |
 | `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages |
 | `teamctl cto tidy [--dry-run]` | the CTO lead or you | run the memory tidy pass now |
+| `teamctl cto attach` | anyone who may attach | attach to the CTO team's tmux session from any folder (same as `teamctl --team cto attach`); with no CTO it says so |
 
 ### Running the human-only commands
 
@@ -1025,6 +1026,28 @@ Open Terminal or iTerm, not a tmux pane, and run the command there. Where it ask
 random word it shows (not `yes`). The first `cto start`, `cto grant` and `cto revoke` ask. Once a CTO
 exists, so do `policy human-pane-typing`, `lead-wake`, `orphan-steward` and `lead-model`. `policy
 autonomy` checks the terminal but asks for no word.
+
+### From a folder that is not a repository (v1.29.2)
+
+`teamctl` needs a project. From your home folder or a parent folder of your repositories:
+
+```bash
+teamctl teams                              # with a CTO: the teams of every known project, one block each
+teamctl --project shop-fe status           # a project by name (the CTO registry; `cto` is the CTO home)
+teamctl --project ~/code/shop-fe status    # or by path: that path's repository
+teamctl -C ~/code/shop-fe status           # -C is --project for a folder
+teamctl --team cto attach                  # the CTO home, when a CTO exists
+```
+
+`--project` and `-C` may stand before or after the command, like `--team`. They set the project the
+way `WOLFMUX_ROOT` does; who you are and the human proof stay as they were. A name that matches
+nothing exits 64 and lists the known names. Any other command run outside a repository still fails
+with the same exit code, but now says "which project?" and prints one ready line per known project
+(at most 8). Without a CTO, `teams` says so and points at `teamctl dashboard --once`.
+
+Only you (the human, at your own terminal) and the CTO team may choose a project this way, and the
+CTO team only a granted one. An agent with any other role is refused; a path outside the registry
+is yours alone.
 
 ### What is not a hard lock
 
@@ -1056,7 +1079,7 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl policy preset delivery\|classic` | turn [the delivery loop](#the-delivery-loop) on or off |
 | `teamctl contract <id>` · `teamctl verify <id>` · `teamctl accept <id> [--override "<reason>"]` | [contract, review, acceptance](#contract-review-acceptance) |
 | `teamctl ask <role> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]` | a [question](#questions) that does not stop the work |
-| `teamctl cto start\|grant\|revoke\|request\|projects\|ledger\|digest\|page\|tidy` | [the CTO team](#the-cto-team) |
+| `teamctl cto start\|grant\|revoke\|request\|projects\|ledger\|digest\|page\|tidy\|attach` | [the CTO team](#the-cto-team) |
 | `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. No model named: keep an existing lead's recorded model, or use policy `lead-model` for a new lead (default Opus). Fable only when asked: `teamctl start fable`. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
 | `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
 | `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `browser-writes` (ask\|allow, DEFAULT ask: allow writes an explicit `permissions.allow` rule for `mcp__claude-in-chrome__*` into every agent's settings — lead and workers alike — so a Chrome write resolves before Claude Code's auto-mode classifier runs on it), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)), `human-pane-typing` (off\|idle, DEFAULT off: never type a notice into a pane you are watching; only you may change it), `lead-wake` (unwatched\|off, DEFAULT unwatched: an idle lead wakes itself for a notice while you are not using its pane; only you may change it: [idle leads](#an-idle-lead-wakes-itself)), `orphan-steward` (a team of the project, or off; DEFAULT off; one value for the whole project: whose lead may restart or stop a team you founded while its lead is not running; only you may change it: [the orphan steward](#when-the-lead-of-a-founded-team-is-gone)), `disk-guard` (refuse\|warn\|off), `disk-min-gb` (a whole number of GB, 0 = no limit), `link-node-modules` (on\|off), `auto-prune` (on\|off, DEFAULT on: sweep a lane's build output as soon as the lane is parked — `teamctl keep <role>` protects one lane), `auto-reclaim` (on\|off, DEFAULT on: take a parked lane off the books by itself once its task is closed and its work is all in main — `teamctl keep <role>` protects one lane; a value that is neither on nor off counts as off: [a finished lane](#a-finished-lane-takes-itself-off-the-books)) |
