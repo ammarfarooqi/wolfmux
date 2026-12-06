@@ -444,6 +444,10 @@ cmd_claim() {
     id="$(_tasks_default_open_id "$me")" || exit $?
   fi
   item="$(store_item_json "$id")" || die "no such task: $id"
+  # t83: a message is not a task, and claiming one printed its body (bd accepts --claim on any
+  # bead); the native store refused it already (store.sh, task ids only)
+  [ "$(printf '%s' "$item" | "$JQ_BIN" -r '.issue_type // "task"')" != message ] ||
+    die "$id is a message, not a task: nothing to claim (read your own with teamctl mail)"
   blocked_by="$(printf '%s' "$item" | "$JQ_BIN" -r '[.blocked_by[]?] | join(", ")' 2>/dev/null)"
   [ -z "$blocked_by" ] || die "$id is waiting on unclosed blockers: $blocked_by"
   store_task_claim "$id" "$me" || die "could not claim $id (already claimed by someone else, or not open)"
