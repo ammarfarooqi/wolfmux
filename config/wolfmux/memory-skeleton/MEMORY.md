@@ -1,4 +1,4 @@
-# Memory (checked 2026-10-23T16:00Z by mem check, 692 bytes)
+# Memory (checked 2026-10-23T16:00Z by mem check, 686 bytes)
 ## Legend
 - core: card.md from `mem boot`, never edit; boot.md, restart checklist
 - state: open asks, watches, cursors, crons, machine (JSON)
@@ -7,7 +7,7 @@
 - ledger: append-only decisions (owner's words), sends, asks, sweeps
 - archive: drained files; `mem recall --archive`, `mem unarchive`
 ## Boot (every start)
-- `bin/mem boot`; re-create state/crons.json crons; read your mail (teamctl mail)
+- `bin/mem boot`; re-create state/crons.json crons; teamctl mail
 ## Rules
 - (none yet)
 ## People

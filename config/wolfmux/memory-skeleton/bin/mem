@@ -941,7 +941,7 @@ LEGEND = [
     "- ledger: append-only decisions (owner's words), sends, asks, sweeps",
     "- archive: drained files; `mem recall --archive`, `mem unarchive`",
     "## Boot (every start)",
-    "- `bin/mem boot`; re-create state/crons.json crons; read your mail (teamctl mail)",
+    "- `bin/mem boot`; re-create state/crons.json crons; teamctl mail",
 ]
 REGION_TITLES = (("rules", "Rules"), ("people", "People"), ("teams", "Teams"), ("topics", "Topics"))
 
