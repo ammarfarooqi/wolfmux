@@ -121,6 +121,10 @@ store_item_json() { "store_$(store_kind)_item_json" "$@"; }
 store_tasks_json() { "store_$(store_kind)_tasks_json" "${1:-}" "${2:-}"; }
 store_task_claim() { "store_$(store_kind)_task_claim" "$@"; }
 
+# store_unread_by_recipient — "<recipient><TAB><count>" per line, the most unread first: the
+# store holds everyone's mail, so a bare total reads as "yours" (#68).
+store_unread_by_recipient() { "store_$(store_kind)_unread_by_recipient"; }
+
 store_task_status() {
   case "${2:-}" in
     open | in_progress | blocked) ;;
@@ -888,6 +892,9 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), ''
 }
 
 store_native_unread_count() { _sq "SELECT COUNT(*) FROM msg WHERE status='open';" '{}'; }
+store_native_unread_by_recipient() {
+  _sq "SELECT recipient || char(9) || COUNT(*) FROM msg WHERE status='open' GROUP BY recipient ORDER BY COUNT(*) DESC, recipient;" '{}'
+}
 
 # =======================================================================================
 # Schema 3 functions: section 7 of docs/superpowers/plans/2026-12-05-schema-3-contract.md.
@@ -1645,6 +1652,10 @@ store_beads_memory_forget() { _store_bd forget "$1" --json >/dev/null 2>&1; }
 # A message is only ever open (unread) or closed (read); the task statuses in the filter
 # below never match one, but they keep this the same shape as every other inbox listing.
 store_beads_unread_count() { _store_bd list --type message --status open,in_progress,blocked --include-infra --json --limit 0 2>/dev/null | "$JQ_BIN" 'length' 2>/dev/null || printf 0; }
+store_beads_unread_by_recipient() {
+  _store_bd list --type message --status open,in_progress,blocked --include-infra --json --limit 0 2>/dev/null \
+    | "$JQ_BIN" -r 'group_by(.assignee) | map({r: (.[0].assignee // ""), n: length}) | sort_by([-.n, .r]) | .[] | "\(.r)\t\(.n)"' 2>/dev/null
+}
 
 # =======================================================================================
 # teamctl store (cmd_store, will be wired in by bin/teamctl at integration)
@@ -1838,6 +1849,14 @@ _store_cmd_migrate() {
   say "store: migrated into the native store ($(store_db)); switched. Nothing was deleted from Beads."
 }
 
+# _store_unread_whose — " (alice 2, human 1)": whose the unread messages are, for the status line;
+# nothing when there are none.
+_store_unread_whose() {
+  local rows
+  rows="$(store_unread_by_recipient 2>/dev/null | awk -F'\t' 'NF >= 2 && $2 + 0 > 0 { printf "%s%s %s", (n++ ? ", " : ""), ($1 == "" ? "nobody" : $1), $2 }')"
+  [ -z "$rows" ] || printf ' (%s)' "$rows"
+}
+
 _store_cmd_status() {
   local kind where
   kind="$(store_kind)"
@@ -1846,7 +1865,7 @@ _store_cmd_status() {
     beads) where="$(beads_dir 2>/dev/null || printf 'not initialized')" ;;
   esac
   say "store: $kind  ($where)"
-  say "  open tasks: $(store_tasks_json "" "open,in_progress,blocked" 2>/dev/null | "$JQ_BIN" 'length' 2>/dev/null || printf 0)   unread messages: $("store_${kind}_unread_count" 2>/dev/null || printf 0)   memories: $(store_memory_list_json 2>/dev/null | "$JQ_BIN" 'length' 2>/dev/null || printf 0)"
+  say "  open tasks: $(store_tasks_json "" "open,in_progress,blocked" 2>/dev/null | "$JQ_BIN" 'length' 2>/dev/null || printf 0)   unread messages: $("store_${kind}_unread_count" 2>/dev/null || printf 0)$(_store_unread_whose)   memories: $(store_memory_list_json 2>/dev/null | "$JQ_BIN" 'length' 2>/dev/null || printf 0)"
 }
 
 # _store_left_behind <new-kind> — before a switch without --migrate: one line naming the
