@@ -144,7 +144,7 @@ if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
 fi
 unset _wm_home_given _wm_data_given
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -560,6 +560,9 @@ main() {
     shift
   done
   if [ "${#rest[@]}" -gt 0 ]; then set -- "${rest[@]}"; fi
+  # per-command help (lib/helpspec.sh, one spec file): before the --team and --project checks and
+  # before every gate, so it works for a caller who may not run the command and outside a repository
+  if [ "${#rest[@]}" -gt 0 ] && helpspec_hook "${rest[@]}"; then exit 0; fi
   TEAMCTL_REST=(${rest[@]+"${rest[@]}"}) # the command as typed, for the "which project?" lines
   if [ -n "${WOLFMUX_TEAM_ARG:-}" ]; then
     valid_team_name "$WOLFMUX_TEAM_ARG" || die_usage "$(team_name_error "$WOLFMUX_TEAM_ARG")"
