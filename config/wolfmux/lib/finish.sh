@@ -438,7 +438,8 @@ team_removal_log() {
 # team_finish_remove <trigger> <indent> — take the LOADED team off the books: its records, its
 # state directory, its session. The caller has judged it (team_reason, TEAM_CLEAR=1) and does
 # NOT hold the team's lock. Returns 1, with TEAM_WHY set and nothing touched, when a lane came
-# back on record meanwhile or the ledger cannot be written.
+# back on record meanwhile or the ledger cannot be written. Returns 0 STILL HOLDING the lock (t80 r3
+# #4): the caller kills the session, then calls finish_unlock.
 #
 # The session is NOT ended here; finish_end_session does that, as the caller's very last act.
 team_finish_remove() {
@@ -470,8 +471,9 @@ team_finish_remove() {
   # auth/ (v1.29.x, auth_scan in lib/stall.sh) goes too, for the same reason.
   /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/inbox" "$STATE_DIR/run" "$STATE_DIR/auth"
   /bin/rm -f "$STATE_DIR/events.jsonl" "$STATE_DIR/meta.json" "$STATE_DIR/disk-kb" "$STATE_DIR/disk-parked-kb" "$(team_end_file)"
-  lock_release
-  if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then /bin/rmdir "$STATE_DIR" 2>/dev/null || true; fi # only when empty
+  # t80 r3 #4: the lock stays held on success: the caller kills the session and then calls
+  # finish_unlock, so no lead can start between the last check and the kill. The state
+  # directory (which holds the lock) is removed there.
   /bin/rmdir "$WORKTREES_DIR" 2>/dev/null || true
   if [ -n "${FOUNDER_ACTING:-}" ]; then
     (team_paths "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" && event_log finish "" "finished team $TEAM, which it founded") || true
@@ -488,8 +490,7 @@ finish_by_other_lead_back() {
   [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ] || return 0
   lock_acquire
   if [ -z "${FINISH_LEAD_BACK:-}" ] && acting_still_holds; then
-    lock_release
-    return 0
+    return 0 # t80 r3 #4: the lock stays held through finish_end_session's kill
   fi
   if [ "$(team_end_how)" = "finish" ]; then team_end_clear; fi
   lock_release
@@ -502,13 +503,27 @@ finish_by_other_lead_back() {
 # lead, its shell and the pipe this command writes to. Everything that matters has happened by
 # now, and what is left is made to survive the hangup: HUP and PIPE are ignored, and the
 # output goes to the finish log instead of a terminal that is about to close.
+#
+# t80 r3 #4: the caller may still hold the team's lock (team_finish_remove, finish_by_other_lead_back
+# keep it on success); it is released only after the kill, by finish_unlock.
 finish_end_session() {
-  tm_session_exists "$SESSION" || return 0
+  if ! tm_session_exists "$SESSION"; then
+    finish_unlock
+    return 0
+  fi
   finish_log "ending session $SESSION"
   trap '' HUP PIPE
   exec >>"$(finish_log_file)" 2>&1
   tmx kill-session -t "=$SESSION" 2>/dev/null || true
+  finish_unlock
   finish_log "session $SESSION ended"
+}
+
+# finish_unlock — release the team's lock if held (a no-op otherwise), then remove a named team's
+# state directory if team_finish_remove emptied it (it held the lock until now).
+finish_unlock() {
+  lock_release
+  if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then /bin/rmdir "$STATE_DIR" 2>/dev/null || true; fi # only when empty
 }
 
 # finish_park_all — park every lane of the LOADED team, as `teamctl stop` would one by one:
@@ -644,6 +659,7 @@ finish_sweep_team() {
       finish_log "finished and gone (teamctl reclaim --all-teams): $TEAM_WHY"
       printf '%steam %s: finished and gone — %s\n' "$indent" "$TEAM" "$TEAM_WHY"
       if tm_session_exists "$SESSION"; then tmx kill-session -t "=$SESSION" 2>/dev/null || true; fi
+      finish_unlock # t80 r3 #4: held by team_finish_remove through the kill
       return 0
     fi
   fi
