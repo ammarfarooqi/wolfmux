@@ -141,6 +141,25 @@ check "[gate] claim of a message id is refused and prints no body (says it is a 
 check "[keep] tasks stay open to the team: a worker shows a task of the lead's" \
   'T="$(as lead task docs "Open task" -d "visible to the team" 2>/dev/null | grep -Eo "\bt[0-9]+\b" | head -1)"; [ -n "$T" ] && as qa show "$T" | grep -q "Open task"'
 
+# t83 round 2 #1: in a managed project the CTO lead writes as the bare name "cto" and a remote
+# party as "<project>:<team>.<role>". Neither is a name of this project's default team, so the
+# default lead is no party to their mail by team. Stored directly: the CTO is not running here.
+put_msg() { # <sender> <recipient> <subject> <body>: prints the new id
+  /bin/bash -c 'for m in provider-env common registry tmuxctl worktree beads policy store; do . "$WOLFMUX_HOME/lib/$m.sh" || exit 1; done
+    WOLFMUX_TEAM_ARG=default; load_project && store_msg_create "$1" "$2" "$3" "$4" ""' _ "$@" 2>>"$WORK/put.err" | mid
+}
+CO="$(put_msg cto other.lead "Cto to other" "cto secret for other")"
+CH="$(put_msg cto human "Cto to human" "cto secret for the human")"
+RX="$(put_msg "elsewhere:lead" other.lead "Remote to other" "remote secret")"
+check "[keep] setup: the cto and remote messages are stored" '[ -n "$CO" ] && [ -n "$CH" ] && [ -n "$RX" ] || { cat "$WORK/put.err"; false; }'
+check "[gate] the default lead may not show a cto -> other.lead message (exit 77, no body)" \
+  'out="$(as lead show "$CO" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "cto secret"'
+check "[gate] the default lead may not show a cto -> human message (exit 77, no body)" \
+  'out="$(as lead show "$CH" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "cto secret"'
+check "[gate] the default lead may not show a <project>:lead -> other.lead message, no dot (exit 77)" \
+  'out="$(as lead show "$RX" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "remote secret"'
+check "[keep] the other team's lead, the addressee, shows the cto message" 'as_other lead show "$CO" | grep -q "cto secret"'
+
 echo "== inbox <role> (notices) =="
 check "[gate] a worker may not read the lead's notices (exit 77)" 'as qa inbox lead >/dev/null 2>&1; [ $? -eq 77 ]'
 check "[gate] a worker may not run inbox --all (exit 77)" 'as qa inbox --all >/dev/null 2>&1; [ $? -eq 77 ]'
