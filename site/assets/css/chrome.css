@@ -1,0 +1,218 @@
+/* The header is drawn as a tmux status line: session name on the left,
+   windows in the middle, the repository on the right. */
+.statusline {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--statusline-height);
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--color-rule);
+  background: color-mix(in srgb, var(--color-night) 92%, transparent);
+  backdrop-filter: blur(10px);
+  font-size: var(--text-sm);
+}
+
+.statusline__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-lead);
+  font: 600 1.375rem / 1 var(--font-display);
+  text-decoration: none;
+}
+
+.statusline__brand img {
+  border-radius: 5px;
+}
+
+.statusline__brand:hover {
+  color: var(--color-text);
+}
+
+.statusline__nav {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.statusline__nav ul {
+  display: flex;
+  gap: var(--space-2xs);
+  padding: 0;
+  list-style: none;
+}
+
+.statusline__nav a,
+.statusline__repo {
+  display: block;
+  padding: 0.35rem 0.7rem;
+  border-radius: 4px;
+  color: var(--color-muted);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.statusline__nav a:hover,
+.statusline__repo:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.statusline__nav a[aria-current] {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: inset 0 -2px 0 var(--color-lead);
+}
+
+.statusline__version {
+  margin-left: 0.35rem;
+  color: var(--color-pass);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 40rem) {
+  .statusline {
+    flex-wrap: wrap;
+    gap: 0 var(--space-sm);
+    padding-top: var(--space-xs);
+  }
+
+  .statusline__brand {
+    flex: 1;
+  }
+
+  .statusline__nav {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0 calc(var(--gutter) * -1);
+    padding: var(--space-2xs) var(--gutter) var(--space-xs);
+  }
+}
+
+.breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  padding: 0;
+  list-style: none;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.breadcrumbs li + li::before {
+  content: "/";
+  margin-right: var(--space-xs);
+  color: var(--color-rule-strong);
+}
+
+.breadcrumbs a {
+  color: var(--color-muted);
+}
+
+.page-list {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-rule);
+}
+
+.page-list li {
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.page-list a {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.page-list p {
+  max-width: var(--measure);
+  margin-top: var(--space-2xs);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+@media (min-width: 52rem) {
+  .page-list--columns {
+    grid-template-columns: repeat(2, 1fr);
+    column-gap: var(--space-xl);
+  }
+}
+
+.listing {
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: var(--space-lg) var(--gutter) var(--space-section);
+}
+
+.listing h2 {
+  margin: var(--space-xl) 0 var(--space-md);
+  font-size: 1.625rem;
+}
+
+.site-footer {
+  margin-top: var(--space-section);
+  padding: var(--space-xl) var(--gutter);
+  border-top: 1px solid var(--color-rule);
+  background: var(--color-pane);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.site-footer__grid {
+  display: grid;
+  gap: var(--space-lg);
+  max-width: var(--shell);
+  margin: 0 auto;
+}
+
+@media (min-width: 52rem) {
+  .site-footer__grid {
+    grid-template-columns: 1.3fr 1fr 1fr;
+    gap: var(--space-xl);
+  }
+}
+
+.site-footer__name {
+  color: var(--color-lead);
+  font: 600 1.5rem / 1.2 var(--font-display);
+}
+
+.site-footer__about p + p,
+.site-footer__links {
+  margin-top: var(--space-sm);
+}
+
+.site-footer__about p {
+  max-width: 38ch;
+}
+
+.site-footer h2 {
+  margin-bottom: var(--space-sm);
+  color: var(--color-text);
+  font: 600 var(--text-sm) / 1.4 var(--font-body);
+  letter-spacing: 0;
+}
+
+.site-footer ul {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer a {
+  color: var(--color-muted);
+}
+
+.site-footer a:hover {
+  color: var(--color-text);
+}

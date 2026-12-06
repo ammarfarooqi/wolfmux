@@ -1,0 +1,272 @@
+// Builds the Wolfmux site into site/dist: the home page, the wiki written in
+// site/wiki, and the repository's own docs rendered under /docs/.
+// Run: npm run build   (from site/)
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ADR_DIR, ADR_SKIP, ASSET_DIRS, REFERENCE_DOCS, SITE } from './config.mjs';
+import { renderDocBody, renderShell } from './lib/layout.mjs';
+import { createLinkResolver, parseFrontMatter, renderMarkdown, truncate } from './lib/markdown.mjs';
+import {
+  articleJsonLd,
+  breadcrumbJsonLd,
+  extractFaq,
+  faqJsonLd,
+  robotsTxt,
+  sitemapXml,
+  softwareJsonLd,
+  websiteJsonLd,
+} from './lib/seo.mjs';
+import { renderHome } from './pages/home.mjs';
+import { renderIndexBody, renderNotFoundBody } from './pages/listing.mjs';
+
+const SITE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_DIR = path.resolve(SITE_DIR, '..');
+const DIST_DIR = path.join(SITE_DIR, 'dist');
+const WIKI_DIR = path.join(SITE_DIR, 'wiki');
+const CSS_FILES = ['tokens.css', 'base.css', 'chrome.css', 'home.css', 'docs.css'];
+const FONT_FILES = [
+  '@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2',
+  '@fontsource-variable/pixelify-sans/files/pixelify-sans-latin-wght-normal.woff2',
+];
+const BLOB_URL = `${SITE.repoUrl}/blob/${SITE.branch}`;
+const HOME_CRUMB = { title: 'Wolfmux', url: '/' };
+
+const readRepo = (repoPath) => fs.readFileSync(path.join(REPO_DIR, repoPath), 'utf8');
+
+function writeDist(relativePath, content) {
+  const target = path.join(DIST_DIR, relativePath);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, content);
+}
+
+function readVersion() {
+  const match = /WOLFMUX_VERSION="([^"]+)"/.exec(readRepo('config/wolfmux/lib/common.sh'));
+  if (!match) throw new Error('WOLFMUX_VERSION not found in config/wolfmux/lib/common.sh');
+  return match[1];
+}
+
+/** The last commit date of a file, or null outside git or for an uncommitted file. */
+function lastModified(repoPath) {
+  try {
+    const out = execFileSync('git', ['log', '-1', '--format=%cI', '--', repoPath], {
+      cwd: REPO_DIR,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
+function loadWikiSources() {
+  return fs
+    .readdirSync(WIKI_DIR)
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => {
+      const source = `site/wiki/${name}`;
+      const { data, body } = parseFrontMatter(readRepo(source));
+      if (!data.title || !data.description) {
+        throw new Error(`${source}: front matter needs a title and a description`);
+      }
+      return {
+        kind: 'wiki',
+        section: name === 'quick-start.md' ? 'quick-start' : 'wiki',
+        source,
+        url: `/wiki/${name.replace(/\.md$/, '')}/`,
+        title: data.title,
+        description: data.description,
+        order: Number(data.order ?? 999),
+        body,
+        showDescription: true,
+      };
+    })
+    .sort((a, b) => a.order - b.order);
+}
+
+function loadReferenceSources() {
+  const docs = REFERENCE_DOCS.map((doc) => ({ ...doc, kind: 'doc', section: 'docs', body: readRepo(doc.source) }));
+  const adrs = fs
+    .readdirSync(path.join(REPO_DIR, ADR_DIR))
+    .filter((name) => name.endsWith('.md') && !ADR_SKIP.includes(name))
+    .sort()
+    .map((name) => ({
+      kind: 'doc',
+      section: 'docs',
+      isAdr: true,
+      source: `${ADR_DIR}/${name}`,
+      url: `/docs/adr/${name.replace(/\.md$/, '')}/`,
+      body: readRepo(`${ADR_DIR}/${name}`),
+    }));
+  return { docs, adrs };
+}
+
+function crumbsFor(page) {
+  if (page.kind === 'wiki') return [HOME_CRUMB, { title: 'Wiki', url: '/wiki/' }, page];
+  const trail = [HOME_CRUMB, { title: 'Reference', url: '/docs/' }];
+  if (page.isAdr) trail.push({ title: 'Decisions', url: '/docs/adr/' });
+  return [...trail, page];
+}
+
+/** Render one Markdown source into a full page object (not yet written). */
+function buildPage(sourcePage, routes) {
+  const resolver = createLinkResolver({
+    sourcePath: sourcePage.source,
+    routes,
+    base: SITE.base,
+    blobUrl: BLOB_URL,
+    assetDirs: ASSET_DIRS,
+  });
+  const rendered = renderMarkdown(sourcePage.body, resolver);
+  const title = sourcePage.title ?? rendered.title;
+  const page = {
+    ...sourcePage,
+    title,
+    navTitle: sourcePage.navTitle ?? title.split(':')[0],
+    description: sourcePage.description ?? truncate(rendered.lead || title),
+    html: rendered.html,
+    headings: rendered.headings,
+    links: rendered.links,
+    modified: lastModified(sourcePage.source),
+  };
+  const crumbs = crumbsFor(page);
+  const jsonLd = [articleJsonLd(SITE, page), breadcrumbJsonLd(SITE, crumbs)];
+  if (page.url === '/wiki/faq/') jsonLd.push(faqJsonLd(extractFaq(sourcePage.body)));
+  return { ...page, crumbs, jsonLd };
+}
+
+function withNeighbours(pages) {
+  return pages.map((page, index) => ({ ...page, prev: pages[index - 1], next: pages[index + 1] }));
+}
+
+function indexPage({ url, section, title, description, intro, groups }) {
+  const crumbs = [HOME_CRUMB, { title, url }];
+  return {
+    kind: 'index',
+    section,
+    url,
+    title,
+    description,
+    crumbs,
+    jsonLd: [breadcrumbJsonLd(SITE, crumbs)],
+    body: renderIndexBody({ site: SITE, title, intro, groups, crumbs }),
+  };
+}
+
+function buildAssets() {
+  const css = CSS_FILES.map((name) => fs.readFileSync(path.join(SITE_DIR, 'assets/css', name), 'utf8')).join('\n');
+  const js = fs.readFileSync(path.join(SITE_DIR, 'assets/js/site.js'), 'utf8');
+  writeDist('assets/site.css', css.replaceAll('{{base}}', SITE.base));
+  writeDist('assets/site.js', js);
+  for (const font of FONT_FILES) {
+    fs.cpSync(path.join(SITE_DIR, 'node_modules', font), path.join(DIST_DIR, 'assets/fonts', path.basename(font)));
+  }
+  fs.cpSync(path.join(SITE_DIR, 'assets/img'), path.join(DIST_DIR, 'assets/img'), { recursive: true });
+  for (const [repoDir, siteDir] of Object.entries(ASSET_DIRS)) {
+    for (const name of fs.readdirSync(path.join(REPO_DIR, repoDir))) {
+      if (name.endsWith('.svg')) fs.cpSync(path.join(REPO_DIR, repoDir, name), path.join(DIST_DIR, siteDir, name));
+    }
+  }
+  return createHash('sha256').update(css).update(js).digest('hex').slice(0, 10);
+}
+
+/** Internal links that lead to no page or file. An anchor that is missing is a warning. */
+function checkLinks(pages) {
+  const byUrl = new Map(pages.map((page) => [page.url, page]));
+  const broken = [];
+  const staleAnchors = [];
+  for (const page of pages) {
+    for (const link of page.links ?? []) {
+      if (!link.startsWith(`${SITE.base}/`)) continue;
+      const [target, hash] = link.slice(SITE.base.length).split('#');
+      const targetPage = byUrl.get(target);
+      if (!targetPage) {
+        if (!fs.existsSync(path.join(DIST_DIR, target))) broken.push(`${page.source}: ${link}`);
+      } else if (hash && targetPage.headings && !targetPage.headings.some((h) => h.id === hash)) {
+        staleAnchors.push(`${page.source}: ${link}`);
+      }
+    }
+  }
+  return { broken, staleAnchors };
+}
+
+function main() {
+  fs.rmSync(DIST_DIR, { recursive: true, force: true });
+  const version = readVersion();
+  const assetVersion = buildAssets();
+
+  const wikiSources = loadWikiSources();
+  const { docs: docSources, adrs: adrSources } = loadReferenceSources();
+  const routes = new Map([...docSources, ...adrSources].map((page) => [page.source, page.url]));
+
+  const wiki = withNeighbours(wikiSources.map((page) => buildPage(page, routes)));
+  const docs = docSources.map((page) => buildPage(page, routes));
+  const adrs = withNeighbours(adrSources.map((page) => buildPage(page, routes)));
+  const nav = { wiki, docs };
+
+  const home = {
+    kind: 'home',
+    section: 'home',
+    url: '/',
+    title: SITE.homeTitle,
+    description: SITE.description,
+    jsonLd: [softwareJsonLd(SITE, version), websiteJsonLd(SITE)],
+    body: renderHome({ site: SITE, version, wiki, docs }),
+  };
+  const wikiIndex = indexPage({
+    url: '/wiki/',
+    section: 'wiki',
+    title: 'Wolfmux wiki',
+    description:
+      'Guides to Wolfmux: install it, start your first AI team in tmux, pick models, turn on the delivery loop, keep the disk clean and fix common problems.',
+    intro:
+      'Task-sized guides, each written to stand alone. Start with installation and the quick start; the rest can be read in any order.',
+    groups: [{ pages: wiki }],
+  });
+  const docsIndex = indexPage({
+    url: '/docs/',
+    section: 'docs',
+    title: 'Wolfmux reference',
+    description:
+      'The full Wolfmux documentation, rendered from the repository: usage, setup, architecture, security, troubleshooting and every architecture decision record.',
+    intro:
+      'These pages are the repository\'s own documentation, rendered as it is on the main branch. They are longer and more exact than the wiki.',
+    groups: [
+      { pages: docs },
+      { heading: 'Architecture decision records', pages: adrs },
+    ],
+  });
+  const notFound = {
+    kind: 'index',
+    section: '',
+    url: '/404.html',
+    title: 'Page not found',
+    description: 'This page does not exist. The wiki and the reference list every page of the Wolfmux site.',
+    noindex: true,
+    body: renderNotFoundBody({ site: SITE }),
+  };
+
+  const docPages = [...wiki, ...docs, ...adrs].map((page) => ({ ...page, body: renderDocBody({ site: SITE, page, nav }) }));
+  const indexable = [home, wikiIndex, docsIndex, ...docPages];
+  for (const page of [...indexable, notFound]) {
+    const html = renderShell({ site: SITE, page, version, assetVersion, nav, body: page.body });
+    writeDist(page.url.endsWith('/') ? `${page.url}index.html` : page.url, html);
+  }
+
+  writeDist('sitemap.xml', sitemapXml(SITE, indexable));
+  writeDist('robots.txt', robotsTxt(SITE));
+  writeDist('.nojekyll', '');
+
+  const { broken, staleAnchors } = checkLinks(docPages);
+  for (const line of staleAnchors) console.warn(`anchor not found  ${line}`);
+  if (broken.length > 0) {
+    for (const line of broken) console.error(`broken link  ${line}`);
+    process.exitCode = 1;
+  }
+  console.log(`built ${indexable.length + 1} pages (v${version}) into ${path.relative(process.cwd(), DIST_DIR) || '.'}`);
+}
+
+main();
