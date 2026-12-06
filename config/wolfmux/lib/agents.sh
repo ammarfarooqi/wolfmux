@@ -1264,7 +1264,7 @@ cmd_run_agent() {
   WOLFMUX_RUN_DIR="$(run_dir_ensure "$role")"
   # When this pane started, and the sign-in verdict of the one before it is void (lib/stall.sh auth_scan).
   : >"$WOLFMUX_RUN_DIR/launched" 2>/dev/null || true
-  /bin/rm -f "$STATE_DIR/auth/$role" 2>/dev/null || true
+  /bin/rm -rf "$STATE_DIR/auth/$role" "$STATE_DIR/auth/told.$role."* "$STATE_DIR/auth/.seen.$role" 2>/dev/null || true
   export WOLFMUX_SESSION WOLFMUX_MODEL WOLFMUX_RUN_DIR
   path_prepend "$HOME/.local/bin"
   path_prepend "$WOLFMUX_BIN_DIR"
