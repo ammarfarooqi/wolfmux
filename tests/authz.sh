@@ -521,11 +521,13 @@ check "[t80 r1#1] the founder's finish, the lead starting while the lock is take
 # no lead-end.json saying "finish" is left behind for a later sweep.
 LOCKS="$WORK/locks"
 KILLED="$WORK/killed"
-second_lock_race() { # <team> — cmd_finish as the current caller; its lead starts at the 2nd lock_acquire
+second_lock_race() { # <team> <caller team or ""> — cmd_finish as the current caller; the lead starts at the 2nd lock
+  RACE_TEAM="$1" RACE_CALLER="$2"
   : >"$LOCKS"
   : >"$KILLED"
-  OUT="$( (load_at "$P1" "$1"; export WOLFMUX_TEAM_ARG="$1"
-    lock_acquire() { echo x >>"$LOCKS"; [ "$(wc -l <"$LOCKS")" -lt 2 ] || running "$1"; }
+  running $RACE_CALLER
+  OUT="$( (load_at "$P1" "$RACE_TEAM"; export WOLFMUX_TEAM_ARG="$RACE_TEAM"
+    lock_acquire() { echo x >>"$LOCKS"; [ "$(wc -l <"$LOCKS")" -lt 2 ] || running $RACE_CALLER "$RACE_TEAM"; }
     lock_release() { :; }
     finish_end_session() { echo "$SESSION" >>"$KILLED"; }
     cmd_finish) 2>&1)"
@@ -534,11 +536,14 @@ second_lock_race() { # <team> — cmd_finish as the current caller; its lead sta
 }
 for who in cto release; do
   t="race$who"
-  (load_at "$P1" && add_agent "$t" lead lead release.lead && reg_set lead session_id conv-9) >/dev/null 2>&1 || (load_at "$P1" release && add_agent "$t" lead lead release.lead && reg_set lead session_id conv-9)
+  as_human
+  (load_at "$P1" release && add_agent "$t" lead lead release.lead)
   long_down "$t"
   as_agent "$who" lead
-  second_lock_race "$t"; printf "DBG RC=%s locks=%s\n%s\n" "$RC" "$(wc -l <"$LOCKS")" "$OUT" | tail -6
+  caller=""; [ "$who" = cto ] || caller="$who"
+  second_lock_race "$t" "$caller"
   check "[r2 A] the $who lead's finish, $t's lead starting at the second lock: 77" '[ "$RC" = 77 ]'
+  check "[r2 A] ...the lock was taken twice (the race reached team_finish_remove)" '[ "$(wc -l <"$LOCKS" | tr -d " ")" -ge 2 ]'
   check "[r2 A] ...its session was not ended" '[ ! -s "$KILLED" ]'
   check "[r2 A] ...the lead's record is still there" '(load_at "$P1" "$t"; reg_exists lead)'
   check "[r2 A] ...and no lead-end.json says finish" '[ "$(load_at "$P1" "$t"; team_end_how)" != finish ]'
