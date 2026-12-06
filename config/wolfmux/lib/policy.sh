@@ -1050,20 +1050,28 @@ team_orphaned_note() {
 # team_may_act_list — who may act on the loaded team while its lead is not running, as words for a person
 # ("you, release.lead (its founder)"). PURE (t80 #4): it asks no proof, writes nothing and sets nothing,
 # so the refusal, teamctl status and teamctl teams may all call it. Wording only: the gates decide.
+# With <command> [<arg>] (#74) it names only who may run THAT command: the steward for its own
+# commands (steward_command), the CTO team for its own (cto_orphan_command). Without, everyone.
 team_may_act_list() {
-  local founder steward note="you"
+  local cmd="${1:-}" arg="${2:-}" founder steward note="you"
   caller_is_you || note="the human" # in an agent's pane "you" reads as that agent
   founder="$(team_founder)"
   if [ "$founder" != "operator" ]; then
     note="$note, $founder (its founder)"
   else
     steward="$(orphan_steward)"
-    if [ -n "$steward" ] && [ "$steward" != "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]; then note="$note, $(team_identity "$steward" "$WOLFMUX_LEAD_ROLE") (steward)"; fi
+    if [ -n "$steward" ] && [ "$steward" != "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]; then
+      if [ -z "$cmd" ] || steward_command "$cmd" "$arg"; then note="$note, $(team_identity "$steward" "$WOLFMUX_LEAD_ROLE") (steward)"; fi
+    fi
   fi
   if _policy_cto_granted_here; then
     case "$founder" in
       cto.lead) ;; # named above, as its founder
-      *) note="$note, cto.lead (the CTO team)" ;;
+      *)
+        if [ -z "$cmd" ] || { type cto_orphan_command >/dev/null 2>&1 && cto_orphan_command "$founder" "$cmd" "$arg"; }; then
+          note="$note, cto.lead (the CTO team)"
+        fi
+        ;;
     esac
   fi
   printf '%s\n' "$note"
