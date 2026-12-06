@@ -7,7 +7,7 @@
 set -u
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
-TOP="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-cx.XXXXXX")"
+TOP="$(mktemp -d "/tmp/wolfmux-cx.XXXXXX")"
 export WOLFMUX_HOME="$REPO/config/wolfmux"
 export WOLFMUX_BIN_DIR="$REPO/bin"
 export WOLFMUX_LAUNCHER_ASTRA="$REPO/tests/stub-agent"
