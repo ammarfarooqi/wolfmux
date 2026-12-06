@@ -57,6 +57,9 @@ A title, description and canonical address per page, Open Graph tags, structured
 `robots.txt` only takes effect at the root of a host, so on `github.io/wolfmux/` it is
 ignored; it is there for a custom domain. Submit `sitemap.xml` in Google Search Console.
 
+A file in `static/` is served from the site root as it is. `google25b54b7a3601b52c.html`
+there proves ownership to Google Search Console; removing it ends the verification.
+
 The social image `assets/img/og.png` is a 1280x640 picture of `docs/diagrams/hero.svg`.
 Make it again after the hero changes (any browser's screenshot of the SVG at that size).
 
