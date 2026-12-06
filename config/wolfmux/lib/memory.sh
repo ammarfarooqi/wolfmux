@@ -152,8 +152,28 @@ memory_copy_skeleton() {
   /bin/mv "$tmp" "$dir"
 }
 
+# memory_upgrade_tool <skeleton> <dir> — the tool files of an existing folder (bin/mem, .meta/schema.md)
+# follow the installed skeleton: each one that differs is backed up into .meta/backups/ and replaced
+# (bin/mem 700, the schema 600). Notes, MEMORY.md and state are never touched. Prints what it replaced.
+memory_upgrade_tool() {
+  local skel="$1" dir="$2" rel mode stamp done_list=""
+  stamp="$(/bin/date -u +%Y%m%dT%H%M%SZ)"
+  for rel in bin/mem .meta/schema.md; do
+    [ -f "$skel/$rel" ] || continue
+    if [ -f "$dir/$rel" ] && /usr/bin/cmp -s "$skel/$rel" "$dir/$rel"; then continue; fi
+    if [ "$rel" = bin/mem ]; then mode=700; else mode=600; fi
+    /bin/mkdir -m 700 -p "$dir/.meta/backups" "$(dirname "$dir/$rel")" || return 1
+    if [ -f "$dir/$rel" ]; then
+      /usr/bin/install -m 600 "$dir/$rel" "$dir/.meta/backups/$(basename "$rel").$stamp" || return 1
+    fi
+    /usr/bin/install -m "$mode" "$skel/$rel" "$dir/$rel.new.$$" && /bin/mv -f "$dir/$rel.new.$$" "$dir/$rel" || return 1
+    done_list="${done_list:+$done_list, }$rel"
+  done
+  printf '%s' "$done_list"
+}
+
 memory_enable() {
-  local team="$1" skel="$WOLFMUX_HOME/memory-skeleton" dir previous teams id founder
+  local team="$1" skel="$WOLFMUX_HOME/memory-skeleton" dir previous teams id founder upgraded=""
   require_operator "memory enable" "a private memory folder for one team's lead of this project (policy team-memory)" \
     "nothing to set: teamctl memory status says whether it is on. If your team needs it, tell the human"
   valid_team_name "$team" || die_usage "$(team_name_error "$team")"
@@ -171,6 +191,7 @@ memory_enable() {
   dir="$(memory_dir_for "$team")"
   if [ -d "$dir" ]; then
     say "folder:      $(short_path "$dir")   (kept as it is: an existing folder is never overwritten)"
+    upgraded="$(memory_upgrade_tool "$skel" "$dir")" || die "could not put the new tool into $(short_path "$dir"); the policy was not changed."
   else
     [ -x "$skel/bin/mem" ] || die "the memory skeleton is not installed ($(short_path "$skel")/bin/mem is missing). Run install.sh from the Wolfmux repository, then again: teamctl memory enable $team"
     memory_copy_skeleton "$skel" "$dir" || die "could not create $(short_path "$dir"); the policy was not changed."
@@ -178,6 +199,16 @@ memory_enable() {
   fi
   [ -x "$dir/bin/mem" ] || die "$(short_path "$dir")/bin/mem is missing or not executable; the policy was not changed."
   MEM_ROOT="$dir" "$dir/bin/mem" init >/dev/null || die "'mem init' failed in $(short_path "$dir"); the policy was not changed."
+  if [ -n "$upgraded" ]; then
+    say "tool:        $upgraded updated from $(short_path "$skel"); the old copies are in .meta/backups/"
+    # The new tool's first check builds what the old one lacked (map/, .meta/index.db). A PROBLEM in the
+    # notes themselves is the owner's to fix, not a reason to refuse: say so and go on.
+    if MEM_ROOT="$dir" "$dir/bin/mem" check >/dev/null 2>&1; then
+      say "             mem check ran: map/ and .meta/index.db are built"
+    else
+      warn "mem check found problems in $(short_path "$dir") (the map and index are built anyway): MEM_ROOT=$(short_path "$dir") $(short_path "$dir")/bin/mem check"
+    fi
+  fi
   previous="$(policy_get team-memory)"
   memory_log enable "$team" "$previous"
   project_policy_put policy_team_memory "$team"
