@@ -889,8 +889,8 @@ root"). Where that guard ends is in
 [SECURITY.md](SECURITY.md#team-memory-who-can-read-a-leads-private-folder).
 
 Team memory is built for a Claude lead. A Codex lead has no `autoMemoryDirectory`, so `MEMORY.md` is not
-loaded for it, and a resumed Codex lead (`codex resume --last`) opens the newest conversation of the
-folder every lead shares and is given no first prompt. `teamctl memory status` warns when the memory
+loaded for it, and a Codex lead is resumed by id (`codex resume <id>`, the id it reported at its last finished turn)
+and is given its first prompt. `teamctl memory status` warns when the memory
 team's lead runs Codex; move it back with `teamctl model lead opus --team <team>`.
 
 ### The memory map
@@ -1376,7 +1376,7 @@ The lead's id is kept with the team, so `teamctl destroy` in the evening and `te
 | the agent never said a word (the CLI wrote no transcript, and refuses to resume an id without one) | starts that conversation fresh, under the same id, and says so in the pane |
 | no id on record: an agent from before 1.12, a first `start --continue`, a team that was purged | what it did before: the newest conversation in that folder, with one warning line. In a shared folder that is a guess; pin one with `--resume <session-id>` |
 | a Claude lead after a Codex lead led the team in between | the last Claude lead's own conversation: the team keeps that id, and a Codex lead does not overwrite it |
-| a Codex-family agent (`astra`, `codex:<id>`) | `resume --last`: Codex takes no conversation id from teamctl, so in a shared folder the ambiguity stays. `--resume` is refused for it (exit 64) |
+| a Codex-family agent (`astra`, `codex:<id>`) | `codex resume <id>`: Codex chooses its own id, and teamctl learns it from the `notify` hook at the end of every finished turn (root threads only, never a subagent's) and keeps it as the role's `session_id`. `--resume <id>` needs a rollout under `~/.codex/sessions` whose name ends in that id, not held by another role. `teamctl restart <role> --adopt <id>` records the id of a pane that is running now, without restarting. A running pane fills its id in at its next finished turn, no restart needed. With no id on record, `--continue` is refused (a worker with its own worktree and exactly one thread there is the only exception), with the reason and the way out. A pane that has never finished a turn has no id; a fresh restart drops the old one |
 
 `--resume` of an id that has no transcript anywhere is refused before anything is restarted,
 and so is the id another agent of the project has on record: two agents in one conversation

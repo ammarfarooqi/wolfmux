@@ -139,18 +139,18 @@ codex_cwd_threads() {
   done
 }
 
-# codex_continue_id <role> — the conversation that --continue of this Codex agent reopens, on stdout.
+# codex_continue_id <role> — the conversation that --continue of this Codex agent reopens, in CODEX_ID.
 # Its own recorded one, when that still has a rollout. With none on record: a worker that has a
 # worktree of its own and exactly one root thread started in it (nothing else can be meant); never
 # a guess otherwise, for a lead works in the project root, where every other lead and the human's own
-# Codex runs write too. Returns 1 with CODEX_WHY set.
+# Codex runs write too. Returns 1 with CODEX_WHY set. (Sets variables: a `$(…)` would lose the reason.)
 codex_continue_id() {
   local role="$1" id kind workdir n
-  CODEX_WHY=""
+  CODEX_WHY="" CODEX_ID=""
   id="$(reg_field "$role" session_id 2>/dev/null || true)"
   if [ -n "$id" ]; then
     if codex_thread_ok "$id"; then
-      printf '%s\n' "$id"
+      CODEX_ID="$id"
       return 0
     fi
     CODEX_WHY="the conversation on its record ($id) has no rollout under $(short_path "$(codex_sessions_base)"): it was deleted or archived."
@@ -161,7 +161,7 @@ codex_continue_id() {
   if [ "$kind" = "worker" ] && [ -n "$workdir" ] && [ "$workdir" != "${ROOT:-}" ]; then
     n="$(codex_cwd_threads "$workdir")"
     if [ -n "$n" ] && [ "$(printf '%s\n' "$n" | wc -l | tr -d ' ')" -eq 1 ]; then
-      printf '%s\n' "$n"
+      CODEX_ID="$n"
       return 0
     fi
     CODEX_WHY="no conversation id is on its record, and its worktree holds $([ -z "$n" ] && printf 'no' || printf '%s' "$(printf '%s\n' "$n" | wc -l | tr -d ' ')") conversations, so which one is its own cannot be told."
@@ -177,4 +177,11 @@ codex_continue_refusal() {
   local team_flag=""
   [ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || team_flag=" --team $TEAM"
   die "$1: --continue has no conversation to reopen: $CODEX_WHY Name its conversation (the id is in the rollout's name; \`codex resume\` lists them): teamctl restart $1$team_flag --resume <id>. Or start it fresh, without --continue."
+}
+
+# codex_thread_cwd <id> — the directory a thread was started in (its session_meta), "" when unknown
+codex_thread_cwd() {
+  local f
+  f="$(codex_rollout_of "$1")" || return 0
+  head -n 1 "$f" 2>/dev/null | "$JQ_BIN" -r 'select(.type == "session_meta") | .payload.cwd // empty' 2>/dev/null || true
 }
