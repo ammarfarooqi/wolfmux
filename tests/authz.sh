@@ -657,6 +657,22 @@ RC=$?
 check "[t80#9] the session could not be set up: rolled back, the handover message deleted" '[ "$RC" != 0 ] && [ -z "$(msg_rows H57-rb2)" ] && [ -z "$(lead_field news role)" ]'
 as_human
 
+# --- review round 1 #2: permission flags never come in from the environment ---
+FLAGS_LINE="$(grep -E '^WOLFMUX_INTERNAL_FLAGS=' "$REPO/bin/teamctl" | head -1)"
+check "[r1#2] CTO_ACTING and CTO_RECORDED are in bin/teamctl's drop list" \
+  'printf "%s" "$FLAGS_LINE" | grep -qw CTO_ACTING && printf "%s" "$FLAGS_LINE" | grep -qw CTO_RECORDED'
+check "[r1#2] main() drops the list before it reads anything" \
+  'grep -A3 "^main() {" "$REPO/bin/teamctl" | grep -v "^[[:space:]]*#" | sed -n 2p | grep -q "unset \$WOLFMUX_INTERNAL_FLAGS"'
+MISSING=""
+for v in $(grep -rhoE "\\b[A-Z][A-Z0-9_]*_(ACTING|RECORDED)\\b" "$REPO/config/wolfmux/lib" "$REPO/bin" | sort -u); do
+  printf "%s" "$FLAGS_LINE" | grep -qw "$v" || MISSING="$MISSING $v"
+done
+check "[r1#2] every *_ACTING / *_RECORDED name the code reads is in the drop list (missing:${MISSING:- none})" '[ -z "$MISSING" ]'
+ENVOUT="$(env CTO_ACTING=1 CTO_RECORDED=1 FOUNDER_ACTING=1 STEWARD_RECORDED=1 /bin/bash -c '
+  eval "$(grep -E "^WOLFMUX_INTERNAL_FLAGS=" "$1")"; unset $WOLFMUX_INTERNAL_FLAGS
+  printf "[%s%s%s%s]" "${CTO_ACTING:-}" "${CTO_RECORDED:-}" "${FOUNDER_ACTING:-}" "${STEWARD_RECORDED:-}"' _ "$REPO/bin/teamctl")"
+check "[r1#2] CTO_ACTING=1 CTO_RECORDED=1 from the environment are gone after the drop" '[ "$ENVOUT" = "[]" ]'
+
 echo
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
