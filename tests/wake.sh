@@ -52,6 +52,8 @@ trap cleanup EXIT
 # --- stubs: the tmux boundary and the pane proof ------------------------------------------------
 NOT_RUNNING="" # a session name that reads as not running
 tm_session_exists() { [ "$1" != "$NOT_RUNNING" ]; } # which session is asked is recorded below
+PANES_DOWN="" # panes that are not running (a stopped front door)
+tm_pane_state() { case " $PANES_DOWN " in *" $1 "*) printf 'gone\n' ;; *) printf 'running\n' ;; esac; }
 cto_session() { printf 'wolfmux-cto\n'; }
 cto_lead_running() { return 1; }
 cto_caller_in_cto_team() {
@@ -83,7 +85,7 @@ add_agent() { # <team> <role> <kind> [<spawned_by>] — and the team's session i
   /bin/mkdir -p "$STATE_DIR/agents"
   [ -n "$(meta_get session 2>/dev/null)" ] || meta_put session "s-$(basename "$ROOT")-$1"
   "$JQ_BIN" -cn --arg r "$2" --arg k "$3" --arg s "${4:-}" \
-    '{role:$r, kind:$k, created_at:"2026-12-05T10:00:00Z", spawned_by:$s}' >"$STATE_DIR/agents/$2.json"
+    '{role:$r, kind:$k, created_at:"2026-12-05T10:00:00Z", spawned_by:$s, pane:("%"+$r)}' >"$STATE_DIR/agents/$2.json"
 }
 state_of() { # <dir> <team>
   printf '%s/state/%s/teams/%s\n' "$WOLFMUX_DATA" "$(project_key "$1")" "$2"

@@ -237,7 +237,9 @@ $body}"
         cto_leave
         die_usage "no such agent '$word'; roles of team '$CTO_A_TEAM' in '$name': ${role:-none}"
       fi
-      recipient="$(team_identity "$CTO_A_TEAM" "$CTO_A_ROLE")"
+      MAIL_ADDR_ROLE="$CTO_A_ROLE" # the front door (#61):
+      ! type mail_address >/dev/null 2>&1 || mail_address "$CTO_A_TEAM" "$CTO_A_ROLE" "$sender" "$CTO_RE"
+      recipient="$(team_identity "$CTO_A_TEAM" "$MAIL_ADDR_ROLE")"
       ;;
     *)
       role="$(_cto_up_role "$word")" || die_usage "invalid address '$word' (cto or cto.<role>)"
@@ -261,7 +263,9 @@ $body}"
         cto_leave
         die_usage "no such agent '$word'; roles of the CTO team: ${recipient:-none}"
       fi
-      recipient="cto.$role"
+      MAIL_ADDR_ROLE="$role" # the front door (#61):
+      ! type mail_address >/dev/null 2>&1 || mail_address cto "$role" "$sender" "$CTO_RE"
+      recipient="cto.$MAIL_ADDR_ROLE"
       ;;
   esac
   id="$(store_msg_create "$sender" "$recipient" "$subject" "$body" "$CTO_RE")" || {
