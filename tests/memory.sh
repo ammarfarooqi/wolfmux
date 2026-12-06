@@ -195,7 +195,7 @@ check "  ... and an unchanged tool is left alone: no backup, no 'tool:' line" \
   '[ -z "$(ls "$DIR/.meta/backups" 2>/dev/null)" ] && ! teamctl memory enable mem 2>&1 | grep -q "^tool:"'
 # A newer installed skeleton (install.sh after an update): the folder's tool follows it, its notes do not.
 OLD_MEM="$(cat "$SKEL/bin/mem")"
-{ printf '#!/bin/bash\n[ "${1:-}" = check ] && echo check >>"${MEM_ROOT:?}/.checks"\n'; tail -n +2 "$SKEL/bin/mem"; } >"$SKEL/bin/mem.v2"
+{ printf '#!/bin/bash\n# mem-tool-version: 2\n[ "${1:-}" = check ] && echo check >>"${MEM_ROOT:?}/.checks"\n'; tail -n +2 "$SKEL/bin/mem"; } >"$SKEL/bin/mem.v2"
 /bin/mv "$SKEL/bin/mem.v2" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
 printf 'schema v2\n' >"$SKEL/.meta/schema.md"
 OUT="$(teamctl memory enable mem 2>&1)"
@@ -206,6 +206,15 @@ check "enable on an existing folder with a newer skeleton: bin/mem (700) and .me
 check "  ... the notes are untouched, the new tool ran mem check once, and the output says so" \
   '[ "$(cat "$DIR/MEMORY.md")" = "my note" ] && [ "$(grep -c check "$DIR/.checks")" = 1 ] &&
    printf "%s" "$OUT" | grep -q "^tool: .*bin/mem, .meta/schema.md updated" && printf "%s" "$OUT" | grep -q "mem check ran"'
+# An older skeleton (an older install.sh, or a hand-edited copy without a higher number) never downgrades.
+V2_MEM="$(cat "$DIR/bin/mem")"
+{ printf '#!/bin/bash\n# mem-tool-version: 1\n'; tail -n +3 "$DIR/bin/mem"; } >"$SKEL/bin/mem.v1"
+/bin/mv "$SKEL/bin/mem.v1" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
+printf 'schema v1\n' >"$SKEL/.meta/schema.md"
+OUT="$(teamctl memory enable mem 2>&1)"
+check "enable with an OLDER skeleton (mem-tool-version 1 < 2): nothing is replaced, no backup, no 'tool:' line" \
+  '[ "$(cat "$DIR/bin/mem")" = "$V2_MEM" ] && [ "$(cat "$DIR/.meta/schema.md")" = "schema v2" ] &&
+   [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] && ! printf "%s" "$OUT" | grep -q "^tool:"'
 check "teamctl memory path prints the folder" '[ "$(teamctl memory path)" = "$DIR" ]'
 
 echo "== the prompt block, the setting and the boot prompt: the mem lead, nobody else"

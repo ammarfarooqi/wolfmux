@@ -221,11 +221,12 @@ echo "hand made" >"$T/map/mine.md"; chmod 600 "$T/map/mine.md"
 OUT="$("$T/bin/mem" check 2>&1)"
 check "a page for no hub is named and removed (map/ is generated)" 'printf "%s" "$OUT" | grep -q "map/mine.md" && [ ! -e "$T/map/mine.md" ]'
 
-echo "== backups leave index.db out"
+echo "== backups leave what mem generates out: map/, index.db, map-suggest"
+"$T/bin/mem" map --suggest >/dev/null
 OUT="$("$T/bin/mem" backup)"
 TAR="$T/$(printf "%s" "$OUT" | sed -n "s/^backup \([^ ]*\) .*/\1/p")"
-check "the backup tar holds map/ and not .meta/index.db" \
-  'tar tf "$TAR" | grep -q "^map/index.md$" && ! tar tf "$TAR" | grep -q "index.db"'
+check "the backup tar holds the notes and not map/, .meta/index.db or .meta/map-suggest.*" \
+  'tar tf "$TAR" | grep -q "^topics/note-001.md$" && ! tar tf "$TAR" | grep -q "^map" && ! tar tf "$TAR" | grep -q "index.db" && ! tar tf "$TAR" | grep -q "map-suggest"'
 
 echo "== erase takes the subject out of map/, map-suggest and index.db"
 "$T/bin/mem" map --suggest >/dev/null
@@ -240,6 +241,93 @@ check "after: map-suggest.md and .csv do not name it" '! grep -qi "dana.smith" "
 check "after: the index does not hold it (every column, the FTS too)" \
   '[ -z "$(dbq "$T" "select * from notes" | grep -i "dana.smith")" ] && [ -z "$(dbq "$T" "select * from fts" | grep -i "dana.smith")" ] && ! grep -qai "dana.smith" "$T/.meta/index.db"'
 check "after: mem check is clean of map problems" '! "$T/bin/mem" check | grep -q "^PROBLEM .*map/"'
+
+echo "== a hand-edited hub: that is not a slug never names a file (it counts as unsorted)"
+V="$WORK/v"
+fresh "$V"
+notes "$V" 12
+printf -- '---\nname: victim\nregion: topics\nkeywords: victim, kept\nsummary: the note a bad hub must not overwrite\nlinks:\nimportance: 3\nlast_confirmed: 2026-11-02\nstatus: live\n---\nTHE VICTIM BODY\n' >"$V/topics/victim.md"
+chmod 600 "$V/topics/victim.md"
+/bin/cp "$V/topics/victim.md" "$WORK/victim.copy"
+LONG="$(printf 'a%.0s' $(seq 1 40))"
+bad() { # <name> <the hub: line, as written by hand>
+  printf -- '---\nname: %s\nregion: topics\nkeywords: badhub, %s\nsummary: a note with a bad hub\n%s\nlinks:\nimportance: 2\nlast_confirmed: 2026-11-03\nstatus: live\n---\nbody of %s\n' \
+    "$1" "$1" "$2" "$1" >"$V/topics/$1.md"
+  chmod 600 "$V/topics/$1.md"
+}
+bad bad-dotdot 'hub: ../topics/victim'
+bad bad-abs 'hub: /topics/victim'
+bad bad-dot 'hub: .victim'
+bad bad-index 'hub: index'
+bad bad-newline "$(printf 'hub: okay-start\n  ../topics/victim')"
+bad bad-long "hub: $LONG"
+OUT="$("$V/bin/mem" check 2>&1)"
+check "the victim note is byte for byte unchanged after mem check and mem map" \
+  '"$V/bin/mem" map >/dev/null 2>&1; cmp -s "$V/topics/victim.md" "$WORK/victim.copy"'
+check "mem check reports each bad hub as a PROBLEM" \
+  'for n in bad-dotdot bad-abs bad-dot bad-index bad-long; do printf "%s" "$OUT" | grep -q "^PROBLEM .*topics/$n.md: .*hub" || exit 1; done'
+check "map/ holds only <slug>.md pages and index.md is the map's own (not a hub page)" \
+  '[ -z "$(ls -A "$V/map" | grep -Ev "^[a-z0-9][a-z0-9-]*\.md$")" ] && head -1 "$V/map/index.md" | grep -q "^# Memory map " && [ ! -e "$V/map/$LONG.md" ] && [ ! -e "$V/victim.md" ] && [ ! -e "$V/.victim.md" ]'
+check "the notes with a bad hub are listed in unsorted" \
+  'for n in bad-dotdot bad-abs bad-dot bad-index bad-long; do grep -q "^- $n " "$V/map/unsorted.md" || exit 1; done'
+check "the index gives them no hub, and recall --hub of a bad value finds nothing of theirs" \
+  '[ -z "$(dbq "$V" "select hub from notes where name like '"'"'bad-%'"'"' and name != '"'"'bad-newline'"'"'" | grep -v "^$")" ]'
+check "a newline in the header: the indented line after hub: never becomes a hub (only okay-start)" \
+  '[ "$(dbq "$V" "select hub from notes where name = '"'"'bad-newline'"'"'")" = okay-start ] && grep -q "^- bad-newline " "$V/map/okay-start.md"'
+check "a newline in mem hub set or in a quoted hub apply cell is refused, and nothing is written" \
+  '! "$V/bin/mem" hub set note-001 "$(printf "a\n../topics/victim")" >/dev/null 2>&1 &&
+   printf "name,hub\nnote-002,\"a\n../topics/victim\"\n" >"$WORK/nl.csv" && "$V/bin/mem" hub apply "$WORK/nl.csv" >/dev/null 2>&1;
+   ! grep -q "victim" "$V/topics/note-001.md" && ! grep -q "victim" "$V/topics/note-002.md" && cmp -s "$V/topics/victim.md" "$WORK/victim.copy"'
+check "map --suggest does not propose a bad value as a hub" \
+  '"$V/bin/mem" map --suggest >/dev/null && ! grep -q "victim\|$LONG\|-> index" "$V/.meta/map-suggest.csv"'
+
+echo "== erase takes a hub subject out of an older backup that still holds map/"
+E="$WORK/e"
+fresh "$E"
+notes "$E" 10
+person "$E" acme-corp acme
+"$E/bin/mem" check >/dev/null
+"$E/bin/mem" map --suggest >/dev/null
+OUT="$("$E/bin/mem" backup)"
+ETAR="$E/$(printf "%s" "$OUT" | sed -n "s/^backup \([^ ]*\) .*/\1/p")"
+# A tar as an older mem made it: map/, index.db and the suggestions inside.
+python3 -I - "$E" "$ETAR" <<'EOF'
+import os, sys, tarfile
+root, path = sys.argv[1], sys.argv[2]
+with tarfile.open(path, "a") as tar:
+    for rel in sorted(os.listdir(os.path.join(root, "map"))):
+        tar.add(os.path.join(root, "map", rel), arcname="map/" + rel)
+    for rel in (".meta/index.db", ".meta/map-suggest.md", ".meta/map-suggest.csv"):
+        tar.add(os.path.join(root, rel), arcname=rel)
+EOF
+check "before: the older tar lists map/acme.md" 'tar tf "$ETAR" | grep -q "^map/acme.md$"'
+N="$("$E/bin/mem" erase acme | sed -n "s/.*--confirm \([0-9]*\).*/\1/p")"
+"$E/bin/mem" erase acme --confirm "$N" >/dev/null 2>&1
+check "after the erase: no tar lists a file named for the subject" \
+  'for t in "$E"/.meta/backups/*.tar; do ! tar tf "$t" | grep -qi acme || exit 1; done'
+check "after the erase: no tar holds the subject in any member (map pages, index.db, suggestions included)" \
+  'for t in "$E"/.meta/backups/*.tar; do X="$WORK/x.$$"; rm -rf "$X"; mkdir "$X"; tar xf "$t" -C "$X" && ! grep -rqai acme "$X" || exit 1; done'
+
+echo "== leftovers, stale suggestions, a CSV with a byte-order mark"
+printf 'half built with victim text\n' >"$V/.meta/.mem-killed1.tmp"
+printf 'half written\n' >"$V/topics/.mem-killed2.tmp"
+OUT="$("$V/bin/mem" check 2>&1)"
+check "mem check removes a .mem-*.tmp a killed writer left, and says so" \
+  '[ ! -e "$V/.meta/.mem-killed1.tmp" ] && [ ! -e "$V/topics/.mem-killed2.tmp" ] && printf "%s" "$OUT" | grep -q "removed .meta/.mem-killed1.tmp"'
+printf 'x\n' >"$V/.meta/.mem-killed3.tmp"
+N="$("$V/bin/mem" erase zebrafish | sed -n "s/.*--confirm \([0-9]*\).*/\1/p")"
+check "mem erase removes one too (even the listing run)" '[ ! -e "$V/.meta/.mem-killed3.tmp" ]'
+printf 'x\n' >"$V/.meta/.mem-killed4.tmp"
+"$V/bin/mem" purge --confirm no-such-thing >/dev/null 2>&1
+check "mem purge removes one too" '[ ! -e "$V/.meta/.mem-killed4.tmp" ]'
+"$V/bin/mem" map --suggest >/dev/null
+grep -q "note-003" "$V/.meta/map-suggest.md" || echo "  note  note-003 is not in map-suggest.md; the next check proves less"
+"$V/bin/mem" add --region topics --name note-003b --keywords kw003b --summary "replaces 3" --supersedes note-003 </dev/null >/dev/null
+check "a superseded note does not stay named in map-suggest.md/.csv (rebuilt by the write)" \
+  '! grep -qw "note-003" "$V/.meta/map-suggest.md" && ! grep -q "^note-003," "$V/.meta/map-suggest.csv"'
+printf '\357\273\277name,hub\nnote-004,bomhub\n' >"$WORK/bom.csv"
+check "mem hub apply reads a CSV that starts with a byte-order mark (header row skipped, row applied)" \
+  '"$V/bin/mem" hub apply "$WORK/bom.csv" >/dev/null && grep -q "^hub: bomhub$" "$V/topics/note-004.md"'
 
 echo "== purge rebuilds the map and the index too"
 mkdir -p "$T/archive/2026-01/topics"
@@ -310,19 +398,24 @@ fi
 echo "== an existing folder gets the new tool: its first mem check builds map/ and the index"
 O="$WORK/old"
 /bin/mkdir -p "$O"
-if git -C "$REPO" archive v1.29.1 config/wolfmux/memory-skeleton 2>/dev/null | tar -x -C "$O" 2>/dev/null; then
+# git's own status decides, not tar's: tar -x of an empty stream succeeds where the tag is missing.
+OLD_TAR="$WORK/old.tar"
+if git -C "$REPO" archive -o "$OLD_TAR" v1.29.1 config/wolfmux/memory-skeleton 2>/dev/null && [ -s "$OLD_TAR" ] &&
+   tar -x -C "$O" -f "$OLD_TAR" 2>/dev/null && [ -x "$O/config/wolfmux/memory-skeleton/bin/mem" ]; then
   OLD="$O/tree"
   /bin/mv "$O/config/wolfmux/memory-skeleton" "$OLD"
   "$OLD/bin/mem" init >/dev/null
   notes "$OLD" 20
   "$OLD/bin/mem" check >/dev/null
   check "the old tool (v1.29.1) builds no map" '[ ! -e "$OLD/map" ] && [ ! -e "$OLD/.meta/index.db" ]'
+  check "the new bin/mem carries a mem-tool-version higher than the old one (0: no line), so enable upgrades it" \
+    'v="$(sed -n "s/^# mem-tool-version: \([0-9][0-9]*\)$/\1/p" "$SKEL/bin/mem")" && [ "${v:-0}" -ge 1 ] && ! grep -q "^# mem-tool-version:" "$OLD/bin/mem"'
   /usr/bin/install -m 700 "$SKEL/bin/mem" "$OLD/bin/mem"
   "$OLD/bin/mem" check >/dev/null
   check "after the new bin/mem is put in, one mem check builds map/ and .meta/index.db with the right modes" \
     '[ -f "$OLD/map/index.md" ] && [ -f "$OLD/.meta/index.db" ] && [ "$(mode_of "$OLD/map")" = 700 ] && [ "$(mode_of "$OLD/.meta/index.db")" = 600 ] && ! "$OLD/bin/mem" check | grep -q "^PROBLEM"'
 else
-  echo "  skip  no tag v1.29.1 in this clone"
+  echo "  skip  no git history with tag v1.29.1 here (a copy without .git, or a shallow clone): the old-tool checks did not run"
 fi
 
 echo
