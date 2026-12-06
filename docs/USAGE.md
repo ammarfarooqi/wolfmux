@@ -1283,7 +1283,7 @@ Wolfmux supplies `--model` when launching an agent. `teamctl model --now` leaves
 An Opus team can take on an Astra teammate for one review (`teamctl spawn fe-review astra`),
 an Astra team a Sonnet one (`teamctl spawn summary sonnet`), any team a Kimi one
 (`teamctl spawn docs2 kimi`); tell the lead, or run it
-yourself. Every teammate gets its own worktree and branch and the same Beads inbox. What
+yourself. Every teammate gets its own worktree and branch and the same mail (teamctl mail). What
 differs by CLI: Claude-based teammates have the worktree guard and the lead-approval mode;
 Codex-based ones have neither (Codex has no such hooks) but do send notifications.
 
