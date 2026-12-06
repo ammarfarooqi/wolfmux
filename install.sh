@@ -170,6 +170,14 @@ if [ -d "$REPO/config/wolfmux/completion" ]; then
     install_file "$path" "$CONF_DIR/completion/$(basename "$path")" 644
   done
 fi
+# The per-command help (lib/helpspec.sh): one spec file that teamctl <command> --help reads. teamctl
+# stops with exit 78 and names the file when it is missing, so a checkout without it is refused here.
+if [ -d "$REPO/config/wolfmux/help" ]; then
+  /bin/mkdir -p "$CONF_DIR/help"
+  for path in "$REPO"/config/wolfmux/help/*; do
+    install_file "$path" "$CONF_DIR/help/$(basename "$path")" 644
+  done
+fi
 install_file "$REPO/config/wolfmux/hooks/beads-nudge" "$CONF_DIR/hooks/beads-nudge" 755
 # The memory skeleton (team memory, lib/memory.sh): what `teamctl memory enable` copies into a lead's
 # new memory folder. Only into ~/.config/wolfmux: a memory folder that exists is never touched here.

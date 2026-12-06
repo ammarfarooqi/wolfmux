@@ -127,6 +127,11 @@ helpspec_hook() {
   esac
   # shellcheck disable=SC2086
   helpspec_print $words && return 0
-  # no stanza: for a sub-command of cto/policy/memory the command's own help names its sub-commands
-  return 1
+  # no stanza: a word that is not a command is refused here, never answered with the full help
+  # shellcheck disable=SC2086
+  set -- $words
+  if [ "$#" -gt 1 ] && helpspec_has "$1"; then
+    die_usage "unknown $1 sub-command: $2 (teamctl help $1)"
+  fi
+  die_usage "unknown command: $1 (teamctl help)"
 }
