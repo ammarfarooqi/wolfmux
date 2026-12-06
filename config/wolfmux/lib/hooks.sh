@@ -53,7 +53,7 @@ WOLFMUX_HOOK_TIMEOUT=20                  # seconds the CLI waits for one hook
 # carries the same number: it cannot read this file without loading it.
 WOLFMUX_HOOK_EVERY=10
 # Said to the CLI when it is about to summarize a conversation (PreCompact).
-WOLFMUX_HOOK_COMPACT_NOTE="Keep in the summary, word for word where you can: the id and title of the Beads task in progress, the branch, what is finished and committed, what is unfinished, the next step, and every instruction that arrived in a [wolfmux mail] block."
+WOLFMUX_HOOK_COMPACT_NOTE="Keep in the summary, word for word where you can: the id and title of the task in progress, the branch, what is finished and committed, what is unfinished, the next step, and every instruction that arrived in a [wolfmux mail] block."
 # What one hook answer may add to a conversation. A CLI truncates silently above its own limit.
 WOLFMUX_HOOK_MAX_CHARS=9000
 

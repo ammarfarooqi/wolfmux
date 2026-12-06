@@ -202,6 +202,8 @@ done
 CARD="$(MEM_NOW=2026-10-23T10:00Z "$T/bin/mem" boot)"
 check "boot prints the card and writes core/card.md with the same text" \
   '[ "$CARD" = "$(cat "$T/core/card.md")" ]'
+check "boot of a new tree says nothing about old Beads wording; an old boot.md (List the Beads inboxes) gets one note under the card" \
+  'fresh "$WORK/oldboot" && ! "$WORK/oldboot/bin/mem" boot | grep -q "old Beads wording" && sed -i.bak "s/^3\\. .*/3. List the Beads inboxes and close what is read./" "$WORK/oldboot/core/boot.md" && "$WORK/oldboot/bin/mem" boot | tail -1 | grep -q "teamctl mail.*old Beads wording" && [ "$(cat "$WORK/oldboot/core/card.md")" = "$("$WORK/oldboot/bin/mem" boot | sed "\$d")" ]'
 check "the card stays <= 8,000 bytes with 7 asks and 12 long crons" \
   '[ "$(wc -c <"$T/core/card.md")" -le 8000 ]'
 check "the card shows the 5 oldest open asks with who waits on whom, not the 2 newest" \
