@@ -159,6 +159,14 @@ check "[gate] the default lead may not show a cto -> human message (exit 77, no 
 check "[gate] the default lead may not show a <project>:lead -> other.lead message, no dot (exit 77)" \
   'out="$(as lead show "$RX" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "remote secret"'
 check "[keep] the other team's lead, the addressee, shows the cto message" 'as_other lead show "$CO" | grep -q "cto secret"'
+# final pass #1: mail <identity> has the same two names; a lead may not look at mail TO them.
+put_msg other.lead cto "To the cto" "for the cto only" >/dev/null
+put_msg other.lead "elsewhere:lead" "To elsewhere" "for elsewhere only" >/dev/null
+check "[gate] the default lead may not read mail addressed to cto (77, no body), with or without --peek, and it stays unread" \
+  'o1="$(as lead mail cto --peek 2>&1)"; r1=$?; o2="$(as lead mail cto 2>&1)"; r2=$?
+   [ "$r1" -eq 77 ] && [ "$r2" -eq 77 ] && ! printf "%s%s" "$o1" "$o2" | grep -q "for the cto only" && unread cto | grep -q "To the cto"'
+check "[gate] ... nor mail addressed to a <project>:<role> name (refused, no body)" \
+  'o="$(as lead mail "elsewhere:lead" --peek 2>&1)"; [ $? -ne 0 ] && ! printf "%s" "$o" | grep -q "for elsewhere only"'
 
 echo "== inbox <role> (notices) =="
 check "[gate] a worker may not read the lead's notices (exit 77)" 'as qa inbox lead >/dev/null 2>&1; [ $? -eq 77 ]'
