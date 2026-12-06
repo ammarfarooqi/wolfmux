@@ -301,7 +301,7 @@ report "--project <unknown> before the command does not stop --help" "$([ "$RC" 
 
 echo "== install: the spec ships, and a missing one stops with 78"
 DEST="$WORK/inst"
-env WOLFMUX_INSTALL_HOME="$DEST" WOLFMUX_TMUX_SOCKET="hc-i-$$" WOLFMUX_LEGACY_SOCKET="hco-i-$$" \
+env PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" WOLFMUX_INSTALL_HOME="$DEST" WOLFMUX_TMUX_SOCKET="hc-i-$$" WOLFMUX_LEGACY_SOCKET="hco-i-$$" \
   "$REPO/install.sh" --no-path --no-codex-rules --no-notifier-app >"$WORK/install.log" 2>&1
 report "install.sh puts help/commands.spec into ~/.config/wolfmux/help/" "$([ -s "$DEST/.config/wolfmux/help/commands.spec" ] || echo " not installed: $(/usr/bin/tail -n 4 "$WORK/install.log" | /usr/bin/tr '\n' '|')")"
 out="$(cd "$WORK/repo" && env -u TEAM_ROLE -u BEADS_ACTOR -u WOLFMUX_IDENTITY -u WOLFMUX_TEAM -u TMUX_PANE -u BEADS_DIR -u WOLFMUX_HOME HOME="$DEST" WOLFMUX_DATA="$WORK/data" WOLFMUX_TMUX_SOCKET="hc-i-$$" "$DEST/bin/teamctl" help start 2>/dev/null)"
