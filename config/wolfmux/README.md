@@ -325,8 +325,9 @@ teamctl send backend "Subject" "body"                   # recipient's pane shows
 teamctl send backend "Subject" --body-file msg.md        # long / code-heavy body (- for stdin)
 teamctl send --all "Subject" "body"                      # one message per role of this team
 teamctl send human "Subject" "body"                      # the human: status-bar number, prefix N (WOLFMUX_HUMAN)
-teamctl mail                                            # your unread mail + open tasks ($BEADS_ACTOR, or <team>.<role>)
+teamctl mail                                            # your unread mail + open tasks (you = your pane, not $BEADS_ACTOR)
 teamctl show <id>                                        # read one; teamctl mail --peek leaves it unread
+teamctl wait --timeout 10m                               # wait for new mail: headers only, marks nothing read
 teamctl send frontend "Re: ..." "..." --re <id>           # reply, threaded
 teamctl show <id>                                        # the whole thread of a message
 ```

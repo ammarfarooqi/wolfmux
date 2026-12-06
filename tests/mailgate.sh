@@ -154,6 +154,8 @@ check "[wait] wait marks nothing read and moves no spool file: the body still co
   'unread qa | grep -q "Wake up" && [ "$(spool_count qa)" -ge 1 ]'
 check "[wait] --from: a message from someone else does not end it" \
   '( sleep 2; as docs send qa "Noise" "x" >/dev/null 2>&1 ) & out="$(as qa wait --from lead --timeout 6s 2>/dev/null)"; rc=$?; wait; [ $rc -eq 124 ] && [ -z "$out" ]'
+check "[wait] no spool file (as for a Codex agent) and no rescan due: the notice file ends the wait within seconds" \
+  'sd="$(find "$WOLFMUX_DATA/state" -path "*/run/docs/mail/new" -type d -not -path "*/teams/*" | head -1)"; if [ -n "$sd" ] && chmod a-w "$sd"; then ( sleep 2; as lead send docs "No spool" x >/dev/null 2>&1 ) & s=$SECONDS; out="$(WOLFMUX_WAIT_RESCAN=9999 as docs wait --timeout 40s 2>/dev/null)"; rc=$?; e=$((SECONDS - s)); wait; chmod u+w "$sd"; echo "rc=$rc e=$e out=$out"; [ $rc -eq 0 ] && printf "%s" "$out" | grep -q "No spool" && [ "$e" -le 12 ] && ! grep -rqs "No spool" "$sd"; else false; fi'
 check "[wait] --count 2 waits for two" \
   '( sleep 2; as lead send qa "One" x >/dev/null 2>&1; sleep 2; as docs send qa "Two" x >/dev/null 2>&1 ) & out="$(as qa wait --count 2 --timeout 30s 2>/dev/null)"; rc=$?; wait; [ $rc -eq 0 ] && printf "%s" "$out" | grep -q "One" && printf "%s" "$out" | grep -q "Two"'
 check "[wait] mail --wait is the same command" \
@@ -166,7 +168,7 @@ check "[wait] the human (no agent role) is told wait is for an agent's own mail 
   'human --team default wait --timeout 2s >/dev/null 2>&1; [ $? -eq 64 ]'
 DB="$(find "$WOLFMUX_DATA/state" -name store.db | head -1)"
 check "[wait] a store that cannot be read: exit 69, not 124" \
-  '[ -n "$DB" ] && /bin/mv "$DB" "$DB.away" && /bin/mkdir "$DB"; as qa wait --timeout 3s >/dev/null 2>&1; rc=$?; /bin/rmdir "$DB"; /bin/mv "$DB.away" "$DB"; [ $rc -eq 69 ]'
+  '[ -n "$DB" ] && /bin/mv "$DB" "$DB.away" && /bin/mkdir "$DB"; as qa wait --timeout 3s >/dev/null 2>&1; rc=$?; /bin/rmdir "$DB"; /bin/mv "$DB.away" "$DB"; echo "rc=$rc"; [ $rc -eq 69 ]'
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
