@@ -755,19 +755,28 @@ team_lead_running() {
 # lead's identity> in its environment (set by agent_launch, and not changeable from outside once it runs).
 # Clearing the record's pane fields and retagging the pane hides nothing from this. One ps for the machine;
 # reached only when every other sign said "not running". A ps that cannot be read counts as running.
+lead_ps_table() { /bin/ps -axwwE -o pid=,ppid=,command= 2>/dev/null; } # pid ppid command+environment, every process
 team_lead_process_in_session() {
   local me pids table
   me="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
   pids="$({ tmx list-panes -s -t "=$1" -F '#{pane_pid} #{pane_dead}' 2>/dev/null || true; } | awk '$2 == "0" && $1 ~ /^[0-9]+$/ { print $1 }')"
   [ -n "$pids" ] || return 1
-  table="$(/bin/ps -axwwE -o pid=,ppid=,command= 2>/dev/null)" && [ -n "$table" ] || return 0
+  table="$(lead_ps_table)" && [ -n "$table" ] || return 0
+  # t80 r2 C: a ps that gives a table but hides environments (a sandbox) would hide the lead's as well,
+  # and "no lead seen" would read as "not running". So "not running" needs proof that ps CAN see here: at
+  # least one process inside the session's live panes shows an environment (PATH=). Those processes are
+  # not in the caller's own tree, so a sandboxed caller cannot make one visible. Seen none (a sandbox; or
+  # only system binaries such as a plain /bin/zsh, whose environment macOS never shows): running.
   printf '%s\n' "$table" | awk -v roots="$pids" -v me="$me" -v role="$WOLFMUX_LEAD_ROLE" '
     BEGIN { n = split(roots, r, /[ \n]+/); for (i = 1; i <= n; i++) if (r[i] != "") live[r[i]] = 1 }
     { par[$1] = $2; line = $0 " "
+      if (index(line, " PATH=")) env[$1] = 1
       if (index(line, " TEAM_ROLE=" role " ") && index(line, " BEADS_ACTOR=" me " ")) hit[$1] = 1 }
+    function in_pane(p,   q, d) { q = p; for (d = 0; d < 64 && q != "" && q != "0" && q != "1"; d++) { if (q in live) return 1; q = par[q] }; return 0 }
     END {
-      for (p in hit) { q = p; for (d = 0; d < 64 && q != "" && q != "0" && q != "1"; d++) { if (q in live) exit 0; q = par[q] } }
-      exit 1
+      for (p in hit) if (in_pane(p)) exit 0
+      for (p in env) if (in_pane(p)) exit 1
+      exit 0
     }'
 }
 

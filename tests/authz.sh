@@ -791,9 +791,22 @@ if /bin/ps -wwE -o command= -p "$LEADPID" 2>/dev/null | /usr/bin/grep -q 'BEADS_
   printf 's-r4 %%r4x w9 0 %s\n' "$W9PID" >"$PANES"
   check "[r1#4] control: the live pane runs only a worker (r4.w9): not running" '(load_at "$P1" r4; ! team_lead_running)'
 else
-  # (and an unreadable ps counts as running, so the worker-only control cannot hold here either)
+  # (and a ps that shows no environment of any process in the session's live panes counts as running,
+  # r2 C, so the worker-only control cannot hold here either)
   printf '  skip  [r1#4] r4 runs r4.lead (x2) and the worker-only control: ps cannot read process environments here (a sandboxed check run); run tests/authz.sh outside it\n'
 fi
+# r2 C: a ps that gives a table but hides the environments (as a sandbox does) hides the lead's too, so it
+# must count as running. "Not running" needs a process in the session's live panes whose environment ps
+# shows. Stubbed table, so these run everywhere.
+printf 's-r4 %%r4x w9 0 %s\n' "$LEADPID" >"$PANES"
+check "[r2 C] ps shows a table but no environment at all (sandbox): the retagged r4 lead counts as running" \
+  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh\n%s 1 python3 -c sleep\n" "$$" "$LEADPID"; }; team_lead_running)'
+check "[r2 C] ps shows the caller's own environment but none in the pane (a sandbox that shows its own): running" \
+  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh PATH=/bin HOME=/x\n%s 1 python3 -c sleep\n" "$$" "$LEADPID"; }; team_lead_running)'
+check "[r2 C] control: the pane's process shows its environment, a worker's: not running" \
+  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh\n%s 1 python3 -c sleep PATH=/bin TEAM_ROLE=w9 BEADS_ACTOR=r4.w9\n" "$$" "$LEADPID"; }; ! team_lead_running)'
+check "[r2 C] control: ... and the lead's: running" \
+  '(load_at "$P1" r4; lead_ps_table() { printf "%s 1 bash tests/authz.sh\n%s 1 python3 -c sleep PATH=/bin TEAM_ROLE=lead BEADS_ACTOR=r4.lead\n" "$$" "$LEADPID"; }; team_lead_running)'
 printf 's-r4 %%r4x w9 1 %s\n' "$LEADPID" >"$PANES"
 check "[r1#4] control: the lead process is there but its pane is dead: not running" '(load_at "$P1" r4; ! team_lead_running)'
 kill "$LEADPID" "$W9PID" 2>/dev/null; wait "$LEADPID" "$W9PID" 2>/dev/null
