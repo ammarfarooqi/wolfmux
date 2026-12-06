@@ -469,6 +469,8 @@ inbox_held_line() {
     codex) wake="a Codex lead has no hooks, so nothing wakes it: they wait for a typed notice or its next prompt" ;;
     turn) wake="its Stop hook hands them over when its turn ends (in a turn since $(inbox_hhmmz "${since:-0}"))" ;;
     off) wake="lead-wake is off: they wait for its next turn end or prompt" ;;
+    front-down) wake="the front door is not running: they wait for it, and new mail from other teams goes to the lead" ;;
+    front-worker) wake="the front door has no wake waiter until its next restart: they wait for a typed notice or its next turn end" ;;
     *) wake="no wake waiter runs: they wait for its next turn end or prompt" ;;
   esac
   printf 'held: %s not yet given to the agent%s · %s\n' "$what" "$age" "$wake"
