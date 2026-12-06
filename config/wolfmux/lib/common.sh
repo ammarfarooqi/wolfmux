@@ -111,6 +111,37 @@ GIT_BIN="$(find_tool git /usr/bin/git /opt/homebrew/bin/git || true)"
 JQ_BIN="$(find_tool jq /usr/bin/jq /opt/homebrew/bin/jq || true)"
 BD_BIN="$(find_tool bd "$HOME/.local/bin/bd" /opt/homebrew/bin/bd /usr/local/bin/bd || true)"
 
+# CC_ROW_JQ — the ONE place that knows Claude Code's transcript rows (ADR-0043 step 2). A jq
+# definition: `cc_row` turns one parsed .jsonl row into {k, end, ts, side, text}. Every reader
+# (models_turn_idle, stall_of, the prompt-armed wake waiter) maps k to what it needs; none
+# reads the format itself. k is one of:
+#   ended      {"type":"system","subtype":"turn_duration"}: a turn ended normally
+#   interrupt  a user row "[Request interrupted by user]" or "... for tool use]": an Esc
+#   answer     an assistant row (end: its stop_reason ends the turn; text: an API error's line)
+#   error      an assistant row marked isApiErrorMessage
+#   user       a prompt or a tool result
+#   command    a user row a typed slash command writes (<command-name> and its kin)
+#   meta       a user row marked isMeta
+#   other      anything else (a row of a kind this does not know)
+# Measured on Claude Code 2.1.337 (2026-12-06): a normal turn ends with turn_duration, an Esc
+# writes the interrupt row at once and no turn_duration (ADR-0043, Measurements).
+# shellcheck disable=SC2016 # jq source, not shell
+CC_ROW_JQ='def cc_row: . as $r |
+  (if .type == "system" and .subtype == "turn_duration" then {k: "ended"}
+   elif .type == "assistant" then
+     {k: (if .isApiErrorMessage == true then "error" else "answer" end),
+      end: ((.message.stop_reason // "") as $s | $s == "end_turn" or $s == "stop_sequence"),
+      text: ([.message.content[]? | objects | .text? | strings] | join(" ") | split("\n")[0] | .[0:200])}
+   elif .type == "user" then
+     (if (.message.content | type) == "string" then [.message.content] else [.message.content[]? | objects | .text? | strings] end) as $t |
+     (if .isMeta == true then {k: "meta"}
+      elif ($t | any(test("^\\[Request interrupted by user( for tool use)?\\]$"))) then {k: "interrupt"}
+      elif ((.message.content | type) == "string" and
+            (.message.content | test("^\\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr)>"))) then {k: "command"}
+      else {k: "user"} end)
+   else {k: "other"} end)
+  | {end: false, text: ""} + . + {ts: ($r.timestamp // ""), side: ($r.isSidechain == true)};'
+
 require_tools() {
   local missing=""
   [ -n "$TMUX_BIN" ] || missing="$missing tmux"
@@ -455,6 +486,20 @@ team_name_error() {
 # team_identity <team> <role> — what an agent is called in Beads
 team_identity() {
   if [ "$1" = "$WOLFMUX_DEFAULT_TEAM" ]; then printf '%s\n' "$2"; else printf '%s.%s\n' "$1" "$2"; fi
+}
+
+# identity_norm [<project>:]<identity> — the one normal form two identities are compared in: the
+# form team_identity writes ("default.lead" -> "lead", "fe.lead" stays), a "<project>:" prefix
+# kept as it is. The CTO home stores another project's default-team agent as p1:default.lead,
+# which never equalled team_identity's bare "lead" (review round 3 item 1). Prints it.
+identity_norm() {
+  local p="" id="${1:-}"
+  case "$id" in *:*) p="${id%%:*}:" id="${id#*:}" ;; esac
+  [ -n "$id" ] || { printf '%s\n' "$p"; return 0; }
+  case "$id" in
+    *.*) [ "${id%%.*}" != "$WOLFMUX_DEFAULT_TEAM" ] || id="${id#*.}" ;;
+  esac
+  printf '%s%s\n' "$p" "$id"
 }
 
 # identity_split <identity> — sets ID_TEAM and ID_ROLE ("review.backend" -> review, backend)

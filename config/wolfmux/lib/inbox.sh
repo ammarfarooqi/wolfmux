@@ -218,7 +218,9 @@ inbox_add() {
   text="$(inbox_text "$3")"
   [ -n "$role" ] && [ -n "$text" ] || return 0
   case "$kind" in beads | spawn | approval | policy) ;; *) kind="beads" ;; esac
-  /bin/mkdir -p "$(inbox_dir)" 2>/dev/null || return 0
+  # A notice that cannot be WRITTEN (lock, disk, permissions) returns 1: the sender must be told
+  # (ADR-0043, review m261). Nothing to file, or a duplicate inside the debounce, is still 0.
+  /bin/mkdir -p "$(inbox_dir)" 2>/dev/null || return 1
   file="$(inbox_file "$role")"
   # One logical Beads change fires create AND update, so the same notice arrives twice
   # within a second or two and the badge would read 2 for one bead. Comparing against
@@ -247,7 +249,7 @@ inbox_add() {
     fi
   fi
   # ONE append of ONE line: two notifiers writing at the same moment cannot interleave.
-  printf '%s\t%s\tnu\t%s\n' "$(now_epoch)" "$kind" "$text" >>"$file" 2>/dev/null || return 0
+  printf '%s\t%s\tnu\t%s\n' "$(now_epoch)" "$kind" "$text" >>"$file" 2>/dev/null || return 1
   # Cap the file. Only when it has really grown, and only under the lock; failing to
   # trim is harmless, so nothing is reported.
   lines="$(wc -l <"$file" 2>/dev/null || printf '0')"
@@ -466,9 +468,11 @@ inbox_held_line() {
         wake="it wakes itself when nobody is using its pane (idle since $(inbox_hhmmz "${since:-0}"))"
       fi
       ;;
-    codex) wake="a Codex lead has no hooks, so nothing wakes it: they wait for a typed notice or its next prompt" ;;
+    codex) wake="no Codex hook can start a turn while the lead is idle (Wolfmux installs none for Codex), so nothing wakes it: they wait for a typed notice or its next prompt" ;;
     turn) wake="its Stop hook hands them over when its turn ends (in a turn since $(inbox_hhmmz "${since:-0}"))" ;;
     off) wake="lead-wake is off: they wait for its next turn end or prompt" ;;
+    front-down) wake="the front door is not running: they wait for it, and new mail from other teams goes to the lead" ;;
+    front-worker) wake="the front door has no wake waiter until its next restart: they wait for a typed notice or its next turn end" ;;
     *) wake="no wake waiter runs: they wait for its next turn end or prompt" ;;
   esac
   printf 'held: %s not yet given to the agent%s · %s\n' "$what" "$age" "$wake"
@@ -760,6 +764,18 @@ inbox_keys_recent() {
 # inbox_human_typing_off — 0 under the default: a pane a human is watching is not typed into
 inbox_human_typing_off() { [ "$(policy_get human-pane-typing 2>/dev/null || true)" != "idle" ]; }
 
+# inbox_wake_role <role> — 0 for a role that runs the wake waiter and gets the lead's delivery
+# treatment: the lead, and the team's front door (policy mail-front, issue #61, ADR-0043) once its
+# settings carry the waiter (write_agent_settings, at its spawn or restart). A front door named
+# while it ran keeps the worker's path until then: silencing its Stop hook without a waiter
+# would leave it deaf.
+inbox_wake_role() {
+  [ -n "$1" ] || return 1
+  [ "$1" = "$WOLFMUX_LEAD_ROLE" ] && return 0
+  [ "$(policy_get mail-front 2>/dev/null || true)" = "$1" ] || return 1
+  /usr/bin/grep -q '_inbox-wake' "$STATE_DIR/settings/$1.json" 2>/dev/null
+}
+
 # inbox_claude_lead_attached <role> — 0 for a Claude-family LEAD of a team a client is
 # attached to. Under human-pane-typing off NOTHING is typed into that pane, in use or not:
 # the pane is the human's conversation and he rejected typed lines there (2026-10-10,
@@ -768,7 +784,7 @@ inbox_human_typing_off() { [ "$(policy_get human-pane-typing 2>/dev/null || true
 # in full in the pane, so it is silent here too (_inbox_stop_watched). A Codex-family lead
 # has no hooks, so typing stays its one channel, gated by inbox_human_pane like a worker's.
 inbox_claude_lead_attached() {
-  [ "$1" = "$WOLFMUX_LEAD_ROLE" ] || return 1
+  inbox_wake_role "$1" || return 1
   [ "$(reg_field "$1" family 2>/dev/null || true)" != "codex" ] || return 1
   inbox_clients_attached "${SESSION:-}"
 }
@@ -1044,8 +1060,8 @@ $tail"
 # _inbox_lead_rotating - 0 while the lead's rotation (lib/rotate.sh, release 1b) holds a live
 # run/<lead>/rotate.lock: the stop hook and the wake waiter give the old conversation nothing then.
 _inbox_lead_rotating() {
-  [ "${INBOX_ROLE:-}" = "$WOLFMUX_LEAD_ROLE" ] && [ -d "$STATE_DIR/run/$WOLFMUX_LEAD_ROLE/rotate.lock" ] || return 1
-  ! rotate_lock_stale "$STATE_DIR/run/$WOLFMUX_LEAD_ROLE/rotate.lock"
+  inbox_wake_role "${INBOX_ROLE:-}" && [ -d "$STATE_DIR/run/$INBOX_ROLE/rotate.lock" ] || return 1
+  ! rotate_lock_stale "$STATE_DIR/run/$INBOX_ROLE/rotate.lock"
 }
 
 cmd_inbox_stop() {
@@ -1140,12 +1156,21 @@ cmd_inbox_prompt() {
   # v1.23.0: a turn starts here, so the wake waiter armed at the last Stop must not fire into
   # it. Replacing its token ends it at its next look (cmd_inbox_wake). Only where a waiter has
   # ever written a record: a lead started before v1.23.0 has none, and keeps none.
-  if [ -f "$(inbox_wake_file "$INBOX_ROLE")" ]; then
+  # t79 step 2 (#35): an agent whose settings arm a waiter at the prompt writes no `busy`: that
+  # waiter's own token ends the Stop waiter, and hooks of one event run in parallel, so a `busy`
+  # written just after it would end the prompt waiter at its first look (review change 1).
+  if [ -f "$(inbox_wake_file "$INBOX_ROLE")" ] &&
+    ! /usr/bin/grep -q '_inbox-wake prompt' "$STATE_DIR/settings/$INBOX_ROLE.json" 2>/dev/null; then
     inbox_wake_write "$INBOX_ROLE" busy "$(now_epoch)" - || true
   fi
   [ "$(inbox_count_undelivered "$INBOX_ROLE")" != "0" ] || return 0
   notices="$(inbox_take_undelivered "$INBOX_ROLE")"
   [ -n "$notices" ] || return 0
+  # Round 3 item 2: where a waiter is armed at the prompt, it watches this turn; a turn that
+  # fails puts these back as undelivered (cmd_inbox_wake, _inbox_wake_failed_turn).
+  if /usr/bin/grep -q '_inbox-wake prompt' "$STATE_DIR/settings/$INBOX_ROLE.json" 2>/dev/null; then
+    _inbox_wake_sent_add "$INBOX_ROLE" "$notices" || true
+  fi
   if inbox_hook_body "$INBOX_IDENTITY" "$notices" "$(inbox_count_undelivered "$INBOX_ROLE")"; then
     event_log inbox-prompt "$INBOX_ROLE" "handed over $(printf '%s\n' "$notices" | wc -l | tr -d ' ') notice(s)" 2>/dev/null || true
   else
@@ -1193,15 +1218,38 @@ cmd_inbox_prompt() {
 # Every outcome is one event: inbox-wake, -superseded, -gone, -off, -rearm, -failed.
 cmd_inbox_wake() {
   local start owner token life notices left count stall_left wake_pol
+  local mode="${1:-stop}" input transcript="" offset=0 esc_at="" told="" kq fail_until=""
   set +e # a long-running loop: one read that fails in passing must not end it
   # A write to a Claude that has just gone fails with an error rather than killing this
   # process mid-hand-over, so the notices it took are put back (inbox_requeue)
   trap '' PIPE
   start="$(now_epoch)"
   owner="$PPID" # the hook command execs teamctl, so this is Claude itself
-  /bin/cat >/dev/null 2>&1 || true
+  input="$(/bin/cat 2>/dev/null)" || input=""
   _inbox_hook_ready || return 0
-  [ "$INBOX_ROLE" = "$WOLFMUX_LEAD_ROLE" ] || return 0
+  inbox_wake_role "$INBOX_ROLE" || return 0 # the lead, or the team's front door (#61)
+  # t79 step 2 (#35): armed at the prompt, for a turn the human may stop with Esc (no Stop runs
+  # then). Where the transcript stood when the turn began: only the turn-end markers written
+  # after that point count (inbox_turn_mark).
+  if [ "$mode" = prompt ]; then
+    transcript="$(printf '%s' "$input" | "$JQ_BIN" -r '.transcript_path // ""' 2>/dev/null)" || transcript=""
+    offset="$(/usr/bin/stat -f %z "$transcript" 2>/dev/null || printf 0)"
+    case "$offset" in "" | *[!0-9]*) offset=0 ;; esac
+  else
+    # Round 3 item 2: only a turn that ended well runs Stop, so what was handed over before it
+    # is delivered. A fresh conversation (SessionStart: a restart, a rotation, a kill) never saw
+    # a wake whose turn did not end well: those notices are handed over again.
+    case "$(printf '%s' "$input" | "$JQ_BIN" -r '.hook_event_name // ""' 2>/dev/null)" in
+      SessionStart)
+        _inbox_wake_requeue_sent "$INBOX_ROLE"
+        /bin/rm -f "$(_inbox_wake_fail_file "$INBOX_ROLE")" 2>/dev/null || true
+        [ "$WAKE_REQUEUED" = 0 ] || event_log inbox-wake-requeued "$INBOX_ROLE" "a new conversation: $WAKE_REQUEUED notice(s) of a wake whose turn never ended well are waiting again" 2>/dev/null || true
+        ;;
+      *) _inbox_wake_good_end "$INBOX_ROLE" ;;
+    esac
+  fi
+  kq="${WOLFMUX_WAKE_KEY_QUIET:-30}"
+  case "$kq" in "" | *[!0-9]*) kq=30 ;; esac
   if [ "$(policy_get lead-wake 2>/dev/null || true)" = "off" ]; then
     inbox_wake_write "$INBOX_ROLE" off "$start" - || true
     event_log inbox-wake-off "$INBOX_ROLE" "policy lead-wake is off: not armed" 2>/dev/null || true
@@ -1209,11 +1257,12 @@ cmd_inbox_wake() {
   fi
   # A prompt stamped in a LATER second than this hook started came after the Stop that
   # started it: that turn is the human's, so this waiter does not arm.
-  if inbox_wake_read "$INBOX_ROLE" && [ "$WAKE_TOKEN" = "busy" ] && [ -n "$WAKE_SINCE" ] && [ "$WAKE_SINCE" -gt "$start" ]; then
+  if [ "$mode" != prompt ] && inbox_wake_read "$INBOX_ROLE" && [ "$WAKE_TOKEN" = "busy" ] && [ -n "$WAKE_SINCE" ] && [ "$WAKE_SINCE" -gt "$start" ]; then
     event_log inbox-wake-superseded "$INBOX_ROLE" "a prompt started a turn before this waiter armed" 2>/dev/null || true
     return 0
   fi
-  token="w$$.$start.$RANDOM"
+  # Who armed it is in the token: w = a Stop or SessionStart, p = a prompt.
+  if [ "$mode" = prompt ]; then token="p$$.$start.$RANDOM"; else token="w$$.$start.$RANDOM"; fi
   if ! inbox_wake_write "$INBOX_ROLE" "$token" "$start" "$$"; then
     event_log inbox-wake-failed "$INBOX_ROLE" "could not write the waiter record: not armed" 2>/dev/null || true
     return 0
@@ -1241,12 +1290,52 @@ cmd_inbox_wake() {
       _inbox_wake_rearm "$token" "$start"
       return $?
     fi
+    # A prompt-armed waiter holds while its turn runs, however long a tool call or an answer
+    # takes: nothing is taken from the inbox, so a lead killed or rotated mid-turn gets every
+    # notice again. A normal end leaves it to the Stop waiter; an Esc counts as a fresh key.
+    if [ "$mode" = prompt ] && [ -z "$esc_at" ]; then
+      inbox_turn_mark "$transcript" "$offset"
+      case "$TURN_MARK" in
+        ended)
+          _inbox_wake_good_end "$INBOX_ROLE"
+          event_log inbox-wake-turn-ended "$INBOX_ROLE" "the turn ended after $(($(now_epoch) - start))s; the Stop waiter takes over" 2>/dev/null || true
+          return 0
+          ;;
+        interrupt)
+          esc_at="$(now_epoch)"
+          _inbox_wake_good_end "$INBOX_ROLE" # the human stopped a turn that showed them
+          event_log inbox-wake-esc "$INBOX_ROLE" "the turn was stopped (Esc) after $(($(now_epoch) - start))s; no wake for ${kq}s" 2>/dev/null || true
+          ;;
+        failed)
+          # An API error ended the turn: Claude Code writes an isApiErrorMessage row, no
+          # turn_duration, and runs StopFailure instead of Stop, whose exit code it ignores (so
+          # no waiter armed there could wake). This waiter becomes the idle waiter. Round 3
+          # item 2: a wake turn fires UserPromptSubmit too (measured on 2.1.337), so this is also
+          # how a failed WAKE turn ends. What was handed over counts as undelivered again, and
+          # nothing is handed over before a back-off: a wake right after an error likely fails.
+          mode=stop
+          _inbox_wake_failed_turn "$INBOX_ROLE"
+          fail_until=$(($(now_epoch) + WAKE_BACKOFF))
+          event_log inbox-wake-turn-failed "$INBOX_ROLE" "the turn ended on an API error after $(($(now_epoch) - start))s; $WAKE_REQUEUED notice(s) waiting again; this waiter wakes the agent after ${WAKE_BACKOFF}s" 2>/dev/null || true
+          ;;
+        none) continue ;;
+        *)
+          [ -n "$told" ] || event_log inbox-wake-format "$INBOX_ROLE" "the transcript cannot be read as Claude Code's ($TURN_MARK: ${transcript:-no transcript_path}); holding, never waking" 2>/dev/null || true
+          told=1
+          continue
+          ;;
+      esac
+    fi
+    if [ -n "$esc_at" ] && [ $(($(now_epoch) - esc_at)) -lt "$kq" ]; then continue; fi
     stall_left=$((stall_left - WOLFMUX_WAKE_POLL))
-    if [ "$stall_left" -le 0 ] && declare -F stall_scan >/dev/null 2>&1; then
+    # The stall and clock looks are the lead's alone; a front door's waiter only delivers.
+    if [ "$stall_left" -le 0 ] && [ "$INBOX_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && declare -F stall_scan >/dev/null 2>&1; then
       case "${WOLFMUX_STALL_LOOK:-60}" in "" | *[!0-9]*) stall_left=60 ;; *) stall_left="${WOLFMUX_STALL_LOOK:-60}" ;; esac
       stall_scan >/dev/null 2>&1 || true
       if declare -F clock_tick >/dev/null; then clock_tick wake >/dev/null 2>&1 || true; fi
     fi
+    # The back-off after a failed turn holds the hand-over only: stall and clock looks go on.
+    if [ -n "$fail_until" ] && [ "$(now_epoch)" -lt "$fail_until" ]; then continue; fi
     count="$(inbox_count_undelivered "$INBOX_ROLE")"
     case "$count" in "" | *[!0-9]* | 0) continue ;; esac
     _inbox_lead_rotating && continue # the lead's rotation runs: the new conversation gets them
@@ -1274,6 +1363,8 @@ cmd_inbox_wake() {
       return 0
     fi
     left="$(inbox_count_undelivered "$INBOX_ROLE")"
+    # Recorded before the hand-over: delivered only once a turn after it ends well (item 2).
+    _inbox_wake_sent_add "$INBOX_ROLE" "$notices" || event_log inbox-wake-failed "$INBOX_ROLE" "could not record the notices handed over; a failed wake turn will not hand them over again" 2>/dev/null || true
     if inbox_hook_body "$INBOX_IDENTITY" "$notices" "$left"; then
       inbox_wake_write "$INBOX_ROLE" busy "$(now_epoch)" - || true # the wake turn is a turn
       event_log inbox-wake "$INBOX_ROLE" "woke the agent with $(printf '%s\n' "$notices" | wc -l | tr -d ' ') notice(s) after $(($(now_epoch) - start))s idle" 2>/dev/null || true
@@ -1288,9 +1379,93 @@ cmd_inbox_wake() {
   done
 }
 
+# Round 3 item 2 (ADR-0043 step 2 point 6): a notice handed over by a wake or a prompt counts as
+# delivered only once a turn after it ended well. Two files per role in the inbox folder:
+#   .wake-sent.<role>  the notice lines handed over since the last good end, one per line
+#   .wake-fail.<role>  how many turns in a row ended on an API error
+# A good end (a turn_duration or Esc seen by a prompt waiter, or a Stop) removes both. A failed
+# turn puts the sent notices back as undelivered and makes the waiter wait a back-off of
+# WOLFMUX_WAKE_FAIL_BACKOFF (60) s × 2^(n-1), at most 1800 s, before it hands anything over.
+_inbox_wake_sent_file() { printf '%s/.wake-sent.%s\n' "$(inbox_dir)" "$1"; }
+_inbox_wake_fail_file() { printf '%s/.wake-fail.%s\n' "$(inbox_dir)" "$1"; }
+
+# _inbox_wake_sent_add <role> <notice lines> — record what was just handed over.
+_inbox_wake_sent_add() {
+  [ -n "${2:-}" ] || return 0
+  printf '%s\n' "$2" >>"$(_inbox_wake_sent_file "$1")" 2>/dev/null || return 1
+}
+
+# _inbox_wake_good_end <role> — a turn ended well: what was handed over is delivered.
+_inbox_wake_good_end() {
+  /bin/rm -f "$(_inbox_wake_sent_file "$1")" "$(_inbox_wake_fail_file "$1")" 2>/dev/null || true
+}
+
+# _inbox_wake_requeue_sent <role> — put the recorded notices back as undelivered (a failed turn,
+# or a fresh conversation that never saw them end well). Sets WAKE_REQUEUED to how many it put
+# back; the record is removed either way (a requeue that fails leaves them delivered, as before).
+_inbox_wake_requeue_sent() {
+  local f texts
+  WAKE_REQUEUED=0
+  f="$(_inbox_wake_sent_file "$1")"
+  texts="$(/usr/bin/sort -u "$f" 2>/dev/null)" || texts=""
+  if [ -n "$texts" ] && inbox_requeue "$1" "$texts"; then
+    WAKE_REQUEUED="$(printf '%s\n' "$texts" | /usr/bin/wc -l | tr -d ' ')"
+  fi
+  /bin/rm -f "$f" 2>/dev/null || true
+}
+
+# _inbox_wake_failed_turn <role> — a turn ended on an API error: count it, put the sent notices
+# back (WAKE_REQUEUED), and set WAKE_BACKOFF to the seconds to wait before a hand-over.
+_inbox_wake_failed_turn() {
+  local f n base
+  f="$(_inbox_wake_fail_file "$1")"
+  n="$(/bin/cat "$f" 2>/dev/null)" || n=0
+  case "$n" in "" | *[!0-9]*) n=0 ;; esac
+  n=$((n + 1))
+  printf '%s\n' "$n" >"$f" 2>/dev/null || true
+  base="${WOLFMUX_WAKE_FAIL_BACKOFF:-60}"
+  case "$base" in "" | *[!0-9]* | 0) base=60 ;; esac
+  WAKE_BACKOFF="$base"
+  while [ "$n" -gt 1 ] && [ "$WAKE_BACKOFF" -lt 1800 ]; do
+    WAKE_BACKOFF=$((WAKE_BACKOFF * 2))
+    n=$((n - 1))
+  done
+  [ "$WAKE_BACKOFF" -le 1800 ] || WAKE_BACKOFF=1800
+  _inbox_wake_requeue_sent "$1"
+}
+
 # _inbox_wake_life — how long a waiter may wait: WOLFMUX_WAKE_TIMEOUT - 300 s, so it ends
 # itself before Claude Code kills it (a killed hook wakes nobody). A timeout of 600 s or less
 # (a test) halves instead.
+# inbox_turn_mark <transcript> <offset> — how the turn that began at <offset> bytes stands, in
+# TURN_MARK: ended (a turn_duration row after it), interrupt (an Esc row after it), failed (an
+# API error row after it: isApiErrorMessage, the turn is over), none (no
+# marker yet: the turn runs, a long tool call or answer writes nothing until it ends), or why
+# the transcript cannot be read: unreadable, shrunk, unknown (rows after it, none of a kind
+# cc_row knows). The rows are read by cc_row (CC_ROW_JQ, lib/common.sh) and nowhere else. A
+# subagent's row (cc_row .side, isSidechain) never marks the main turn, as in stall_of.
+inbox_turn_mark() {
+  local size kinds
+  TURN_MARK=unreadable
+  [ -n "${1:-}" ] && [ -r "$1" ] || return 0
+  size="$(/usr/bin/stat -f %z "$1" 2>/dev/null || printf '')"
+  case "$size" in "" | *[!0-9]*) return 0 ;; esac
+  if [ "$size" -lt "${2:-0}" ]; then TURN_MARK=shrunk && return 0; fi
+  kinds="$(/usr/bin/tail -c "+$((${2:-0} + 1))" "$1" 2>/dev/null | "$JQ_BIN" -R -r "$CC_ROW_JQ"'
+    fromjson? | objects | if (.type | type) != "string" then "other"
+      else cc_row as $c | if $c.side then "side" else $c.k end end' 2>/dev/null)" || return 0
+  TURN_MARK=none
+  [ -n "$kinds" ] || return 0
+  # The last marker wins; rows that are all of an unknown kind mean the format changed.
+  case "$(printf '%s\n' "$kinds" | /usr/bin/grep -E '^(ended|interrupt|error)$' | /usr/bin/tail -n 1)" in
+    ended) TURN_MARK=ended ;;
+    interrupt) TURN_MARK=interrupt ;;
+    error) TURN_MARK=failed ;;
+    *) printf '%s\n' "$kinds" | /usr/bin/grep -qv '^other$' || TURN_MARK=unknown ;;
+  esac
+  return 0
+}
+
 _inbox_wake_life() {
   if [ "$WOLFMUX_WAKE_TIMEOUT" -gt 600 ]; then
     printf '%s\n' $((WOLFMUX_WAKE_TIMEOUT - 300))
