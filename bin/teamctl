@@ -274,8 +274,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       branch-template (how this team names workers' branches: {team} {role} {ts} {ticket})
                                                       human-pane-typing off|idle (type a notice into a pane you are watching?
                                                       default off = never; idle = once it is quiet. Yours alone: an agent gets 77)
-                                                      lead-wake unwatched|off (may an idle lead wake itself for a notice while
-                                                      you are not using its pane? default unwatched. Yours alone: 77)
+                                                      lead-wake unwatched|on|off (may an idle lead wake itself for a notice while
+                                                      you are not using its pane? on = also while you watch it, after 30 s
+                                                      with no key; nothing is typed. default unwatched. Yours alone: 77)
                                                       orphan-steward <team>|off (for the whole project: whose lead may restart or
                                                       stop a team you founded while its lead is not running. Yours alone: 77)
                                                       lead-model <model>|default (for the whole project: what a NEW lead starts

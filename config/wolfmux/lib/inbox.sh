@@ -459,7 +459,14 @@ inbox_held_line() {
       ;;
   esac
   case "$wake" in
-    waiting) wake="it wakes itself when nobody is using its pane (idle since $(inbox_hhmmz "${since:-0}"))" ;;
+    waiting)
+      if [ "$(policy_get lead-wake 2>/dev/null || true)" = on ]; then
+        wake="it wakes itself once no key was pressed for ${WOLFMUX_WAKE_KEY_QUIET:-30}s (lead-wake on; idle since $(inbox_hhmmz "${since:-0}"))"
+      else
+        wake="it wakes itself when nobody is using its pane (idle since $(inbox_hhmmz "${since:-0}"))"
+      fi
+      ;;
+    codex) wake="a Codex lead has no hooks, so nothing wakes it: they wait for a typed notice or its next prompt" ;;
     turn) wake="its Stop hook hands them over when its turn ends (in a turn since $(inbox_hhmmz "${since:-0}"))" ;;
     off) wake="lead-wake is off: they wait for its next turn end or prompt" ;;
     *) wake="no wake waiter runs: they wait for its next turn end or prompt" ;;
@@ -738,6 +745,16 @@ inbox_human_pane() {
     return 0
   fi
   return 1
+}
+
+# inbox_keys_recent <role> <pane> — lead-wake on (issue #60): 0 while an attached client that
+# shows this pane saw a key in the last WOLFMUX_WAKE_KEY_QUIET seconds (default 30), focused or
+# not. An unreadable client list counts as a key, as in inbox_human_pane.
+inbox_keys_recent() {
+  local kq="${WOLFMUX_WAKE_KEY_QUIET:-30}"
+  case "$kq" in "" | *[!0-9]*) kq=30 ;; esac
+  [ "$kq" -gt 0 ] || kq=1
+  WOLFMUX_WATCH_QUIET="$kq" WOLFMUX_WATCH_FOCUS_MAX="$kq" inbox_human_pane "$1" "$2"
 }
 
 # inbox_human_typing_off — 0 under the default: a pane a human is watching is not typed into
@@ -1175,7 +1192,7 @@ cmd_inbox_prompt() {
 #     types, so under human-pane-typing idle the two cannot hand over the same line.
 # Every outcome is one event: inbox-wake, -superseded, -gone, -off, -rearm, -failed.
 cmd_inbox_wake() {
-  local start owner token life notices left count stall_left
+  local start owner token life notices left count stall_left wake_pol
   set +e # a long-running loop: one read that fails in passing must not end it
   # A write to a Claude that has just gone fails with an error rather than killing this
   # process mid-hand-over, so the notices it took are put back (inbox_requeue)
@@ -1233,13 +1250,19 @@ cmd_inbox_wake() {
     count="$(inbox_count_undelivered "$INBOX_ROLE")"
     case "$count" in "" | *[!0-9]* | 0) continue ;; esac
     _inbox_lead_rotating && continue # the lead's rotation runs: the new conversation gets them
-    if [ "$(policy_get lead-wake 2>/dev/null || true)" = "off" ]; then
+    wake_pol="$(policy_get lead-wake 2>/dev/null || true)"
+    if [ "$wake_pol" = "off" ]; then
       inbox_wake_write "$INBOX_ROLE" off "$(now_epoch)" - || true
       event_log inbox-wake-off "$INBOX_ROLE" "policy lead-wake turned off; $count notice(s) wait for the next turn end or prompt" 2>/dev/null || true
       return 0
     fi
-    # A human using the pane gets the notices with his own next prompt, as before
-    inbox_human_pane "$INBOX_ROLE" "$INBOX_PANE" && continue
+    # A human using the pane gets the notices with his own next prompt, as before. Under `on`
+    # (issue #60) only a recent key holds them: focus alone does not, and nothing is typed.
+    if [ "$wake_pol" = "on" ]; then
+      inbox_keys_recent "$INBOX_ROLE" "$INBOX_PANE" && continue
+    else
+      inbox_human_pane "$INBOX_ROLE" "$INBOX_PANE" && continue
+    fi
     nudge_begin "$INBOX_ROLE" || continue # the typed waiter is mid-line: look again next time
     notices="$(inbox_take_undelivered "$INBOX_ROLE")"
     nudge_end "$INBOX_ROLE"

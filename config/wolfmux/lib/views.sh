@@ -110,6 +110,8 @@ _status_rows() { # emits one JSON object per agent
     if [ "$kind" = "lead" ]; then
       inbox_wake_state "$role"
       wake="$WAKE_STATE"
+      # A Codex lead has no hooks, so no waiter can wake it (issue #60, ADR-0043)
+      [ "$(reg_field "$role" family)" != codex ] || wake=codex
     fi
     agent_context "$workdir" "$model" "$(reg_field "$role" family)" "$session_id" "$(reg_field "$role" model_context)" "$recorded_id" "$(reg_field "$role" model_at)" "$(reg_field "$role" compact_window)"
     # A /model typed into its pane: the record follows, so its next restart keeps that model (agent_adopt_live).
