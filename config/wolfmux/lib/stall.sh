@@ -168,14 +168,17 @@ _auth_error_epoch() {
     (.timestamp // "" | sub("\\.[0-9]+"; "") | fromdateiso8601? // empty)' 2>/dev/null | sed -n 1p
 }
 
-# auth_tell <role> <epoch> — ONE message per failure to the lead (the founder when the lead itself is the one
-# that failed), and the banner of the attached terminal. mkdir is the test-and-set, as in stall_tell.
+# auth_tell <role> <pane-start-epoch> <error-epoch> — ONE message per failure, a failure being one pane start
+# that cannot sign in (an agent that fails keeps writing a new error line for every prompt; that is the same
+# failure). To the team's lead (the founder when the lead itself is the one that failed), to the human's own
+# store inbox ($WOLFMUX_HUMAN, the route lib/ask.sh uses) and as the banner of the attached terminal. mkdir is
+# the test-and-set, as in stall_tell; it is given back when nobody could be told, so the next look tries again.
 auth_tell() {
-  local role="$1" at="$2" team identity to body dir since rc=1
+  local role="$1" key="$2" at="$3" team identity to body dir since rc=1 human="${WOLFMUX_HUMAN:-human}" subject
   team="${TEAM:-${WOLFMUX_TEAM:-$WOLFMUX_DEFAULT_TEAM}}"
   identity="$(team_identity "$team" "$role")"
   dir="$STATE_DIR/auth"
-  /bin/mkdir "$dir/told.$role.$at" 2>/dev/null || return 1
+  /bin/mkdir "$dir/told.$role.$key" 2>/dev/null || return 1
   since="$(date -u -r "$at" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf '%s' "$at")"
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then
     to="$(reg_field "$role" spawned_by 2>/dev/null || true)"
@@ -183,44 +186,64 @@ auth_tell() {
   else
     to="$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
   fi
+  subject="$role: Codex login failed since $since"
   body="$role cannot sign in to Codex: its login was refused (revoked or expired) at $since, and every prompt it gets ends in an error. It looks alive to tmux. Mail typed into it is lost until it is started again.
 Nothing here can sign in for you. In a terminal: codex login
 Then bring it back in its own conversation: teamctl restart $role --continue$([ "$team" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$team")
+Or every failed agent of the team at once: teamctl restart --auth-failed$([ "$team" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$team")
 (a pane that is running keeps the old login until it is restarted)"
-  if [ -n "$to" ] && memory_store_lead_message "$to" "$identity" "$role: Codex login failed since $since" "$body" >/dev/null 2>&1; then rc=0; fi
+  if [ -n "$to" ] && memory_store_lead_message "$to" "$identity" "$subject" "$body" >/dev/null 2>&1; then rc=0; fi
+  if store_msg_create "$identity" "$human" "$subject" "$body" >/dev/null 2>&1; then rc=0; fi
   if notify_wanted lead; then notify_deliver "$WOLFMUX_LEAD_MARK $team/$role: Codex login failed (codex login, then teamctl restart $role --continue)" >/dev/null 2>&1 || true; rc=0; fi
-  event_log auth "$role" "Codex sign-in refused since $since; told ${to:-the attached terminal}" 2>/dev/null || true
-  return $rc
+  if [ "$rc" -ne 0 ]; then /bin/rmdir "$dir/told.$role.$key" 2>/dev/null || true; return 1; fi
+  event_log auth "$role" "Codex sign-in refused since $since; told ${to:-the human}" 2>/dev/null || true
+  return 0
 }
 
-# auth_scan — one look over the loaded team's running Codex agents. Prints the roles it told about.
-# Never fails.
+# auth_scan — one look over the loaded team's running Codex agents. Prints the roles it told about. Never fails.
+# Who runs it: stall_scan, so the three lookers of this file (teamctl status, the lead's wake waiter, the lead's
+# tenth tool call). At most once per WOLFMUX_AUTH_LOOK seconds (default 30) per team: a stamp file's time. It
+# reads only the rollout of each Codex agent's own id (its path is remembered in auth/.path.<role>, so the
+# sessions folder is searched once per agent, not on every look), and only when that file changed.
 auth_scan() {
-  local role dir id rollout launched key seen err state_pane SESSION
+  local role dir id rollout launched key seen err state_pane SESSION look last stamp
   [ -d "$STATE_DIR/agents" ] || return 0
-  SESSION="$(session_name_for_project 2>/dev/null)" || return 0
   declare -F codex_rollout_of >/dev/null 2>&1 || return 0
   dir="$STATE_DIR/auth"
+  /bin/mkdir -p "$dir" 2>/dev/null || return 0
+  stamp="$dir/.looked"
+  look="$(_stall_number "${WOLFMUX_AUTH_LOOK:-}" 30)"
+  last="$(stat -f %m "$stamp" 2>/dev/null || stat -c %Y "$stamp" 2>/dev/null || printf 0)"
+  case "$last" in "" | *[!0-9]*) last=0 ;; esac
+  [ $(($(now_epoch) - last)) -ge "$look" ] || return 0
+  : >"$stamp" 2>/dev/null || return 0
+  SESSION="$(session_name_for_project 2>/dev/null)" || return 0
   for role in $(reg_list 2>/dev/null); do
     [ "$(reg_field "$role" family 2>/dev/null || true)" = "codex" ] || continue
     state_pane="$(tm_pane_state "$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)" 2>/dev/null || true)"
     [ "$state_pane" = "running" ] || continue
     id="$(reg_field "$role" session_id 2>/dev/null || true)"
-    [ -n "$id" ] && rollout="$(codex_rollout_of "$id")" || continue
+    [ -n "$id" ] || continue
+    rollout="$(/bin/cat "$dir/.path.$role" 2>/dev/null || true)"
+    case "$rollout" in *"-$id.jsonl") [ -f "$rollout" ] || rollout="" ;; *) rollout="" ;; esac
+    if [ -z "$rollout" ]; then
+      rollout="$(codex_rollout_of "$id")" || continue
+      printf '%s\n' "$rollout" >"$dir/.path.$role"
+    fi
     launched="$(stat -f %m "$(run_dir "$role")/launched" 2>/dev/null || printf 0)"
     key="$(stat -f %m "$rollout" 2>/dev/null || printf 0).$launched"
     seen="$(/bin/cat "$dir/.seen.$role" 2>/dev/null || true)"
     [ "$seen" != "$key" ] || continue
-    /bin/mkdir -p "$dir" 2>/dev/null || continue
     printf '%s\n' "$key" >"$dir/.seen.$role"
     err="$(_auth_error_epoch "$rollout")"
     case "$err" in "" | *[!0-9]*) err="" ;; esac
     # An error from before this pane started is the last pane's: a relaunch on the same rollout is a new try.
-    if [ -n "$err" ] && [ "$err" -gt "$launched" ]; then
+    if [ -n "$err" ] && [ "$err" -ge "$launched" ]; then
       printf '%s\n' "$err" >"$dir/$role"
-      auth_tell "$role" "$err" && printf '%s\n' "$role"
+      auth_tell "$role" "$launched" "$err" && printf '%s\n' "$role"
     else
       /bin/rm -f "$dir/$role"
+      /bin/rm -rf "$dir/told.$role."* # a later failure of this pane is a new failure
     fi
   done
   return 0

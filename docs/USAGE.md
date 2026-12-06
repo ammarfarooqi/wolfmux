@@ -1388,15 +1388,14 @@ each show their own.
 **A Codex agent that cannot sign in (`auth-failed`).** A Codex pane whose login was revoked or expired stays
 alive and answers every prompt with an error, so tmux alone calls it `running`. Codex writes that error into
 the agent's own conversation file (`~/.codex/sessions`) as a structured record (`codex_error_info`:
-`unauthorized`). `teamctl status` (the one named sweep: it runs whenever status runs, and for a lead also from
-its wake waiter and tenth tool call, at most once a minute) reads the newest such record of each running Codex
+`unauthorized`). `teamctl status` (the one named sweep: run by status, the lead's wake waiter and the lead's tenth tool call, at most once per `WOLFMUX_AUTH_LOOK` seconds, default 30, per team) reads the newest such record of each running Codex
 agent that has an id on record, and only when that file changed. It writes a small file under the project's
 state (`auth/<role>`); status, `status --json`, `teams` and the dashboard show the state `auth-failed` from
 that file and read nothing else. The match is on the structured field, never on message text, so a prompt or
 a log line that quotes the error does not trip it. An error older than the pane's own start is the last
 pane's, so a relaunch clears it, and so does a later finished turn.
 
-The team's lead (the founder, when the lead itself failed) gets ONE message per failure, and the attached
+The team's lead (the founder, when the lead itself failed) and the human's own inbox get ONE message per failure (a failure is one pane start that cannot sign in: more error lines from more prompts are the same failure), and the attached
 terminal a banner. Nothing here can sign in for you: run `codex login`, then `teamctl restart <role> --continue`
 for one agent, or `teamctl restart --auth-failed [--team <name>]` for every `auth-failed` agent of the team
 (each comes back in its own conversation). A running pane keeps the login it started with.

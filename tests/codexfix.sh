@@ -18,6 +18,7 @@ unset WOLFMUX_RUN_DIR BEADS_DIR CODEX_HOME
 export WOLFMUX_STORE=native
 export WOLFMUX_DATA="$TOP/data"
 export WOLFMUX_TMUX_SOCKET="wolfmux-cx-$$"
+export WOLFMUX_AUTH_LOOK=0 # the sweep looks at every status here; its rate limit has its own check
 export WOLFMUX_CODEX_SESSIONS="$TOP/codex-sessions"
 export HOME="$TOP/home"
 JQ="$(command -v jq)"
@@ -191,7 +192,7 @@ state_of() { teamctl status --json --team "$1" | "$JQ" -r --arg r "${2:-lead}" '
 teamctl restart qa --team default --resume "$ID_Q" </dev/null >/dev/null 2>&1
 sleep 1
 check "before any error: the agents are running" '[ "$(state_of default qa)" = running ] && [ "$(state_of default)" = running ]'
-add_event "$ID_Q" 5 "$ERR"
+add_event "$ID_Q" 0 "$ERR"
 check "an unauthorized error after the pane started: status --json says auth-failed" '[ "$(state_of default qa)" = auth-failed ]'
 check "the plain status table says auth-failed, not running" 'teamctl status --team default | grep -E " qa  " | grep -q "auth-failed"'
 check "other agents (no error in their rollout) are still running" '[ "$(state_of default)" = running ] && [ "$(state_of night)" != auth-failed ]'
@@ -199,9 +200,16 @@ check "the dashboard says auth-failed too (it reads the same file, runs no look)
 teamctl status --team default >/dev/null 2>&1
 teamctl status --team default >/dev/null 2>&1
 
-told() { local i n=0; for i in 1 2 3 4; do as lead default show "m$i" 2>/dev/null | grep -q "qa: Codex login failed" && n=$((n+1)); done; echo "$n"; }
+told() { local who="${1:-lead}" i n=0; for i in 1 2 3 4 5 6; do as lead default show "m$i" --json 2>/dev/null | "$JQ" -e --arg w "$who" '(if type == "array" then .[0] else . end) | select(.assignee == $w and (.title | contains("qa: Codex login failed")))' >/dev/null 2>&1 && n=$((n + 1)); done; echo "$n"; }
 check "two sweeps, ONE message, and it went to the team's lead" '[ "$(told)" = 1 ]'
+add_event "$ID_Q" 0 "$ERR"
+teamctl status --team default >/dev/null 2>&1
+add_event "$ID_Q" 0 "$ERR"
+teamctl status --team default >/dev/null 2>&1
+check "a failed agent writes a new error for every prompt: still ONE message (one per failure, not per error line)" '[ "$(told)" = 1 ]'
+check "the human's own inbox got it too (the store route lib/ask.sh uses), once" '[ "$(told human)" = 1 ]'
 check "the message names the way out (codex login, teamctl restart qa --continue)" 'as lead default show m1 2>/dev/null | grep -q "teamctl restart qa --continue"'
+sleep 2 # the relaunch below is later than the error's second
 teamctl restart qa --continue --team default </dev/null >/dev/null 2>&1
 sleep 1
 teamctl status --team default >/dev/null 2>&1
@@ -212,22 +220,27 @@ teamctl spawn dev astra --team default --no-kickoff >/dev/null 2>&1
 sleep 1
 rollout_in "$ID_D" "$(wd_of default dev)"
 turn_done dev default "$ID_D"
-add_event "$ID_D" 5 '{"type":"user_message","message":"the log says: Your access token could not be refreshed because your refresh token was revoked; codex_error_info unauthorized"}'
+add_event "$ID_D" 0 '{"type":"user_message","message":"the log says: Your access token could not be refreshed because your refresh token was revoked; codex_error_info unauthorized"}'
 teamctl status --team default >/dev/null 2>&1
 check "a user message that quotes the error text leaves the state running" '[ "$(state_of default dev)" = running ]'
-add_event "$ID_D" 6 "$ERR"
+add_event "$ID_D" 0 "$ERR"
 teamctl status --team default >/dev/null 2>&1
 check "the same agent, a real error line: auth-failed" '[ "$(state_of default dev)" = auth-failed ]'
-add_event "$ID_D" 7 '{"type":"task_complete","turn_id":"t2"}'
+add_event "$ID_D" 0 '{"type":"task_complete","turn_id":"t2"}'
 teamctl status --team default >/dev/null 2>&1
 check "a later finished turn clears it (the login works again)" '[ "$(state_of default dev)" = running ]'
-add_event "$ID_D" 1 "$ERR"
+add_event "$ID_D" 0 "$ERR"
 sleep 2
 teamctl status --team default >/dev/null 2>&1
 check "dev failed again: auth-failed" '[ "$(state_of default dev)" = auth-failed ]'
 check "restart --auth-failed alone only: with a role it is refused" 'teamctl restart dev --auth-failed --team default </dev/null; [ $? -ne 0 ]'
 check "restart --auth-failed brings the failed agent back in its own conversation, others untouched" 'before="$(teamctl status --json --team default | "$JQ" -r "[.agents[]|select(.role==\"qa\")][0].pane")"; teamctl restart --auth-failed --team default </dev/null && sleep 1 && resumed default dev "$ID_D" && [ "$(state_of default dev)" = running ] && [ "$before" = "$(teamctl status --json --team default | "$JQ" -r "[.agents[]|select(.role==\"qa\")][0].pane")" ]'
 check "restart --auth-failed with nothing failed says so and exits 0" 'teamctl restart --auth-failed --team default </dev/null 2>&1 | grep -q "is auth-failed"'
+add_event "$ID_D" 0 "$ERR"
+WOLFMUX_AUTH_LOOK=1000 teamctl status --team default >/dev/null 2>&1
+check "the sweep is rate limited (WOLFMUX_AUTH_LOOK): a look inside the interval reads no rollout" '[ "$(WOLFMUX_AUTH_LOOK=1000 state_of default dev)" = running ]'
+teamctl status --team default >/dev/null 2>&1
+check "... and the next look after the interval sees the error" '[ "$(state_of default dev)" = auth-failed ]'
 check "agent_auth_failed <role> reads the state file: 0 for a failed agent, 1 otherwise, no rollout read" '(
   set -u; export JQ_BIN="$JQ"; STATE_DIR="$TOP/unitstate"; mkdir -p "$STATE_DIR/auth"
   for m in provider-env common registry tmuxctl worktree beads policy agents; do . "$WOLFMUX_HOME/lib/$m.sh"; done
