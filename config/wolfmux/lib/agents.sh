@@ -685,6 +685,14 @@ cmd_start() {
   reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane"
   # founder: kept beside the records, because a plain `teamctl destroy` deletes the lead's (team_founder)
   meta_put root "$ROOT" session "$SESSION" lead_model "$model" team "$TEAM" founder "$(reg_field "$WOLFMUX_LEAD_ROLE" spawned_by)"
+  # t80 review r1 #6: a founder name carries no project. When a lead founds the team, the session it was
+  # proven in is kept beside the name, once, so "x.lead" is later read as this project's team x only when
+  # that team's session is the one the founder ran in (founder_session_is_local).
+  if [ -z "$prior_by" ] && [ "$founder" != operator ] && [ "$founder" != cto.lead ] && [ -z "$(meta_get founder_session 2>/dev/null || true)" ]; then
+    local fsess
+    fsess="$(fteam="$(caller_team)" && team_paths "${fteam:-$WOLFMUX_DEFAULT_TEAM}" && session_name_for_project 2>/dev/null)" || fsess=""
+    [ -z "$fsess" ] || meta_put founder_session "$fsess"
+  fi
   lead_session_remember "$WOLFMUX_LEAD_ROLE"
   event_log start "$WOLFMUX_LEAD_ROLE" "$model"
   lock_release
