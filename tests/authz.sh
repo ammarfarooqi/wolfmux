@@ -68,8 +68,11 @@ tmx() {
       ;;
     list-panes)
       shift
-      while [ $# -gt 0 ]; do case "$1" in -t) t="${2#=}"; shift 2 ;; *) shift ;; esac; done
-      awk -v s="$t" '$1 == s { print $2 " " $3 }' "$PANES"
+      while [ $# -gt 0 ]; do case "$1" in -t) t="${2#=}"; shift 2 ;; -F) f="$2"; shift 2 ;; *) shift ;; esac; done
+      case "$f" in
+        *pane_pid*) awk -v s="$t" '$1 == s && $5 != "" { print $5 " " $4 }' "$PANES" ;; # optional 5th column: the pane's pid
+        *) awk -v s="$t" '$1 == s { print $2 " " $3 }' "$PANES" ;;
+      esac
       ;;
     display-message)
       shift
@@ -725,6 +728,23 @@ running
 check "[r1 fence] the founder's reclaim of a lane, r3's lead starting under the lock: not removed" '! grep -q w3 "$REMOVED" && printf "%s" "$OUT" | grep -q "is running again" && ! printf "%s" "$OUT" | grep -q "^gone|"'
 OUT="$(rc_lane 0)"
 check "[r1 fence] control: nobody back under the lock: the lane is removed" 'grep -q w3 "$REMOVED" && printf "%s" "$OUT" | grep -q "^gone|"'
+
+echo "== r1#4: the lead's record edited AND its pane retagged: a live lead process still counts"
+(load_at "$P1" release && add_agent r4 lead lead && team_paths r4 && reg_set lead pane_id "" pane_pid "" pane_started "") || echo "r1#4 setup failed"
+# a real process started as r4's lead (its environment as agent_launch sets it), in a pane now tagged w9
+/usr/bin/env TEAM_ROLE=lead BEADS_ACTOR=r4.lead python3 -c 'import time; time.sleep(60)' &
+LEADPID=$!; /bin/sleep 1 # (python3, not /bin/sleep: macOS hides the environment of its own system binaries; node and codex are not those)
+/usr/bin/env TEAM_ROLE=w9 BEADS_ACTOR=r4.w9 python3 -c 'import time; time.sleep(60)' &
+W9PID=$!
+printf 's-r4 %%r4x w9 0 %s\n' "$LEADPID" >"$PANES"
+check "[r1#4] r4: no pane in the record, its live pane tagged w9, but it runs r4.lead: running" '(load_at "$P1" r4; team_lead_running)'
+check "[r1#4] ...so nobody may act on it as an orphan (team_unanswered says no)" '(load_at "$P1" r4; ! team_unanswered)'
+printf 's-r4 %%r4x w9 0 %s\n' "$W9PID" >"$PANES"
+check "[r1#4] control: the live pane runs only a worker (r4.w9): not running" '(load_at "$P1" r4; ! team_lead_running)'
+printf 's-r4 %%r4x w9 1 %s\n' "$LEADPID" >"$PANES"
+check "[r1#4] control: the lead process is there but its pane is dead: not running" '(load_at "$P1" r4; ! team_lead_running)'
+kill "$LEADPID" "$W9PID" 2>/dev/null; wait "$LEADPID" "$W9PID" 2>/dev/null
+running
 
 # --- review round 1 #2: permission flags never come in from the environment ---
 FLAGS_LINE="$(grep -E '^WOLFMUX_INTERNAL_FLAGS=' "$REPO/bin/teamctl" | head -1)"

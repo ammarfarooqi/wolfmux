@@ -747,7 +747,28 @@ team_lead_running() {
   for p in $(tm_panes_for_role "$session" "$WOLFMUX_LEAD_ROLE"); do
     [ "$(tm_pane_state "$p")" = "running" ] && return 0
   done
-  return 1
+  team_lead_process_in_session "$session"
+}
+
+# team_lead_process_in_session <session> — t80 review r1 #4: 0 when a live pane of the session runs, as
+# itself or below it, a process started as the loaded team's lead: TEAM_ROLE=lead and BEADS_ACTOR=<the
+# lead's identity> in its environment (set by agent_launch, and not changeable from outside once it runs).
+# Clearing the record's pane fields and retagging the pane hides nothing from this. One ps for the machine;
+# reached only when every other sign said "not running". A ps that cannot be read counts as running.
+team_lead_process_in_session() {
+  local me pids table
+  me="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
+  pids="$({ tmx list-panes -s -t "=$1" -F '#{pane_pid} #{pane_dead}' 2>/dev/null || true; } | awk '$2 == "0" && $1 ~ /^[0-9]+$/ { print $1 }')"
+  [ -n "$pids" ] || return 1
+  table="$(/bin/ps -axwwE -o pid=,ppid=,command= 2>/dev/null)" && [ -n "$table" ] || return 0
+  printf '%s\n' "$table" | awk -v roots="$pids" -v me="$me" -v role="$WOLFMUX_LEAD_ROLE" '
+    BEGIN { n = split(roots, r, /[ \n]+/); for (i = 1; i <= n; i++) if (r[i] != "") live[r[i]] = 1 }
+    { par[$1] = $2; line = $0 " "
+      if (index(line, " TEAM_ROLE=" role " ") && index(line, " BEADS_ACTOR=" me " ")) hit[$1] = 1 }
+    END {
+      for (p in hit) { q = p; for (d = 0; d < 64 && q != "" && q != "0" && q != "1"; d++) { if (q in live) exit 0; q = par[q] } }
+      exit 1
+    }'
 }
 
 # team_founder_answers — t80 #6: 0 when the loaded team's founder is running and so answers for the team.
