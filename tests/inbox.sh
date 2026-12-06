@@ -1973,9 +1973,9 @@ echo "== v1.23.0 (issue #34): what the sender is told, the lead-wake policy, and
   WOLFMUX_INBOX_CLIENTS=1 WOLFMUX_INBOX_CLIENT_LIST="%5|attached,UTF-8|$OLD"
   held w-1 4 "held for lead: no wake waiter runs for it*" || exit 1
   [ ! -s "$TYPED" ] || exit 1
-  # 2. a live waiter on record: idle since when it armed, wakes itself within ~poll
+  # 2. a live waiter on record: idle since when it armed, is woken within about poll seconds, no promise of a reply
   inbox_wake_write lead tok-1 "$OLD" "$$" || exit 1
-  held w-2 4 "held for lead (idle since $(inbox_hhmmz "$OLD")): it is woken within ~15s of nobody using its pane; when it answers is up to it" || exit 1
+  held w-2 4 "held for lead (idle since $(inbox_hhmmz "$OLD")): it is woken within about 15 s once nobody is using its pane; this says nothing about when it answers" || exit 1
   # 3. a waiter whose process has gone is no waiter
   sleep 0 &
   gone=$!
