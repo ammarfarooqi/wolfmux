@@ -314,6 +314,20 @@ WAKE_RESULTS="$WORK/wake-results"
   run
   if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 2 ] && grep -q "(o-2)" "$OUT"; then result on-typing ok; else result on-typing "rc=$RC ticks=$TICKS"; fi
 
+  # #60 guards under lead-wake on: a client list that cannot be read counts as a key (held to
+  # the end of the waiter's life), and so does a key at every look (an Esc is a key to tmux).
+  clear_inbox
+  add o-3
+  export WOLFMUX_INBOX_CLIENT_LIST=error
+  run
+  if [ "$RC" -eq 2 ] && ! grep -q "(o-3)" "$OUT"; then result on-error ok; else result on-error "rc=$RC ticks=$TICKS"; fi
+  clear_inbox
+  add o-4
+  on_tick() { export WOLFMUX_INBOX_CLIENT_LIST="%5|attached,focused|$FAKE_NOW"; }
+  run
+  on_tick() { :; }
+  if [ "$RC" -eq 2 ] && ! grep -q "(o-4)" "$OUT"; then result on-keys ok; else result on-keys "rc=$RC ticks=$TICKS"; fi
+
   # #35: a waiter armed by UserPromptSubmit. The turn runs (its transcript is written) for the
   # first three looks, then the human presses Esc: no Stop, the transcript goes quiet. The
   # waiter must not hand over while the turn runs (the turn's own hooks do that), and must hand
@@ -341,6 +355,10 @@ check "#60 policy lead-wake takes 'on' (FAILS-TODAY: unwatched|off only)" 'polic
 check "#60 guard: lead-wake unwatched still holds a notice while the pane is focused" '[ "$(wake_result guard-unwatched)" = ok ]'
 check "#60 lead-wake on: the waiter wakes an idle lead whose pane is focused but untouched (FAILS-TODAY: held until the next prompt)" '[ "$(wake_result on-focused)" = ok ]'
 check "#60 lead-wake on: no wake while the human typed in the last 30 s, a wake once the keyboard is quiet (FAILS-TODAY)" '[ "$(wake_result on-typing)" = ok ]'
+check "#60 guard: lead-wake on, an unreadable client list holds the notice" '[ "$(wake_result on-error)" = ok ]'
+check "#60 guard: lead-wake on, a key at every look holds the notice" '[ "$(wake_result on-keys)" = ok ]'
+check "#60 status: a held notice under lead-wake on says the key gate" '( policy_get() { printf "on\n"; }; inbox_held_line lead 1 "" waiting 0 ) | grep -q "no key was pressed for 30s"'
+check "#60 status: a Codex lead says nothing wakes it" 'inbox_held_line lead 1 "" codex "" | grep -q "a Codex lead has no hooks"'
 
 printf '\nwake: %d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
