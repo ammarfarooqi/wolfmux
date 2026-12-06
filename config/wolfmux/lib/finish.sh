@@ -69,7 +69,8 @@ team_end_clear() { /bin/rm -f "$(team_end_file)" "$(team_down_file)" 2>/dev/null
 # run would say "would finish"), and its lead has been down for FINISH_QUIET_MIN minutes, so a restart, a
 # rotation or a crash window is not mistaken for an end. The lead's conversation id is written to the
 # project's steward.jsonl first. Asked again under the team's lock. You (the human) are not held to this.
-FINISH_QUIET_MIN="${WOLFMUX_FINISH_QUIET_MIN:-10}"
+# A fixed constant (t80 r2 B): it guards against the caller, so the caller's environment never sets it.
+FINISH_QUIET_MIN=10
 
 # team_down_file — when a finish by another first found the lead down, for a lead that ended without
 # a stop on record (a crash: lead-end.json is written by stop, destroy and finish only)
