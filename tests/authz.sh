@@ -737,8 +737,14 @@ LEADPID=$!; /bin/sleep 1 # (python3, not /bin/sleep: macOS hides the environment
 /usr/bin/env TEAM_ROLE=w9 BEADS_ACTOR=r4.w9 python3 -c 'import time; time.sleep(60)' &
 W9PID=$!
 printf 's-r4 %%r4x w9 0 %s\n' "$LEADPID" >"$PANES"
-check "[r1#4] r4: no pane in the record, its live pane tagged w9, but it runs r4.lead: running" '(load_at "$P1" r4; team_lead_running)'
-check "[r1#4] ...so nobody may act on it as an orphan (team_unanswered says no)" '(load_at "$P1" r4; ! team_unanswered)'
+# Under teamctl done's check run (sandbox-exec) ps cannot read other processes' environments at all: the
+# two checks that need it are skipped there, said out loud. Outside it (and in production) they run.
+if /bin/ps -wwE -o command= -p "$LEADPID" 2>/dev/null | /usr/bin/grep -q 'BEADS_ACTOR=r4.lead'; then
+  check "[r1#4] r4: no pane in the record, its live pane tagged w9, but it runs r4.lead: running" '(load_at "$P1" r4; team_lead_running)'
+  check "[r1#4] ...so nobody may act on it as an orphan (team_unanswered says no)" '(load_at "$P1" r4; ! team_unanswered)'
+else
+  printf '  skip  [r1#4] r4 runs r4.lead (x2): ps cannot read process environments here (a sandboxed check run); run tests/authz.sh outside it\n'
+fi
 printf 's-r4 %%r4x w9 0 %s\n' "$W9PID" >"$PANES"
 check "[r1#4] control: the live pane runs only a worker (r4.w9): not running" '(load_at "$P1" r4; ! team_lead_running)'
 printf 's-r4 %%r4x w9 1 %s\n' "$LEADPID" >"$PANES"
