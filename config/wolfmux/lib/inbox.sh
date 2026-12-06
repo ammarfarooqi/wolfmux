@@ -1365,19 +1365,20 @@ cmd_inbox() {
   load_project
   # t83: notices are private like mail (mail_inbox_gate, lib/mailwait.sh): an agent reads its
   # own, the lead looks at its team's, the human at all. Somebody else's notices are only
-  # looked at: never marked seen, or the looker eats them before their agent gets them.
+  # looked at by an AGENT: never marked seen, or the looker eats them before their agent gets
+  # them. New-ness is the human's (the badge): the proven human's read still clears it.
   caller_resolve
   if [ "$all" -eq 1 ]; then
     [ -z "$role" ] || die_usage "inbox: --all takes no role"
     mail_inbox_gate "$WOLFMUX_LEAD_ROLE"
     [ -z "$CALLER_ROLE" ] || [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] || die "'teamctl inbox --all': an agent reads its own notices only (teamctl inbox)" 77
     roles="$(inbox_roles)"
-    keep=1
+    [ -z "$CALLER_ROLE" ] || keep=1
   else
     [ -n "$role" ] || role="${CALLER_ROLE:-$WOLFMUX_LEAD_ROLE}"
     known_role_name "$role" || die_usage "invalid role name: $role"
     mail_inbox_gate "$role"
-    [ "$MAIL_GATE_OWN" -eq 1 ] || keep=1
+    [ "$MAIL_GATE_OWN" -eq 1 ] || [ -z "$CALLER_ROLE" ] || keep=1
     roles="$role"
   fi
   if [ "$json" -eq 1 ]; then
