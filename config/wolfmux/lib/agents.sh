@@ -1051,8 +1051,8 @@ cmd_prompt() {
   require_role_arg "${1:-}"
   require_tools
   load_project
-  reg_exists "$1" || die "no such agent: $1"
-  build_role_prompt "$1"
+  reg_exists "$ROLE_ARG" || die "no such agent: $ROLE_ARG"
+  build_role_prompt "$ROLE_ARG"
 }
 
 # --- reader-model (lib/policy.sh) --------------------------------------------------------
