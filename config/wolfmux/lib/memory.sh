@@ -153,9 +153,10 @@ memory_copy_skeleton() {
 }
 
 # memory_tool_version <file> — the integer on bin/mem's `# mem-tool-version: N` line; 0 without one.
+# More than 9 digits is malformed and also 0: such a number would overflow the shell's `[ -gt ]`.
 memory_tool_version() {
   local v
-  v="$(/usr/bin/sed -n 's/^# mem-tool-version: \([0-9][0-9]*\)$/\1/p' "$1" 2>/dev/null | /usr/bin/head -1)"
+  v="$(/usr/bin/sed -n 's/^# mem-tool-version: \([0-9]\{1,9\}\)$/\1/p' "$1" 2>/dev/null | /usr/bin/head -1)"
   printf '%s' "${v:-0}"
 }
 
