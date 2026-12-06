@@ -144,7 +144,7 @@ if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
 fi
 unset _wm_home_given _wm_data_given
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -166,6 +166,9 @@ usage() {
   /bin/cat <<'EOF'
 teamctl — tmux panes, models, worktrees and lifecycle for your AI team
 
+  Anywhere  --project <name|path> or -C <path> (before or after any command) picks the project when you are not in its
+         repository: a CTO-registry name, cto (the CTO home), or a folder. Outside a repository, teamctl teams lists every
+         known project's teams and --team cto means the CTO home. Only you and the CTO team may use it.
   Teams  a project can have several: add --team <name> to any command (before or after it).
          With one team you never need it. teamctl status shows them all; teamctl teams is the short list.
     teamctl start fable --team review               a second team, named by you, with its own session
@@ -298,6 +301,7 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl cto request <path> "<why>"                the CTO lead asks you for a project
     teamctl cto projects [--json] · ledger · digest [--send]   granted projects, one line per team, the digest
     teamctl cto page <name> [--set <file>] [--find <words>] · tidy [--dry-run]   a project's memory page, the tidy pass
+    teamctl cto attach                                the CTO team's session, from any folder (none: it says so)
                                                       Its memory: teamctl memory enable cto. --project <name> runs a command
                                                       on a granted project (CTO team only); <project>:<team>.<role> and cto
                                                       are addresses across projects; teamctl task --parent <id> links tasks
@@ -500,7 +504,7 @@ EOF
 # Variables wolfmux sets inside one process as a permission or as who-did-what, and reads back with
 # ${NAME:-}. None of them is ever meant to come in from the environment: a caller that sets one
 # (ROTATE_ACTING=1 teamctl restart lead) would skip the check it stands for. main() drops them first.
-WOLFMUX_INTERNAL_FLAGS="ROTATE_ACTING ROTATE_HAVE_LOCK ROTATE_STARTED ROTATE_LOCK_TOKEN CALLER_RESOLVED CALLER_ROLE CALLER_TEAM CALLER_NOT_HERE FOUNDER_ACTING STEWARD_ACTING STEWARD_RECORDED LEAD_RESTART EVENT_BY WOLFMUX_PROJECT_ARG OPERATOR_SENDER TEAMCTL_COMMAND TEAMCTL_TEAM_MUST_EXIST"
+WOLFMUX_INTERNAL_FLAGS="ROTATE_ACTING ROTATE_HAVE_LOCK ROTATE_STARTED ROTATE_LOCK_TOKEN CALLER_RESOLVED CALLER_ROLE CALLER_TEAM CALLER_NOT_HERE FOUNDER_ACTING STEWARD_ACTING STEWARD_RECORDED LEAD_RESTART EVENT_BY WOLFMUX_PROJECT_ARG WOLFMUX_PROJECT_IS_PATH OPERATOR_SENDER TEAMCTL_COMMAND TEAMCTL_TEAM_MUST_EXIST"
 
 main() {
   # shellcheck disable=SC2086
@@ -515,6 +519,19 @@ main() {
         rest+=("$@")
         break
         ;;
+      # v1.29.2: global options stop at the first `--`, and after the command word of `run`
+      # (its words belong to the command it runs: `teamctl run -- git -C sub ls-files`)
+      --)
+        rest+=("$@")
+        break
+        ;;
+      run)
+        if [ "${#rest[@]}" -eq 0 ]; then
+          rest+=("$@")
+          break
+        fi
+        rest+=("$1")
+        ;;
       --team | -T)
         [ "$#" -ge 2 ] || die_usage "--team needs a name"
         WOLFMUX_TEAM_ARG="$2"
@@ -523,8 +540,19 @@ main() {
       --team=*) WOLFMUX_TEAM_ARG="${1#--team=}" ;;
       # release 5: --project <name> (the CTO team's, for a granted project); P2 below decides
       --project)
-        [ "$#" -ge 2 ] || die_usage "--project needs a name"
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--project needs a name or a folder"
         WOLFMUX_PROJECT_ARG="$2"
+        shift
+        ;;
+      --project=*)
+        WOLFMUX_PROJECT_ARG="${1#--project=}"
+        [ -n "$WOLFMUX_PROJECT_ARG" ] || die_usage "--project needs a name or a folder"
+        ;;
+      # v1.29.2: -C <path> is --project for a folder
+      -C)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "-C needs a folder"
+        WOLFMUX_PROJECT_ARG="$2"
+        WOLFMUX_PROJECT_IS_PATH=1
         shift
         ;;
       *) rest+=("$1") ;;
@@ -532,13 +560,16 @@ main() {
     shift
   done
   if [ "${#rest[@]}" -gt 0 ]; then set -- "${rest[@]}"; fi
+  TEAMCTL_REST=(${rest[@]+"${rest[@]}"}) # the command as typed, for the "which project?" lines
   if [ -n "${WOLFMUX_TEAM_ARG:-}" ]; then
     valid_team_name "$WOLFMUX_TEAM_ARG" || die_usage "$(team_name_error "$WOLFMUX_TEAM_ARG")"
   fi
   # release 5 (P2, security fix t39): a return of 1 never falls through to the local project
   if [ -n "${WOLFMUX_PROJECT_ARG:-}" ]; then
-    { type cto_project_arg >/dev/null 2>&1 && cto_project_arg "$WOLFMUX_PROJECT_ARG"; } ||
+    anywhere_project_arg "$WOLFMUX_PROJECT_ARG" "${WOLFMUX_PROJECT_IS_PATH:-}" ||
       die "--project needs a CTO on this machine (teamctl cto start); nothing was run" 77
+  else
+    anywhere_no_repo_cto_home || true # v1.29.2: outside a repository, --team cto is the CTO home
   fi
   command="${1:-help}"
   [ "$#" -gt 0 ] && shift
