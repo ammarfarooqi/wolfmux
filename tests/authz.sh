@@ -556,6 +556,30 @@ for who in cto release; do
   check "[r2 A] ...the lead's record is still there" '(load_at "$P1" "$t"; reg_exists lead)'
   check "[r2 A] ...and no lead-end.json says finish" '[ "$(load_at "$P1" "$t"; team_end_how)" != finish ]'
 done
+# r2 D: the quiet time and the "nothing holds it" dry run are asked again under the (first) lock: what
+# changes between the first check and the lock stops the finish there, with nothing touched.
+under_lock_finish() { # <team> <what happens when the lock is taken> — the CTO lead's cmd_finish
+  : >"$LOCKS"
+  OUT="$( (load_at "$P1" "$1"; export WOLFMUX_TEAM_ARG="$1"; UNDER_LOCK="$2"
+    lock_acquire() { echo x >>"$LOCKS"; [ "$(wc -l <"$LOCKS")" -ne 1 ] || eval "$UNDER_LOCK"; }
+    lock_release() { :; }
+    cmd_finish) 2>&1)"
+  RC=$?
+}
+as_human
+(load_at "$P1" release && add_agent raceq lead lead release.lead && add_agent raceh lead lead release.lead)
+long_down raceq
+long_down raceh
+as_agent cto lead
+running
+under_lock_finish raceq 'printf "{\"ts\":\"%s\",\"how\":\"stop\",\"by\":\"raceq.lead\"}\n" "$(now_iso)" >"$STATE_DIR/lead-end.json"'
+check "[r2 D] the CTO's finish, raceq's lead stopped again just before the lock: 77 on the quiet time" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has been down for 0 of the 10 minutes"'
+check "[r2 D] ...and nothing was touched (the record is there, the end is still that stop)" '(load_at "$P1" raceq; reg_exists lead && [ "$(team_end_how)" = stop ])'
+under_lock_finish raceh 'reclaim_team() { RECLAIM_HOLD_N=1 RECLAIM_HOLD_LIST="w5"; RECLAIM_HOLD_KB=1; return 0; }'
+check "[r2 D] the CTO's finish, something holds raceh by the time of the lock: 77 on the dry run" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "something still holds team"'
+check "[r2 D] ...and nothing was touched (no end written)" '(load_at "$P1" raceh; reg_exists lead && [ "$(team_end_how)" != finish ])'
+under_lock_finish raceh ':'
+check "[r2 D] control: nothing changes at the lock: raceh is finished (0)" '[ "$RC" = 0 ] && ! (load_at "$P1" raceh; reg_exists lead)'
 as_human
 
 echo "== 5. #55: policy orphan-steward validates before it asks for the word"
