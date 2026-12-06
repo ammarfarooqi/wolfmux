@@ -148,7 +148,7 @@ _cto_target_root() {
 # CTO_RE_FROM is who wrote the message replied to, as stored there, so the front door can still
 # send a reply to a lead's own message back to that lead (review round 2 point 5).
 _cto_re() {
-  local re="$1" here="$2" other="$3" p id
+  local re="$1" here="$2" other="$3" p id item
   CTO_RE="" CTO_RE_NOTE="" CTO_RE_FROM=""
   [ -n "$re" ] || return 0
   case "$re" in
@@ -160,7 +160,14 @@ _cto_re() {
     CTO_RE="$id"
   elif [ "$p" = "$other" ]; then
     CTO_RE_NOTE="re: $other:$id"
-    CTO_RE_FROM="$(store_item_json "$id" 2>/dev/null | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
+    item="$(store_item_json "$id" 2>/dev/null || true)"
+    CTO_RE_FROM="$(printf '%s' "$item" | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
+    # Only a message sent to the replier or its team's front door counts (round 3 item 5).
+    if [ -z "${CALLER_ROLE:-}" ] || ! type mail_re_for_me >/dev/null 2>&1 ||
+      ! mail_re_for_me "$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""' 2>/dev/null || true)" \
+        "$(team_identity "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$CALLER_ROLE")" "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}"; then
+      CTO_RE_FROM=""
+    fi
   else
     die_usage "--re '$re' names project '$p'; this message goes to '$here' (use $here:<id>, or an id of your own store)"
   fi

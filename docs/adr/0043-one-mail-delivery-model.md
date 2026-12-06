@@ -135,7 +135,10 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
    - it is addressed to that team's lead;
    - the sender is outside that team and is not the human (wolfmux's own clock mail counts as
      outside);
-   - it is not a reply (`--re`) to a message that lead itself sent;
+   - it is not a reply (`--re`) to a message that lead itself sent to this sender, or to the
+     sender's team's front door (review round 3 item 5: a message the lead sent to someone else
+     does not count). Both names are compared in one form, `identity_norm` (round 3 item 1:
+     `p1:default.lead` in the CTO home is the bare `lead` in its project);
    - the front door is valid, on record and its pane is running.
 3. The policy is read from the **recipient** team's record (`team_paths` + `meta_get`), never the
    caller's (`policy_get` reads the loaded team).
@@ -183,7 +186,8 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
     replied to lives in the replier's store, so `--re` cannot thread there and `mail_address`
     had nothing to read. `_cto_re` now reads who wrote it in the caller's store, and
     `cto_send_remote` maps that name into the recipient's naming (`cto` is `cto.lead`;
-    `<project>:<id>` written into the CTO home is `<id>` in that project).
+    `<project>:<id>` written into the CTO home is `<id>` in that project). It keeps that name
+    only when the message was sent to the replier or its team's front door (`mail_re_for_me`).
 
 ### Measurements (Claude Code 2.1.337, this Mac, 2026-12-06)
 

@@ -1464,7 +1464,8 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
 - **A front door for outside mail: `teamctl policy mail-front <role>`** (issue #61; yours
   alone; default `off`). Messages from other teams (and the clock) to this team's lead go to
   that teammate instead. Not tasks, not your own messages, not mail from inside the team,
-  and not a reply to a message the lead itself sent. If the teammate is stopped or not on
+  and not a reply to a message the lead itself sent to that sender (or to the sender's
+  team's front door). If the teammate is stopped or not on
   record, the lead gets the message and the team logs `mail-front-fallback`; `teamctl
   status` shows what the stopped front door still holds. The front door gets the lead's
   waiter at its next start or restart (`teamctl restart <role> --continue`): it wakes

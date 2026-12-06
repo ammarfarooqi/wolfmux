@@ -679,6 +679,22 @@ _mail_send_target() {
   MAIL_SEND_TEAM="$team" MAIL_SEND_ROLE="$MAIL_ADDR_ROLE"
 }
 
+# mail_re_for_me <re-recipient> <identity> <team> — 0 when <re-recipient>, the recipient of a
+# message replied to as this project's store holds it, is <identity> itself or <team>'s front
+# door (its policy mail-front, read from that team, not the loaded one). Compared in one form
+# (identity_norm). So a --re lets a reply past a front door only when it answers a message that
+# was sent to the replier (review round 3 item 5).
+mail_re_for_me() {
+  local to="${1:-}" me="${2:-}" team="${3:-}" front
+  [ -n "$to" ] && [ -n "$me" ] || return 1
+  to="$(identity_norm "$to")"
+  [ "$to" != "$(identity_norm "$me")" ] || return 0
+  [ -n "$team" ] && [ -n "${PROJECT_STATE:-}" ] || return 1
+  front="$(team_paths "$team" && meta_get policy_mail_front 2>/dev/null || true)"
+  case "$front" in "" | off) return 1 ;; esac
+  [ "$to" = "$(identity_norm "$(team_identity "$team" "$front")")" ]
+}
+
 # mail_address <team> <role> <sender-identity> [<re-id>] [<sender-team>] [<re-author>] — the front
 # door (issue #61, ADR-0043). <sender-team> is the team the sender really is in, when the caller
 # knows it: "-" for a sender in another project (the CTO team writing in: its lead signs as plain
@@ -692,11 +708,12 @@ _mail_send_target() {
 #   - the sender is not of that team and is not the human (wolfmux's own clock mail is outside);
 #   - mail-front names a plain role of the team, not the lead, on record, with a running pane
 #     (otherwise the lead gets it, and the fallback is logged: mail-front-fallback);
-#   - it is not a reply (--re) to a message the lead itself sent.
+#   - it is not a reply (--re) to a message the lead itself sent to this sender or to the
+#     sender's team's front door (mail_re_for_me).
 # One step only: the front door's address is never resolved again, so two front doors cannot
 # pass a message back and forth.
 mail_address() {
-  local team="$1" role="$2" sender="$3" re="${4:-}" sender_team="${5:-}" re_from="${6:-}" front pane lead_id from
+  local team="$1" role="$2" sender="$3" re="${4:-}" sender_team="${5:-}" re_from="${6:-}" front pane lead_id from item
   MAIL_ADDR_ROLE="$role" MAIL_ADDR_WHY=""
   [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 0
   case "$sender" in
@@ -713,9 +730,15 @@ mail_address() {
   front="$(meta_get policy_mail_front 2>/dev/null || true)"
   case "$front" in "" | off) return 0 ;; esac
   lead_id="$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
-  from="$re_from"
+  from="$re_from" # across projects the caller checked who the message was for (_cto_re)
   if [ -z "$from" ] && [ -n "$re" ]; then
-    from="$(store_item_json "$re" 2>/dev/null | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
+    item="$(store_item_json "$re" 2>/dev/null || true)"
+    from="$(printf '%s' "$item" | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
+    # Only a message the lead sent to this sender or its team's front door (round 3 item 5).
+    case "$sender" in
+      wolfmux | *:*) from="" ;;
+      *) mail_re_for_me "$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""' 2>/dev/null || true)" "$sender" "$sender_team" || from="" ;;
+    esac
   fi
   [ -z "$from" ] || from="$(identity_norm "$from")" # one form on both sides (round 3 item 1)
   case "$from" in "$lead_id" | *:"$lead_id") MAIL_ADDR_WHY="a reply to the lead's own message" && return 0 ;; esac
