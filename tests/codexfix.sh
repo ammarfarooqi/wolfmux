@@ -118,6 +118,16 @@ for i in 1 2 3 4 5 6; do
   wait
 done
 check "concurrent: two Codex leads of one directory finishing turns together each keep their own id" '[ "$(sid_of default)" = "$ID_DEFAULT" ] && [ "$(sid_of night)" = "$ID_NIGHT" ]'
+# A hook writing the id while another command rewrites the SAME record (teamctl model): neither change is lost.
+for i in 1 2 3 4 5 6; do
+  turn_done lead default "$ID_A" &
+  teamctl model lead astra --team default </dev/null >/dev/null 2>&1 &
+  wait
+  [ "$(sid_of default)" = "$ID_A" ] || break
+  turn_done lead default "$ID_DEFAULT"
+  [ "$(sid_of default)" = "$ID_DEFAULT" ] || break
+done
+check "a hook write racing teamctl model on one record: the id change is never lost (reg_set takes the record lock)" '[ "$i" = 6 ] && [ "$(sid_of default)" = "$ID_DEFAULT" ]'
 teamctl spawn qa astra --team default --no-kickoff >/dev/null 2>&1
 sleep 1
 rollout "$ID_A"

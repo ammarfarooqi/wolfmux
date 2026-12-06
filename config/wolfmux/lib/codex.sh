@@ -49,22 +49,6 @@ codex_thread_ok() {
   codex_rollout_is_root "$f"
 }
 
-# _codex_id_lock / _codex_id_unlock — a short mkdir lock around the read-modify-write of one record
-# (reg_set rewrites the whole file: two writers would lose one of the changes). Waits up to 5 s; a
-# lock whose holder is gone is taken over.
-_codex_id_lock() {
-  local dir="$STATE_DIR/agents/.$1.idlock" n=0 pid
-  while ! /bin/mkdir "$dir" 2>/dev/null; do
-    pid="$(/bin/cat "$dir/pid" 2>/dev/null || true)"
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then /bin/rm -rf "$dir"; continue; fi
-    n=$((n + 1))
-    [ "$n" -le 50 ] || return 1
-    sleep 0.1
-  done
-  printf '%s\n' "$$" >"$dir/pid"
-}
-_codex_id_unlock() { /bin/rm -rf "$STATE_DIR/agents/.$1.idlock"; }
-
 # codex_record_thread <role> <id> — put the id on the role's record. Needs the project and team
 # loaded (STATE_DIR, PROJECT_STATE, TEAM). Returns 1 and writes nothing when the id is not one a role
 # may hold: not a uuid, no rollout, not a root thread, or on another agent's record already.
@@ -77,9 +61,10 @@ codex_record_thread() {
   if [ "$(reg_field "$role" session_id 2>/dev/null || true)" = "$id" ]; then return 0; fi
   holder="$(session_holder "$id" "$role" 2>/dev/null || true)"
   [ -z "$holder" ] || return 1
-  _codex_id_lock "$role" || return 1
+  # the record is read again under the lock reg_set takes (registry.sh): only the id is changed
+  reg_lock "$role" || return 1
   if [ "$(reg_field "$role" session_id 2>/dev/null || true)" != "$id" ]; then reg_set "$role" session_id "$id" || true; fi
-  _codex_id_unlock "$role"
+  reg_unlock "$role"
   return 0
 }
 
@@ -118,13 +103,13 @@ codex_notify_record() {
 # -<id>.jsonl, a root thread, and not on another agent's record (any team of the project). Dies with
 # the reason. Needs the project loaded.
 codex_pin_check() {
-  local holder
-  valid_session_id "${1:-}" || die_usage "--resume: '${1:-}' is not a conversation id (a uuid, 8-4-4-4-12 hex)"
+  local holder flag="${3:---resume}"
+  valid_session_id "${1:-}" || die_usage "$flag: '${1:-}' is not a conversation id (a uuid, 8-4-4-4-12 hex)"
   codex_thread_ok "$1" ||
-    die "--resume: no Codex conversation $1 under $(short_path "$(codex_sessions_base)") (a root thread whose rollout is named rollout-<time>-$1.jsonl). \`codex resume\` lists the conversations of a folder."
+    die "$flag: no Codex conversation $1 under $(short_path "$(codex_sessions_base)") (a root thread whose rollout is named rollout-<time>-$1.jsonl). \`codex resume\` lists the conversations of a folder."
   holder="$(session_holder "$1" "${2:-}")"
   [ -z "$holder" ] ||
-    die "--resume: conversation $1 is the one '$holder' has on record. Two agents in one conversation write over each other; name another one."
+    die "$flag: conversation $1 is the one '$holder' has on record. Two agents in one conversation write over each other; name another one."
 }
 
 # codex_cwd_threads <dir> — ids of the root threads that were started in <dir>, one per line
