@@ -168,9 +168,18 @@ _cto_re() {
 # _cto_announce_report says so once the caller's project is loaded again. A recipient whose team
 # is not running is normal and says nothing.
 _cto_announce() {
+  local item
   CTO_ANNOUNCE_ERR=""
   type mail_announce >/dev/null 2>&1 || return 0
-  if ! mail_announce create "$(store_item_json "$1" 2>/dev/null)" "$2" >/dev/null 2>&1; then
+  # A stored message that cannot be read back reached mail_announce as an empty item, which
+  # returns 0: stored, no notice, nothing said (review m261 point 3).
+  item="$(store_item_json "$1" 2>/dev/null)" || item=""
+  if [ -z "$item" ]; then
+    CTO_ANNOUNCE_ERR="it could not be read back from the store"
+    return 0
+  fi
+  MAIL_ANNOUNCE_ERR=""
+  if ! mail_announce create "$item" "$2" >/dev/null 2>&1; then
     CTO_ANNOUNCE_ERR="the hand-over failed"
   fi
   [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || CTO_ANNOUNCE_ERR="$MAIL_ANNOUNCE_ERR"
@@ -178,11 +187,10 @@ _cto_announce() {
 }
 
 # _cto_announce_report <project>:<id> <recipient> — after cto_leave: tell the sender and log it
+# in the sender's team (the caller's project and team are loaded again by then)
 _cto_announce_report() {
   [ -n "${CTO_ANNOUNCE_ERR:-}" ] || return 0
-  printf 'teamctl: %s is stored, but no notice was filed for %s (%s); it reads it with teamctl mail\n' "$1" "$2" "$CTO_ANNOUNCE_ERR" >&2
-  event_log mail-notice-failed "${CALLER_ROLE:-${TEAM_ROLE:-}}" "$1 for $2: $CTO_ANNOUNCE_ERR" 2>/dev/null || true
-  return 0
+  mail_notice_report "$1" "$2" "$CTO_ANNOUNCE_ERR"
 }
 
 # --- addresses -----------------------------------------------------------------------------

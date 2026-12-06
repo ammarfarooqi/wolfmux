@@ -248,11 +248,14 @@ check "m261.3 send across projects: a stored message it cannot read back is told
 # Review m261 point 2: cto_escalate (cto-human.sh) announced in a subshell with || true.
 load_at "$P1" fe
 as_agent fe lead
-/bin/rm -f "$FE_EVENTS.m2"
+# the home store is found through team.json's key (cto-human.sh _cto_h_home_key)
+printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
 out="$( cto_lead_running() { return 0; }; FAIL_DELIVER=1; cto_escalate wolfmux "Escalation: stuck" "body" 2>&1 )"
 rc=$?
-check "m261.2 cto_escalate: a notice it could not file is told, exit 0" '[ "$rc" -eq 0 ] && case "$out" in *"no notice"*) true ;; *) false ;; esac'
-check "m261.2 cto_escalate: ... and logged in the sender's team" 'grep -q "mail-notice-failed.*Escalation\|mail-notice-failed.*cto:m" "$FE_EVENTS"'
+: >"$WOLFMUX_DATA/cto/team.json"
+esc_id="$(printf '%s\n' "$out" | grep '^cto:m' | tail -1)"
+check "m261.2 cto_escalate: a notice it could not file is told, exit 0, the id still printed" '[ "$rc" -eq 0 ] && [ -n "$esc_id" ] && case "$out" in *"no notice"*) true ;; *) false ;; esac'
+check "m261.2 cto_escalate: ... and logged in the sender's team" '[ -n "$esc_id" ] && grep -q "mail-notice-failed.*$esc_id for cto.lead" "$FE_EVENTS"'
 # Review m261 point 1: a notice the inbox cannot WRITE (lock, disk, permissions). inbox_add returned
 # 0 and _mail_deliver_to ran _nudge_one with || true: stored, no notice, nothing said.
 load_at "$P1" fe

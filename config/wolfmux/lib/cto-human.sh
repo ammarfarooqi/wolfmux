@@ -178,9 +178,9 @@ cto_human_refusal_text() {
 # announced as cmd_send would (the home's human inbox index, the recipient's notice). Runs in a
 # subshell, so the caller's loaded project is untouched. Prints "cto:m<n>". The home store must
 # be native: a Beads home is refused with one line on stderr, exit 1.
-_cto_h_home_write() {
+_cto_h_home_write_in() {
   (
-    local home id
+    local home id item
     _cto_h_have cto_home || exit 1
     home="$(cto_home 2>/dev/null)" || exit 1
     [ -n "$home" ] && [ -d "$home" ] || exit 1
@@ -198,11 +198,39 @@ _cto_h_home_write() {
     TEAM="cto"
     id="$(store_msg_create "$1" "$2" "$3" "$4" "" 2>/dev/null)" || exit 1
     [ -n "$id" ] || exit 1
-    if _cto_h_have mail_announce store_item_json; then
-      (mail_announce create "$(store_item_json "$id" 2>/dev/null)" "$1") >/dev/null 2>&1 || true
-    fi
     printf 'cto:%s\n' "$id"
+    # A notice that could not be filed goes out as a second line, for the wrapper below to tell
+    # the sender and log in the SENDER's team: this subshell has the CTO home loaded (m261 point 2).
+    if _cto_h_have mail_announce store_item_json; then
+      item="$(store_item_json "$id" 2>/dev/null)" || item=""
+      if [ -z "$item" ]; then
+        printf 'notice-failed\t%s\n' "it could not be read back from the store"
+      else
+        MAIL_ANNOUNCE_ERR=""
+        mail_announce create "$item" "$1" >/dev/null 2>&1 || MAIL_ANNOUNCE_ERR="${MAIL_ANNOUNCE_ERR:-the hand-over failed}"
+        [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || printf 'notice-failed\t%s\n' "$MAIL_ANNOUNCE_ERR"
+      fi
+    fi
+    exit 0
   )
+}
+
+# _cto_h_home_write <sender> <recipient> <subject> <body> — see _cto_h_home_write_in. Prints
+# "cto:m<n>"; a notice that was not filed is said on stderr and logged in the caller's team.
+_cto_h_home_write() {
+  local out id err
+  out="$(_cto_h_home_write_in "$@")" || return 1
+  id="$(printf '%s\n' "$out" | /usr/bin/sed -n 1p)"
+  [ -n "$id" ] || return 1
+  err="$(printf '%s\n' "$out" | /usr/bin/sed -n 's/^notice-failed	//p' | /usr/bin/head -n 1)"
+  if [ -n "$err" ]; then
+    if _cto_h_have mail_notice_report; then
+      mail_notice_report "$id" "$2" "$err"
+    else
+      printf 'teamctl: %s is stored, but no notice was filed for %s (%s)\n' "$id" "$2" "$err" >&2
+    fi
+  fi
+  printf '%s\n' "$id"
 }
 
 # --- 3. the escalation route -----------------------------------------------------------------
