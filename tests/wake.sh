@@ -150,7 +150,9 @@ check "#59 guard: CTO to p1:fe.lead is written into p1's store" '[ "$rc" -eq 0 ]
 check "#59 CTO to p1:fe.lead: the notice is filed in p1's team fe (FAILS-TODAY: looked up in the home)" '[ "$(cat "$DELIVERED")" = "$(state_of "$P1" fe)|lead" ]'
 # A task across projects takes the same path (cto_task_remote, lib/cto-address.sh).
 : >"$DELIVERED"
-out="$(cto_task_remote p1:fe.lead "" 2 "Tag the release" "do it" "" 2>&1)"
+task_out="$(cto_task_remote p1:fe.lead "" 2 "Tag the release" "do it" "" 2>&1)"
+task_rc=$?
+check "#59 guard: the CTO task is written into p1's store, for fe.lead" '[ "$task_rc" -eq 0 ] && [ "$("$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT assignee FROM task ORDER BY id DESC LIMIT 1;")" = "fe.lead" ]'
 check "#59 a CTO task for p1:fe.lead files its notice in p1's team fe (FAILS-TODAY)" '[ "$(cat "$DELIVERED" 2>/dev/null)" = "$(state_of "$P1" fe)|lead" ]'
 # Same-project mail is not changed by the fix (the path that works today).
 load_at "$P1" fe
@@ -221,7 +223,7 @@ WAKE_RESULTS="$WORK/wake-results"
   add() { inbox_add lead beads "[wolfmux] Beads update for lead ($1). Run: bd show $1"; }
   OUT="$WORK/wake-unit.out"
   HOOK_IN=""
-  run() { TICKS=0 RC=0; printf '%s' "$HOOK_IN" | cmd_inbox_wake >"$OUT" 2>/dev/null || RC=$?; }
+  run() { TICKS=0 RC=0; printf '%s' "$HOOK_IN" >"$WORK/hook-in"; cmd_inbox_wake <"$WORK/hook-in" >"$OUT" 2>/dev/null || RC=$?; }
   result() { printf '%s %s\n' "$1" "$2" >>"$WAKE_RESULTS"; }
   clear_inbox() { : >"$STATE_DIR/inbox/lead"; /bin/rm -f "$STATE_DIR/inbox/.wake.lead"; }
 
