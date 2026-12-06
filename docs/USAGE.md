@@ -174,6 +174,10 @@ teamctl destroy --worktrees          # later: drops clean worktrees and fully me
 
 ![Several teams in one project: own session, lead and worktrees each; one Beads for all](diagrams/teams.svg)
 
+Everywhere a command takes a role (`task`, `send`, `nudge`, `stop`, `diff`, `capture` …), `<team>.<role>`
+names the same agent as the bare role when `<team>` is the team the command works on. For another team
+the command refuses and says how to reach it: `teamctl --team <team> <command> <role>`.
+
 ```bash
 teamctl start astra                       # the first team ("default")
 teamctl start --team review               # a second one, named by you, in its own tmux session; defaults to Opus

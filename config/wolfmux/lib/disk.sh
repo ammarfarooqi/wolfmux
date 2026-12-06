@@ -756,6 +756,7 @@ cmd_keep() {
     return 0
   fi
   require_role_arg "$role"
+  role="$ROLE_ARG"
   case "$value" in on | off) ;; *) die_usage "usage: teamctl keep [<role> [on|off]]   (no role: what is protected now)" ;; esac
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
   [ "$(reg_field "$role" kind)" = "worker" ] || die "'$role' is the lead; it works in your own checkout and nothing of its is ever swept"

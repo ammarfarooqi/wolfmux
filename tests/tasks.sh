@@ -302,6 +302,19 @@ sleep 1
 T3="$(teamctl task backend "Team task" -d x --team review | last_task_id)"
 check "task: in a named team the assignee is <team>.role" 'bd show "$T3" --json | jq -e ".[0].assignee == \"review.backend\""'
 
+# #65: every command that takes a role takes <team>.<role> for the team it works on.
+T4_OUT="$(teamctl task review.backend "Qualified role" -d x --team review 2>&1)"; T4_RC=$?
+T4="$(printf '%s\n' "$T4_OUT" | last_task_id)"
+check "#65 task: <own team>.<role> is accepted and is the same agent as the bare role" \
+  '[ "$T4_RC" = 0 ] && bd show "$T4" --json | jq -e ".[0].assignee == \"review.backend\""'
+check "#65 diff: <own team>.<role> is accepted" 'teamctl diff review.backend --stat --team review'
+check "#65 nudge: <own team>.<role> is accepted" 'teamctl nudge review.backend --team review'
+OTHER_OUT="$(teamctl task default.backend "Other team" -d x --team review 2>&1)"; OTHER_RC=$?
+check "#65 task: another team's name is refused (64), and the error says which team and how to reach it" \
+  '[ "$OTHER_RC" = 64 ] && printf "%s" "$OTHER_OUT" | grep -q "role of team .default." && printf "%s" "$OTHER_OUT" | grep -q "teamctl --team default task backend"'
+check "#65 task: a bad role after the dot is still a usage error (64)" 'teamctl task "review.bad role" "x" -d x --team review; [ $? -eq 64 ]'
+check "#65 task: a bad team before the dot is still a usage error (64)" 'teamctl task "Bad_Team.backend" "x" -d x --team review; [ $? -eq 64 ]'
+
 echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

@@ -145,9 +145,35 @@ known_role_name() {
   [ "${#1}" -le 64 ]
 }
 
+# require_role_arg <word> — a role named on the command line: "role", or "<team>.<role>" as the
+# protocol writes every agent. Sets ROLE_ARG to the bare role (callers: role="$ROLE_ARG" after it)
+# and ROLE_ARG_TEAM to the team part, empty for a bare word. load_project then checks that team
+# against the one the command works on (_role_arg_team_check): the caller's own team is the same
+# thing as the bare role, another team is an error that says how to reach it (#65).
+ROLE_ARG="" ROLE_ARG_TEAM="" ROLE_ARG_WORD=""
 require_role_arg() {
+  ROLE_ARG="" ROLE_ARG_TEAM="" ROLE_ARG_WORD=""
   [ -n "${1:-}" ] || die_usage "missing <role>"
-  known_role_name "$1" || die_usage "invalid role '$1' (letters, digits and '-')"
+  case "$1" in
+    *.*)
+      valid_team_name "${1%%.*}" || die_usage "invalid role '$1': $(team_name_error "${1%%.*}")"
+      known_role_name "${1#*.}" || die_usage "invalid role '$1' (<role> or <team>.<role>; the role is letters, digits and '-')"
+      ROLE_ARG_TEAM="${1%%.*}" ROLE_ARG="${1#*.}"
+      ;;
+    *)
+      known_role_name "$1" || die_usage "invalid role '$1' (letters, digits and '-')"
+      ROLE_ARG="$1"
+      ;;
+  esac
+  ROLE_ARG_WORD="$1"
+}
+
+# _role_arg_team_check — after load_project: a "<team>.<role>" word must name the team the command
+# works on (the default one is called "default" here, as in identity_split).
+_role_arg_team_check() {
+  [ -n "${ROLE_ARG_TEAM:-}" ] && [ -n "${TEAM:-}" ] || return 0
+  [ "$ROLE_ARG_TEAM" != "$TEAM" ] || return 0
+  die_usage "'$ROLE_ARG_WORD' is a role of team '$ROLE_ARG_TEAM', but this command works on team '$TEAM'. To act on that team: teamctl --team $ROLE_ARG_TEAM ${TEAMCTL_COMMAND:-<command>} $ROLE_ARG ...  (the bare role '$ROLE_ARG' means the role of the team you are in)"
 }
 
 require_new_role_arg() {
@@ -702,6 +728,11 @@ identity_refused_log() {
 # own, else the only one there is. With several and none named, a command has to be told;
 # "any" is for the commands that can show all of them (TEAM stays empty).
 load_project() {
+  _load_project_team "$@" || return $?
+  _role_arg_team_check
+}
+
+_load_project_team() {
   local wanted teams count
   ROOT="$(resolve_root)" || {
     if type anywhere_no_repo_die >/dev/null 2>&1; then anywhere_no_repo_die; fi
