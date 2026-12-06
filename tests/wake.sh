@@ -208,6 +208,17 @@ out="$(cto_send_remote p1:fe.lead "" "hand-over fails" "" "" 2>&1)"
 rc=$?
 FAIL_DELIVER=0
 check "#59 notice not filed: exit 0, the sender is told, an event is logged" '[ "$rc" -eq 0 ] && case "$out" in *"no notice"*) true ;; *) false ;; esac && grep -q "mail-notice-failed" "$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")/teams/cto/events.jsonl"'
+# The clock's own hand-over (clock.sh _clock_announce): a notice it cannot file is logged, and
+# the send is still a success, so clock_remote_once keeps its key (no second escalation).
+load_at "$P1" fe
+clock_id="$(store_msg_create wolfmux fe.lead "Clock: overdue" "body" 2>/dev/null)"
+/bin/mkdir -p "$STATE_DIR/clock/sent"
+/bin/rm -f "$STATE_DIR/clock/sent/k59"
+FAIL_DELIVER=1
+clock_remote_once k59 _clock_announce "$clock_id"
+rc=$?
+FAIL_DELIVER=0
+check "#59 clock: a notice it could not file keeps the key, exit 0, event logged" '[ -n "$clock_id" ] && [ "$rc" -eq 0 ] && [ -e "$STATE_DIR/clock/sent/k59" ] && grep -q "mail-notice-failed.*$clock_id" "$STATE_DIR/events.jsonl"'
 # Same-project mail is not changed by the fix (the path that works today).
 load_at "$P1" fe
 as_agent fe w1
