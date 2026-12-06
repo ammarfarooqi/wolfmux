@@ -424,6 +424,8 @@ check "#74 a refused finish names only who may run finish: not the orphan stewar
   'out="$(lib_eval "$REFUSE_STUBS"" (require_manager finish) 2>&1; true")"; printf "%s" "$out" | grep -q "May act on it: the human\. " && ! printf "%s" "$out" | grep -q "stew.lead"'
 check "#74 a refused restart of the lead still names the steward, whose command it is" \
   'out="$(lib_eval "$REFUSE_STUBS"" (require_manager restart lead) 2>&1; true")"; printf "%s" "$out" | grep -q "May act on it: the human, stew.lead (steward)\. "'
+check "#74 below the check runner (a parent process carries its marker) the dry run says nobody there may, as the gate refuses" \
+  'out="$(lib_eval "operator_in_check_run() { OPERATOR_CHECK_WHY=runner; return 0; }; caller_is_you() { return 0; }; caller_resolve() { CALLER_ROLE=; CALLER_NOT_HERE=; }; caller_no_role_proven() { return 0; }; if finish_caller_may; then echo may; else echo not; fi")"; [ "$out" = not ]'
 teamctl start fable --team dryo --no-attach --skip-beads >/dev/null 2>&1
 remember_session dryo
 sleep 2
