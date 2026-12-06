@@ -846,7 +846,7 @@ cmd_send() {
   [ -z "$re" ] || valid_bead_id "$re" || { type cto_exists >/dev/null 2>&1 && cto_exists && valid_bead_id "${re#*:}"; } ||
     die_usage "invalid --re bead id '$re'"
   require_tools
-  load_project
+  load_project_for "$target"
   store_backend_ready
   local me_role="${TEAM_ROLE:-}" _o
   # A shell with no agent identity is the human's own terminal: its messages carry the human's

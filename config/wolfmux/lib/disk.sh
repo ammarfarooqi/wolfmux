@@ -916,6 +916,7 @@ cmd_prune() {
   if [ "$apply" -eq 1 ]; then
     ensure_state_dirs
     lock_acquire
+    acting_recheck prune
   fi
   if [ "$dry" -eq 1 ]; then
     say "prune team '$TEAM' of $(short_path "$ROOT")   ·   DRY RUN: nothing is deleted"
@@ -955,15 +956,23 @@ cmd_prune() {
 prune_all_teams() {
   local kind="$1" apply="$2" dry="$3" key team rc doubt
   local total=0 floor=0 cleaned=0 running=0 skipped=0 teams=0 projects=0 held=""
-  require_operator "prune --all-teams" "every team of every project on this machine" \
-    "teamctl prune for your own team (no --all-teams), and teamctl prune --dry-run for a look at it"
   if [ "$dry" -eq 1 ]; then
+    all_teams_dry_scope prune # t80 #7: a lead sees its own project, the CTO lead its granted ones
+  else
+    unset ALL_TEAMS_KEYS
+    require_operator "prune --all-teams" "every team of every project on this machine" \
+      "teamctl prune for your own team (no --all-teams), and teamctl prune --dry-run for a look at it"
+  fi
+  if [ "$dry" -eq 1 ] && [ "$ALL_TEAMS_KEYS" != "*" ]; then
+    say "prune every team of the projects you may see   ·   DRY RUN: nothing is deleted"
+  elif [ "$dry" -eq 1 ]; then
     say "prune EVERY team on this machine   ·   DRY RUN: nothing is deleted"
   else
     say "prune EVERY team on this machine"
   fi
   say "  takes: $(disk_names "$kind" | tr '\n' ' ') ·  keeps: every source file, every commit, git state"
   for key in $(dash_projects); do
+    all_teams_in_scope "$key" || continue
     rc=0
     # dash_project_load is the dashboard's loader, and loading is all it does: it points
     # ROOT / PROJECT_STATE / PROJECT_TREES at a project read out of its meta.json. Reused
