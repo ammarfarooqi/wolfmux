@@ -248,6 +248,20 @@ check "[human] a detached process (no terminal) may not open the human's inbox l
   'teamctl --team default _human-inbox --print >/dev/null 2>&1; [ $? -eq 77 ]'
 check "[gate] an agent may not open the human's inbox list (77)" \
   'as qa _human-inbox --print >/dev/null 2>&1; [ $? -eq 77 ]'
+# t83 review round 2 #2: _popup is for the human's key bindings. Every call here names a socket
+# that does not exist: a refusal is 77 before tmux is asked; past the gate it is tmux's own error
+# (1). No popup opens on a client.
+NOSOCK="$WORK/no-such-socket"
+check "[gate] an agent may not run _popup (77, before tmux), and the human's mail stays unread" \
+  'as qa _popup "$NOSOCK" "" "" 70% mail human >"$WORK/pq" 2>&1; [ $? -eq 77 ] && grep -q "key bindings" "$WORK/pq" && unread human | grep -q "Cto to human"'
+check "[gate] ... nor with only BEADS_ACTOR set (77)" \
+  'BEADS_ACTOR=qa "$REPO/bin/teamctl" --team default _popup "$NOSOCK" "" "" 70% inbox lead >"$WORK/pb" 2>&1; [ $? -eq 77 ] && grep -q "key bindings" "$WORK/pb"'
+in_window chatpop "$WORK/fakecli/claude $WORK/fakecli/run _popup $NOSOCK \"\" \"\" 70% mail human"
+check "[gate] a Claude Code chat outside any team may not run _popup (77, says agent CLI)" \
+  '[ "$(rc_of chatpop)" = 77 ] && grep -q "key bindings" "$RUNS/chatpop" && grep -q "agent CLI" "$RUNS/chatpop"'
+in_window plainpop "$TC --team default _popup $NOSOCK \"\" \"\" 70% mail human"
+check "[keep] a plain shell (the human's) passes the _popup gate: it gets as far as tmux (not 77)" \
+  '[ -s "$RUNS/plainpop.rc" ] && [ "$(rc_of plainpop)" != 77 ] && ! grep -q "key bindings" "$RUNS/plainpop"'
 # prefix N: display-popup on a client. The client is a pty python holds open; the popup's command
 # runs below the tmux server, on the popup's own terminal.
 PYC="$WORK/client.py"

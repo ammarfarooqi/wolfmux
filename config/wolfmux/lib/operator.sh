@@ -324,6 +324,39 @@ operator_is_human_reader() {
   return 1
 }
 
+# operator_is_agent_caller — 0 when this process is an agent's (t83 review round 2 #2): an agent
+# role in its environment (TEAM_ROLE or BEADS_ACTOR; tmx_boot keeps both out of the tmux server,
+# so a key binding's run-shell has neither), or, by the process table, an agent's pane or an agent
+# CLI (Claude Code, Codex) above it. A chain that cannot be followed counts as an agent's too.
+# OPERATOR_WHY says which. For commands only a key binding of the human's runs (teamctl _popup):
+# a popup's command runs below the tmux server on a terminal of its own, so it would pass
+# operator_is_human_reader whoever asked tmux for it.
+operator_is_agent_caller() {
+  local table rc
+  OPERATOR_WHY=""
+  if [ -n "${TEAM_ROLE:-}" ] || [ -n "${BEADS_ACTOR:-}" ]; then
+    OPERATOR_WHY="it has an agent role (${TEAM_ROLE:-$BEADS_ACTOR})"
+    return 0
+  fi
+  table="$(_op_ps_table)" || table=""
+  if [ -z "$table" ]; then
+    OPERATOR_WHY="the process table could not be read"
+    return 0
+  fi
+  OP_PANES="$(_op_agent_panes pid)"
+  OP_PANE_TTYS=""
+  OP_SSH_LOOP=0
+  rc=0
+  printf '%s\n' "$table" | _op_walk "$$" || rc=$?
+  case "$rc" in
+    1) OPERATOR_WHY="it runs inside an agent's pane" ;;
+    2) OPERATOR_WHY="it runs under an agent CLI (Claude Code or Codex)" ;;
+    3) OPERATOR_WHY="its parent processes could not be followed" ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
 # --- inside a check run? (second security round, fix 1) -----------------------------------------
 #
 # The check runner (lib/checks.sh) starts each check under `/usr/bin/perl -e <code> <MARK> ...`;
