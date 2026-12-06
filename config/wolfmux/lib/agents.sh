@@ -2363,7 +2363,8 @@ notify_lead() {
   if [ "$kind" = "approval" ]; then cap="$WOLFMUX_NUDGE_APPROVAL_DEFER_MAX"; fi
   # The record, before anything is decided about typing: from here on nothing can lose
   # the notice. The bead or the approval stays where it is too.
-  inbox_add "$WOLFMUX_LEAD_ROLE" "$kind" "$text"
+  inbox_add "$WOLFMUX_LEAD_ROLE" "$kind" "$text" ||
+    event_log mail-notice-failed "$WOLFMUX_LEAD_ROLE" "$kind: could not write the notice in $(inbox_dir)" 2>/dev/null || true
   # v1.20.0, and ahead of everything below, the approval overrides included: with a human
   # attached the lead's pane is his, and under the default policy nothing is typed into it.
   # An approval still gets the bell on the status bar and the banner, and the lead's agent
@@ -2553,7 +2554,13 @@ _nudge_one() {
   # The record first, so nothing below can lose the notice (lib/inbox.sh). The bead
   # itself is in Beads either way; this is what the badge counts and what the agent's
   # own Stop and UserPromptSubmit hooks hand over.
-  inbox_add "$role" beads "$(_nudge_text "$who" "$bead")"
+  # 5: the notice could not be written (NUDGE_FILE_ERR says why). Nothing is typed then: the
+  # typed line points at an inbox record that does not exist. The caller tells the sender.
+  NUDGE_FILE_ERR=""
+  if ! inbox_add "$role" beads "$(_nudge_text "$who" "$bead")"; then
+    NUDGE_FILE_ERR="could not write ${role}'s notice in $(inbox_dir)"
+    return 5
+  fi
   # Who may be typed into at all, and under which rule. Typing that is off by the knob
   # (off, workers) stops here: the badge, the hooks and prefix N carry the notice.
   #
@@ -2849,6 +2856,7 @@ cmd_nudge() {
       fi
       return 4
       ;;
+    5) die "$NUDGE_FILE_ERR (the bead itself is stored; $role reads it with teamctl mail)" ;;
     *) die "'$role' has no running pane (its beads are waiting in Beads; start it with: teamctl restart $role)" ;;
   esac
 }

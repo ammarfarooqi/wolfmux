@@ -86,9 +86,12 @@ _mail_spool_write() {
 # Stop and prompt hooks, the lead's wake waiter and the gated typing already cover an idle and
 # a busy agent. A Codex-family agent gets exactly what v1.23.0 gave it: no spool, the notice.
 # Shared by cmd_deliver (the Beads hook) and mail_announce (the native store's own delivery).
-# Must never fail or delay whoever called it: every exit here is 0.
+# Must never fail or delay whoever called it: every exit here is 0. A notice the inbox could not
+# write (lock, disk, permissions: _nudge_one returns 5) is kept in MAIL_DELIVER_ERR for the caller,
+# which tells the sender and logs it in the sender's team (review m261 point 1).
 _mail_deliver_to() {
-  local role="$1" event="$2" payload="$3" identity="$4" bead pane
+  local role="$1" event="$2" payload="$3" identity="$4" bead pane nrc=0
+  MAIL_DELIVER_ERR=""
   known_role_name "$role" && reg_exists "$role" || return 0
   bead="$(printf '%s' "$payload" | "$JQ_BIN" -r '.id // empty' 2>/dev/null)"
   if [ "$(reg_field "$role" family)" != "codex" ]; then
@@ -98,7 +101,13 @@ _mail_deliver_to() {
       agent_attention "$role"
     fi
   fi
-  _nudge_one "$role" "$bead" >/dev/null 2>&1 || true
+  NUDGE_FILE_ERR=""
+  _nudge_one "$role" "$bead" >/dev/null 2>&1 || nrc=$?
+  if [ "$nrc" -eq 5 ]; then
+    MAIL_DELIVER_ERR="${NUDGE_FILE_ERR:-}"
+    [ -n "$MAIL_DELIVER_ERR" ] || MAIL_DELIVER_ERR="could not write the notice for $role"
+    return 0
+  fi
   event_log deliver "$role" "$bead"
   return 0
 }
@@ -142,6 +151,10 @@ cmd_deliver() {
     done
   fi
   _mail_deliver_to "$MAIL_ROLE" "$event" "$payload" "$identity"
+  # A Beads hook has no sender to tell: the recipient's team is the only log there is.
+  [ -z "${MAIL_DELIVER_ERR:-}" ] ||
+    event_log mail-notice-failed "$MAIL_ROLE" "$(printf '%s' "$payload" | "$JQ_BIN" -r '.id // ""' 2>/dev/null): $MAIL_DELIVER_ERR" 2>/dev/null || true
+  return 0
 }
 
 # _mail_had_message <role> <payload-json>: 0 when the payload is a message whose id this role's
@@ -230,6 +243,9 @@ mail_announce() {
       ;;
   esac
   [ -n "$target" ] || return 0
+  # The human has no pane and no registry record, so no notice to file (its index is fed above).
+  # Routing it would report "team 'default' has no record" in a project without a default team.
+  [ "$target" != "$WOLFMUX_HUMAN" ] || return 0
   # The recipient lives in the project loaded now: after cto_enter that is the recipient's, not
   # the folder's (issue #59). A team that is not running is normal; a recipient that names
   # nothing there is said in MAIL_ANNOUNCE_ERR, for a caller that can tell its sender.
@@ -238,7 +254,24 @@ mail_announce() {
     [ "$rc" -ne 2 ] || MAIL_ANNOUNCE_ERR="${MAIL_ROUTE_ERR:-no route to $target}"
     return 0
   fi
-  _mail_deliver_to "$MAIL_ROLE" "$event" "$item" "$target"
+  # Routed: a notice the inbox could not write is said in MAIL_ANNOUNCE_ERR too (m261 point 1).
+  MAIL_DELIVER_ERR=""
+  _mail_deliver_to "$MAIL_ROLE" "$event" "$item" "$target" || MAIL_DELIVER_ERR="${MAIL_DELIVER_ERR:-the hand-over failed}"
+  [ -z "${MAIL_DELIVER_ERR:-}" ] || MAIL_ANNOUNCE_ERR="$MAIL_DELIVER_ERR"
+  return 0
+}
+
+# mail_notice_report <stored-id> <recipient> <why> [<state-dir>] — a message that is stored but whose
+# notice was not filed: one line on stderr for the sender, and the event mail-notice-failed in the
+# SENDER's team (<state-dir>, taken before mail_announce switched STATE_DIR to the recipient's).
+# Always 0: the message is stored, and a caller that saw a failure would store it again.
+mail_notice_report() {
+  local saved="${STATE_DIR:-}"
+  printf 'teamctl: %s is stored, but no notice was filed for %s (%s); it reads it with teamctl mail\n' "$1" "$2" "$3" >&2
+  [ -z "${4:-}" ] || STATE_DIR="$4"
+  event_log mail-notice-failed "${CALLER_ROLE:-${TEAM_ROLE:-}}" "$1 for $2: $3" 2>/dev/null || true
+  STATE_DIR="$saved"
+  return 0
 }
 
 # _mail_sanitize_body <text> <bead-id> — strips control characters (and so neutralises escape
@@ -696,11 +729,17 @@ mail_address() {
 # message, prints its new id. In Beads mode the hook does the delivery; in native mode this
 # announces it itself, after the write.
 _mail_send_one() {
-  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id
+  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id item from_state="${STATE_DIR:-}"
   identity="$(team_identity "$team" "$role")"
   [ "$role" != "$WOLFMUX_HUMAN" ] || identity="$WOLFMUX_HUMAN" # the human has no team prefix
   id="$(store_msg_create "$sender" "$identity" "$subject" "$body" "$re")" || return 1
-  mail_announce create "$(store_item_json "$id")" "$sender"
+  item="$(store_item_json "$id" 2>/dev/null)" || item=""
+  if [ -z "$item" ]; then
+    mail_notice_report "$id" "$identity" "it could not be read back from the store" "$from_state"
+  else
+    mail_announce create "$item" "$sender"
+    [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || mail_notice_report "$id" "$identity" "$MAIL_ANNOUNCE_ERR" "$from_state"
+  fi
   printf '%s\n' "$id"
 }
 

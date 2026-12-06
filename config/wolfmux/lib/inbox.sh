@@ -218,7 +218,9 @@ inbox_add() {
   text="$(inbox_text "$3")"
   [ -n "$role" ] && [ -n "$text" ] || return 0
   case "$kind" in beads | spawn | approval | policy) ;; *) kind="beads" ;; esac
-  /bin/mkdir -p "$(inbox_dir)" 2>/dev/null || return 0
+  # A notice that cannot be WRITTEN (lock, disk, permissions) returns 1: the sender must be told
+  # (ADR-0043, review m261). Nothing to file, or a duplicate inside the debounce, is still 0.
+  /bin/mkdir -p "$(inbox_dir)" 2>/dev/null || return 1
   file="$(inbox_file "$role")"
   # One logical Beads change fires create AND update, so the same notice arrives twice
   # within a second or two and the badge would read 2 for one bead. Comparing against
@@ -247,7 +249,7 @@ inbox_add() {
     fi
   fi
   # ONE append of ONE line: two notifiers writing at the same moment cannot interleave.
-  printf '%s\t%s\tnu\t%s\n' "$(now_epoch)" "$kind" "$text" >>"$file" 2>/dev/null || return 0
+  printf '%s\t%s\tnu\t%s\n' "$(now_epoch)" "$kind" "$text" >>"$file" 2>/dev/null || return 1
   # Cap the file. Only when it has really grown, and only under the lock; failing to
   # trim is harmless, so nothing is reported.
   lines="$(wc -l <"$file" 2>/dev/null || printf '0')"
