@@ -220,6 +220,9 @@
 # Under lead-wake on only: how long, in seconds, the keyboard has to be quiet in an attached
 # client that shows the lead before its waiter wakes it. Default 30. An Esc counts as a key.
 #WOLFMUX_WAKE_KEY_QUIET=30
+# After a turn that ended on an API error, the lead's waiter waits this many seconds before it
+# hands notices over, doubled for each further failed turn in a row, at most 1800. Default 60.
+#WOLFMUX_WAKE_FAIL_BACKOFF=60
 # Under idle only: how quiet the LEAD's pane has to be first, in seconds, with no keystroke
 # in it for this long. Default 300. Only the keystroke check uses it; a half-typed line or
 # copy mode is busy at any setting.

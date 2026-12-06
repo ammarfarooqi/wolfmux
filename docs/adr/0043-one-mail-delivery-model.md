@@ -82,11 +82,29 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
    assistant row with `isApiErrorMessage: true`, no `turn_duration`, and runs StopFailure, not
    Stop ("Measurements" below). So no Stop waiter is armed, and before this the prompt waiter
    held until the next prompt or the end of its 7-day life. Now the waiter reads that row as
-   `failed`, logs `inbox-wake-turn-failed`, and becomes the idle waiter: it hands the notices
-   over at that look, under the usual gates. No waiter is armed on StopFailure, because Claude
+   `failed`, logs `inbox-wake-turn-failed`, and becomes the idle waiter. No waiter is armed on StopFailure, because Claude
    Code ignores that hook's exit code, so it could not wake anyone, and it also runs for a
    subagent's error. Retries and model fallback write no error row ("Measurements"). A
    subagent's rows (`isSidechain`) never mark the main turn.
+
+   **After a failed turn (review round 3 item 2).** A wake turn fires UserPromptSubmit like a
+   typed prompt ("Measurements"), so a prompt waiter is armed inside every wake turn, and a wake
+   turn that fails ends the same way. Decided:
+   - A notice handed over (by a wake, or by `_inbox-prompt` where the prompt waiter is armed)
+     counts as delivered only when a turn after it ended well. It is recorded in
+     `inbox/.wake-sent.<role>` before it is handed over.
+   - A good end clears that record and the failure count: a `turn_duration` row or an Esc row
+     seen by the prompt waiter, or a Stop (Claude Code runs Stop only for a turn that ended well).
+   - A failed turn puts the recorded notices back as undelivered, adds one to
+     `inbox/.wake-fail.<role>`, and the waiter does NOT hand over at the look that saw the error.
+     It stays armed and waits a back-off of `WOLFMUX_WAKE_FAIL_BACKOFF` (60 s) × 2^(n-1) for the
+     n-th failed turn in a row, at most 1800 s: 60, 120, 240 … 1800. Then it hands over under the
+     usual gates. A rate limit or a 400 that repeats so costs one short turn per back-off, not a
+     loop, and nothing is left without a waiter.
+   - A fresh conversation (SessionStart: restart, rotation, a killed lead) hands over again what
+     was recorded and never ended well, and resets the count.
+   - A notice may so reach the agent twice (the failed turn's prompt stays in the conversation).
+     That is the chosen side: twice is better than marked read and never seen.
 7. A transcript it cannot read (no path, unreadable, shorter than its offset, or rows of no kind
    it knows): it holds, logs `inbox-wake-format` once, and never wakes for a notice. Its life ends
    with the usual "nothing to do" re-arm.
@@ -245,6 +263,17 @@ own file, `<session>/subagents/agent-<id>.jsonl`, not the main transcript. The m
 had no error row and the turn ended normally. StopFailure ran for the subagent too, with
 `agent_id` and `agent_type` set, and Stop ran for the main turn. inbox_turn_mark drops rows
 with `isSidechain` anyway, as stall_of does.
+
+**A wake turn that itself fails (review round 3 item 2).** An interactive Claude Code 2.1.337 in
+a pty (`drive3.py`), the settings holding the real waiter shape (Stop `asyncRewake` hook that
+exits 2 with a body holding the marker `WAKEPROBE`) and a logging hook on every event. Stub
+`srv2.py` answered every request whose body held `WAKEPROBE` with 400, every other with `hello`.
+First turn `say hi`: answered, Stop ran, the async hook exited 2. Then the wake turn: Claude Code
+ran UserPromptSubmit with the hook's text as its prompt (a task-notification), the request held
+`WAKEPROBE` and got 400, and the transcript got one `isApiErrorMessage` row, no `turn_duration`;
+StopFailure ran, Stop did not. So a waiter armed on UserPromptSubmit runs inside every wake turn
+and sees its failure. Before this item it handed over again at that look, which a repeating error
+turns into a wake every few seconds; now it waits the back-off.
 
 **Under `lead-wake on` (review m261 point 8).**
 
