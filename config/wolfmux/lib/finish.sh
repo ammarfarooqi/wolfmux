@@ -547,11 +547,47 @@ finish_park_all() {
 
 # finish_who_line <hint> — the dry run's last word. The dry run is open to anyone, the real command
 # is not: it is reserved for the lead of the team (require_manager finish; while that lead is not
-# running also its founder, the orphan steward and the CTO team). The line says so and does NOT ask
-# the gate whether THIS caller may: the gate has no read-only form (an unproven caller's refusal
-# writes an identity-refused stamp and an event), and a dry run changes nothing (#74).
+# running also its founder and the CTO team, never the orphan steward). The line names who may run
+# it (team_may_act_list finish) and gives the "to take it" line only to a caller who may (#74). It
+# does NOT ask the gate: the gate has no read-only form (an unproven caller's refusal writes an
+# identity-refused stamp and an event), and a dry run changes nothing. finish_caller_may asks the
+# same questions without writing anything. Wording only: the real command's gate decides.
 finish_who_line() {
-  printf "to take it: teamctl finish%s, run by the lead of team '%s' (when that lead is not running: its founder, the orphan steward or the CTO team). This dry run is open to anyone; the real command is not.\n" "$1" "$TEAM"
+  local who
+  if team_orphaned; then
+    who="Its lead is not running; may run it now: $(team_may_act_list finish)"
+  else
+    if caller_is_you; then who="you"; else who="the human"; fi
+    who="May run it: $who, $(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE") (its lead)"
+  fi
+  if finish_caller_may; then
+    printf "to take it: teamctl finish%s (you may run it). %s. This dry run is open to anyone; the real command is not.\n" "$1" "$who"
+  else
+    printf "you may not run the real command (teamctl finish%s). %s. This dry run is open to anyone; the real command is not.\n" "$1" "$who"
+  fi
+}
+
+# finish_caller_may — 0 when this caller would pass require_manager finish on the loaded team, asked
+# without writing anything: not in a check run; proven in its pane; you (the human, when the human
+# must be proven); the team's own lead; while that lead is not running its founder, or the CTO lead
+# on a granted project when nobody running answers for the team. Never the orphan steward.
+finish_caller_may() {
+  local role team id founder
+  [ -z "${WOLFMUX_IN_CHECK:-}" ] || return 1
+  caller_resolve
+  [ -z "$CALLER_NOT_HERE" ] || return 1
+  role="$CALLER_ROLE"
+  [ -n "$role" ] || { caller_no_role_proven; return; }
+  [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 1
+  team="$(caller_team)"
+  [ "${team:-$WOLFMUX_DEFAULT_TEAM}" != "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ] || return 0
+  team_lead_running && return 1
+  id="$(caller_identity)"
+  founder="$(team_founder)"
+  if [ "$founder" != "operator" ] && [ "$founder" = "$id" ] && founder_session_is_callers; then return 0; fi
+  [ "$id" = cto.lead ] && _policy_cto_granted_here || return 1
+  [ "$founder" = cto.lead ] && return 0
+  type cto_orphan_command >/dev/null 2>&1 && cto_orphan_command "$founder" finish && team_unanswered
 }
 
 # --- teamctl finish [--dry-run] --------------------------------------------------------
