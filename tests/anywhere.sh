@@ -109,9 +109,9 @@ as_human
 /bin/mkdir -p "$WOLFMUX_DATA/cto"
 new_repo "$(cto_home)"
 echo '{}' >"$WOLFMUX_DATA/cto/team.json"
-cto_cmd_grant "$WORK/code/shop-fe" >/dev/null 2>&1
-cto_cmd_grant "$WORK/code/api" >/dev/null 2>&1
-check "setup: two granted projects" '[ "$(cto_projects_tsv | wc -l | tr -d " ")" = 2 ]'
+(cto_cmd_grant "$WORK/code/shop-fe") >"$WORK/grant1.log" 2>&1
+(cto_cmd_grant "$WORK/code/api") >"$WORK/grant2.log" 2>&1
+check "setup: two granted projects" '[ "$(cto_projects_tsv | wc -l | tr -d " ")" = 2 ]' || { cat "$WORK/grant1.log" "$WORK/grant2.log" >&2; }
 tc "$PLAIN" teams
 check "teams: one block per project, the home first" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "^project cto " && printf "%s" "$OUT" | grep -q "^project shop-fe " && printf "%s" "$OUT" | grep -q "^project api "'
 check "teams: the home block comes before the others" '[ "$(printf "%s\n" "$OUT" | grep "^project " | head -1 | cut -d" " -f2)" = cto ]'
@@ -127,13 +127,13 @@ check "policy preset delivery: ready lines carry the whole command" 'printf "%s"
 i=0
 while [ "$i" -lt 10 ]; do
   new_repo "$WORK/many/p$i"
-  cto_cmd_grant "$WORK/many/p$i" >/dev/null 2>&1
+  (cto_cmd_grant "$WORK/many/p$i") >/dev/null 2>&1
   i=$((i + 1))
 done
 tc "$PLAIN" status
 check "at most 8 ready lines" '[ "$(printf "%s\n" "$OUT" | grep -c "^  teamctl --project ")" = 8 ]'
 for n in p0 p1 p2 p3 p4 p5 p6 p7 p8 p9; do
-  cto_cmd_revoke "$WORK/many/$n" >/dev/null 2>&1
+  (cto_cmd_revoke "$WORK/many/$n") >/dev/null 2>&1
 done
 
 echo "== 3. --project, by name and by path"
