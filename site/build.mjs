@@ -174,6 +174,8 @@ function buildAssets() {
     fs.cpSync(path.join(SITE_DIR, 'node_modules', font), path.join(DIST_DIR, 'assets/fonts', path.basename(font)));
   }
   fs.cpSync(path.join(SITE_DIR, 'assets/img'), path.join(DIST_DIR, 'assets/img'), { recursive: true });
+  // Files served from the site root exactly as they are, such as a search engine's ownership proof.
+  fs.cpSync(path.join(SITE_DIR, 'static'), DIST_DIR, { recursive: true });
   for (const [repoDir, siteDir] of Object.entries(ASSET_DIRS)) {
     for (const name of fs.readdirSync(path.join(REPO_DIR, repoDir))) {
       if (name.endsWith('.svg')) fs.cpSync(path.join(REPO_DIR, repoDir, name), path.join(DIST_DIR, siteDir, name));
