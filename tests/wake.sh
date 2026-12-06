@@ -474,6 +474,42 @@ as_agent default lead
 check "round 3.1 the default lead's own reply answers an ask its front door frontdesk received in its place" '[ -n "$dask" ] && [ "$(store_item_json "$dask" | "$JQ_BIN" -r ".ask.state")" = answered ]'
 check "round 3.1 the default lead's clock mail goes to frontdesk" '[ "$(mail_front_identity lead wolfmux)" = frontdesk ]'
 meta_put policy_mail_front off
+# Review round 3 item 5: --re skips the front door only for a message the lead sent to that sender
+# or to the sender's team's front door, not for any message the lead wrote. ops' front door is desk.
+load_at "$P1" ops
+as_agent ops lead
+o_w9_msg="$(_mail_send_one default lead "for the default lead" "" "" "$(team_identity ops lead)" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+check "round 3.5 fe.lead's reply to ops.lead's message for someone else reaches ops' front door" '[ -n "$o_w9_msg" ] && ( _mail_send_target ops.lead "$(team_identity fe lead)" "$o_w9_msg" && [ "$MAIL_SEND_ROLE" = "desk" ] )'
+meta_put policy_mail_front w1
+load_at "$P1" ops
+as_agent ops lead
+o_w1_msg="$(_mail_send_one fe w1 "for fe's front door" "" "" "$(team_identity ops lead)" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+check "round 3.5 guard: fe.lead's reply to ops.lead's message for fe's front door w1 reaches ops.lead" '[ -n "$o_w1_msg" ] && ( _mail_send_target ops.lead "$(team_identity fe lead)" "$o_w1_msg" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+# Across projects: the CTO lead writes to p1:ops.w9; fe.lead replies to it. The CTO's front door is comms.
+load_at "$HOME_DIR" cto
+as_agent cto lead
+c_w9_msg="$(cto_send_remote p1:ops.w9 "" "for ops.w9" "" "" 2>/dev/null | tail -1)"
+c_w1_msg="$(cto_send_remote p1:fe.w1 "" "for fe's front door" "" "" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+out="$(cto_send_remote cto "" "Re: for ops.w9" "" "$c_w9_msg" 2>&1)"
+check "round 3.5 fe.lead's reply to the CTO lead's message for p1:ops.w9 reaches cto.comms" '[ -n "$c_w9_msg" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
+out="$(cto_send_remote cto "" "Re: for fe's front door" "" "$c_w1_msg" 2>&1)"
+check "round 3.5 guard: fe.lead's reply to the CTO lead's message for fe's front door reaches cto.lead" '[ -n "$c_w1_msg" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.lead" ]'
+# And back: ops.w9 writes to cto.lead; the CTO lead replies to p1:fe.lead with --re to it.
+load_at "$P1" ops
+as_agent ops w9
+h_w9_msg="$(cto_send_remote cto.lead "" "from ops.w9" "" "" 2>/dev/null | tail -1)"
+load_at "$HOME_DIR" cto
+as_agent cto lead
+out="$(cto_send_remote p1:fe.lead "" "Re: from ops.w9" "" "$h_w9_msg" 2>&1)"
+check "round 3.5 guard: the CTO lead's reply to p1:fe.lead with --re to ops.w9's message reaches fe's front door" '[ -n "$h_w9_msg" ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.w1" ]'
+load_at "$P1" fe
+meta_put policy_mail_front off
 # Review round 2 point 2: the clocks' own mail follows the front door, through the real paths.
 # A local escalation (clock_dispatch -> store_clock_dispatch): ops' front door is desk, from above.
 load_at "$P1" ops
