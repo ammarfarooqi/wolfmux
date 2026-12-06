@@ -1500,7 +1500,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   hook stays silent while you are attached, because it would print the notices in full.
 - **The tab in front of you** behaves as before: the notice waits for your next prompt.
 - **What a sender sees.** `teamctl nudge` says "held for tagging.lead (idle since
-  10:46Z): it is woken within ~15s of nobody using its pane; when it answers is up to it", or why it will not (its pane is in front of you,
+  10:46Z): it is woken within about 15 s once nobody is using its pane; this says nothing about when it answers", or why it will not (its pane is in front of you,
   it is in a turn, `lead-wake` is off, or it was started before v1.23.0).
   `teamctl status` shows held notices under the lead: how many, the oldest, and whether it
   wakes itself.
