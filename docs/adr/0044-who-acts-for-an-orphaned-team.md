@@ -111,7 +111,11 @@ message is deleted.
   killing it (then it is gone), and can make a dead team look alive (the safe side). The process check reads the
   environment macOS shows for the user's own processes: it does for node (Claude Code) and Codex, not for macOS's
   own system binaries, so a lead launched through one of those would not be seen by this check (the record and
-  tag checks still are). A `ps` that cannot be read counts as running.
+  tag checks still are). A `ps` that cannot be read counts as running. So does a `ps` that gives a table but
+  hides the environments (a sandbox does, review round 2 C): "not running" needs a process inside the
+  session's live panes whose environment `ps` shows, and a caller cannot make one of those visible from its
+  own tree. The price: a session whose live panes run only system binaries (a plain `/bin/zsh`) reads as
+  running, so nobody but its lead and the human can act on it until those panes close.
 - A founder name such as `x.lead` carries no project. Since review round 1 (#6) the session the founding lead ran
   in is kept in the team's `meta.json` (`founder_session`). `x.lead` counts as this project's team `x` only when
   that team's session is that one; otherwise the founder answers while that session is alive. Teams founded

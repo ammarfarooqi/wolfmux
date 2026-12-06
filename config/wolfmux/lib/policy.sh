@@ -754,7 +754,8 @@ team_lead_running() {
 # itself or below it, a process started as the loaded team's lead: TEAM_ROLE=lead and BEADS_ACTOR=<the
 # lead's identity> in its environment (set by agent_launch, and not changeable from outside once it runs).
 # Clearing the record's pane fields and retagging the pane hides nothing from this. One ps for the machine;
-# reached only when every other sign said "not running". A ps that cannot be read counts as running.
+# reached only when every other sign said "not running". A ps that cannot be read, or that shows no
+# environment of any process in the session's live panes (r2 C, below), counts as running.
 lead_ps_table() { /bin/ps -axwwE -o pid=,ppid=,command= 2>/dev/null; } # pid ppid command+environment, every process
 team_lead_process_in_session() {
   local me pids table
