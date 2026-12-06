@@ -51,12 +51,41 @@ cleanup() { /bin/rm -rf "$WORK"; }
 trap cleanup EXIT
 
 # --- stubs: no tmux, no notices, the proofs -------------------------------------------------
-tm_session_exists() { return 1; }
-# RUNNING_TEAM: the teams whose lead runs, space-separated. The build must ask whether a founder's
-# own lead runs through team_lead_running (with that team loaded), so this stub answers for it too.
-team_lead_running() {
-  case " ${RUNNING_TEAM:-} " in *" ${TEAM:-$WOLFMUX_DEFAULT_TEAM} "*) return 0 ;; esac
-  return 1
+# t80 #1: no stub of team_lead_running by name. A fake tmux reads a pane table ($PANES: one line
+# "<session> <pane> <role> <dead>" per pane) and answers the three questions the lead-running check
+# asks: has-session, list-panes -F '#{pane_id} #{@ai_role}', display-message '#{pane_dead} ...'.
+# Each team's session is "s-<team>" (add_agent writes it to meta.json); its lead's record names pane
+# "%<team>". `running <team>...` writes the table so those teams' lead panes are alive.
+PANES="$WORK/panes"
+: >"$PANES"
+tmx() {
+  local t="" f="" a
+  case "${1:-}" in
+    has-session)
+      shift
+      while [ $# -gt 0 ]; do case "$1" in -t) t="${2#=}"; shift 2 ;; *) shift ;; esac; done
+      awk -v s="$t" '$1 == s { f = 1 } END { exit !f }' "$PANES"
+      ;;
+    list-panes)
+      shift
+      while [ $# -gt 0 ]; do case "$1" in -t) t="${2#=}"; shift 2 ;; *) shift ;; esac; done
+      awk -v s="$t" '$1 == s { print $2 " " $3 }' "$PANES"
+      ;;
+    display-message)
+      shift
+      while [ $# -gt 0 ]; do case "$1" in -t) t="$2"; shift 2 ;; -p) shift ;; *) f="$1"; shift ;; esac; done
+      a="$(awk -v p="$t" '$2 == p { print $4; exit }' "$PANES")"
+      [ -n "$a" ] || return 1
+      case "$f" in *pane_dead*) printf '%s 0\n' "$a" ;; *) printf '\n' ;; esac
+      ;;
+    *) return 1 ;;
+  esac
+}
+running() { # <team>... — exactly these teams have a live lead pane; RUNNING_TEAM keeps the list
+  local t
+  RUNNING_TEAM="$*"
+  : >"$PANES"
+  for t in "$@"; do printf 's-%s %%%s lead 0\n' "$t" "$t" >>"$PANES"; done
 }
 notify_deliver() { return 0; }
 founder_announce() { return 0; }
@@ -100,6 +129,9 @@ add_agent() { # <team> <role> <kind> [<spawned_by>] — in the loaded project
   /bin/mkdir -p "$STATE_DIR/agents"
   "$JQ_BIN" -cn --arg r "$2" --arg k "$3" --arg s "${4:-}" \
     '{role:$r, kind:$k, created_at:"2026-12-05T10:00:00Z", spawned_by:$s}' >"$STATE_DIR/agents/$2.json"
+  [ "$3" = lead ] || return 0
+  meta_put session "s-$1"
+  reg_set "$2" pane_id "%$1"
 }
 write_registry() { # <name>=<root> ... — the CTO registry, granted (as tests/cto-address.sh writes it)
   local pair json='{"version":1,"projects":[],"requests":[]}' keys=""
@@ -160,7 +192,7 @@ add_agent x lead lead release.lead
 write_registry "p1=$P1"
 . "$WOLFMUX_HOME/lib/cto-address.sh"
 . "$WOLFMUX_HOME/lib/cto-human.sh" 2>/dev/null || true
-RUNNING_TEAM=""
+running
 
 echo "== 0. the setup holds"
 as_human
@@ -168,6 +200,37 @@ load_at "$P1" pr
 check "setup: pr's founder is release.lead" '[ "$(team_founder)" = release.lead ]'
 check "setup: pr is orphaned (no lead running)" '! team_lead_running'
 check "setup: p1 is granted to the CTO, p2 is not" 'cto_granted_root "$P1" && ! cto_granted_root "$P2"'
+
+echo "== 0b. t80 #1 and #6: orphaned is read from the lead's record, and fails closed"
+load_at "$P1" pr
+printf 's-pr %%pr worker1 0\ns-pr %%fake lead 1\n' >"$PANES"
+check "[t80#1] a dead pane tagged lead does not hide the live pane the lead's record names: running" 'team_lead_running'
+check "[t80#1] ...so pr is not unanswered" '! team_unanswered'
+printf 's-pr %%pr lead 1\ns-pr %%w worker1 0\n' >"$PANES"
+check "[t80#1] the record's pane dead and no live lead pane: not running" '! team_lead_running'
+printf 's-pr %%pr lead 1\ns-pr %%x lead 0\n' >"$PANES"
+check "[t80#1] any other live pane tagged lead counts as running (doubt reads as running)" 'team_lead_running'
+: >"$PANES"
+reg_set lead pane_pid "$$" pane_started "$(_identity_started "$$")"
+check "[t80#1] no session, but the process the record names runs with its start time: running" 'team_lead_running'
+reg_set lead pane_started "Thu Jan 1 00:00:00 1970"
+check "[t80#1] the record's pid with another start time (a reused pid): not running" '! team_lead_running'
+reg_set lead pane_pid "" pane_started ""
+running
+check "[t80#6] pr's founder release.lead (a team of this project, not running) does not answer" '! team_founder_answers'
+check "[t80#6] ...TEAM is put back after asking" '[ "$TEAM" = pr ]'
+reg_set lead spawned_by elsewhere.lead
+check "[t80#6] a founder <team>.lead with no such team in this project answers (fails closed)" 'team_founder_answers'
+reg_set lead spawned_by "someone"
+check "[t80#6] a founder that is no lead name answers (fails closed)" 'team_founder_answers'
+reg_set lead spawned_by "Bad..lead"
+check "[t80#6] a founder with an invalid team name answers (fails closed)" 'team_founder_answers'
+reg_set lead spawned_by release.lead
+cto_lead_running() { return 1; }
+load_at "$P1" ops
+check "[t80#6] cto.lead founder, CTO lead not running: does not answer" '! team_founder_answers'
+cto_lead_running() { return 0; }
+check "[t80#6] cto.lead founder, CTO lead running: answers" 'team_founder_answers'
 
 echo "== 1. #56: prune and reclaim on an orphaned team"
 # the founder, while it runs (release.lead acting on pr)
@@ -177,10 +240,10 @@ gate prune
 check "[#56] the founder may prune its orphaned team" '[ "$RC" = 0 ]'
 gate reclaim
 check "[#56] the founder may reclaim its orphaned team" '[ "$RC" = 0 ]'
-RUNNING_TEAM=pr
+running pr
 gate prune
 check "[keep] the founder may not prune while the team's own lead runs" '[ "$RC" = 77 ]'
-RUNNING_TEAM=""
+running
 # the granted CTO lead, on a team whose founder (release.lead) is not running
 as_agent cto lead
 load_at "$P1" pr
@@ -192,10 +255,10 @@ for c in remove destroy policy approve deny spawn; do
   gate "$c" worker1
   check "[keep] the CTO lead may not $c on a team release.lead founded" '[ "$RC" = 77 ]'
 done
-RUNNING_TEAM=pr
+running pr
 gate prune
 check "[keep] the CTO lead may not prune while the team's own lead runs" '[ "$RC" = 77 ]'
-RUNNING_TEAM=""
+running
 # not granted: the CTO has no standing in p2
 as_agent cto lead
 load_at "$P2" x
@@ -235,10 +298,10 @@ check "[#56] it does not tell you to ask that lead" '! printf "%s" "$OUT" | grep
 check "[#56] it names who may act (the human)" 'printf "%s" "$OUT" | grep -q "the human"'
 check "[#56] it names the founder and the CTO lead" 'printf "%s" "$OUT" | grep -q "release.lead (its founder)" && printf "%s" "$OUT" | grep -q "cto.lead"'
 check "[#56] a worker is sent to its own lead" 'printf "%s" "$OUT" | grep -qF "teamctl send fe.lead"'
-RUNNING_TEAM=pr
+running pr
 gate finish
 check "[keep] while pr's lead runs, the refusal still says: ask that lead" 'printf "%s" "$OUT" | grep -q "Ask that lead"'
-RUNNING_TEAM=""
+running
 
 echo "== 3. #56: --all-teams --dry-run is read-only, so a lead may run it"
 as_agent fe lead
@@ -270,17 +333,17 @@ check "[#72] the CTO lead may finish pr (founder release.lead is not running)" '
 load_at "$P1" fe
 gate finish
 check "[#72] the CTO lead may finish fe (founded by the human, lead not running)" '[ "$RC" = 0 ]'
-RUNNING_TEAM=fe
+running fe
 gate finish
 check "[keep] not while fe's lead runs" '[ "$RC" = 77 ]'
-RUNNING_TEAM=""
+running
 load_at "$P1" pr
-RUNNING_TEAM=release
+running release
 gate finish
 check "[keep] while pr's founder (release.lead) runs, pr is its founder's: the CTO lead may not finish it" '[ "$RC" = 77 ]'
 gate prune
 check "[keep] ...nor prune it" '[ "$RC" = 77 ]'
-RUNNING_TEAM=""
+running
 for c in destroy remove; do
   gate "$c"
   check "[keep] finish is not $c: the CTO lead may not $c pr" '[ "$RC" = 77 ]'

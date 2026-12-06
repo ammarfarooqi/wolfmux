@@ -732,7 +732,11 @@ team_founder_answers() {
   esac
   [ -n "${PROJECT_STATE:-}" ] || return 0
   team_paths "$ft"
-  if team_lead_running; then rc=0; else rc=1; fi
+  # A founder name carries no project: "<team>.lead" with no such team here may be a lead of another
+  # project, running there. No record of that team in this project: it answers (fails closed).
+  if [ ! -f "$STATE_DIR/agents/$WOLFMUX_LEAD_ROLE.json" ] && [ ! -f "$STATE_DIR/meta.json" ]; then
+    rc=0
+  elif team_lead_running; then rc=0; else rc=1; fi
   TEAM="$keep_team" STATE_DIR="$keep_state" WORKTREES_DIR="$keep_trees"
   return "$rc"
 }
