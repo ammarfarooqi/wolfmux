@@ -430,6 +430,7 @@ team_removal_log() {
 # The session is NOT ended here; finish_end_session does that, as the caller's very last act.
 team_finish_remove() {
   local trigger="$1" indent="$2" role
+  FINISH_LEAD_BACK=""
   lock_acquire
   for role in $(reg_list); do
     if [ "$(reg_field "$role" kind 2>/dev/null || true)" = "worker" ]; then
@@ -441,6 +442,7 @@ team_finish_remove() {
   if ! acting_still_holds; then # t80 #3: its lead (or founder) came back while the lanes went
     lock_release
     TEAM_WHY="its lead (or its founder) is running again"
+    FINISH_LEAD_BACK=1
     return 1
   fi
   if ! team_removal_log "$trigger" "$TEAM_WHY"; then
@@ -462,6 +464,24 @@ team_finish_remove() {
     (team_paths "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" && event_log finish "" "finished team $TEAM, which it founded") || true
   fi
   return 0
+}
+
+# finish_by_other_lead_back — t80 r2 A: a finish by another (founder, CTO) that did not take the team
+# asks once more, under the lock, whether the team's lead (or founder) came back while the lanes went
+# (between the first lock and team_finish_remove's). If so the session is NOT ended (the new lead is in
+# it), the "finish" end this command wrote is taken back so no later sweep finishes the team, and it
+# exits 77. Nothing to do for the team's own lead or the human.
+finish_by_other_lead_back() {
+  [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ] || return 0
+  lock_acquire
+  if [ -z "${FINISH_LEAD_BACK:-}" ] && acting_still_holds; then
+    lock_release
+    return 0
+  fi
+  if [ "$(team_end_how)" = "finish" ]; then team_end_clear; fi
+  lock_release
+  finish_log "finish by $(finish_by) stopped: the team's lead (or founder) is running again; its session was left alone"
+  die "'teamctl finish' was not done: the lead (or founder) of team '$TEAM' is running again, and the team is theirs. Its session was not ended and the team stays; lanes already removed are in $(short_path "$(disk_reclaim_log_file)")." 77
 }
 
 # finish_end_session — end the LOADED team's session, as the very last act of the command.
@@ -582,6 +602,7 @@ cmd_finish() {
     say "  every lane removal and the team's own line: $(short_path "$(disk_reclaim_log_file)") · what finish said: $(short_path "$(finish_log_file)")"
     founder_announce finished
   else
+    finish_by_other_lead_back
     finish_say "kept: team '$TEAM' is holding $(human_size "$RECLAIM_HOLD_KB"): $TEAM_WHY"
     say "  Its session ends now; the team stays, listed in teamctl teams with this reason. Once nothing holds it, the next teamctl reclaim --all-teams finishes it (or run teamctl finish$hint again)."
     founder_announce "finished (kept: something still holds it)"
