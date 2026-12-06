@@ -1,15 +1,21 @@
+# The one source of every command's help (lib/helpspec.sh reads it). Lines: command:, usage:, summary:,
+# option: "<flag>[, <flag>] [<value>] | description", text:. Every flag in a usage line has an option: line
+# and the reverse (tests/helpcmd.sh checks it).
+# Help is answered before --team and --project are checked, by design: a wrong --team with --help
+# still prints the help, exit 0.
+
 command: start
-usage: teamctl start [<model>] [--no-attach] [--continue] [--resume <session-id>] [--handover <bead-id>] [--ticket <KEY>] [--init-beads|--skip-beads] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]
+usage: teamctl start [<model>] [--no-attach|-d] [--continue] [--resume <session-id>] [--handover <bead-id>] [--ticket <KEY>] [--init-beads|--skip-beads] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]
 summary: start this project's team and its lead pane
-option: --no-attach | start the team without attaching your terminal
+option: --no-attach, -d | start the team without attaching your terminal
 option: --continue | reopen this agent's own conversation (its stored id)
 option: --handover <bead-id> | the new lead starts by reading it
 option: --ticket <KEY> | the ticket key for the branch name
 option: --init-beads | set up Beads in this project
 option: --skip-beads | do not set up Beads
-option: --lead-permissions skip|ask | one of these values
-option: --worker-permissions skip|lead|ask | one of these values
-option: --worker-spawn on|off | one of these values
+option: --lead-permissions skip|ask | skip: the lead runs without asking; ask: it asks you first
+option: --worker-permissions skip|lead|ask | skip: workers run without prompts; lead: the lead decides each request; ask: you do
+option: --worker-spawn on|off | on: a worker may spawn helpers; off: only the lead does
 option: --resume <session-id> | reopen the conversation you name
 
 command: spawn
@@ -31,10 +37,10 @@ text: close the pane; worktree, branch and record stay — unless the
 text: lane's work is all in main, then it is reclaimed (see Disk)
 
 command: remove
-usage: teamctl remove <role>... [--force] [--yes]
+usage: teamctl remove <role>... [--force] [--yes|-y]
 summary: take stopped workers off the books
 option: --force | discard work that is nowhere else
-option: --yes | do not ask first
+option: --yes, -y | do not ask first
 text: take a stopped worker off the books (worktree, branch,
 text: record); --force discards work that is nowhere else
 
@@ -60,14 +66,14 @@ text: too, but writes ~/.claude/settings.json for every new session
 text: --ticket: the team's default ticket key, for a branch template that asks for one
 
 command: destroy
-usage: teamctl destroy [--worktrees] [--yes]
+usage: teamctl destroy [--worktrees] [--purge [--force] [--keep-transcripts] [--memory]] [--yes|-y]
 summary: end the team; --purge deletes it from disk
 option: --worktrees | also remove workers that hold nothing
 option: --purge | delete the team: session, worktrees, branches, records, transcripts
 option: --force | with --purge: delete even uncommitted or unmerged work
 option: --keep-transcripts | with --purge: keep the conversation transcripts
 option: --memory | with --purge: also the lead's memory folder (yours alone; you type the team's name)
-option: --yes | do not ask first
+option: --yes, -y | do not ask first
 text: end the team. A worker whose work is all in main goes with it
 text: (policy auto-reclaim), every other worktree and branch stays;
 text: --worktrees also removes workers that hold nothing
@@ -120,10 +126,10 @@ text: finish ever takes a team: a lead that stopped, crashed or was destroyed
 text: never counts. Transcripts are never deleted. --dry-run: anyone may look
 
 command: restore
-usage: teamctl restore [--dry-run] [--yes] [--no-tabs]
+usage: teamctl restore [--dry-run|-n] [--yes|-y] [--no-tabs]
 summary: bring back running teams and their tabs after a reboot
-option: --dry-run | report what it would free, delete nothing
-option: --yes | do not ask before restoring
+option: --dry-run, -n | report what it would free, delete nothing
+option: --yes, -y | do not ask before restoring
 option: --no-tabs | do not reopen iTerm2 tabs
 text: after a reboot: bring back the leads that were running, one at a time,
 text: then their iTerm2 tabs. Skips deliberate stops. Enter confirms once;
@@ -162,9 +168,9 @@ text: the inode, so one holder without -k silently disables the
 text: lock for every team at once
 
 command: nudge
-usage: teamctl nudge <role>|--all [--id <bead-id>] [--quiet]
+usage: teamctl nudge <role>|--all [--id <bead-id>] [--quiet|-q]
 summary: one fixed notification line in a pane
-option: --quiet | nobody to notify is not an error
+option: --quiet, -q | nobody to notify is not an error
 option: --all | every agent of the team
 option: --id <bead-id> | the bead this is about
 text: one fixed notification line in a pane
@@ -245,6 +251,7 @@ text: workers' permission requests (worker-permissions=lead)
 command: approve
 usage: teamctl approve <id>...|--all
 summary: allow a worker's permission request
+option: --all | approve every pending request
 text: teamctl deny <id> "<reason>"
 
 command: deny
@@ -297,7 +304,7 @@ text: what tmux reports per pane
 command: capture
 usage: teamctl capture <role> [-n|--lines <count>] [--all]
 summary: recent terminal output
-option: --lines <count> | how many lines
+option: --lines, -n <count> | how many lines
 option: --all | the full scrollback
 text: recent terminal output
 
@@ -367,6 +374,7 @@ text: wires it into ~/.zshrc (then: teamctl <Tab>)
 command: store
 usage: teamctl store [native|beads [--migrate]]
 summary: show, or switch, which backend holds tasks, mail and shared team notes
+option: --migrate | with native|beads: bring the existing tasks, mail and notes along
 text: which backend this project's tasks, mail
 text: and memory live in; no argument shows it
 
@@ -399,15 +407,17 @@ text: unread mail + open tasks; marks messages
 text: read for you, unless --peek
 
 command: task
-usage: teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn <model>] [--parent <id>] [contract options]
+usage: teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn <model>] [--parent <id>] [--done "<text>"]... [--check "<command>"]... [--evidence "<text>"] [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
 summary: assign work
+option: -d "<text>" | the body, inline
+option: -p <0-4> | the task's priority (default 2)
 option: --after <bead-id> | this task waits on it
 option: --body-file <file> | read the body from it (- for stdin)
 option: --spawn <model> | spawn the role if it is not already running
 option: --done "<text>" | a done-when line (repeatable)
 option: --check "<command>" | a check that must exit 0 (repeatable)
 option: --evidence "<text>" | what proves it is done
-option: --authority | act|propose|human: who decides
+option: --authority act|propose|human | who decides
 option: --review-within <minutes> | the review is due in that time
 option: --rounds <n> | allow that many review rounds
 option: --budget-tokens <n> | token budget for the task
@@ -441,7 +451,7 @@ option: --json | print it as JSON
 text: default status: open,in_progress,blocked
 
 command: show
-usage: teamctl show <id> [--json]
+usage: teamctl show <id> [--json] [--report]
 summary: one task or message, with its thread
 option: --json | print it as JSON
 option: --report | the whole report teamctl done stored
@@ -461,6 +471,7 @@ text: review-gate on a reviewed task's round counts (--rounds raises the cap)
 command: close
 usage: teamctl close <id> -r "<reason>" [--failed]
 summary: (lead) close or reject a task
+option: -r "<reason>" | why it is closed (needed)
 option: --failed | mark the task failed, not done
 text: close or reject any task of this team
 
@@ -475,12 +486,12 @@ summary: (lead) close a reviewed task after a passing verify
 option: --override "<reason>" | accept although verify did not pass
 
 command: contract
-usage: teamctl contract <id> [<contract options>]
+usage: teamctl contract <id> [--done "<text>"]... [--check "<command>"]... [--evidence "<text>"] [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
 summary: (lead) change or print a task's contract
 option: --done "<text>" | a done-when line (repeatable)
 option: --check "<command>" | a check that must exit 0 (repeatable)
 option: --evidence "<text>" | what proves it is done
-option: --authority | act|propose|human: who decides
+option: --authority act|propose|human | who decides
 option: --review-within <minutes> | the review is due in that time
 option: --rounds <n> | allow that many review rounds
 option: --budget-tokens <n> | token budget for the task
@@ -554,7 +565,7 @@ usage: teamctl cto start [<model>]
 summary: create the CTO team once, or bring it back (yours alone)
 
 command: cto grant
-usage: teamctl cto grant <path>|--all [--preset <name>]
+usage: teamctl cto grant <path>|--all [--preset <name>] [--reseal]
 summary: let the CTO team manage a project (yours alone)
 option: --all | every known project
 option: --preset <name> | apply a policy preset to it (delivery)
