@@ -122,6 +122,20 @@ check "[keep] the lead shows a message of its own team" 'as lead show "$LQ" | gr
 OM="$(unread other.lead | mid)"
 check "[gate] another team's lead may not show it (exit 77)" \
   'as_other lead show "$LQ" >/dev/null 2>&1; [ $? -eq 77 ]'
+echo "== send --re <message-id>: a reply grants nothing =="
+check "[gate] a worker may not reply to a message it may not see: send --re (exit 77), nothing written" \
+  'out="$(as qa send lead "Probe reply" "x" --re "$LQ" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Docs secret" && ! unread lead | grep -q "Probe reply"'
+check "[gate] ... and show of that message is still refused afterwards (exit 77, no body)" \
+  'out="$(as qa show "$LQ" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Docs secret"'
+check "[gate] across teams: a worker may not reply to another team's message, nor show it after" \
+  'as qa send lead "Probe reply 2" "x" --re "$OM" >/dev/null 2>&1; [ $? -eq 77 ] && ! unread lead | grep -q "Probe reply 2" && out="$(as qa show "$OM" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Other secret"'
+check "[keep] a party replies with --re, and still shows the thread" \
+  'as docs send lead "Docs answer" "ok" --re "$LQ" >/dev/null 2>&1 && unread lead | grep -q "Docs answer" && as docs show "$LQ" | grep -q "Docs secret"'
+HR="$(human send qa "Human aside" "to qa in that thread" --re "$LQ" 2>/dev/null | mid)"
+check "[gate] being sent a reply makes no party: qa shows the reply it got, never the message it answers" \
+  '[ -n "$HR" ] && out="$(as qa show "$HR" 2>&1)" && printf "%s" "$out" | grep -q "to qa in that thread" && ! printf "%s" "$out" | grep -q "Docs secret" && out="$(as qa show "$LQ" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Docs secret"'
+check "[gate] ... and show --json of the reply carries only qa's own messages" \
+  'out="$(as qa show "$HR" --json 2>/dev/null)" && [ -n "$out" ] && ! printf "%s" "$out" | grep -q "Docs secret"'
 check "[keep] tasks stay open to the team: a worker shows a task of the lead's" \
   'T="$(as lead task docs "Open task" -d "visible to the team" 2>/dev/null | grep -Eo "\bt[0-9]+\b" | head -1)"; [ -n "$T" ] && as qa show "$T" | grep -q "Open task"'
 
