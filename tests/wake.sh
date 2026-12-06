@@ -275,6 +275,24 @@ out="$(
 check "m261.1 send: a notice the inbox cannot write is told to the sender" 'case "$out" in *"no notice"*) true ;; *) false ;; esac'
 check "m261.1 send: ... and logged in the sender's team" 'grep -q "mail-notice-failed.*fe.lead" "$FE_EVENTS"'
 /bin/rm -f "$FE_INBOX"
+# Review round 2 point 4: across teams, through teamctl send itself. _mail_send_target switches
+# STATE_DIR to the recipient's team before the message is saved, so the failure was logged in ops.
+load_at "$P1" fe
+as_agent fe w1
+OPS_STATE="$(state_of "$P1" ops)"
+/bin/rm -rf "$OPS_STATE/inbox"
+: >"$OPS_STATE/inbox"
+: >"$OPS_STATE/events.jsonl"
+out="$(
+  _mail_deliver_to() { _real_mail_deliver_to "$@"; }
+  tm_pane_for_role() { printf '%%lead\n'; }
+  agent_attention() { :; }
+  operator_send_guard() { OPERATOR_SENDER=fe.w1; }
+  WOLFMUX_TEAM_ARG=fe cmd_send ops.lead "cannot be filed across teams" 2>&1 >/dev/null
+)"
+check "round 2.4 send fe -> ops.lead: a notice the inbox cannot write is told to the sender" 'case "$out" in *"no notice"*) true ;; *) false ;; esac'
+check "round 2.4 send fe -> ops.lead: ... and logged in the sender's team fe, not in ops" 'grep -q "mail-notice-failed.*ops.lead" "$FE_EVENTS" && ! grep -q "mail-notice-failed" "$OPS_STATE/events.jsonl"'
+/bin/rm -f "$OPS_STATE/inbox"
 load_at "$P1" fe
 as_agent fe lead
 # The clock's mail about a blocked task names what it is stuck on: the reason and the blockers.
