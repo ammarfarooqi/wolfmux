@@ -175,6 +175,16 @@ sleep 1
 ID_Q2=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
 rollout_in "$ID_Q2" "$(wd_of default qa)"
 check "worker, no id, two threads in its worktree: refused, not guessed" 'teamctl restart qa --continue --team default </dev/null; [ $? -ne 0 ] && [ -z "$(sid_of default qa)" ]'
+# D: a worker with no id whose worktree holds exactly one thread that ANOTHER role already has on record is not guessed into it.
+teamctl spawn qc astra --team default --no-kickoff >/dev/null 2>&1
+sleep 1
+ID_H=dddddddd-dddd-4ddd-8ddd-dddddddddddd
+rollout_in "$ID_H" "$(wd_of default qc)"
+turn_done lead night "$ID_H"
+check "worker, no id, one thread in its worktree that another role holds: --continue is refused (holder check)" 'teamctl restart qc --continue --team default </dev/null 2>&1 | grep -q "has on record"; [ "${PIPESTATUS[0]}" -ne 0 ] && [ -z "$(sid_of default qc)" ]'
+# C: a Codex lead with no id of its own: start --continue is refused up front, nothing is started
+out="$(teamctl start astra --team fresh1 --continue --no-attach --skip-beads </dev/null 2>&1)"; rc=$?
+check "start --continue of a Codex lead with no id on record is refused with the reason and the way out, before a pane exists" '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep -q "no conversation of its own" && printf "%s" "$out" | grep -q -- "--resume <id>" && ! teamctl status --team fresh1 2>&1 | grep -q "TEAM fresh1 · .* · running"'
 check "a resumed Codex lead of a memory team is given its first prompt (no --last, the id first)" 'grep -q "resume <id> \[PROMPT\]\|takes the prompt after the id" "$REPO/config/wolfmux/lib/agents.sh"'
 
 echo "== #45 step 4: auth-failed state, one sweep, one message"

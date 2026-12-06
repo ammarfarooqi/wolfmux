@@ -296,7 +296,13 @@ restore_verdict() {
   RV_FAMILY="$(reg_field "$WOLFMUX_LEAD_ROLE" family 2>/dev/null || true)"
   RV_SID="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
   if [ "$RV_FAMILY" = "codex" ]; then
-    RV_HOW="continue" RV_SID="" RV_NOTE="Codex: --continue (it has no stored id)"
+    # Its own conversation by id (#44): `resume --last` would pick the newest of the shared project root. With no
+    # id that has a rollout, --continue is refused (lib/codex.sh), so restore does not try it.
+    if codex_continue_id "$WOLFMUX_LEAD_ROLE"; then
+      RV_HOW="resume" RV_SID="$CODEX_ID"
+    else
+      RV="missingid" RV_WHY="no Codex conversation of its own to reopen: $CODEX_WHY Bring it back by hand: teamctl restart lead --team $TEAM --resume <id> (or start it fresh)"
+    fi
   elif [ -z "$RV_SID" ]; then
     RV="missingid" RV_WHY="no stored conversation id: --continue could open another lead's conversation. Bring it back by hand: teamctl restart lead --team $TEAM --resume <session-id>"
   elif [ -z "$(session_transcript "$RV_SID" "$(reg_field "$WOLFMUX_LEAD_ROLE" workdir 2>/dev/null || true)")" ]; then
