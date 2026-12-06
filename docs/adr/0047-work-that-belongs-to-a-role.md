@@ -224,13 +224,27 @@ alias. The `<message-id>|<task-id>` argument of the first draft is dropped: not 
 - `show` of a message (review #1, the blocker): only the sender or addressee of THAT message, the
   lead of a team one of them is in, or the human. Being a party never comes from the rest of the
   thread: a reply someone attached, or sent you, makes you no party to the message it answers, and
-  the printed thread keeps only the messages the caller passes the same rule for.
+  the printed thread keeps only the messages the caller passes the same rule for. "A team one of
+  them is in" reads a plain name as the default team's, except two names that are in no team of
+  this project (review round 2 #1): the bare `cto` the CTO lead writes as in a managed store, and
+  any name with `:` (a party in another project). Before, the default lead passed for CTO mail to
+  another team's roles and to the human.
   `send --re <message-id>` is refused (77) before anything is written unless the caller passes that
   rule; a `<project>:<id>` or `cto:<id>` reply is checked the same way in the other store
   (`_cto_re_party`). `claim` refuses a message id (on Beads it printed the body). `inbox <role>`,
   `inbox --all` and `_human-inbox` (what `prefix N` opens; it had no check at all): the same rule,
   and another role's notices are never marked seen. `tasks` and `show` of a task stay open to the
-  team. Fenced in tests/mailgate.sh (55 checks) and tests/cto-address.sh (one).
+  team. Fenced in tests/mailgate.sh (64 checks) and tests/cto-address.sh (one).
+- `_popup` (review round 2 #2): the internal command the `prefix N` and `prefix O` bindings run to
+  open a popup. The popup's command runs below the tmux server on a terminal of its own, so it
+  passes the reader rule whoever asked for it: an agent with `$TMUX` set could open
+  `_popup <socket> "" "" 70% mail human` (or `inbox lead`) and mark the human's mail read or use up
+  the lead's notices, without seeing them itself. `_popup` therefore refuses (77, before tmux is
+  asked) a caller with an agent role (`TEAM_ROLE` or `BEADS_ACTOR`; tmx_boot keeps both out of the
+  tmux server, so a binding's run-shell has neither), in an agent's pane, or under an agent CLI
+  (`operator_is_agent_caller`). Not covered, filed apart: `_op_agent_panes` reads `WOLFMUX_DATA`
+  and the socket names from the caller's environment, and `_human-inbox-hook` takes piped JSON
+  from anyone.
 - **What the gate is for, and what it is not.** It is cooperative. It stops accidental reads and
   reads by a mistaken identity: an agent that runs `teamctl mail lead`, a forged `BEADS_ACTOR`, a
   background chat that inherited another role's environment, a reply id guessed by counting up.
