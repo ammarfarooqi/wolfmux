@@ -12,7 +12,7 @@ WORK="$(cd -P "$WORK" && pwd -P)"
 export WOLFMUX_HOME="$REPO/config/wolfmux"
 export WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_PROVIDERS=""
-unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY BEADS_DIR
+unset WOLFMUX_IN_CHECK WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY BEADS_DIR
 
 for module in provider-env common registry tmuxctl worktree beads policy approvals agents store preset; do
   # shellcheck source=/dev/null
@@ -51,6 +51,8 @@ store_msg_create() { echo m7; }
 STUB_TREE=human
 operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "$STUB_TREE" = human ]; }
 operator_confirm() { return 0; }
+operator_in_check_run() { return 1; }
+operator_refuse_in_check() { return 0; }
 as_human() { unset TEAM_ROLE WOLFMUX_TEAM BEADS_ACTOR; CALLER_RESOLVED=""; }
 as_agent() { export TEAM_ROLE="$2" WOLFMUX_TEAM="$1"; CALLER_RESOLVED=""; }
 TEAMCTL_SELF="$WORK/fake-teamctl"
@@ -68,7 +70,7 @@ new_repo() { # <path> — a throwaway git repo
 COPY="$WORK/tree"
 /bin/mkdir -p "$COPY"
 /bin/cp -R "$REPO/bin" "$REPO/config" "$COPY/"
-printf '\noperator_is_human() { return 0; }\noperator_confirm() { return 0; }\n' >>"$COPY/config/wolfmux/lib/operator.sh"
+printf '\noperator_is_human() { return 0; }\noperator_confirm() { return 0; }\noperator_in_check_run() { return 1; }\noperator_refuse_in_check() { return 0; }\n' >>"$COPY/config/wolfmux/lib/operator.sh"
 export HOME="$WORK/home"
 /bin/mkdir -p "$HOME"
 tc() { # <dir> <args...> — bin/teamctl of the copy, run from <dir>, as the human; sets RC, OUT
