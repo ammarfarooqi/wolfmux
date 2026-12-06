@@ -419,6 +419,24 @@ finish_park_all() {
   done
 }
 
+# finish_caller_may — would the gate of the real command (require_manager finish) let this caller
+# run it? Only the read-only parts of that gate are asked, in a subshell so that a refusal inside
+# them is an answer and not an exit: the lead of the team, or while its lead is not running its
+# founder or the orphan steward. The CTO team's own route (cto_may_manage) records who acts when it
+# is asked, so it is not asked here; it is named in the line instead (#74).
+finish_caller_may() {
+  ( is_manager || founder_may_act || steward_may_act finish "" ) >/dev/null 2>&1
+}
+
+# finish_who_line <hint> — the dry run's last word: how to take it, or who may
+finish_who_line() {
+  if finish_caller_may; then
+    printf 'take it: teamctl finish%s\n' "$1"
+  else
+    printf "the real command is not yours: teamctl finish%s is reserved for the lead of team '%s' (when that lead is not running: its founder, the orphan steward, or the CTO team). Ask the lead.\n" "$1" "$TEAM"
+  fi
+}
+
 # --- teamctl finish [--dry-run] --------------------------------------------------------
 FINISH_TAKES="every lane that passes the eight gates of teamctl reclaim; then the team itself (records, state directory, session) once no lane is left and no task of it is open. Never a transcript"
 
@@ -473,10 +491,11 @@ cmd_finish() {
   if [ "$dry" -eq 1 ]; then
     if [ "$TEAM_CLEAR" -eq 1 ]; then
       say "would finish: team '$TEAM' — $TEAM_WHY"
-      say "  take it: teamctl finish$hint"
+      say "  $(finish_who_line "$hint")"
     else
       say "would keep: team '$TEAM', holding $(human_size "$RECLAIM_HOLD_KB"): $TEAM_WHY"
       say "  teamctl finish$hint would still end its session; the next teamctl reclaim --all-teams would finish it once nothing holds it"
+      if ! finish_caller_may; then say "  $(finish_who_line "$hint")"; fi
     fi
     return 0
   fi
