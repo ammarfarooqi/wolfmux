@@ -431,15 +431,17 @@ summary: claim your only open task, or the one you name
 text: the caller's only open task, if none is named
 
 command: done
-usage: teamctl done [<id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
+usage: teamctl done [--task <id> | <id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
 summary: close a task and report it
+option: --task <id> | the task to close (same as giving the id; not both)
 option: --tests | "<command: result>"
 option: --body-file <file> | read the body from it (- for stdin)
 option: --allow-dirty | report although the worktree has uncommitted changes
 
 command: blocked
-usage: teamctl blocked [<id>] "<why>"
+usage: teamctl blocked [--task <id> | <id>] "<why>"
 summary: mark a task blocked
+option: --task <id> | the task to mark (same as giving the id; not both)
 text: marks it blocked, tells the lead
 
 command: tasks
@@ -677,6 +679,10 @@ summary: how this team names workers' branches: {team} {role} {ts} {ticket}
 command: policy human-pane-typing
 usage: teamctl policy human-pane-typing [off|idle]
 summary: type a notice into a pane you are watching? default off; idle = once it is quiet. Yours alone: an agent gets 77
+
+command: policy mail-front
+usage: teamctl policy mail-front [<role>|off]
+summary: which teammate receives the mail other teams send this team's lead; a role of this team other than the lead, or off (default off: the lead gets it). Yours alone: 77
 
 command: policy lead-wake
 usage: teamctl policy lead-wake [unwatched|off]
