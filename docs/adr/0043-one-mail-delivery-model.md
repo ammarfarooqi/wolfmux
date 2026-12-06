@@ -172,6 +172,28 @@ Claude immediately even when the session is idle"; "When an event fires, its mat
 in parallel." The docs do not list which events accept `asyncRewake`, and say nothing about a
 mid-turn exit 2 or the input line.
 
+**Under `lead-wake on` (review m261 point 8).**
+
+- *A human pauses over 30 s with a half-typed prompt and the lead is woken: does the draft stay?*
+  Runs i1, i2, i3 above are this case: `DRAFTXYZ` typed without Enter, then an `asyncRewake`
+  exit 2 woke the idle session. The draft was still on the input line after the wake, 3 of 3.
+  The wake types nothing into the pane: Claude Code starts the turn from the hook's exit, and
+  the input line is its own buffer. Those runs woke 10 s after the typing, not 30 s. The pause
+  length is not part of that mechanism, so it was not measured again at 30 s.
+- *Does tmux `client_activity` also move on focus-in or mouse events?* Yes, by the tmux source
+  (master, 2026-12-04; this Mac runs tmux 3.7c). `server_client_key_callback` (server-client.c)
+  sets `c->activity_time` (`gettimeofday`) before it looks at the key. That is the value
+  `#{client_activity}` shows. Focus-in and focus-out (`\033[I`, `\033[O`, tty-keys.c
+  `tty_keys_next`) are passed to `server_client_handle_key` like keys and reach that line. They
+  are forwarded only after it (`if (key == KEYC_FOCUS_IN || key == KEYC_FOCUS_OUT) goto
+  forward_key;`). Mouse events reach it too. The `mouse` option is checked only after it
+  (`/* Forward mouse keys if disabled. */`). So under `on`, a click, a wheel turn, a mouse move
+  the terminal reports, or switching to or from the terminal all count as a key. Each holds the
+  wake for another 30 s. That errs toward not waking a lead a human is handling, which is the
+  side the gate is for. A worker's guard refuses ad-hoc tmux, so the live check on a throwaway
+  server was left to the lead (`/tmp/wk/live/fakeclient.py`: focus-in, focus-out+in, mouse
+  move, click, key, 4 s apart, `client_activity` polled each second).
+
 ## Alternatives Considered
 
 ### Export `WOLFMUX_ROOT` inside `_cto_enter_root`
