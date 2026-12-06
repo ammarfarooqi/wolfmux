@@ -8,7 +8,7 @@
 # anything while no CTO exists, except `cto start` itself.
 
 CTO_TEAM="cto"
-CTO_SUBCOMMANDS="start grant revoke request projects ledger digest page tidy"
+CTO_SUBCOMMANDS="start grant revoke request projects ledger digest page tidy attach"
 CTO_TEAMMATES="comms checker"
 # The model of the standing teammates.
 CTO_TEAMMATE_MODEL="sonnet"
