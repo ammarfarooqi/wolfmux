@@ -455,6 +455,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl ask <to> "<question>" [--task <id>]       clocks on: a human-tier question, a reminder and no default
     teamctl mail [<role>] [--peek] [--json]           unread mail + open tasks; marks messages
                                                       read for you, unless --peek
+    teamctl wait [--from <addr>]... [--timeout 10m]   wait for your new mail; headers only, marks
+                                                      nothing read (0 mail, 124 timeout)
   Tasks
     teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]
                   with policy task-contract warn|require, a contract: [--done "<s>"]... [--check "<cmd>"]... [--evidence "<s>"]

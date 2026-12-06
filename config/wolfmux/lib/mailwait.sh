@@ -21,17 +21,25 @@
 # files no notice. 124: the timeout passed (nothing printed). 64: usage. 69: the store could not
 # be read. Default timeout 10m, at most 60m.
 #
-# How it waits without a fork per poll: every item for a role is spooled by the one delivery path
-# (_mail_deliver_to → _mail_spool_write, lib/mail.sh) as run/<role>/mail/new/<epoch>-<pid>-<id>.json
-# before any hook moves it to mail/seen/. Once a second, wait lists both folders with a shell glob
-# (a builtin) and sleeps with `read -t` on a pipe of its own (a builtin), so an idle wait forks
-# nothing. Only an id it has not seen before costs a store read, to check the item and print its
-# header. The store is also read every WOLFMUX_WAIT_RESCAN seconds (60), for an item whose spool was
-# never written (the role's session was not running when it was sent).
+# How it waits without a fork per poll. Once a second, with builtins only:
+#   · the spool: a Claude-family agent's items are spooled by the one delivery path
+#     (_mail_deliver_to → _mail_spool_write, lib/mail.sh) as run/<role>/mail/new/<epoch>-<pid>-<id>.json
+#     before any hook moves them to mail/seen/; a shell glob lists both folders;
+#   · the notice file: every agent, Codex too (which has no spool), gets one inbox_add line per item
+#     in $STATE_DIR/inbox/<role>; `[ file -nt stamp ]` (a builtin test) says it changed, and only then
+#     is the store read, that second and the two after it (-nt has one-second steps: a line written
+#     later in the same second as the stamp is caught by the re-reads);
+#   · then it sleeps with `read -t 1` on a pipe of its own (a builtin).
+# So an idle wait forks nothing. An id it has not seen before costs a store read, to check the item and
+# print its header. As a safety net the store is also read every WOLFMUX_WAIT_RESCAN seconds (300),
+# for an item that left neither a spool file nor a notice (a debounced notice line).
+# Measured (t83, 20 waiters for 110 s, M-series Mac): the waiting loops used 0.9 % of one core in all;
+# one store read costs about 0.3 s CPU, so the 60 s rescan of the first build would have added about
+# 10 % of a core for 20 waiters. Now the store is read on activity only, plus every 300 s (2 %).
 
 WOLFMUX_WAIT_DEFAULT="${WOLFMUX_WAIT_DEFAULT:-600}"
 WOLFMUX_WAIT_MAX=3600
-WOLFMUX_WAIT_RESCAN="${WOLFMUX_WAIT_RESCAN:-60}"
+WOLFMUX_WAIT_RESCAN="${WOLFMUX_WAIT_RESCAN:-300}"
 
 # mail_caller_identity — the proven caller's store identity ("lead", "review.backend"), empty for
 # the human. Dies 77 when the process claims a role it cannot prove (caller_require_proven).
@@ -161,7 +169,7 @@ _wait_header() {
 # teamctl wait [--from <addr>]... [--count <n>] [--timeout <dur>]
 cmd_wait() {
   local from="" count=1 timeout="$WOLFMUX_WAIT_DEFAULT" a me dir known="" got=0 id rc fifo fd=""
-  local last_scan ids
+  local last_scan ids ifile stamp="" recheck=0 scan
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --from)
@@ -207,12 +215,25 @@ cmd_wait() {
   known=" $known $WAIT_IDS "
   # a pipe nobody writes to: `read -t 1` on it is a one-second sleep without a fork
   fifo="$(/usr/bin/mktemp -u "${TMPDIR:-/tmp}/wolfmux-wait.XXXXXX")" && /usr/bin/mkfifo "$fifo" 2>/dev/null && exec 8<>"$fifo" && fd=8; /bin/rm -f "$fifo" 2>/dev/null
+  # the notice file and a stamp of when it was last looked at (without a stamp: the rescan only)
+  ifile="$(inbox_file "$CALLER_ROLE")"
+  stamp="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/wolfmux-wait-stamp.XXXXXX" 2>/dev/null)" && printf x >"$stamp" || stamp=""
   last_scan=0
   SECONDS=0
   while [ "$SECONDS" -lt "$timeout" ]; do
     _wait_spool_ids "$dir"
     ids="$WAIT_IDS"
-    if [ $((SECONDS - last_scan)) -ge "$WOLFMUX_WAIT_RESCAN" ]; then
+    scan=0
+    if [ -n "$stamp" ] && [ "$ifile" -nt "$stamp" ]; then
+      printf x >"$stamp"
+      scan=1
+      recheck=2
+    elif [ "$recheck" -gt 0 ]; then
+      recheck=$((recheck - 1))
+      scan=1
+    fi
+    [ $((SECONDS - last_scan)) -lt "$WOLFMUX_WAIT_RESCAN" ] || scan=1
+    if [ "$scan" -eq 1 ]; then
       last_scan="$SECONDS"
       ids="$ids $(_wait_store_ids "$me" || true)"
     fi
@@ -222,10 +243,11 @@ cmd_wait() {
       valid_bead_id "$id" || continue
       rc=0
       _wait_header "$me" "$id" "$from" || rc=$?
-      [ "$rc" -ne 2 ] || die "wait: could not read $id from the store" 69
+      [ "$rc" -ne 2 ] || { [ -z "$stamp" ] || /bin/rm -f "$stamp"; die "wait: could not read $id from the store" 69; }
       [ "$rc" -ne 0 ] || got=$((got + 1))
       if [ "$got" -ge "$count" ]; then
         [ -z "$fd" ] || exec 8<&-
+        [ -z "$stamp" ] || /bin/rm -f "$stamp"
         return 0
       fi
     done
@@ -236,6 +258,7 @@ cmd_wait() {
     fi
   done
   [ -z "$fd" ] || exec 8<&-
+  [ -z "$stamp" ] || /bin/rm -f "$stamp"
   [ "$got" -eq 0 ] || return 0
   return 124
 }
