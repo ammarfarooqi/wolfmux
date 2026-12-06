@@ -152,11 +152,25 @@ memory_copy_skeleton() {
   /bin/mv "$tmp" "$dir"
 }
 
+# memory_tool_version <file> — the integer on bin/mem's `# mem-tool-version: N` line; 0 without one.
+memory_tool_version() {
+  local v
+  v="$(/usr/bin/sed -n 's/^# mem-tool-version: \([0-9][0-9]*\)$/\1/p' "$1" 2>/dev/null | /usr/bin/head -1)"
+  printf '%s' "${v:-0}"
+}
+
 # memory_upgrade_tool <skeleton> <dir> — the tool files of an existing folder (bin/mem, .meta/schema.md)
-# follow the installed skeleton: each one that differs is backed up into .meta/backups/ and replaced
-# (bin/mem 700, the schema 600). Notes, MEMORY.md and state are never touched. Prints what it replaced.
+# follow the installed skeleton, but only forward: when the skeleton's bin/mem carries a higher
+# mem-tool-version than the folder's (an older install.sh never downgrades a folder), each of the two
+# that differs is backed up into .meta/backups/ and replaced (bin/mem 700, the schema 600). Notes,
+# MEMORY.md and state are never touched. Prints what it replaced.
 memory_upgrade_tool() {
-  local skel="$1" dir="$2" rel mode stamp done_list=""
+  local skel="$1" dir="$2" rel mode stamp done_list="" have want
+  [ -f "$skel/bin/mem" ] || return 0
+  want="$(memory_tool_version "$skel/bin/mem")"
+  have=0
+  [ -f "$dir/bin/mem" ] && have="$(memory_tool_version "$dir/bin/mem")"
+  [ "$want" -gt "$have" ] || return 0
   stamp="$(/bin/date -u +%Y%m%dT%H%M%SZ)"
   for rel in bin/mem .meta/schema.md; do
     [ -f "$skel/$rel" ] || continue
