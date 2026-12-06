@@ -1538,12 +1538,22 @@ cmd_inbox() {
   done
   require_tools
   load_project
+  # t83: notices are private like mail (mail_inbox_gate, lib/mailwait.sh): an agent reads its
+  # own, the lead looks at its team's, the human at all. Somebody else's notices are only
+  # looked at by an AGENT: never marked seen, or the looker eats them before their agent gets
+  # them. New-ness is the human's (the badge): the proven human's read still clears it.
+  caller_resolve
   if [ "$all" -eq 1 ]; then
     [ -z "$role" ] || die_usage "inbox: --all takes no role"
+    mail_inbox_gate "$WOLFMUX_LEAD_ROLE"
+    [ -z "$CALLER_ROLE" ] || [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] || die "'teamctl inbox --all': an agent reads its own notices only (teamctl inbox)" 77
     roles="$(inbox_roles)"
+    [ -z "$CALLER_ROLE" ] || keep=1
   else
-    [ -n "$role" ] || role="$WOLFMUX_LEAD_ROLE"
+    [ -n "$role" ] || role="${CALLER_ROLE:-$WOLFMUX_LEAD_ROLE}"
     known_role_name "$role" || die_usage "invalid role name: $role"
+    mail_inbox_gate "$role"
+    [ "$MAIL_GATE_OWN" -eq 1 ] || [ -z "$CALLER_ROLE" ] || keep=1
     roles="$role"
   fi
   if [ "$json" -eq 1 ]; then
@@ -1740,8 +1750,16 @@ EOF
 #   <height>  of the popup, 70% or a number of lines; the width is always 90%
 # teamctl takes --team off the command line before any command sees it; it is put back on
 # the popup's command here.
+# Only the human's key bindings run it (t83 review round 2 #2): the popup's command runs below
+# the tmux server on a terminal of its own and so passes operator_is_human_reader, whoever asked
+# for it. An agent could open `mail human` or `inbox lead` there, marking the human's mail read
+# and using up the lead's notices. So a caller with an agent role, or in an agent's pane, or under
+# an agent CLI, is refused (77) before tmux is asked for anything.
 cmd_popup() {
   local socket="${1:-}" client="${2:-}" dir="${3:-}" height="${4:-}" args
+  if operator_is_agent_caller; then
+    die "'teamctl _popup' is for the human's key bindings (prefix N, prefix O), and this caller is an agent's: $OPERATOR_WHY. Its command would run as the human. An agent runs 'teamctl mail' or 'teamctl inbox' in its own pane for its own." 77
+  fi
   [ "$#" -ge 5 ] && [ -n "$socket" ] || die_usage "usage: teamctl _popup <socket> <client> <dir> <height> <command>..."
   case "$height" in "" | *[!0-9%]*) die_usage "_popup: the height is a number or a percentage, not '$height'" ;; esac
   shift 4
@@ -1793,6 +1811,12 @@ cmd_human_inbox() {
   fi
   require_tools
   load_project any
+  # t83 review: this is the human's own mail (prefix N, the 📨 click), so it takes the read rule
+  # of teamctl mail human: an agent is refused (77), a caller with no role must be the human by
+  # its process tree (operator_is_human_reader: any terminal app, tmux and its popups too)
+  declare -F mail_read_gate >/dev/null ||
+    die "lib/mailwait.sh is not loaded, so the reader cannot be checked; nothing was shown" 77
+  mail_read_gate _human-inbox "${WOLFMUX_HUMAN:-human}"
   # release 5 (P6, t29): the popup of a project the CTO speaks for opens the CTO home's inbox
   if type cto_inbox_enter >/dev/null 2>&1; then cto_inbox_enter "$ROOT" "$PROJECT_KEY" || true; fi
   if [ "$print" -eq 1 ]; then
