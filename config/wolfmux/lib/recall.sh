@@ -653,6 +653,8 @@ cmd_checkpoint() {
   if [ "$mode" = "show" ]; then
     role="${show_role:-${TEAM_ROLE:-}}"
     require_role_arg "$role"
+    _role_arg_team_check # load_project ran before this word was parsed
+    role="$ROLE_ARG"
     dir="$(_memory_role_dir "$role")"
     [ -r "$dir/memory/checkpoint.md" ] || die "no checkpoint stored for '$role'"
     /bin/cat "$dir/memory/checkpoint.md"
@@ -661,6 +663,7 @@ cmd_checkpoint() {
   [ -n "$text" ] || die_usage 'usage: teamctl checkpoint "<text>" | --body-file <file> | - | --show [<role>]'
   role="${TEAM_ROLE:-}"
   require_role_arg "$role"
+  role="$ROLE_ARG"
   dir="$(_memory_role_dir "$role")"
   /bin/mkdir -p "$dir/memory" 2>/dev/null || true
   cur="$dir/memory/checkpoint.md"

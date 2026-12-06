@@ -311,6 +311,11 @@ check "checkpoint --show: prints the stored file" 'TEAM_ROLE=ck WOLFMUX_RUN_DIR=
 check "checkpoint --help: prints usage and stores nothing" \
   'b="$(cat "$RUN_CK/memory/checkpoint.md")"; o="$(TEAM_ROLE=ck BEADS_ACTOR=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint --help 2>&1)"; rc=$?
    [ "$rc" -eq 0 ] && printf "%s" "$o" | head -1 | grep -q "^usage: teamctl checkpoint" && [ "$(cat "$RUN_CK/memory/checkpoint.md")" = "$b" ] && ! grep -q -- "--help" "$RUN_CK/memory/checkpoint.md"'
+# #65: the role of --show may be written <team>.<role>; its parsed role is what is looked up
+check "#65 checkpoint --show <own team>.<role>: prints the stored file, as the bare role does" \
+  'TEAM_ROLE=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint --show default.ck | grep -q "a second note"'
+check "#65 checkpoint --show <other team>.<role>: refused (64), and the error names the way to reach that team" \
+  'out="$(TEAM_ROLE=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint --show review.ck 2>&1)"; [ $? -eq 64 ] && printf "%s" "$out" | grep -q "teamctl --team review checkpoint ck"'
 
 printf '%s' "from a file" >"$WORK/body.txt"
 check "--body-file: the file's content becomes the checkpoint" \
