@@ -154,7 +154,15 @@ has one line saying where the map is.
   that share 2 or more keywords (at most 3 per note), and keywords used by one note only
   (candidates to merge). Deterministic, no model call, never applied by mem.
 - Privacy: `erase` and `purge` rebuild map/, index.db and (when present) map-suggest in the same
-  run and the erase report counts them. Backups leave index.db out. Folders 700, files 600.
+  run and the erase report counts them. Backups leave out all of it (map/, index.db,
+  map-suggest): it is rebuilt from the notes. An erase drops such members from older tars that
+  still hold them. Folders 700, files 600.
+- A `hub:` value that fails the slug rule (`../x`, `/x`, `.x`, `index`, too long) is a problem in
+  `mem check`, never a file name: map, index and suggest count that note as `unsorted`.
+- A `.mem-*.tmp` file is a writer's temp file; one left by a killed writer (a half-built index.db)
+  is removed by the next `check`, `erase` or `purge`.
+- `bin/mem` carries a line `# mem-tool-version: N`. `teamctl memory enable` replaces a folder's
+  bin/mem and this file only when the installed skeleton's N is higher (no line counts as 0).
 
 ## Ledger formats (append-only)
 
