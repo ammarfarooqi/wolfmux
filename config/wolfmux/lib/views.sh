@@ -429,6 +429,11 @@ cmd_teams() {
   local json=0 team orphans="" hint marked=""
   if [ "${1:-}" = "--json" ]; then json=1; fi
   require_tools
+  # v1.29.2: outside a repository, the teams of every known project
+  if ! resolve_root >/dev/null 2>&1 && type anywhere_teams >/dev/null 2>&1; then
+    anywhere_teams "$@"
+    return
+  fi
   load_project any
   if [ "$json" -eq 1 ]; then
     # In braces with the loop: the left side of a pipe is a subshell, and the Beads answer an

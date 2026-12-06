@@ -2751,6 +2751,27 @@ saw the bug. Fixed: both call sites use `preset_apply`; `tests/cto-registry.sh` 
 `preset.sh` and checks the policies on every team, a second run, and a Beads project (skipped, and
 the next project still gets the preset).
 
+## 54. teamctl works from outside a repository (v1.29.2)
+
+Run from a parent folder or `$HOME`, `teamctl teams`, `teamctl policy preset delivery` and
+`teamctl policy orphan-steward cto` all said "not inside a git repository". New `lib/anywhere.sh`:
+
+- `--project <name|path>` and `-C <path>` (before or after the command). A name is a CTO-registry
+  project or `cto` (the CTO home); a path is that folder's repository. Nothing matched: exit 64 and
+  the known names. It sets `WOLFMUX_ROOT`, as the variable does; identity and human proof are
+  unchanged.
+- Outside a repository: `--team cto` uses the CTO home; `teams` prints one block per known project
+  (`--json` too); any other command keeps exit 1 but says "which project?" and prints at most 8
+  ready `teamctl --project <name> <command as typed>` lines. Without a CTO the old text stays plus
+  the `--project <path>` hint.
+- Not widened: `--project` was already for the human and the CTO team only (release 5). Names go
+  through the old `cto_project_arg`; paths and `cto` pass the same gate, and the CTO team may only
+  name a granted root or the home. An agent with any other role is refused (77). A role agent
+  always has `WOLFMUX_ROOT` in its environment, so it never reaches the new outside-a-repository
+  paths.
+
+`tests/anywhere.sh` covers each case from a folder that is not a repository.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |
