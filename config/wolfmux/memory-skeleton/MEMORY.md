@@ -7,7 +7,7 @@
 - ledger: append-only decisions (owner's words), sends, asks, sweeps
 - archive: drained files; `mem recall --archive`, `mem unarchive`
 ## Boot (every start)
-- `bin/mem boot`; re-create state/crons.json crons; list Beads inboxes
+- `bin/mem boot`; re-create state/crons.json crons; read your mail (teamctl mail)
 ## Rules
 - (none yet)
 ## People
