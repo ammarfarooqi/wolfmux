@@ -2742,6 +2742,15 @@ The stronger human test is used for `autonomy` and the CTO commands, and for the
 settings only once a CTO exists. Not verified live: no real CTO team was started on the build
 machine, and the lead conversation swap was not run against a real lead (stand-ins only).
 
+## 53. `cto grant --preset delivery` applies the preset (v1.29.1)
+
+In v1.29.0, `teamctl cto grant <path>|--all --preset delivery` applied nothing and printed
+"--preset needs release 4; nothing applied". `lib/cto-registry.sh` called `policy_preset_apply`,
+but the function is `preset_apply` (`lib/preset.sh`). The suite stubbed the old name, so it never
+saw the bug. Fixed: both call sites use `preset_apply`; `tests/cto-registry.sh` now loads the real
+`preset.sh` and checks the policies on every team, a second run, and a Beads project (skipped, and
+the next project still gets the preset).
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

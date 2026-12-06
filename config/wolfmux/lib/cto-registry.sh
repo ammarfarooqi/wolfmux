@@ -384,7 +384,7 @@ _cto_preset_apply_teams() {
   local t applied=0
   for t in $(_cto_team_list); do
     team_paths "$t"
-    policy_preset_apply "$1" && applied=$((applied + 1))
+    preset_apply "$1" && applied=$((applied + 1))
   done
   say "preset $1: applied to $applied team(s) of $(basename "$ROOT")"
 }
@@ -467,10 +467,10 @@ _cto_grant_one() {
     fi
   fi
   if [ -n "$preset" ]; then
-    if type policy_preset_apply >/dev/null 2>&1; then
+    if type preset_apply >/dev/null 2>&1; then
       _cto_in_project "$root" _cto_preset_apply_teams "$preset" || true
     else
-      say "--preset needs release 4; nothing applied"
+      say "--preset needs lib/preset.sh (preset_apply), which is not loaded; nothing applied"
     fi
   fi
   return 0
