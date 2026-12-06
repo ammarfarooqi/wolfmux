@@ -45,11 +45,14 @@ text: take a stopped worker off the books (worktree, branch,
 text: record); --force discards work that is nowhere else
 
 command: restart
-usage: teamctl restart <role> [--continue] [--resume <session-id>] [--model <model>]
+usage: teamctl restart <role> [--continue] [--resume <session-id>] [--model <model>] [--adopt <session-id>] | --auth-failed [--team <name>]
 summary: run an agent again, fresh or with --continue
 option: --continue | reopen this agent's own conversation (its stored id)
 option: --resume <session-id> | reopen the conversation you name
 option: --model <model> | record and use this model
+option: --adopt <session-id> | Codex only: record the conversation this agent is in now; nothing is restarted (give it alone)
+option: --auth-failed | after codex login: restart every auth-failed agent of the team, each on --continue (stands alone, no role)
+option: --team <name> | with --auth-failed: that team only (the global --team also works)
 text: its own conversation, or the one you name;
 text: on its recorded model, or the one --model records
 text: (ids: teamctl status --json | jq -r '.agents[].session_id')
