@@ -306,6 +306,31 @@ report "t93: a stray word after a command with no positional word: rc 64, 'too m
 run_tc "$WORK/repo" version
 report "t93: version alone still prints the version, rc 0" "$({ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | /usr/bin/grep -q "^teamctl "; } || echo " rc=$RC")"
 out=""
+for words in "--version -- stray" "teams -- stray" "status -- stray" "dashboard --once -- stray"; do
+  # shellcheck disable=SC2086
+  run_tc "$WORK/repo" $words
+  { [ "$RC" -eq 64 ] && printf "%s" "$OUT" | /usr/bin/grep -q "too many words" && [ "$(lines "$OUT")" -le 3 ]; } || out="$out [$words rc=$RC]"
+done
+report "t94: a word after -- is a stray word too: rc 64" "$out"
+run_tc "$WORK/repo" tasks lead
+report "t94: tasks <role> is not refused by the stray-word rule" "$(printf "%s" "$OUT" | /usr/bin/grep -q "too many words" && echo " refused: $OUT")"
+run_tc "$WORK/repo" layout tiled
+report "t94: layout <name> is not refused by the stray-word rule" "$(printf "%s" "$OUT" | /usr/bin/grep -q "too many words" && echo " refused: $OUT")"
+run_tc "$WORK/repo" help teams
+report "t94: help <command> still prints that command help, rc 0" "$({ [ "$RC" -eq 0 ] && printf "%s" "$OUT" | /usr/bin/grep -q "teamctl teams"; } || echo " rc=$RC")"
+run_tc "$WORK/repo" teams --help
+report "t94: teams --help still works, rc 0" "$({ [ "$RC" -eq 0 ] && printf "%s" "$OUT" | /usr/bin/grep -q "teamctl teams"; } || echo " rc=$RC")"
+run_tc "$WORK/repo" --version
+report "t94: --version alone prints the version, rc 0" "$({ [ "$RC" -eq 0 ] && printf "%s" "$OUT" | /usr/bin/grep -q "^teamctl "; } || echo " rc=$RC")"
+run_tc "$WORK/repo" dashboard --once --full
+report "t94: dashboard --once --full is not refused by the stray-word rule" "$(printf "%s" "$OUT" | /usr/bin/grep -q "too many words" && echo " refused: $OUT")"
+out=""
+for words in "teams stray" "status stray"; do
+  SO="$(cd "$WORK/repo" && env -u TEAM_ROLE -u BEADS_ACTOR -u WOLFMUX_IDENTITY -u WOLFMUX_TEAM -u TMUX_PANE -u BEADS_DIR HOME="$WORK/home" WOLFMUX_HOME="${HC_HOME:-$REPO/config/wolfmux}" WOLFMUX_DATA="$WORK/data" WOLFMUX_TMUX_SOCKET="hc-$$" WOLFMUX_LEGACY_SOCKET="hco-$$" NO_COLOR=1 /usr/bin/perl -e "alarm 20; exec @ARGV" "${HC_TEAMCTL:-$TEAMCTL}" $words </dev/null 2>/dev/null)"
+  [ -z "$SO" ] || out="$out [$words printed: $SO]"
+done
+report "t94: a refused command prints nothing on stdout (teams stray, status stray)" "$out"
+out=""
 for flag in --help -h; do
   run_tc "$WORK/repo" help "$flag"
   { [ "$RC" -eq 0 ] && [ "$(first_line "$OUT")" = "usage: teamctl help [<command> [<sub-command>]]" ] && [ "$(lines "$OUT")" -le 10 ]; } || out="$out [help $flag rc=$RC]"
