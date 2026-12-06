@@ -166,6 +166,55 @@ rollout_in "$ID_Q2" "$(wd_of default qa)"
 check "worker, no id, two threads in its worktree: refused, not guessed" 'teamctl restart qa --continue --team default </dev/null; [ $? -ne 0 ] && [ -z "$(sid_of default qa)" ]'
 check "a resumed Codex lead of a memory team is given its first prompt (no --last, the id first)" 'grep -q "resume <id> \[PROMPT\]\|takes the prompt after the id" "$REPO/config/wolfmux/lib/agents.sh"'
 
+echo "== #45 step 4: auth-failed state, one sweep, one message"
+# A rollout line as Codex writes it: {"timestamp","type":"event_msg","payload":{...}}. The error is told by its
+# structured field codex_error_info, never by its text.
+stamp_in() { date -u -r "$(( $(date +%s) + $1 ))" +%Y-%m-%dT%H:%M:%S.000Z; }
+add_event() { # <id> <seconds-from-now> <payload json>
+  local f
+  f="$(find "$WOLFMUX_CODEX_SESSIONS" -name "rollout-*-$1.jsonl" | head -1)"
+  printf '{"timestamp":"%s","type":"event_msg","payload":%s}\n' "$(stamp_in "$2")" "$3" >>"$f"
+}
+ERR='{"type":"error","message":"Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.","codex_error_info":"unauthorized"}'
+state_of() { teamctl status --json --team "$1" | "$JQ" -r --arg r "${2:-lead}" '[.agents[] | select(.role == $r)][0].state'; }
+# qa (a worker of team default) is on ID_Q (own worktree) from step 3; give it a rollout of its own and an id
+teamctl restart qa --team default --resume "$ID_Q" </dev/null >/dev/null 2>&1
+sleep 1
+check "before any error: the agents are running" '[ "$(state_of default qa)" = running ] && [ "$(state_of default)" = running ]'
+add_event "$ID_Q" 5 "$ERR"
+check "an unauthorized error after the pane started: status --json says auth-failed" '[ "$(state_of default qa)" = auth-failed ]'
+check "the plain status table says auth-failed, not running" 'teamctl status --team default | grep -E "^ *qa " | grep -q "auth-failed"'
+check "other agents (no error in their rollout) are still running" '[ "$(state_of default)" = running ] && [ "$(state_of night)" != auth-failed ]'
+check "the dashboard says auth-failed too (it reads the same file, runs no look)" 'teamctl dashboard --once --json 2>/dev/null | "$JQ" -e "[.. | objects | select(.role? == \"qa\") | .state] | any(. == \"auth-failed\")"'
+teamctl status --team default >/dev/null 2>&1
+teamctl status --team default >/dev/null 2>&1
+told() { as lead default inbox 2>/dev/null | grep -c "qa: Codex login failed"; }
+check "two sweeps, ONE message, and it went to the team's lead" '[ "$(told)" = 1 ]'
+check "the message names the way out (codex login, teamctl restart qa --continue)" 'as lead default inbox 2>/dev/null | grep -q "Codex login" || as lead default mail 2>/dev/null | grep -q "teamctl restart qa --continue"'
+teamctl restart qa --continue --team default </dev/null >/dev/null 2>&1
+sleep 1
+teamctl status --team default >/dev/null 2>&1
+check "relaunch on the same rollout: the old error at its tail is the last pane's, state is not auth-failed" '[ "$(state_of default qa)" = running ]'
+# a user message that quotes the error text and the word is not an error
+ID_D=cccccccc-cccc-4ccc-8ccc-cccccccccccc
+teamctl spawn dev astra --team default --no-kickoff >/dev/null 2>&1
+sleep 1
+rollout_in "$ID_D" "$(wd_of default dev)"
+turn_done dev default "$ID_D"
+add_event "$ID_D" 5 '{"type":"user_message","message":"the log says: Your access token could not be refreshed because your refresh token was revoked; codex_error_info unauthorized"}'
+teamctl status --team default >/dev/null 2>&1
+check "a user message that quotes the error text leaves the state running" '[ "$(state_of default dev)" = running ]'
+add_event "$ID_D" 6 "$ERR"
+teamctl status --team default >/dev/null 2>&1
+check "the same agent, a real error line: auth-failed" '[ "$(state_of default dev)" = auth-failed ]'
+add_event "$ID_D" 7 '{"type":"task_complete","turn_id":"t2"}'
+teamctl status --team default >/dev/null 2>&1
+check "a later finished turn clears it (the login works again)" '[ "$(state_of default dev)" = running ]'
+check "agent_auth_failed <role> reads the state file: 0 for a failed agent, 1 otherwise, no rollout read" '(
+  set -u; export JQ_BIN="$JQ"; STATE_DIR="$TOP/unitstate"; mkdir -p "$STATE_DIR/auth"
+  for m in provider-env common registry tmuxctl worktree beads policy agents; do . "$WOLFMUX_HOME/lib/$m.sh"; done
+  : >"$STATE_DIR/auth/x"; agent_auth_failed x && ! agent_auth_failed y )'
+
 echo
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

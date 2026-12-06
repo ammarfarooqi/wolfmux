@@ -199,13 +199,20 @@ require_session() {
   tm_session_exists "$SESSION" || die "team '$TEAM' has no session running. Start it: teamctl start <fable|astra>$([ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$TEAM")"
 }
 
-# agent_state <role> — running | exited(N) | stopped
+# agent_auth_failed <role> — 0 when the agent's CLI could not sign in the last time it was looked at, 1 when
+# it could, or nobody has looked. Reads one small file ($STATE_DIR/auth/<role>), written by auth_scan
+# (lib/stall.sh) and removed when the agent is started again; it reads no rollout and asks no CLI. The one
+# question for the code that types into panes (mail delivery) and for the views.
+agent_auth_failed() { [ -f "$STATE_DIR/auth/$1" ]; }
+
+# agent_state <role> — running | auth-failed | exited(N) | stopped. A pane that runs but whose CLI cannot sign
+# in is not "running": it answers every prompt with an error (#45).
 agent_state() {
   local pane state
   pane="$(tm_pane_for_role "$SESSION" "$1" 2>/dev/null || true)"
   state="$(tm_pane_state "$pane")"
   case "$state" in
-    running) printf 'running\n' ;;
+    running) if agent_auth_failed "$1"; then printf 'auth-failed\n'; else printf 'running\n'; fi ;;
     exited:*) printf 'exited(%s)\n' "${state#exited:}" ;;
     *) printf 'stopped\n' ;;
   esac
@@ -1255,6 +1262,9 @@ cmd_run_agent() {
   # Where the turn hooks keep this agent's mail, memory and turn state (lib/hooks.sh). The hot
   # path in bin/teamctl reads it from the environment: it loads nothing that could work it out.
   WOLFMUX_RUN_DIR="$(run_dir_ensure "$role")"
+  # When this pane started, and the sign-in verdict of the one before it is void (lib/stall.sh auth_scan).
+  : >"$WOLFMUX_RUN_DIR/launched" 2>/dev/null || true
+  /bin/rm -f "$STATE_DIR/auth/$role" 2>/dev/null || true
   export WOLFMUX_SESSION WOLFMUX_MODEL WOLFMUX_RUN_DIR
   path_prepend "$HOME/.local/bin"
   path_prepend "$WOLFMUX_BIN_DIR"

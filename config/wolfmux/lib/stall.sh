@@ -118,6 +118,7 @@ then:     teamctl send $role \"go on with ${task/#unknown/your task}\""
 stall_scan() {
   local role
   [ -d "$STATE_DIR/agents" ] || return 0
+  auth_scan >/dev/null 2>&1 || true # the same three lookers: a Codex agent that cannot sign in (#45)
   for role in $(reg_list 2>/dev/null); do
     [ "$role" = "$WOLFMUX_LEAD_ROLE" ] && continue
     stall_of "$role" || continue
@@ -136,5 +137,90 @@ stall_scan_due() {
   case "$last" in "" | *[!0-9]*) last=0 ;; esac
   [ $(($(now_epoch) - last)) -ge "$look" ] || return 1
   : >"$stamp" 2>/dev/null || return 1
+  return 0
+}
+
+# --- a Codex agent that cannot sign in (#45) ------------------------------------------------------
+# A Codex pane whose login was revoked stays alive and answers every prompt with an error, so tmux says
+# "running" and nothing else fires: Codex's notify program runs only after a FINISHED turn. The one place
+# that records it is the agent's own rollout: a line {"type":"event_msg","payload":{"type":"error",
+# "codex_error_info":"unauthorized"}} (the CodexErrorInfo enum of codex-rs/protocol, docs of the Codex
+# repository; the shape is from its source, not from a capture: the failure cannot be provoked without
+# a logout). Only those structured fields are read, never the message text, so a user who quotes the
+# error in a prompt does not trip it.
+#
+# auth_scan is run by the same three lookers as stall_scan (it is called from it): the lead's wake
+# waiter, the lead's tenth tool call, `teamctl status`. Never from the dashboard or from any view's
+# refresh: a view only reads the file. Per agent a look costs a stat of the rollout, and a jq over its
+# last 300 lines only when the rollout or the pane's start changed since the last look. It writes
+# $STATE_DIR/auth/<role> (what agent_auth_failed reads) and tells once per failure.
+#
+# What it cannot see: a failure at startup or at the "open in another app" dialog writes no rollout line
+# (and a pane that never finished a turn has no id on record), so those stay "running"; `teamctl doctor
+# --probe` (the Codex login) is the backstop for them. The pane's text is never read.
+
+# _auth_error_epoch <rollout> — when the newest error/turn-complete line of the rollout is an unauthorized
+# error: the epoch of that error. Nothing otherwise.
+_auth_error_epoch() {
+  tail -n 300 "$1" 2>/dev/null | "$JQ_BIN" -Rrn '
+    [inputs | fromjson? | select(.type == "event_msg" and (.payload.type == "error" or .payload.type == "task_complete"))] | last // empty |
+    select(.payload.type == "error" and ((.payload.codex_error_info == "unauthorized") or ((.payload.codex_error_info | type) == "object" and (.payload.codex_error_info | has("unauthorized"))))) |
+    (.timestamp // "" | sub("\\.[0-9]+"; "") | fromdateiso8601? // empty)' 2>/dev/null | sed -n 1p
+}
+
+# auth_tell <role> <epoch> — ONE message per failure to the lead (the founder when the lead itself is the one
+# that failed), and the banner of the attached terminal. mkdir is the test-and-set, as in stall_tell.
+auth_tell() {
+  local role="$1" at="$2" team identity to body dir since rc=1
+  team="${TEAM:-${WOLFMUX_TEAM:-$WOLFMUX_DEFAULT_TEAM}}"
+  identity="$(team_identity "$team" "$role")"
+  dir="$STATE_DIR/auth"
+  /bin/mkdir "$dir/told.$role.$at" 2>/dev/null || return 1
+  since="$(date -u -r "$at" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf '%s' "$at")"
+  if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then
+    to="$(reg_field "$role" spawned_by 2>/dev/null || true)"
+    case "$to" in "" | operator) to="" ;; esac
+  else
+    to="$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
+  fi
+  body="$role cannot sign in to Codex: its login was refused (revoked or expired) at $since, and every prompt it gets ends in an error. It looks alive to tmux. Mail typed into it is lost until it is started again.
+Nothing here can sign in for you. In a terminal: codex login
+Then bring it back in its own conversation: teamctl restart $role --continue$([ "$team" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$team")
+(a pane that is running keeps the old login until it is restarted)"
+  if [ -n "$to" ] && memory_store_lead_message "$to" "$identity" "$role: Codex login failed since $since" "$body" >/dev/null 2>&1; then rc=0; fi
+  if notify_wanted lead; then notify_deliver "$WOLFMUX_LEAD_MARK $team/$role: Codex login failed (codex login, then teamctl restart $role --continue)" >/dev/null 2>&1 || true; rc=0; fi
+  event_log auth "$role" "Codex sign-in refused since $since; told ${to:-the attached terminal}" 2>/dev/null || true
+  return $rc
+}
+
+# auth_scan — one look over the loaded team's running Codex agents. Prints the roles it told about.
+# Never fails.
+auth_scan() {
+  local role dir id rollout launched key seen err state_pane
+  [ -d "$STATE_DIR/agents" ] || return 0
+  declare -F codex_rollout_of >/dev/null 2>&1 || return 0
+  dir="$STATE_DIR/auth"
+  for role in $(reg_list 2>/dev/null); do
+    [ "$(reg_field "$role" family 2>/dev/null || true)" = "codex" ] || continue
+    state_pane="$(tm_pane_state "$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)" 2>/dev/null || true)"
+    [ "$state_pane" = "running" ] || continue
+    id="$(reg_field "$role" session_id 2>/dev/null || true)"
+    [ -n "$id" ] && rollout="$(codex_rollout_of "$id")" || continue
+    launched="$(stat -f %m "$(run_dir "$role")/launched" 2>/dev/null || printf 0)"
+    key="$(stat -f %m "$rollout" 2>/dev/null || printf 0).$launched"
+    seen="$(/bin/cat "$dir/.seen.$role" 2>/dev/null || true)"
+    [ "$seen" != "$key" ] || continue
+    /bin/mkdir -p "$dir" 2>/dev/null || continue
+    printf '%s\n' "$key" >"$dir/.seen.$role"
+    err="$(_auth_error_epoch "$rollout")"
+    case "$err" in "" | *[!0-9]*) err="" ;; esac
+    # An error from before this pane started is the last pane's: a relaunch on the same rollout is a new try.
+    if [ -n "$err" ] && [ "$err" -gt "$launched" ]; then
+      printf '%s\n' "$err" >"$dir/$role"
+      auth_tell "$role" "$err" && printf '%s\n' "$role"
+    else
+      /bin/rm -f "$dir/$role"
+    fi
+  done
   return 0
 }
