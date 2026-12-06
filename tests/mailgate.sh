@@ -136,6 +136,8 @@ check "[gate] being sent a reply makes no party: qa shows the reply it got, neve
   '[ -n "$HR" ] && out="$(as qa show "$HR" 2>&1)" && printf "%s" "$out" | grep -q "to qa in that thread" && ! printf "%s" "$out" | grep -q "Docs secret" && out="$(as qa show "$LQ" 2>&1)"; [ $? -eq 77 ] && ! printf "%s" "$out" | grep -q "Docs secret"'
 check "[gate] ... and show --json of the reply carries only qa's own messages" \
   'out="$(as qa show "$HR" --json 2>/dev/null)" && [ -n "$out" ] && ! printf "%s" "$out" | grep -q "Docs secret"'
+check "[gate] claim of a message id is refused and prints no body (says it is a message)" \
+  'out="$(as qa claim "$LQ" 2>&1)"; [ $? -ne 0 ] && ! printf "%s" "$out" | grep -q "lead to docs" && printf "%s" "$out" | grep -q "is a message"'
 check "[keep] tasks stay open to the team: a worker shows a task of the lead's" \
   'T="$(as lead task docs "Open task" -d "visible to the team" 2>/dev/null | grep -Eo "\bt[0-9]+\b" | head -1)"; [ -n "$T" ] && as qa show "$T" | grep -q "Open task"'
 
