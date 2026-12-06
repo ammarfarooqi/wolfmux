@@ -430,7 +430,10 @@ sleep 2
 teamctl stop lead --team dryo >/dev/null 2>&1
 check "#74 on a team whose lead is not running, the dry run names who may run it then" \
   'out="$(teamctl finish --team dryo --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team dryo (you may run it)\. Its lead is not running; may run it now: you\. This dry run is open to anyone; the real command is not\.$"'
-teamctl destroy --team dryo --yes >/dev/null 2>&1
+check "#74 the team's own lead gets the \"to take it\" line, with no condition" \
+  'out="$(as_lead guard finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team guard (you may run it)\. May run it: the human, guard.lead (its lead)\. This dry run is open to anyone; the real command is not\.$"'
+check "#74 a worker proven in its own pane reaches the role check: the real finish is refused for its role, and the dry run gives it no \"to take it\" line" \
+  'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard "$REPO/tests/in-pane" finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && ! printf "%s" "$out" | grep -q "does not run in its pane" && out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard "$REPO/tests/in-pane" finish --team guard --dry-run 2>&1)" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "^  you may not run the real command (teamctl finish --team guard)\. May run it: the human, guard.lead (its lead)\."'
 teamctl stop g1 --team guard >/dev/null 2>&1
 teamctl start fable --team outsider --no-attach --skip-beads >/dev/null 2>&1
 remember_session outsider
@@ -438,6 +441,25 @@ check "the lead of ANOTHER team cannot finish it either" \
   'out="$(as_lead outsider finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && listed guard'
 check "#74 the lead of another team gets no \"to take it\" line either" \
   'out="$(as_lead outsider finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "you may not run the real command"'
+# #74 r2: a founder passes the role check, but the real finish by anyone but the lead also waits out
+# FINISH_QUIET_MIN, and wants no live pane and nothing that holds the team. The dry run asks the same
+# things, read only, and says "once ..." until they hold.
+as_lead outsider start fable --team kid --no-attach --skip-beads >/dev/null 2>&1
+remember_session kid
+sleep 2
+teamctl stop lead --team kid >/dev/null 2>&1
+KID_STATE="$(state_of kid)"
+check "#74 the founder, its lead down just now: the line says it may run it once the quiet time is over, and the dry run writes no clock" \
+  'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -qE "^  to take it: teamctl finish --team kid \(you may run it once its lead has been down for 10 minutes: [0-9]+ so far\)\. Its lead is not running; may run it now: the human, outsider\.lead \(its founder\)\. This dry run is open to anyone; the real command is not\.$" && [ ! -e "$KID_STATE/lead-down.json" ]'
+jq '.ts = "2026-01-01T00:00:00Z"' "$KID_STATE/lead-end.json" >"$WORK/kid-end.json" && /bin/mv "$WORK/kid-end.json" "$KID_STATE/lead-end.json"
+check "#74 the founder, its lead down past the quiet time and nothing holding the team: the line has no condition" \
+  'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team kid (you may run it)\. Its lead is not running; may run it now: the human, outsider\.lead (its founder)\."'
+teamctl policy orphan-steward outsider >/dev/null 2>&1
+check "#74 the orphan steward may not finish a team you founded: no \"to take it\" line, and it is not named" \
+  'teamctl policy --team dryo | grep -qE "^  orphan-steward +outsider " && out="$(as_lead outsider finish --team dryo --dry-run 2>&1)" && printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "^  you may not run the real command (teamctl finish --team dryo)\. Its lead is not running; may run it now: the human\. "'
+teamctl policy orphan-steward off >/dev/null 2>&1
+teamctl destroy --team kid --yes >/dev/null 2>&1
+teamctl destroy --team dryo --yes >/dev/null 2>&1
 teamctl destroy --team outsider --yes >/dev/null 2>&1
 check "nor can a lead whose pane is gone: its claim is not proven (exit 77)" \
   'out="$(TEAM_ROLE=lead WOLFMUX_TEAM=crash teamctl finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "does not run in its pane" && listed guard'
