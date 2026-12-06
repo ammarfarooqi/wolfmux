@@ -407,6 +407,7 @@ check "#60 guard: lead-wake on, an unreadable client list holds the notice" '[ "
 check "#60 guard: lead-wake on, a key at every look holds the notice" '[ "$(wake_result on-keys)" = ok ]'
 check "#60 status: a held notice under lead-wake on says the key gate" '( policy_get() { printf "on\n"; }; inbox_held_line lead 1 "" waiting 0 ) | grep -q "no key was pressed for 30s"'
 check "#60 status: a Codex lead says nothing wakes it" 'inbox_held_line lead 1 "" codex "" | grep -q "a Codex lead has no hooks"'
+check "#61 status: mail a stopped front door holds is shown, nobody has taken it" 'inbox_held_line desk 2 "" front-down "" | grep -q "^held: 2 notices.*front door is not running"'
 
 printf '\nwake: %d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
