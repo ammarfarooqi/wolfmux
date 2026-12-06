@@ -543,6 +543,12 @@ OUT="$( (cmd_policy orphan-steward cto) 2>&1)"
 RC=$?
 check "[keep] orphan-steward cto in a project that is not granted: refused (64)" '[ "$RC" = 64 ]'
 check "[#55] ...it says the project is not granted (teamctl cto grant)" 'printf "%s" "$OUT" | grep -q "grant"'
+cd "$HOME_DIR"
+: >"$CONFIRM_LOG"
+OUT="$( (cmd_policy orphan-steward cto) 2>&1)"
+RC=$?
+check "[r1#5] orphan-steward cto in the CTO's own home: 64, no word asked" '[ "$RC" = 64 ] && [ ! -s "$CONFIRM_LOG" ]'
+check "[r1#5] ...it names the home project, and does not say 'not granted' or 'cto grant'" 'printf "%s" "$OUT" | grep -q "home project" && ! printf "%s" "$OUT" | grep -q "not granted" && ! printf "%s" "$OUT" | grep -q "cto grant"'
 as_agent steward lead
 cd "$P1"
 OUT="$( (cmd_policy orphan-steward steward) 2>&1)"
