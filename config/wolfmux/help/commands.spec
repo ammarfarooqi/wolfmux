@@ -403,12 +403,27 @@ summary: start, grant, revoke, request, projects, ledger, digest, page, tidy, at
 text: yours alone: create the CTO team once, or bring it back
 
 command: mail
-usage: teamctl mail [<role>] [--peek] [--json]
+usage: teamctl mail [<role>] [--peek] [--json] | teamctl mail --wait [<wait options>]
 summary: unread mail and open tasks, with their bodies
 option: --peek | do not mark messages read
 option: --json | print it as JSON
+option: --wait | the same as teamctl wait
 text: unread mail + open tasks; marks messages
-text: read for you, unless --peek
+text: read for you, unless --peek. Your own
+text: mail only; a lead may look at its own
+text: team's roles (read-only), the human at all
+
+command: wait
+usage: teamctl wait [--from <addr>]... [--count <n>] [--timeout <dur>]
+summary: wait for new mail; print its headers and exit
+option: --from <addr> | only mail from this sender (repeatable)
+option: --count <n> | wait for this many messages (default 1); fewer by the timeout exits 124, after the headers of those that came
+option: --timeout <dur> | 30s, 10m or 1h; at most 60m (default 10m)
+text: your own mail only; prints id, sender and
+text: subject, marks nothing read. The body
+text: still comes once, by the normal hook.
+text: exit 0 new mail, 124 timeout, 64 usage,
+text: 69 the store could not be read
 
 command: task
 usage: teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn <model>] [--parent <id>] [--done "<text>"]... [--check "<command>"]... [--evidence "<text>"] [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]

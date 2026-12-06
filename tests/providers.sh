@@ -727,7 +727,10 @@ echo "== the config file through bin/teamctl itself: the real load order"
 # a throwaway git repository, on a tmux socket nothing listens on, and reads the value back
 # off `teamctl policy`, which prints it.
 /bin/mkdir -p "$WORK/realhome" "$WORK/realproj"
-ln -s "$REPO/config/wolfmux/lib" "$WORK/realhome/lib"
+# t83: a copy of the libs whose operator_is_human_reader says yes: _human-inbox takes the read
+# gate, and this suite has no terminal (the real process trees are tested in mailgate.sh)
+/bin/cp -R "$REPO/config/wolfmux/lib" "$WORK/realhome/lib"
+printf '\noperator_is_human_reader() { return 0; }\n' >>"$WORK/realhome/lib/operator.sh"
 cat >"$WORK/realhome/config" <<'EOF'
 WOLFMUX_NUDGE_TYPE=off
 WOLFMUX_HUMAN_PANE_TYPING=idle

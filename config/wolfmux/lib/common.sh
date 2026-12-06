@@ -52,6 +52,30 @@ die_usage() {
   exit 64
 }
 
+# t93: a command that takes no positional word refuses a stray one, exit 64, before it does anything.
+#   no_stray_word <command> [<value-option>...] -- <the command's arguments>
+# Words that start with - are options; a value-option eats the word after it.
+no_stray_word() {
+  local cmd="$1" vopts=" " v
+  shift
+  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do vopts="$vopts$1 "; shift; done
+  [ "$#" -gt 0 ] && shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --)
+        [ "$#" -gt 1 ] && die_usage "too many words: $cmd has no sub-commands (teamctl help $cmd)"
+        break
+        ;;
+      -*)
+        v="${1%%=*}"
+        case "$vopts" in *" $v "*) [ "$v" = "$1" ] && [ "$#" -gt 1 ] && shift ;; esac
+        ;;
+      *) die_usage "too many words: $cmd has no sub-commands (teamctl help $cmd)" ;;
+    esac
+    shift
+  done
+}
+
 now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 now_stamp() { date +%Y%m%d-%H%M%S; }
 now_epoch() { date +%s; }
