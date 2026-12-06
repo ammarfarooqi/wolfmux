@@ -11,7 +11,8 @@
 #   #60  lead-wake on: an idle lead wakes while its pane is shown and focused, but not while
 #        the human is typing (today a focused pane holds every notice until the next prompt)
 #   #35  the wake waiter is armed at UserPromptSubmit too, and a waiter armed there hands over
-#        only once the turn has gone quiet (an Esc ends a turn without Stop; measured)
+#        only after an Esc marker in the transcript and the key-quiet time (an Esc ends a turn
+#        without Stop; measured); a normal end (turn_duration) leaves it to the Stop waiter
 #
 # Standalone: its own WOLFMUX_DATA in a temp dir, no tmux server, no agents, no Claude. The tmux
 # boundary (tm_session_exists) and the per-agent hand-over (_mail_deliver_to) are stubbed and
@@ -312,7 +313,7 @@ SETTINGS="$STATE_DIR/settings/lead.json"
 check "#35 guard: the lead's waiter is on Stop and SessionStart (asyncRewake)" '"$JQ_BIN" -e "[.hooks.Stop[].hooks[], .hooks.SessionStart[].hooks[]] | map(select(.command | test(\"_inbox-wake\$\"))) | length == 2 and all(.asyncRewake == true)" "$SETTINGS"'
 # Measured on Claude Code 2.1.337: Stop does not run after Esc, a UserPromptSubmit asyncRewake
 # hook outlives the Esc and its exit 2 wakes the idle session. So the prompt arms one too.
-check "#35 the lead's waiter is also on UserPromptSubmit, asyncRewake (FAILS-TODAY: Stop and SessionStart only)" '"$JQ_BIN" -e "[.hooks.UserPromptSubmit[].hooks[] | select(.command | test(\"_inbox-wake\$\"))] | length == 1 and all(.asyncRewake == true)" "$SETTINGS"'
+check "#35 the lead's waiter is also on UserPromptSubmit, asyncRewake (FAILS-TODAY: Stop and SessionStart only)" '"$JQ_BIN" -e "[.hooks.UserPromptSubmit[].hooks[] | select(.command | test(\"_inbox-wake prompt\$\"))] | length == 1 and all(.asyncRewake == true)" "$SETTINGS"'
 write_agent_settings checker >/dev/null 2>&1
 check "#35 guard: a worker gets no waiter" '! "$JQ_BIN" -e "[.. | objects | select(has(\"command\")) | .command | select(test(\"_inbox-wake\$\"))] | length > 0" "$STATE_DIR/settings/checker.json"'
 check "#61 guard: a worker that is not the front door is no wake role" '! inbox_wake_role checker'
@@ -349,7 +350,7 @@ WAKE_RESULTS="$WORK/wake-results"
   add() { inbox_add lead beads "[wolfmux] Beads update for lead ($1). Run: bd show $1"; }
   OUT="$WORK/wake-unit.out"
   HOOK_IN=""
-  run() { TICKS=0 RC=0; printf '%s' "$HOOK_IN" >"$WORK/hook-in"; cmd_inbox_wake <"$WORK/hook-in" >"$OUT" 2>/dev/null || RC=$?; }
+  run() { TICKS=0 RC=0; printf '%s' "$HOOK_IN" >"$WORK/hook-in"; cmd_inbox_wake "$@" <"$WORK/hook-in" >"$OUT" 2>/dev/null || RC=$?; }
   result() { printf '%s %s\n' "$1" "$2" >>"$WAKE_RESULTS"; }
   clear_inbox() { : >"$STATE_DIR/inbox/lead"; /bin/rm -f "$STATE_DIR/inbox/.wake.lead"; }
 
@@ -389,27 +390,91 @@ WAKE_RESULTS="$WORK/wake-results"
   on_tick() { :; }
   if [ "$RC" -eq 2 ] && ! grep -q "(o-4)" "$OUT"; then result on-keys ok; else result on-keys "rc=$RC ticks=$TICKS"; fi
 
-  # #35: a waiter armed by UserPromptSubmit. The turn runs (its transcript is written) for the
-  # first three looks, then the human presses Esc: no Stop, the transcript goes quiet. The
-  # waiter must not hand over while the turn runs (the turn's own hooks do that), and must hand
-  # over once the transcript has been quiet WOLFMUX_WAKE_TURN_QUIET (60 s): look 7, at +105 s.
-  clear_inbox
+  # #35 (go: markers, m256): a waiter armed by UserPromptSubmit (`_inbox-wake prompt`) reads
+  # only the two turn-end markers written after it armed (cc_row, lib/common.sh). Nobody is at
+  # the pane in these runs, so only the turn decides. The settings carry the prompt waiter, so
+  # the prompt hook writes no `busy` (review change 1).
   POLICY=unwatched
   export WOLFMUX_INBOX_CLIENT_LIST="%5|attached,UTF-8|0" # shown nowhere: nobody at the pane
+  /bin/mkdir -p "$STATE_DIR/settings"
+  printf '%s\n' '{"hooks":{"UserPromptSubmit":[{"hooks":[{"command":"exec teamctl _inbox-wake prompt","asyncRewake":true}]}]}}' >"$STATE_DIR/settings/lead.json"
   TRANSCRIPT="$WORK/transcript.jsonl"
-  : >"$TRANSCRIPT"
-  stamp() { /usr/bin/touch -t "$(/bin/date -r "$FAKE_NOW" +%Y%m%d%H%M.%S)" "$TRANSCRIPT"; }
-  stamp
+  row() { printf '%s\n' "$1" >>"$TRANSCRIPT"; }
+  END_ROW='{"type":"system","subtype":"turn_duration","durationMs":1200}'
+  PROMPT_ROW='{"type":"user","message":{"role":"user","content":"run the long job"}}'
+  ESC_ROW='{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}'
   HOOK_IN="{\"hook_event_name\":\"UserPromptSubmit\",\"transcript_path\":\"$TRANSCRIPT\"}"
-  printf 'x %s -\n' "$FAKE_NOW" >"$STATE_DIR/inbox/.wake.lead"
-  cmd_inbox_prompt </dev/null >/dev/null 2>&1 # the prompt that started the turn: record busy
-  add i-1
-  on_tick() { [ "$TICKS" -gt 3 ] || stamp; }
+  new_turn() { clear_inbox; : >"$TRANSCRIPT"; row "$END_ROW"; row "$PROMPT_ROW"; printf 'w1.%s %s -\n' "$FAKE_NOW" "$FAKE_NOW" >"$STATE_DIR/inbox/.wake.lead"; }
+  left() { inbox_count_undelivered lead; }
+
+  # A long tool call: nothing is written for 20 looks (the earlier turn's turn_duration is before
+  # the offset and does not count). Prompt hook BEFORE the waiter arms (order 1). At look 21 the
+  # turn ends normally: the prompt waiter quits with nothing taken; the Stop waiter hands over once.
+  export WOLFMUX_WAKE_TIMEOUT=1200
+  new_turn
+  cmd_inbox_prompt </dev/null >/dev/null 2>&1
+  add l-1
+  on_tick() { [ "$TICKS" -ne 21 ] || row "$END_ROW"; }
+  run prompt
+  if [ "$RC" -eq 0 ] && [ "$TICKS" -eq 21 ] && [ ! -s "$OUT" ] && [ "$(left)" = 1 ]; then result long-hold ok; else result long-hold "rc=$RC ticks=$TICKS left=$(left)"; fi
+  on_tick() { :; }
+  HOOK_IN_PROMPT="$HOOK_IN" HOOK_IN='{"hook_event_name":"Stop"}'
   run
-  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 7 ] && grep -q "(i-1)" "$OUT"; then result interrupted ok; else result interrupted "rc=$RC ticks=$TICKS"; fi
+  HOOK_IN="$HOOK_IN_PROMPT"
+  if [ "$RC" -eq 2 ] && [ "$(grep -c '(l-1)' "$OUT")" = 1 ] && [ "$(left)" = 0 ]; then result end-stop ok; else result end-stop "rc=$RC left=$(left)"; fi
+
+  # Esc: the prompt hook runs AFTER the waiter armed (order 2, the race of change 1), a notice
+  # comes, and the Esc row is written at look 3 (+45 s). The Esc counts as a fresh key: no wake
+  # at look 4 (+60 s, 15 s after), a wake at look 5 (+75 s, 30 s after = WOLFMUX_WAKE_KEY_QUIET).
+  new_turn
+  on_tick() {
+    case "$TICKS" in
+      1) cmd_inbox_prompt </dev/null >/dev/null 2>&1; add e-1 ;;
+      3) row "$ESC_ROW" ;;
+    esac
+  }
+  run prompt
+  on_tick() { :; }
+  if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 5 ] && grep -q "(e-1)" "$OUT" && [ "$(left)" = 0 ]; then result esc ok; else result esc "rc=$RC ticks=$TICKS"; fi
+
+  # Change 9: the lead is killed mid-turn (look 3). Nothing was taken: the notice is still there
+  # for the next conversation.
+  new_turn
+  add k-1
+  (
+    on_tick() { [ "$TICKS" -lt 3 ] || _inbox_wake_owner_gone() { return 0; }; }
+    run prompt
+    if [ "$RC" -eq 0 ] && [ "$TICKS" -eq 3 ] && [ ! -s "$OUT" ] && [ "$(left)" = 1 ]; then result killed ok; else result killed "rc=$RC ticks=$TICKS left=$(left)"; fi
+  )
+
+  # A transcript that cannot be read (here: none at that path) holds, logs ONE event, never wakes;
+  # the waiter's life ends with the usual "nothing to do" re-arm (600 s: life 300 s, 20 looks).
+  export WOLFMUX_WAKE_TIMEOUT=600
+  new_turn
+  add f-1
+  (
+    : >"$WORK/events"
+    event_log() { printf '%s\n' "$1" >>"$WORK/events"; }
+    HOOK_IN="{\"hook_event_name\":\"UserPromptSubmit\",\"transcript_path\":\"$WORK/no-such.jsonl\"}"
+    run prompt
+    if [ "$RC" -eq 2 ] && ! grep -q "(f-1)" "$OUT" && [ "$(grep -c '^inbox-wake-format$' "$WORK/events")" = 1 ] && [ "$(left)" = 1 ]; then result format ok; else result format "rc=$RC ticks=$TICKS"; fi
+  )
 )
 wake_result() { awk -v k="$1" '$1 == k { print $2 }' "$WAKE_RESULTS"; }
-check "#35 a prompt-armed waiter holds while the turn runs, hands over after an interrupted turn goes quiet 60 s (FAILS-TODAY: hands over at the first look, mid-turn)" '[ "$(wake_result interrupted)" = ok ]'
+END_ROW='{"type":"system","subtype":"turn_duration","durationMs":1200}'
+ESC_ROW='{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}'
+check "#35 a prompt-armed waiter holds through a 20-look tool call that writes nothing, and quits with nothing taken at turn_duration (FAILS-TODAY: hands over mid-turn)" '[ "$(wake_result long-hold)" = ok ]'
+check "#35 ... then the Stop waiter hands the notice over once: nothing delivered twice" '[ "$(wake_result end-stop)" = ok ]'
+check "#35 after Esc the prompt-armed waiter wakes only once the key-quiet time has passed (the Esc is a key), and a prompt hook that ran after it armed did not end it (change 1)" '[ "$(wake_result esc)" = ok ]'
+check "#35 a lead killed mid-turn: the prompt-armed waiter took nothing, the notice is still waiting (change 9)" '[ "$(wake_result killed)" = ok ]'
+check "#35 a transcript it cannot read: holds, logs one event, never wakes for a notice" '[ "$(wake_result format)" = ok ]'
+cc_kinds() {
+  printf '%s\n' "$END_ROW" "$ESC_ROW" '{"type":"user","message":{"content":"[Request interrupted by user]"}}' \
+    '{"type":"user","message":{"content":"<command-name>/model</command-name>"}}' |
+    "$JQ_BIN" -R -r "$CC_ROW_JQ"' fromjson? | objects | cc_row.k' | tr '\n' ' '
+}
+CC_KINDS="$(cc_kinds 2>&1)"
+check "#35 cc_row: turn_duration ended, both interrupt rows interrupt, a /model row command" '[ "$CC_KINDS" = "ended interrupt interrupt command " ]'
 
 echo "== #60 / #47: an idle lead wakes while a human only watches its pane"
 check "#60 policy lead-wake takes 'on' (FAILS-TODAY: unwatched|off only)" 'policy_valid lead-wake on'

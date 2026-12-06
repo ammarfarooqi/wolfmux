@@ -1109,7 +1109,8 @@ reader_explore_json() {
 # a resumed lead that has had no turn yet. Workers keep the typed path. The command execs
 # teamctl, so no shell sits between Claude and the waiter: its parent pid is Claude's, which is
 # how it notices its agent has gone. The timeout is WOLFMUX_WAKE_TIMEOUT (a hook killed at its
-# timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms).
+# timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms). t79 step 2 (#35,
+# ADR-0043): a fourth copy on UserPromptSubmit, `_inbox-wake prompt`, for a turn stopped by Esc.
 write_agent_settings() {
   local role="$1" path="$STATE_DIR/settings/$1.json" kind front="" notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
   /bin/mkdir -p "$STATE_DIR/settings"
@@ -1172,6 +1173,7 @@ write_agent_settings() {
     --argjson context "$(agent_context_settings "$kind")" --arg compact "$compact" --arg reader "$reader" '
     {type: "command", command: $inbox_wake, asyncRewake: true, timeout: $wake_timeout,
      rewakeSummary: "wolfmux: team notice"} as $wake
+    | ($wake | .command += " prompt") as $wake_prompt
     | def turn($ev): {hooks: [{type: "command", command: ($hook_command + " " + $ev), timeout: $hook_timeout}]};
     (if $kind == "worker" then {env: {CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "0"}, teammateMode: "in-process"} else {} end)
     * $context
@@ -1184,7 +1186,8 @@ write_agent_settings() {
            + [{hooks: [{type: "command", command: $inbox_stop, timeout: 10}]}]
            + [turn("Stop")]
            + (if $kind == "lead" or $front == "1" then [{hooks: [$wake]}] else [] end)),
-         UserPromptSubmit: [{hooks: [{type: "command", command: $inbox_prompt, timeout: 10}]}, turn("UserPromptSubmit")],
+         UserPromptSubmit: ([{hooks: [{type: "command", command: $inbox_prompt, timeout: 10}]}, turn("UserPromptSubmit")]
+           + (if $kind == "lead" or $front == "1" then [{hooks: [$wake_prompt]}] else [] end)),
          SessionStart: ([turn("SessionStart")] + (if $kind == "lead" or $front == "1" then [{hooks: [$wake]}] else [] end)),
          PostToolUse: [turn("PostToolUse")],
          PreCompact: [turn("PreCompact")]}}
