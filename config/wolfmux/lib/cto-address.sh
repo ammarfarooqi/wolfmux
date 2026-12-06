@@ -406,7 +406,7 @@ cto_may_manage() {
       creator="$(store_item_json "$arg" 2>/dev/null | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null)"
       [ "$creator" = cto ]
       ;;
-    restart | model | stop | remove | destroy | finish)
+    restart | model | stop | remove | destroy | finish | prune | reclaim)
       ! team_lead_running || return 1
       founder="$(team_founder)"
       if [ "$founder" = "cto.lead" ]; then
@@ -414,14 +414,54 @@ cto_may_manage() {
         EVENT_BY="$FOUNDER_ACTING"
         return 0
       fi
-      if [ "$founder" = operator ] && steward_command "$cmd" "$arg"; then
-        steward_begin "$cmd" "$arg"
-        return 0
-      fi
-      return 1
+      # t80 #11: the CTO's own lists, never steward_command, so a later power of the steward does not
+      # reach the CTO by itself. #6: nobody running answers for the team (its founder neither).
+      cto_orphan_command "$founder" "$cmd" "$arg" || return 1
+      team_unanswered || return 1
+      cto_begin "$cmd" "$arg" "$founder"
+      return 0
       ;;
     *) return 1 ;;
   esac
+}
+
+# cto_orphan_command <founder> <command> [<role>] — t80 (#56, #72, review #11): what the CTO lead may do
+# on a team of a granted project that it did not found, once nobody running answers for it. Its own list:
+#   founded by the human:     restart and model (of the lead), stop (any role), prune, reclaim, finish
+#   founded by another lead:  prune, reclaim, finish
+# Never remove, destroy, policy, approve, deny or spawn there.
+CTO_HUMAN_FOUNDED_COMMANDS="restart model stop prune reclaim finish"
+CTO_LEAD_FOUNDED_COMMANDS="prune reclaim finish"
+cto_orphan_command() {
+  local list
+  if [ "$1" = operator ]; then list="$CTO_HUMAN_FOUNDED_COMMANDS"; else list="$CTO_LEAD_FOUNDED_COMMANDS"; fi
+  case " $list " in *" $2 "*) ;; *) return 1 ;; esac
+  case "$2" in
+    restart | model) [ "${3:-}" = "$WOLFMUX_LEAD_ROLE" ] ;;
+    stop) [ -n "${3:-}" ] ;;
+    prune | reclaim | finish) [ -z "${3:-}" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# cto_begin <command> <role> <founder> — t80 #5: the CTO lead is about to act on a team it did not
+# found. CTO_ACTING and EVENT_BY say so, and one line goes into the project's steward.jsonl first, with
+# its own kind ("cto"), so the record never says the CTO founded the team. Once per command; a line that
+# cannot be written stops the act, as steward_begin does.
+cto_begin() {
+  local file
+  CTO_ACTING="cto.lead"
+  EVENT_BY="$CTO_ACTING"
+  [ -z "${CTO_RECORDED:-}" ] || return 0
+  file="$(steward_log_file)"
+  /bin/mkdir -p "$PROJECT_STATE" 2>/dev/null || true
+  if ! {
+    "$JQ_BIN" -cn --arg ts "$(now_iso)" --arg team "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" --arg command "$1" --arg role "${2:-}" \
+      --arg founder "${3:-}" '{ts: $ts, kind: "cto", steward: "cto.lead", team: $team, command: $command, role: $role, founder: $founder}' >>"$file"
+  } 2>/dev/null; then
+    die "'teamctl $1 ${2:-}' was not done: the record of the CTO's act cannot be written ($(short_path "$file")), and an act on another's team that nobody can look up is not made."
+  fi
+  CTO_RECORDED=1
 }
 
 # cto_start_permitted — hook P11 in start_permitted: prints the founder identity "cto.lead" when

@@ -60,7 +60,92 @@ team_end_note() {
 }
 
 # team_end_clear — a new session of the lead: the last one's end no longer describes the team
-team_end_clear() { /bin/rm -f "$(team_end_file)" 2>/dev/null || true; }
+team_end_clear() { /bin/rm -f "$(team_end_file)" "$(team_down_file)" 2>/dev/null || true; }
+
+# --- a finish by somebody who is not the team's lead (t80 #2, #3) ---------------------------------
+# Its founder, or the granted CTO lead, may finish a team whose lead is not running. Finish closes every
+# pane, ends the session and deletes the team's records, the lead's conversation id among them. So for
+# them it takes only a team that is truly over: no pane of its session is alive, nothing holds it (the dry
+# run would say "would finish"), and its lead has been down for FINISH_QUIET_MIN minutes, so a restart, a
+# rotation or a crash window is not mistaken for an end. The lead's conversation id is written to the
+# project's steward.jsonl first. Asked again under the team's lock. You (the human) are not held to this.
+# A fixed constant (t80 r2 B): it guards against the caller, so the caller's environment never sets it.
+FINISH_QUIET_MIN=10
+
+# team_down_file — when a finish by another first found the lead down, for a lead that ended without
+# a stop on record (a crash: lead-end.json is written by stop, destroy and finish only)
+team_down_file() { printf '%s/lead-down.json\n' "$STATE_DIR"; }
+
+_finish_epoch() { date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null; }
+
+# team_lead_down_since — the epoch since which the loaded team's lead is known to be down: the time of
+# its stop on record, else the time a finish by another first found it down (written now when neither)
+team_lead_down_since() {
+  local ts=""
+  [ ! -f "$(team_end_file)" ] || ts="$("$JQ_BIN" -r '.ts // empty' "$(team_end_file)" 2>/dev/null || true)"
+  [ -n "$ts" ] || [ ! -f "$(team_down_file)" ] || ts="$("$JQ_BIN" -r '.ts // empty' "$(team_down_file)" 2>/dev/null || true)"
+  if [ -z "$ts" ]; then
+    ts="$(now_iso)"
+    { "$JQ_BIN" -n --arg ts "$ts" --arg by "$(finish_by)" '{ts: $ts, seen_by: $by}' | _reg_write_atomic "$(team_down_file)"; } 2>/dev/null || true
+  fi
+  _finish_epoch "$ts" || now_epoch
+}
+
+# finish_live_pane — the first pane of the loaded team's session that is alive, empty when none
+finish_live_pane() {
+  local p
+  for p in $(tm_panes_all "$SESSION"); do
+    if [ "$(tm_pane_state "$p")" = "running" ]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+  done
+}
+
+# finish_by_other_check — die 77, with nothing touched, unless a finish by another may go ahead
+finish_by_other_check() {
+  local p since age
+  [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ] || return 0
+  p="$(finish_live_pane)"
+  [ -z "$p" ] || die "'teamctl finish' was not done: pane $p of team '$TEAM' is alive, and only its own lead or you finish a team with work running. Nothing was touched." 77
+  finish_by_other_quiet_and_clear
+  finish_record_conversation
+}
+
+# finish_by_other_quiet_and_clear [locked] — die 77, nothing touched, unless the lead has been down for
+# FINISH_QUIET_MIN minutes and the dry run finds nothing that holds the team. Asked before the lock and
+# again under it (t80 r2 D): with "locked" the caller holds the team's lock, which is released before the
+# die, and the dry run (which takes the lock to note a lane's hold) runs with the lock already ours.
+finish_by_other_quiet_and_clear() {
+  local since age locked="${1:-}"
+  since="$(team_lead_down_since)"
+  age=$(($(now_epoch) - since))
+  if [ "$age" -lt $((FINISH_QUIET_MIN * 60)) ]; then
+    [ -z "$locked" ] || lock_release
+    die "'teamctl finish' was not done: the lead of team '$TEAM' has been down for $((age / 60)) of the $FINISH_QUIET_MIN minutes asked of a finish by anyone but its lead (a restart or a crash window is not an end). Nothing was touched; try again later." 77
+  fi
+  if ! (if [ -n "$locked" ]; then lock_acquire() { :; }; lock_release() { :; }; fi
+    reclaim_team 0 "  " >/dev/null 2>&1 && team_reason "$RECLAIM_HOLD_N" "$RECLAIM_HOLD_LIST" && [ "$TEAM_CLEAR" -eq 1 ]); then
+    [ -z "$locked" ] || lock_release
+    die "'teamctl finish' was not done: something still holds team '$TEAM' (teamctl finish --dry-run says what), and anyone but its lead finishes only a team nothing holds. Nothing was touched." 77
+  fi
+}
+
+# finish_record_conversation — one steward.jsonl line with the lead's conversation id, before the
+# records that hold it are deleted; a line that cannot be written stops the finish
+finish_record_conversation() {
+  local file sid
+  file="$(steward_log_file)"
+  sid="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
+  [ -n "$sid" ] || sid="$(meta_get lead_session 2>/dev/null || true)"
+  /bin/mkdir -p "$PROJECT_STATE" 2>/dev/null || true
+  if ! {
+    "$JQ_BIN" -cn --arg ts "$(now_iso)" --arg by "${CTO_ACTING:-${FOUNDER_ACTING:-}}" --arg team "$TEAM" --arg session "$sid" \
+      '{ts: $ts, kind: "finish", steward: $by, team: $team, command: "finish", role: "", lead_session: (if $session == "" then null else $session end)}' >>"$file"
+  } 2>/dev/null; then
+    die "'teamctl finish' was not done: the record of the lead's conversation cannot be written ($(short_path "$file")). Nothing was touched."
+  fi
+}
 
 # team_end_how — finish | stop | destroy | nothing: what the record says
 team_end_how() {
@@ -353,11 +438,13 @@ team_removal_log() {
 # team_finish_remove <trigger> <indent> — take the LOADED team off the books: its records, its
 # state directory, its session. The caller has judged it (team_reason, TEAM_CLEAR=1) and does
 # NOT hold the team's lock. Returns 1, with TEAM_WHY set and nothing touched, when a lane came
-# back on record meanwhile or the ledger cannot be written.
+# back on record meanwhile or the ledger cannot be written. Returns 0 STILL HOLDING the lock (t80 r3
+# #4): the caller kills the session, then calls finish_unlock.
 #
 # The session is NOT ended here; finish_end_session does that, as the caller's very last act.
 team_finish_remove() {
   local trigger="$1" indent="$2" role
+  FINISH_LEAD_BACK=""
   lock_acquire
   for role in $(reg_list); do
     if [ "$(reg_field "$role" kind 2>/dev/null || true)" = "worker" ]; then
@@ -366,6 +453,12 @@ team_finish_remove() {
       return 1
     fi
   done
+  if ! acting_still_holds; then # t80 #3: its lead (or founder) came back while the lanes went
+    lock_release
+    TEAM_WHY="its lead (or its founder) is running again"
+    FINISH_LEAD_BACK=1
+    return 1
+  fi
   if ! team_removal_log "$trigger" "$TEAM_WHY"; then
     lock_release
     TEAM_WHY="the ledger cannot be written ($(short_path "$(disk_reclaim_log_file)"))"
@@ -378,8 +471,9 @@ team_finish_remove() {
   # auth/ (v1.29.x, auth_scan in lib/stall.sh) goes too, for the same reason.
   /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/inbox" "$STATE_DIR/run" "$STATE_DIR/auth"
   /bin/rm -f "$STATE_DIR/events.jsonl" "$STATE_DIR/meta.json" "$STATE_DIR/disk-kb" "$STATE_DIR/disk-parked-kb" "$(team_end_file)"
-  lock_release
-  if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then /bin/rmdir "$STATE_DIR" 2>/dev/null || true; fi # only when empty
+  # t80 r3 #4: the lock stays held on success: the caller kills the session and then calls
+  # finish_unlock, so no lead can start between the last check and the kill. The state
+  # directory (which holds the lock) is removed there.
   /bin/rmdir "$WORKTREES_DIR" 2>/dev/null || true
   if [ -n "${FOUNDER_ACTING:-}" ]; then
     (team_paths "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" && event_log finish "" "finished team $TEAM, which it founded") || true
@@ -387,18 +481,49 @@ team_finish_remove() {
   return 0
 }
 
+# finish_by_other_lead_back — t80 r2 A: a finish by another (founder, CTO) that did not take the team
+# asks once more, under the lock, whether the team's lead (or founder) came back while the lanes went
+# (between the first lock and team_finish_remove's). If so the session is NOT ended (the new lead is in
+# it), the "finish" end this command wrote is taken back so no later sweep finishes the team, and it
+# exits 77. Nothing to do for the team's own lead or the human.
+finish_by_other_lead_back() {
+  [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ] || return 0
+  lock_acquire
+  if [ -z "${FINISH_LEAD_BACK:-}" ] && acting_still_holds; then
+    return 0 # t80 r3 #4: the lock stays held through finish_end_session's kill
+  fi
+  if [ "$(team_end_how)" = "finish" ]; then team_end_clear; fi
+  lock_release
+  finish_log "finish by $(finish_by) stopped: the team's lead (or founder) is running again; its session was left alone"
+  die "'teamctl finish' was not done: the lead (or founder) of team '$TEAM' is running again, and the team is theirs. Its session was not ended and the team stays; lanes already removed are in $(short_path "$(disk_reclaim_log_file)")." 77
+}
+
 # finish_end_session — end the LOADED team's session, as the very last act of the command.
 # finish may be run by the lead from a pane of that very session; killing it hangs up on the
 # lead, its shell and the pipe this command writes to. Everything that matters has happened by
 # now, and what is left is made to survive the hangup: HUP and PIPE are ignored, and the
 # output goes to the finish log instead of a terminal that is about to close.
+#
+# t80 r3 #4: the caller may still hold the team's lock (team_finish_remove, finish_by_other_lead_back
+# keep it on success); it is released only after the kill, by finish_unlock.
 finish_end_session() {
-  tm_session_exists "$SESSION" || return 0
+  if ! tm_session_exists "$SESSION"; then
+    finish_unlock
+    return 0
+  fi
   finish_log "ending session $SESSION"
   trap '' HUP PIPE
   exec >>"$(finish_log_file)" 2>&1
   tmx kill-session -t "=$SESSION" 2>/dev/null || true
+  finish_unlock
   finish_log "session $SESSION ended"
+}
+
+# finish_unlock — release the team's lock if held (a no-op otherwise), then remove a named team's
+# state directory if team_finish_remove emptied it (it held the lock until now).
+finish_unlock() {
+  lock_release
+  if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then /bin/rmdir "$STATE_DIR" 2>/dev/null || true; fi # only when empty
 }
 
 # finish_park_all — park every lane of the LOADED team, as `teamctl stop` would one by one:
@@ -461,9 +586,19 @@ cmd_finish() {
   if [ -n "$doubt" ]; then
     die "$doubt. Nothing was touched. Look: teamctl status$hint · teamctl panes. Then run finish again."
   fi
+  if [ "$apply" -eq 1 ]; then finish_by_other_check; fi
   if [ "$apply" -eq 1 ]; then
     ensure_state_dirs
     lock_acquire
+    # t80 #3: a finish by another is asked again now that nobody else can change the team
+    if [ -n "${FOUNDER_ACTING:-}${CTO_ACTING:-}" ]; then
+      acting_recheck finish
+      if [ -n "$(finish_live_pane)" ]; then
+        lock_release
+        die "'teamctl finish' was not done: a pane of team '$TEAM' came alive meanwhile. Nothing was touched." 77
+      fi
+      finish_by_other_quiet_and_clear locked # t80 r2 D
+    fi
     # First, before any pane: the record that this team was finished, and by whom. It is
     # what lets the next `teamctl reclaim --all-teams` finish the team if something still
     # holds it now.
@@ -496,6 +631,7 @@ cmd_finish() {
     say "  every lane removal and the team's own line: $(short_path "$(disk_reclaim_log_file)") · what finish said: $(short_path "$(finish_log_file)")"
     founder_announce finished
   else
+    finish_by_other_lead_back
     finish_say "kept: team '$TEAM' is holding $(human_size "$RECLAIM_HOLD_KB"): $TEAM_WHY"
     say "  Its session ends now; the team stays, listed in teamctl teams with this reason. Once nothing holds it, the next teamctl reclaim --all-teams finishes it (or run teamctl finish$hint again)."
     founder_announce "finished (kept: something still holds it)"
@@ -523,6 +659,7 @@ finish_sweep_team() {
       finish_log "finished and gone (teamctl reclaim --all-teams): $TEAM_WHY"
       printf '%steam %s: finished and gone — %s\n' "$indent" "$TEAM" "$TEAM_WHY"
       if tm_session_exists "$SESSION"; then tmx kill-session -t "=$SESSION" 2>/dev/null || true; fi
+      finish_unlock # t80 r3 #4: held by team_finish_remove through the kill
       return 0
     fi
   fi

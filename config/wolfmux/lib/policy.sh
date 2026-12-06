@@ -647,6 +647,48 @@ require_operator() {
   die "'teamctl $1' reaches $2, so it is the machine owner's alone to run, from their own terminal. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")', and a lead has no standing outside its own team — no lead can grant this one, so there is nobody to ask for it. What is yours: $3" 77
 }
 
+# all_teams_dry_scope <command> — t80 #7: who may run `teamctl <command> --all-teams --dry-run`, and
+# which projects it shows them. It is not read-only (it queries every project's store, runs git status
+# per lane, which rewrites the index, and names other projects' paths and branches), so: never a check
+# run, never a worker or an unproven process. You see every project (require_operator, as the deleting
+# form asks); a proven lead its own project only (the one its pane belongs to, not its working
+# directory); the proven CTO lead the projects granted to it. Sets ALL_TEAMS_KEYS: "*" for every
+# project, else the allowed project keys, one per line (empty: none).
+all_teams_dry_scope() {
+  local what="$1 --all-teams --dry-run" role own
+  _policy_refuse_in_check "$what"
+  _policy_no_role_refuse "$what"
+  role="$(caller_role)"
+  if [ -z "$role" ]; then
+    require_operator "$what" "every team of every project on this machine" "teamctl $1 --dry-run for your own team"
+    ALL_TEAMS_KEYS="*"
+    return 0
+  fi
+  caller_require_proven
+  own="$(caller_team)"
+  own="${own:-$WOLFMUX_DEFAULT_TEAM}"
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
+    die "'teamctl $what' is for leads and the human. You are '$(team_identity "$own" "$role")': ask your lead." 77
+  fi
+  ALL_TEAMS_KEYS=""
+  if [ "$own" = cto ] && type cto_caller_in_cto_team cto_registry_intact >/dev/null 2>&1 && cto_caller_in_cto_team; then
+    if cto_registry_intact && [ -f "$WOLFMUX_DATA/cto/granted-keys" ]; then
+      ALL_TEAMS_KEYS="$(grep -v '^$' "$WOLFMUX_DATA/cto/granted-keys" 2>/dev/null || true)"
+    fi
+    return 0
+  fi
+  if [ -z "${IDENTITY_ROOT:-}" ]; then
+    die "'teamctl $what': the project of your pane is not known, so there is nothing it may show you. Use teamctl $1 --dry-run for your own team." 77
+  fi
+  ALL_TEAMS_KEYS="$(project_key "$IDENTITY_ROOT")"
+}
+
+# all_teams_in_scope <project key> — 0 when ALL_TEAMS_KEYS (all_teams_dry_scope) lets the sweep show it
+all_teams_in_scope() {
+  [ "${ALL_TEAMS_KEYS-*}" = "*" ] && return 0 # unset (the deleting form, the human's) or "*": every project; empty: none
+  [ -n "${1:-}" ] && printf '%s\n' "$ALL_TEAMS_KEYS" | grep -qxF "$1"
+}
+
 # You manage every team. A lead manages its own team and no other.
 is_manager() {
   local role team
@@ -664,7 +706,7 @@ is_manager() {
 # all) nobody would be left to restart, stop or delete the team, so its founder may: restart, stop,
 # remove and destroy, and start --continue. Never policy, approve or deny. The founder is the Beads
 # identity in the lead's spawned_by ("lead", "review.lead"), written when the team was started.
-FOUNDER_COMMANDS="restart stop remove destroy finish model"
+FOUNDER_COMMANDS="restart stop remove destroy finish model prune reclaim"
 
 # caller_identity: what the calling agent is called in Beads ("lead", "review.backend"); empty for you
 caller_identity() {
@@ -686,12 +728,136 @@ team_founder() {
 }
 
 # team_lead_running: is the lead of the loaded team running right now? Asks tmux.
+#
+# t80 #1: decided from the lead's RECORD, not from the first pane tagged @ai_role lead, which any tmux
+# client of the same user can set (security round 3, t58 #1): an agent that tags a dead pane "lead" in
+# another team's session must not make that team look orphaned. The lead counts as running when ANY of
+# these holds: the process the record names still runs and started when the record says; the pane the
+# record names is alive; any pane tagged lead in the team's session is alive. Every doubt reads as
+# running, the side on which nobody but the team's own lead may act.
 team_lead_running() {
-  local session pane
+  local session pane pid started p
+  pane="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_id 2>/dev/null || true)"
+  pid="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_pid 2>/dev/null || true)"
+  started="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_started 2>/dev/null || true)"
+  if [ -n "$pid" ] && [ -n "$started" ] && [ "$(_identity_started "$pid")" = "$started" ]; then return 0; fi
   session="$(session_name_for_project)"
   tm_session_exists "$session" || return 1
-  pane="$(tm_pane_for_role "$session" "$WOLFMUX_LEAD_ROLE" 2>/dev/null || true)"
-  [ "$(tm_pane_state "$pane")" = "running" ]
+  if [ -n "$pane" ] && [ "$(tm_pane_state "$pane")" = "running" ]; then return 0; fi
+  for p in $(tm_panes_for_role "$session" "$WOLFMUX_LEAD_ROLE"); do
+    [ "$(tm_pane_state "$p")" = "running" ] && return 0
+  done
+  team_lead_process_in_session "$session"
+}
+
+# team_lead_process_in_session <session> — t80 review r1 #4: 0 when a live pane of the session runs, as
+# itself or below it, a process started as the loaded team's lead: TEAM_ROLE=lead and BEADS_ACTOR=<the
+# lead's identity> in its environment (set by agent_launch, and not changeable from outside once it runs).
+# Clearing the record's pane fields and retagging the pane hides nothing from this. One ps for the machine;
+# reached only when every other sign said "not running". A ps that cannot be read, or that shows no
+# environment of any process in the session's live panes (r2 C, below), counts as running.
+lead_ps_table() { /bin/ps -axwwE -o pid=,ppid=,command= 2>/dev/null; } # pid ppid command+environment, every process
+lead_ps_plain() { /bin/ps -axww -o pid=,ppid=,command= 2>/dev/null; }  # the same without the environments
+team_lead_process_in_session() {
+  local me pids table
+  me="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
+  pids="$({ tmx list-panes -s -t "=$1" -F '#{pane_pid} #{pane_dead}' 2>/dev/null || true; } | awk '$2 == "0" && $1 ~ /^[0-9]+$/ { print $1 }')"
+  [ -n "$pids" ] || return 1
+  table="$(lead_ps_table)" && [ -n "$table" ] || return 0
+  # t80 r2 C, r3 #1: a ps that gives a table but hides environments (a sandbox) would hide the lead's as
+  # well, and "no lead seen" would read as "not running". So it is asked first, of the machine, whether
+  # ps shows environments here at all (ps_shows_environments); if not: running.
+  ps_shows_environments || return 0
+  printf '%s\n' "$table" | awk -v roots="$pids" -v me="$me" -v role="$WOLFMUX_LEAD_ROLE" '
+    BEGIN { n = split(roots, r, /[ \n]+/); for (i = 1; i <= n; i++) if (r[i] != "") live[r[i]] = 1 }
+    { par[$1] = $2; line = $0 " "
+      if (index(line, " TEAM_ROLE=" role " ") && index(line, " BEADS_ACTOR=" me " ")) hit[$1] = 1 }
+    function in_pane(p,   q, d) { q = p; for (d = 0; d < 64 && q != "" && q != "0" && q != "1"; d++) { if (q in live) return 1; q = par[q] }; return 0 }
+    END {
+      for (p in hit) if (in_pane(p)) exit 0
+      exit 1
+    }'
+}
+
+# ps_shows_environments <ps -E table> — t80 r3 #1 #2: 0 when ps shows here the environment of at least one
+# process OUTSIDE the caller's own tree (not this shell, its ancestors or its children): a sandbox that
+# shows only its own processes, or none, does not count. A process shows its environment when its ps -E
+# line is its plain command line (lead_ps_plain) plus more, so a command line that holds " PATH=x" is not
+# taken for one. Asked of the machine, not of the team's panes: macOS never shows the environment of a
+# system binary (a plain zsh, sleep), and a team whose panes run only those is still read normally.
+#
+# t80 r4 #1: it takes its own tables, in this order: plain, -E, plain again. A process counts only when
+# both plain reads give the same command line (one that changes between the reads, as a script that
+# execs itself with an argument fewer or more, is skipped), and what the -E line adds begins with an
+# environment entry (" NAME=").
+ps_shows_environments() {
+  local plain table plain2
+  plain="$(lead_ps_plain)" && [ -n "$plain" ] || return 1
+  table="$(lead_ps_table)" && [ -n "$table" ] || return 1
+  plain2="$(lead_ps_plain)" && [ -n "$plain2" ] || return 1
+  { printf '%s\n' "$plain"; printf -- '--wolfmux-ps-2--\n'; printf '%s\n' "$plain2"; printf -- '--wolfmux-ps-E--\n'; printf '%s\n' "$table"; } | awk -v self="$$" '
+    $0 == "--wolfmux-ps-2--" { stage = 1; next }
+    $0 == "--wolfmux-ps-E--" { stage = 2; next }
+    stage == 0 { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); plain[$1] = line; par[$1] = $2; next }
+    stage == 1 { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); if (($1 in plain) && plain[$1] == line) steady[$1] = 1; next }
+    { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line)
+      if (!($1 in steady)) next
+      n = length(plain[$1])
+      if (length(line) > n && substr(line, 1, n) == plain[$1] && substr(line, n + 1) ~ /^ [A-Za-z_][A-Za-z0-9_]*=/) env[$1] = 1 }
+    END {
+      q = self; for (d = 0; d < 64 && q != "" && q != "0"; d++) { mine[q] = 1; q = par[q] }
+      for (x in env) {
+        if (x in mine) continue
+        own = 0; q = par[x]; for (d = 0; d < 64 && q != "" && q != "0" && q != "1"; d++) { if (q == self) { own = 1; break }; q = par[q] }
+        if (!own) exit 0
+      }
+      exit 1
+    }'
+}
+
+# team_founder_answers — t80 #6: 0 when the loaded team's founder is running and so answers for the team.
+# Fails CLOSED: only these founders can be found not running, and anything else answers (refused):
+# operator (you: never "running" here), bare "lead" (the default team's), "<team>.lead" of this
+# project, and cto.lead (cto_lead_running). TEAM, STATE_DIR and WORKTREES_DIR are put back, as
+# team_list does.
+team_founder_answers() {
+  local founder ft rc fsess keep_team="${TEAM:-}" keep_state="${STATE_DIR:-}" keep_trees="${WORKTREES_DIR:-}"
+  founder="$(team_founder)"
+  case "$founder" in
+    operator) return 1 ;;
+    cto.lead)
+      type cto_lead_running >/dev/null 2>&1 || return 0
+      cto_lead_running && return 0
+      return 1
+      ;;
+    "$WOLFMUX_LEAD_ROLE") ft="$WOLFMUX_DEFAULT_TEAM" ;;
+    *."$WOLFMUX_LEAD_ROLE")
+      ft="${founder%."$WOLFMUX_LEAD_ROLE"}"
+      valid_team_name "$ft" || return 0
+      ;;
+    *) return 0 ;;
+  esac
+  [ -n "${PROJECT_STATE:-}" ] || return 0
+  fsess="$(meta_get founder_session 2>/dev/null || true)"
+  team_paths "$ft"
+  # A founder name carries no project: "<team>.lead" with no such team here may be a lead of another
+  # project, running there. No record of that team in this project: it answers (fails closed).
+  if [ ! -f "$STATE_DIR/agents/$WOLFMUX_LEAD_ROLE.json" ] && [ ! -f "$STATE_DIR/meta.json" ]; then
+    rc=0
+  elif [ -n "$fsess" ] && [ "$(session_name_for_project 2>/dev/null)" != "$fsess" ]; then
+    # t80 review r1 #6: this project's team of that name is not the one that founded the team (its session
+    # differs from the founder's): the founder answers while the session it ran in is alive (fails closed).
+    if tm_session_exists "$fsess"; then rc=0; else rc=1; fi
+  elif team_lead_running; then rc=0; else rc=1; fi
+  TEAM="$keep_team" STATE_DIR="$keep_state" WORKTREES_DIR="$keep_trees"
+  return "$rc"
+}
+
+# team_unanswered — t80: nobody running answers for the loaded team: its lead is not running, and its
+# founder is you or a lead that is not running either. The narrow cleanup powers (prune, reclaim, and the
+# CTO's finish) are given on such a team only.
+team_unanswered() {
+  ! team_lead_running && ! team_founder_answers
 }
 
 # team_orphaned: the loaded team exists (records or a session) and has no running lead
@@ -706,7 +872,19 @@ is_founder() {
   caller_require_proven
   [ "$(caller_role)" = "$WOLFMUX_LEAD_ROLE" ] || return 1
   founder="$(team_founder)"
-  [ "$founder" != "operator" ] && [ "$founder" = "$(caller_identity)" ]
+  [ "$founder" != "operator" ] && [ "$founder" = "$(caller_identity)" ] || return 1
+  founder_session_is_callers
+}
+
+# founder_session_is_callers — t80 review r1 #6: no founder session on record (a team founded before it was
+# kept, or by the CTO lead): 0. Else 0 only when the caller's team's session here is the one the founder
+# ran in: a lead of this project that only shares the founder's team name is not the founder.
+founder_session_is_callers() {
+  local fsess own
+  fsess="$(meta_get founder_session 2>/dev/null || true)"
+  [ -n "$fsess" ] || return 0
+  own="$(caller_team)"
+  [ "$(team_paths "${own:-$WOLFMUX_DEFAULT_TEAM}" && session_name_for_project 2>/dev/null)" = "$fsess" ]
 }
 
 # founder_may_act: is_founder, and the loaded team has no running lead to conflict with
@@ -714,7 +892,7 @@ founder_may_act() {
   is_founder && ! team_lead_running
 }
 
-FOUNDER_HINT="you founded it: once its lead has stopped you may restart or destroy it"
+FOUNDER_HINT="you founded it: once its lead has stopped you may restart, prune, reclaim or destroy it"
 
 # --- the orphan steward ------------------------------------------------------------------
 # A team YOU start has no founding lead (team_founder says "operator"), so once its lead is gone no agent may
@@ -724,7 +902,7 @@ FOUNDER_HINT="you founded it: once its lead has stopped you may restart or destr
 # on a team another lead founded (that is its founder's) or on one whose lead runs (that is its lead's).
 # Each act is written to the project's steward.jsonl BEFORE it happens, and not done when that line cannot be
 # written; you are told, and the event log names the steward.
-STEWARD_HINT="you are the orphan steward: once its lead has stopped you may restart its lead or stop its agents"
+STEWARD_HINT="you are the orphan steward: once its lead has stopped you may restart its lead, stop its agents, prune it or reclaim it"
 
 # orphan_steward: the team policy orphan-steward names, empty when it is off
 orphan_steward() {
@@ -751,6 +929,7 @@ steward_command() {
   case "$1" in
     restart | model) [ "${2:-}" = "$WOLFMUX_LEAD_ROLE" ] ;;
     stop) [ -n "${2:-}" ] ;;
+    prune | reclaim) [ -z "${2:-}" ] ;; # t80 #56: the team's lanes, never a lane of a running lead
     *) return 1 ;;
   esac
 }
@@ -758,6 +937,30 @@ steward_command() {
 # steward_may_act <command> <role>: is_steward, the command is the steward's, and the loaded team's lead is not running
 steward_may_act() {
   steward_command "$1" "${2:-}" && is_steward && ! team_lead_running
+}
+
+# acting_still_holds — t80 #3: asked again once the team's lock is held, because the first answer came
+# before it (a restart, a rotation or a crash window reads as "not running" for a moment). 0 when the
+# caller acts as the team's own manager (nothing to ask again), or when the right it was given still
+# holds: for its founder, the team's lead is not running; for the orphan steward and the CTO lead, nobody
+# running answers for the team (team_unanswered: neither its lead nor its founder).
+acting_still_holds() {
+  if [ -n "${FOUNDER_ACTING:-}" ] && [ -z "${CTO_ACTING:-}" ]; then
+    ! team_lead_running
+    return
+  fi
+  if [ -n "${STEWARD_ACTING:-}${CTO_ACTING:-}" ]; then
+    team_unanswered
+    return
+  fi
+  return 0
+}
+
+# acting_recheck <command> — die 77, after releasing the lock, when acting_still_holds says no
+acting_recheck() {
+  acting_still_holds && return 0
+  lock_release 2>/dev/null || true
+  die "'teamctl $1' was not done: team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}' has a running lead (or founder) again, and it is theirs. Nothing was touched." 77
 }
 
 steward_log_file() { printf '%s/steward.jsonl\n' "$PROJECT_STATE"; }
@@ -787,6 +990,10 @@ steward_begin() {
 founder_announce() {
   if [ -n "${STEWARD_ACTING:-}" ]; then
     (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $STEWARD_ACTING $1 team '$TEAM', which you founded; its lead was not running." >/dev/null 2>&1) || true
+    return 0
+  fi
+  if [ -n "${CTO_ACTING:-}" ]; then
+    (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $CTO_ACTING $1 team '$TEAM' of a granted project; nobody running answered for it (its lead and its founder were not running)." >/dev/null 2>&1) || true
     return 0
   fi
   [ -n "${FOUNDER_ACTING:-}" ] || return 0
@@ -822,6 +1029,10 @@ require_manager() { # <command name> [<role>]
   fi
   local lead ask
   lead="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
+  # t80 (#56, #72): a lead that is not running reads no message, so the refusal never sends anyone to it
+  if team_orphaned; then
+    die "'teamctl $1' is reserved for the lead of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}', and that lead is not running, so a message to it would wait unread. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")'$hint. May act on it: $(team_may_act_list). $(_policy_orphan_ask)" 77
+  fi
   if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then
     ask="teamctl send $lead \"<what you need>\" \"<why>\""
   else
@@ -833,8 +1044,15 @@ require_manager() { # <command name> [<role>]
 # team_orphaned_note: who may act on the loaded team while its lead is not running. "you" is said to you only:
 # in an agent's pane it reads as that agent, so an agent is told "the human".
 team_orphaned_note() {
+  printf 'orphaned: its lead is not running. May act on it: %s.' "$(team_may_act_list)"
+}
+
+# team_may_act_list — who may act on the loaded team while its lead is not running, as words for a person
+# ("you, release.lead (its founder)"). PURE (t80 #4): it asks no proof, writes nothing and sets nothing,
+# so the refusal, teamctl status and teamctl teams may all call it. Wording only: the gates decide.
+team_may_act_list() {
   local founder steward note="you"
-  caller_is_you || note="the human" # wording only: teamctl status and teams must not refuse anybody
+  caller_is_you || note="the human" # in an agent's pane "you" reads as that agent
   founder="$(team_founder)"
   if [ "$founder" != "operator" ]; then
     note="$note, $founder (its founder)"
@@ -842,7 +1060,38 @@ team_orphaned_note() {
     steward="$(orphan_steward)"
     if [ -n "$steward" ] && [ "$steward" != "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]; then note="$note, $(team_identity "$steward" "$WOLFMUX_LEAD_ROLE") (steward)"; fi
   fi
-  printf 'orphaned: its lead is not running. May act on it: %s.' "$note"
+  if _policy_cto_granted_here; then
+    case "$founder" in
+      cto.lead) ;; # named above, as its founder
+      *) note="$note, cto.lead (the CTO team)" ;;
+    esac
+  fi
+  printf '%s\n' "$note"
+}
+
+# _policy_cto_granted_here — a CTO exists and the loaded project is granted to it (not its home).
+# Asks the grant registry only: no pane, no proof.
+_policy_cto_granted_here() {
+  type cto_exists cto_granted_root cto_is_home >/dev/null 2>&1 || return 1
+  cto_exists || return 1
+  [ -n "${ROOT:-}" ] || return 1
+  ! cto_is_home "$ROOT" && cto_granted_root "$ROOT"
+}
+
+# _policy_orphan_ask — what a refused agent does instead of messaging a lead that is not running:
+# a worker asks its own lead, a lead tells the CTO team (cto.comms) or, without one, the human.
+_policy_orphan_ask() {
+  local role team
+  role="$(caller_role)"
+  team="$(caller_team)"
+  team="${team:-$WOLFMUX_DEFAULT_TEAM}"
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
+    printf 'Ask your own lead: teamctl send %s "<what you need>" "<why>"\n' "$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
+  elif type cto_exists >/dev/null 2>&1 && cto_exists && [ "$team" != cto ]; then
+    printf 'Tell the CTO team: teamctl send cto.comms "<what you need>" "<why>"\n'
+  else
+    printf 'Tell the human: teamctl send human "<what you need>" "<why>"\n'
+  fi
 }
 
 policy_summary() {
@@ -1091,6 +1340,31 @@ agent_context_settings() {
 }
 
 # teamctl policy [<key> <value>]
+# _policy_steward_value_check <value> — dies 64 unless <value> may be stored as orphan-steward: off, or a
+# team of this project. 'cto' is never stored (t80 #10): in a project granted to the CTO its lead already
+# looks after the teams nobody running answers for (lib/cto-address.sh), so nothing is set; elsewhere the
+# project is not granted. Only the grant registry is asked (cto_granted_root), never a pane or a record.
+_policy_steward_value_check() {
+  local value="$1" teams
+  policy_valid orphan-steward "$value" || die_usage "orphan-steward must be $(policy_choices orphan-steward)"
+  [ "$value" != "off" ] || return 0
+  if [ "$value" = cto ] && type cto_exists >/dev/null 2>&1 && cto_exists; then
+    # t80 review r1 #5: the CTO team's own home is neither granted nor a project to grant
+    if type cto_is_home >/dev/null 2>&1 && cto_is_home "$ROOT"; then
+      die_usage "orphan-steward: nothing set. This is the CTO team's own home project: 'cto' is never named here, and the CTO lead does not look after its home's teams through this policy. Name another team of this project, or off"
+    fi
+    if type cto_granted_root >/dev/null 2>&1 && cto_granted_root "$ROOT" && ! cto_is_home "$ROOT"; then
+      die_usage "orphan-steward: nothing set. This project is granted to the CTO team, and its lead already looks after the teams here whose lead is not running and that nobody running founded (restart and stop of teams the human founded; prune, reclaim and finish). The policy names a team of this project only"
+    fi
+    die_usage "orphan-steward: 'cto' is not a team of this project, and this project is not granted to the CTO team. To let the CTO look after it: teamctl cto grant $(short_path "$ROOT")"
+  fi
+  teams="$(team_list | tr '\n' ' ')" # in a variable: no pipe for a grep -q to close under pipefail
+  case " $teams " in
+    *" $value "*) ;;
+    *) die_usage "orphan-steward: '$value' is not a team of this project (teams: ${teams% })" ;;
+  esac
+}
+
 cmd_policy() {
   local key="${1:-}" value="${2:-}" template teams exclude
   # context-exclude takes a list: every further word is one more glob
@@ -1178,6 +1452,7 @@ cmd_policy() {
   if [ "$key" = "human-pane-typing" ]; then
     require_operator "policy human-pane-typing" "the human's own screen (may a notice be typed into a pane they are watching)" \
       "nothing to change: your notices reach you through your own Stop and UserPromptSubmit hooks. If that is not enough, tell the human"
+    policy_valid "$key" "$value" || die_usage "$key must be one of: $(policy_choices "$key")" # t80 #10: before the word
     _policy_operator_confirm "policy human-pane-typing"
   fi
   # Whether an idle lead takes a turn by itself is the human's call too: each wake is a model
@@ -1185,6 +1460,7 @@ cmd_policy() {
   if [ "$key" = "lead-wake" ]; then
     require_operator "policy lead-wake" "this team's lead (may it take a turn by itself for a notice while it is idle)" \
       "nothing to change: your notices reach you through your own hooks. If that is not enough, tell the human"
+    policy_valid "$key" "$value" || die_usage "$key must be one of: $(policy_choices "$key")" # t80 #10: before the word
     _policy_operator_confirm "policy lead-wake"
   fi
   # Which teammate receives the mail other teams send to the lead is the human's call (issue #61).
@@ -1212,15 +1488,10 @@ cmd_policy() {
   if [ "$key" = "orphan-steward" ]; then
     require_operator "policy orphan-steward" "every team the human founded in this project (which team's lead may restart or stop them)" \
       "nothing to set: if a team the human founded needs bringing back, tell the human"
+    # t80 #10: the value is checked before the confirm word, and again after it, before it is written
+    _policy_steward_value_check "$value"
     _policy_operator_confirm "policy orphan-steward"
-    policy_valid "$key" "$value" || die_usage "orphan-steward must be $(policy_choices "$key")"
-    if [ "$value" != "off" ]; then
-      teams="$(team_list | tr '\n' ' ')" # in a variable: no pipe for a grep -q to close under pipefail
-      case " $teams " in
-        *" $value "*) ;;
-        *) die_usage "orphan-steward: '$value' is not a team of this project (teams: ${teams% })" ;;
-      esac
-    fi
+    _policy_steward_value_check "$value"
     policy_set "$key" "$value"
     event_log policy "" "$key=$value"
     say "policy: $key = $value   (for the whole project)"
@@ -1238,6 +1509,10 @@ cmd_policy() {
   if [ "$key" = "lead-model" ]; then
     require_operator "policy lead-model" "every team of this project (the model each new lead starts on)" \
       "teamctl model lead <model> changes your own team's lead, at its next restart (or --now)"
+    # t80 #10: checked before the confirm word, and again after it
+    if [ "$value" != "default" ]; then
+      policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"
+    fi
     _policy_operator_confirm "policy lead-model"
     if [ "$value" != "default" ]; then
       policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"

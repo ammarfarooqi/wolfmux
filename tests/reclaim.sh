@@ -858,8 +858,10 @@ teamctl stop far --team second >/dev/null 2>&1
 teamctl stop lost --team second >/dev/null 2>&1
 # The lead that asks is second's, the one lead still running here: proven, so the refusal below is
 # the operator-only guard and not the pane proof.
-check "a lead is refused with 77, told why, and told what it may run instead" \
-  'out="$(TEAM_ROLE=lead WOLFMUX_TEAM=second teamctl reclaim --all-teams --dry-run 2>&1)"; rc=$?; [ "$rc" -eq 77 ] && printf "%s" "$out" | grep -q "machine owner.s alone to run" && printf "%s" "$out" | grep -q "teamctl reclaim for your own team"'
+check "a lead is refused the deleting sweep with 77, told why, and told what it may run instead" \
+  'out="$(TEAM_ROLE=lead WOLFMUX_TEAM=second teamctl reclaim --all-teams 2>&1)"; rc=$?; [ "$rc" -eq 77 ] && printf "%s" "$out" | grep -q "machine owner.s alone to run" && printf "%s" "$out" | grep -q "teamctl reclaim for your own team"'
+check "t80 #7: the dry sweep by that lead is not the owner's guard any more (scoped to its own project, or 77 by the pane proof)" \
+  'out="$(TEAM_ROLE=lead WOLFMUX_TEAM=second teamctl reclaim --all-teams --dry-run 2>&1)"; rc=$?; ! printf "%s" "$out" | grep -q "machine owner.s alone to run" && { [ "$rc" -eq 0 ] && printf "%s" "$out" | grep -q "projects you may see" || [ "$rc" -eq 77 ]; }'
 check "the refusal holds for the real run as well, and nothing is touched by it" \
   'out="$(TEAM_ROLE=lead WOLFMUX_TEAM=second teamctl reclaim --all-teams 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "machine owner.s alone to run" && [ -f "$FAR/far.txt" ]'
 : >"$RECLAIM_STUB/bd.log"
