@@ -1156,8 +1156,8 @@ cmd_policy() {
     say "                      and any pane on your screen)? off = never, it is filed for the agent's own hooks · idle = once that pane is quiet."
     say "                      Yours alone to change, from your own terminal. Who is typed into at all: WOLFMUX_NUDGE_TYPE=$WOLFMUX_NUDGE_TYPE"
     say "  lead-wake           $(policy_get lead-wake) (unwatched|on|off)  may an idle lead wake itself for a notice while nobody is using its pane (on: also while you watch it)"
-    say "  mail-front          $(policy_get mail-front)       (<role>|off)      which teammate receives the mail other teams send this team's lead (yours alone)"
     say "                      (no focus, no key for ${WOLFMUX_WATCH_QUIET:-120}s)? Nothing is typed. off = it waits for its next turn end or prompt. Yours alone."
+    say "  mail-front          $(policy_get mail-front)       (<role>|off)      which teammate receives the mail other teams send this team's lead (yours alone)"
     say "  orphan-steward      $(policy_get orphan-steward)       (<team>|off)      for the whole project: the team whose lead may restart the lead of a team"
     say "                      you founded, or stop its agents, while that lead is not running. Nothing else. Yours alone to change."
     say "  lead-model          $(policy_get lead-model)      (<model>|default) for the whole project: what a NEW lead starts on when"
@@ -1187,8 +1187,6 @@ cmd_policy() {
       "nothing to change: your notices reach you through your own hooks. If that is not enough, tell the human"
     _policy_operator_confirm "policy lead-wake"
   fi
-  # Who may bring back the teams the human founded is the human's call, and the steward's own lead is the
-  # last one who should decide that it is the steward.
   # Which teammate receives the mail other teams send to the lead is the human's call (issue #61).
   if [ "$key" = "mail-front" ]; then
     require_operator "policy mail-front" "this team's lead (which teammate receives the mail other teams send it)" \
@@ -1209,6 +1207,8 @@ cmd_policy() {
       say "  $value gets the lead's wake waiter at its next restart: teamctl restart $value --continue"
     return 0
   fi
+  # Who may bring back the teams the human founded is the human's call, and the steward's own lead is the
+  # last one who should decide that it is the steward.
   if [ "$key" = "orphan-steward" ]; then
     require_operator "policy orphan-steward" "every team the human founded in this project (which team's lead may restart or stop them)" \
       "nothing to set: if a team the human founded needs bringing back, tell the human"
