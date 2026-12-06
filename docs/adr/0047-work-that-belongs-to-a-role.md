@@ -228,13 +228,14 @@ alias. The `<message-id>|<task-id>` argument of the first draft is dropped: not 
   them is in" reads a plain name as the default team's, except two names that are in no team of
   this project (review round 2 #1): the bare `cto` the CTO lead writes as in a managed store, and
   any name with `:` (a party in another project). Before, the default lead passed for CTO mail to
-  another team's roles and to the human.
+  another team's roles and to the human. `mail <identity>` has the same exception (final pass #1):
+  no lead may look at mail addressed to `cto` or to a name with `:`.
   `send --re <message-id>` is refused (77) before anything is written unless the caller passes that
   rule; a `<project>:<id>` or `cto:<id>` reply is checked the same way in the other store
   (`_cto_re_party`). `claim` refuses a message id (on Beads it printed the body). `inbox <role>`,
   `inbox --all` and `_human-inbox` (what `prefix N` opens; it had no check at all): the same rule,
   and another role's notices are never marked seen. `tasks` and `show` of a task stay open to the
-  team. Fenced in tests/mailgate.sh (64 checks) and tests/cto-address.sh (one).
+  team. Fenced in tests/mailgate.sh (66 checks) and tests/cto-address.sh (one).
 - `_popup` (review round 2 #2): the internal command the `prefix N` and `prefix O` bindings run to
   open a popup. The popup's command runs below the tmux server on a terminal of its own, so it
   passes the reader rule whoever asked for it: an agent with `$TMUX` set could open
@@ -242,7 +243,9 @@ alias. The `<message-id>|<task-id>` argument of the first draft is dropped: not 
   the lead's notices, without seeing them itself. `_popup` therefore refuses (77, before tmux is
   asked) a caller with an agent role (`TEAM_ROLE` or `BEADS_ACTOR`; tmx_boot keeps both out of the
   tmux server, so a binding's run-shell has neither), in an agent's pane, or under an agent CLI
-  (`operator_is_agent_caller`). Not covered, filed apart: `_op_agent_panes` reads `WOLFMUX_DATA`
+  (`operator_is_agent_caller`). This gate is cooperative too: a process that double-forks away
+  from its agent CLI with the role variables unset passes it, and an agent can run
+  `tmux display-popup` or `run-shell` itself and never call `_popup`. Not covered, filed apart: `_op_agent_panes` reads `WOLFMUX_DATA`
   and the socket names from the caller's environment, and `_human-inbox-hook` takes piped JSON
   from anyone.
 - **What the gate is for, and what it is not.** It is cooperative. It stops accidental reads and
