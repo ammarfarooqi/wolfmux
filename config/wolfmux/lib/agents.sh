@@ -644,7 +644,7 @@ cmd_start() {
   tm_set_splash "$SESSION"
   layout_apply
   # A team that an agent founded, or brought back, is news for you.
-  if [ -n "${FOUNDER_ACTING:-}${STEWARD_ACTING:-}" ]; then
+  if [ -n "${FOUNDER_ACTING:-}${STEWARD_ACTING:-}${CTO_ACTING:-}" ]; then
     founder_announce restarted
   elif [ "$founder" != "operator" ]; then
     # release 5 (P11b, t28): a team the CTO founds gets the delivery preset
@@ -1469,7 +1469,7 @@ cmd_stop() {
   # flag the check set before its last step. Do not pass a flag back out of it.
   # Not when the orphan steward stopped it: a reclaim takes lanes off the books, which is `remove`, and the
   # steward may never do that. The lane is asked the next time its own lead or you park one.
-  if [ "$(reg_field "$role" kind)" = "worker" ] && [ -z "${STEWARD_ACTING:-}" ]; then reclaim_after_park "$role" stop 0 ""; fi
+  if [ "$(reg_field "$role" kind)" = "worker" ] && [ -z "${STEWARD_ACTING:-}${CTO_ACTING:-}" ]; then reclaim_after_park "$role" stop 0 ""; fi
   if ! reg_exists "$role"; then
     say "stopped: $role   (its task is closed and its work is all in main, so the lane is off the books: worktree, branch and record. To keep a lane you mean to restart: teamctl keep $role before you stop it · for the team: teamctl policy auto-reclaim off)"
   else

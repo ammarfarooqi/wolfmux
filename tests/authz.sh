@@ -259,11 +259,55 @@ running pr
 gate prune
 check "[keep] the CTO lead may not prune while the team's own lead runs" '[ "$RC" = 77 ]'
 running
+gate stop worker1
+check "[t80] the CTO lead may not stop a worker of a team release.lead founded" '[ "$RC" = 77 ]'
+for c in restart model; do
+  gate "$c" lead
+  check "[t80] the CTO lead may not $c the lead of a team release.lead founded" '[ "$RC" = 77 ]'
+done
+gate keep
+check "[t80] the CTO lead may not keep a lane of a team release.lead founded" '[ "$RC" = 77 ]'
+running release
+gate prune
+check "[t80#6] while pr's founder (release.lead) runs, the CTO lead may not prune pr" '[ "$RC" = 77 ]'
+running
+# t80 #5: the CTO's act has its own record, never "which it founded"
+: >"$PROJECT_STATE/steward.jsonl"
+gate prune
+check "[t80#5] the CTO's prune writes one steward.jsonl line of kind cto, naming the founder" '[ "$("$JQ_BIN" -r "[.kind, .steward, .team, .command, .founder] | join(\" \")" "$PROJECT_STATE/steward.jsonl")" = "cto cto.lead pr prune release.lead" ]'
+check "[t80#5] ...and acts as CTO_ACTING, not as a founder" '(require_manager prune >/dev/null 2>&1; [ "${CTO_ACTING:-}" = cto.lead ] && [ -z "${FOUNDER_ACTING:-}" ])'
+REAL_FOUNDER_ANNOUNCE="$(sed -n '/^founder_announce() {/,/^}/p' "$WOLFMUX_HOME/lib/policy.sh")"
+check "[t80#5] the announcement does not say the CTO founded it" '(eval "$REAL_FOUNDER_ANNOUNCE"; notify_deliver() { printf "%s\n" "$*" >"$WORK/announce"; }; WOLFMUX_LEAD_MARK=W; CTO_ACTING=cto.lead; TEAM=pr; founder_announce pruned); grep -q "cto.lead pruned team" "$WORK/announce" && ! grep -q "which it founded" "$WORK/announce"'
+# human-founded fe: the CTO keeps restart/stop of the lead, logged as the CTO
+load_at "$P1" fe
+gate stop worker1
+check "[t80] the CTO lead may stop a worker of a human-founded orphaned team" '[ "$RC" = 0 ]'
+check "[t80#11] ...without the steward policy (orphan-steward is off here at this point)" '[ "$(orphan_steward)" = "" ]'
+gate remove worker1
+check "[keep] ...but not remove it" '[ "$RC" = 77 ]'
+# a CTO lead failing the pane proof, and a CTO worker
+CTO_PROOF_FAIL=1
+cto_caller_in_cto_team() { [ -z "${CTO_PROOF_FAIL:-}" ] && caller_resolve && [ "$CALLER_TEAM" = cto ] && [ -n "$CALLER_ROLE" ] && [ -z "$CALLER_NOT_HERE" ]; }
+load_at "$P1" pr
+for c in prune reclaim finish; do
+  gate "$c"
+  check "[t80] the CTO lead failing the pane proof may not $c pr" '[ "$RC" = 77 ]'
+done
+CTO_PROOF_FAIL=""
+as_agent cto comms
+for c in prune reclaim finish; do
+  gate "$c"
+  check "[t80] a worker of the CTO team (cto.comms) may not $c pr" '[ "$RC" = 77 ]'
+done
 # not granted: the CTO has no standing in p2
 as_agent cto lead
 load_at "$P2" x
 gate prune
 check "[keep] the CTO lead may not prune in a project that is not granted" '[ "$RC" = 77 ]'
+for c in reclaim finish; do
+  gate "$c"
+  check "[t80] the CTO lead may not $c in a project that is not granted" '[ "$RC" = 77 ]'
+done
 # the orphan steward, on a team the human founded
 as_human
 load_at "$P1" fe
