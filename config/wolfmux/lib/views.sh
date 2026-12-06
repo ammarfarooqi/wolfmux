@@ -110,7 +110,8 @@ _status_rows() { # emits one JSON object per agent
     if [ "$kind" = "lead" ]; then
       inbox_wake_state "$role"
       wake="$WAKE_STATE"
-      # A Codex lead has no hooks, so no waiter can wake it (issue #60, ADR-0043)
+      # A Codex lead gets no Wolfmux hooks, and no Codex hook starts an idle turn, so no waiter
+      # can wake it (issue #60, ADR-0043)
       [ "$(reg_field "$role" family)" != codex ] || wake=codex
     elif [ "$role" = "$(policy_get mail-front 2>/dev/null || true)" ]; then
       # The team's front door (#61): its waiter as the lead's; stopped, new outside mail goes
