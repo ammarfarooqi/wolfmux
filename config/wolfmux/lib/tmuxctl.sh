@@ -104,6 +104,13 @@ tm_pane_for_role() {
     awk -v role="$2" '$2 == role { print $1; exit }'
 }
 
+# tm_panes_for_role <session> <role> — every pane id tagged <role>, one per line (t80: the lead-running
+# check must not stop at the first one, which anyone of the same user can tag)
+tm_panes_for_role() {
+  { tmx list-panes -s -t "=$1" -F '#{pane_id} #{@ai_role}' 2>/dev/null || true; } |
+    awk -v role="$2" '$2 == role { print $1 }'
+}
+
 # tm_split_target <session> — the last pane of the window that holds the team,
 # so new agents are appended in spawn order and `tiled` keeps the lead top-left.
 tm_split_target() {

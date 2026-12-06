@@ -686,12 +686,62 @@ team_founder() {
 }
 
 # team_lead_running: is the lead of the loaded team running right now? Asks tmux.
+#
+# t80 #1: decided from the lead's RECORD, not from the first pane tagged @ai_role lead, which any tmux
+# client of the same user can set (security round 3, t58 #1): an agent that tags a dead pane "lead" in
+# another team's session must not make that team look orphaned. The lead counts as running when ANY of
+# these holds: the process the record names still runs and started when the record says; the pane the
+# record names is alive; any pane tagged lead in the team's session is alive. Every doubt reads as
+# running, the side on which nobody but the team's own lead may act.
 team_lead_running() {
-  local session pane
+  local session pane pid started p
+  pane="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_id 2>/dev/null || true)"
+  pid="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_pid 2>/dev/null || true)"
+  started="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_started 2>/dev/null || true)"
+  if [ -n "$pid" ] && [ -n "$started" ] && [ "$(_identity_started "$pid")" = "$started" ]; then return 0; fi
   session="$(session_name_for_project)"
   tm_session_exists "$session" || return 1
-  pane="$(tm_pane_for_role "$session" "$WOLFMUX_LEAD_ROLE" 2>/dev/null || true)"
-  [ "$(tm_pane_state "$pane")" = "running" ]
+  if [ -n "$pane" ] && [ "$(tm_pane_state "$pane")" = "running" ]; then return 0; fi
+  for p in $(tm_panes_for_role "$session" "$WOLFMUX_LEAD_ROLE"); do
+    [ "$(tm_pane_state "$p")" = "running" ] && return 0
+  done
+  return 1
+}
+
+# team_founder_answers — t80 #6: 0 when the loaded team's founder is running and so answers for the team.
+# Fails CLOSED: only these founders can be found not running, and anything else answers (refused):
+# operator (you: never "running" here), bare "lead" (the default team's), "<team>.lead" of this
+# project, and cto.lead (cto_lead_running). TEAM, STATE_DIR and WORKTREES_DIR are put back, as
+# team_list does.
+team_founder_answers() {
+  local founder ft rc keep_team="${TEAM:-}" keep_state="${STATE_DIR:-}" keep_trees="${WORKTREES_DIR:-}"
+  founder="$(team_founder)"
+  case "$founder" in
+    operator) return 1 ;;
+    cto.lead)
+      type cto_lead_running >/dev/null 2>&1 || return 0
+      cto_lead_running && return 0
+      return 1
+      ;;
+    "$WOLFMUX_LEAD_ROLE") ft="$WOLFMUX_DEFAULT_TEAM" ;;
+    *."$WOLFMUX_LEAD_ROLE")
+      ft="${founder%."$WOLFMUX_LEAD_ROLE"}"
+      valid_team_name "$ft" || return 0
+      ;;
+    *) return 0 ;;
+  esac
+  [ -n "${PROJECT_STATE:-}" ] || return 0
+  team_paths "$ft"
+  if team_lead_running; then rc=0; else rc=1; fi
+  TEAM="$keep_team" STATE_DIR="$keep_state" WORKTREES_DIR="$keep_trees"
+  return "$rc"
+}
+
+# team_unanswered — t80: nobody running answers for the loaded team: its lead is not running, and its
+# founder is you or a lead that is not running either. The narrow cleanup powers (prune, reclaim, and the
+# CTO's finish) are given on such a team only.
+team_unanswered() {
+  ! team_lead_running && ! team_founder_answers
 }
 
 # team_orphaned: the loaded team exists (records or a session) and has no running lead
