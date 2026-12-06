@@ -65,7 +65,20 @@ unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_NOTIFY WOLFMUX_SPLASH TMUX TMUX
 unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL
 unset WOLFMUX_NUDGE_TYPE WOLFMUX_INBOX_CLIENTS WOLFMUX_INBOX_STALL_NOTIFY WOLFMUX_HUMAN_PANE_TYPING WOLFMUX_INBOX_WATCHED
 unset WOLFMUX_INBOX_APPROVAL_TYPE WOLFMUX_INBOX_STOP_COOLDOWN WOLFMUX_INBOX_MARK
-teamctl() { "$REPO/bin/teamctl" "$@"; }
+# `teamctl inbox` with no agent role is the human reading the notices. Since t83 that needs the
+# human proven (operator_is_human), which a detached suite is not; so that one command runs from a
+# COPY of the tree whose operator.sh says yes (as tests/mailgate.sh and tests/anywhere.sh do).
+HTREE="$WORK/htree"
+/bin/mkdir -p "$HTREE"
+/bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
+printf '\noperator_is_human() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
+teamctl() {
+  if [ "${1:-}" = inbox ] && [ -z "${TEAM_ROLE:-}" ]; then
+    WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@"
+  else
+    "$REPO/bin/teamctl" "$@"
+  fi
+}
 tmx() { tmux -L "$WOLFMUX_TMUX_SOCKET" "$@"; }
 
 passed=0
