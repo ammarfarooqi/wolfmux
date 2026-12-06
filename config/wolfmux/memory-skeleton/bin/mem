@@ -1272,13 +1272,13 @@ def cmd_init(tree, args):
     return 0
 
 
-OLD_BOOT_MAIL = "List the Beads inboxes"
-BOOT_MAIL_NOTE = "note: read your mail with `teamctl mail` (your core/boot.md still says Beads inboxes: that is old wording).\n"
+OLD_BOOT_MAIL = "List the Beads"
+BOOT_MAIL_NOTE = "note: read your mail with `teamctl mail` (your core/boot.md still has the old Beads wording).\n"
 
 
 def old_boot_note(tree):
     """A memory folder made from an older skeleton keeps its boot.md, which tells the agent to
-    list Beads inboxes. boot says the right thing under the card, whatever boot.md says."""
+    list the old store. boot says the right thing under the card, whatever boot.md says."""
     boot = tree.read_or_none("core/boot.md")
     if boot is not None and OLD_BOOT_MAIL.encode("utf-8") in boot:
         return BOOT_MAIL_NOTE
