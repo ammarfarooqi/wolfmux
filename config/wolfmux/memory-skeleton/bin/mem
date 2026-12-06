@@ -1254,7 +1254,10 @@ def cmd_init(tree, args):
     if not tree.has("MEMORY.md"):
         write_file(tree, "MEMORY.md", build_index(tree, region_entries(tree), when).encode("utf-8"), expect=MISSING)
         created.append("MEMORY.md")
-    shared = os.environ.get("MEM_SHARED_FOLDER", "")
+    if not tree.has("map/index.md"):
+        refresh_map(tree, region_entries(tree), lambda level, message: None, True)
+        created.append("map/")
+    shared =os.environ.get("MEM_SHARED_FOLDER", "")
     if shared and not tree.has(".meta/shared-folder"):
         write_file(tree, ".meta/shared-folder", (os.path.abspath(os.path.expanduser(shared)) + "\n").encode("utf-8"))
         created.append(".meta/shared-folder")
