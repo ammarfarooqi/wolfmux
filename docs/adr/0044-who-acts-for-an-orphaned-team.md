@@ -20,8 +20,10 @@ ends the session and deletes the lead's record, so it must never hit a team that
 ## Decision
 
 **Running is read from the lead's record.** A team's lead runs when the pane its record names (pane id, pid,
-start time) is alive, or when any pane tagged as its lead is alive. A dead pane tagged `lead` no longer makes a
-live team look orphaned. **Unanswered** means: the lead is not running, and the founder is the human, or is not
+start time) is alive, or when any pane tagged as its lead is alive, or (review round 1, #4) when any live pane of
+the team's session runs a process started as that lead: `TEAM_ROLE=lead` and `BEADS_ACTOR=<team>.lead` in its
+environment, read with one `ps -E`. A dead pane tagged `lead` no longer makes a live team look orphaned, and
+neither does clearing the record's pane fields AND retagging the live pane. **Unanswered** means: the lead is not running, and the founder is the human, or is not
 running either. Anything we cannot prove is treated as "someone answers" (refuse).
 
 **Who may act on such a team, as built:**
@@ -105,5 +107,14 @@ message is deleted.
 ### Risks
 - As ADR-0023 says, this is cooperative: every agent runs as the same macOS user. These checks stop mistakes,
   not an adversary with a shell.
+- The "running" check is a cooperative one too. A same-user process can still make a live lead look gone by
+  killing it (then it is gone), and can make a dead team look alive (the safe side). The process check reads the
+  environment macOS shows for the user's own processes: it does for node (Claude Code) and Codex, not for macOS's
+  own system binaries, so a lead launched through one of those would not be seen by this check (the record and
+  tag checks still are). A `ps` that cannot be read counts as running.
+- A founder name such as `x.lead` carries no project. Since review round 1 (#6) the session the founding lead ran
+  in is kept in the team's `meta.json` (`founder_session`). `x.lead` counts as this project's team `x` only when
+  that team's session is that one; otherwise the founder answers while that session is alive. Teams founded
+  before this have no `founder_session` and keep the old reading.
 - A lead that crashed leaves no stop time; the first refused finish writes `lead-down.json`, so the 10 minutes
   start then, not at the crash.
