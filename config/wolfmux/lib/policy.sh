@@ -647,6 +647,48 @@ require_operator() {
   die "'teamctl $1' reaches $2, so it is the machine owner's alone to run, from their own terminal. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")', and a lead has no standing outside its own team — no lead can grant this one, so there is nobody to ask for it. What is yours: $3" 77
 }
 
+# all_teams_dry_scope <command> — t80 #7: who may run `teamctl <command> --all-teams --dry-run`, and
+# which projects it shows them. It is not read-only (it queries every project's store, runs git status
+# per lane, which rewrites the index, and names other projects' paths and branches), so: never a check
+# run, never a worker or an unproven process. You see every project (require_operator, as the deleting
+# form asks); a proven lead its own project only (the one its pane belongs to, not its working
+# directory); the proven CTO lead the projects granted to it. Sets ALL_TEAMS_KEYS: "*" for every
+# project, else the allowed project keys, one per line (empty: none).
+all_teams_dry_scope() {
+  local what="$1 --all-teams --dry-run" role own
+  _policy_refuse_in_check "$what"
+  _policy_no_role_refuse "$what"
+  role="$(caller_role)"
+  if [ -z "$role" ]; then
+    require_operator "$what" "every team of every project on this machine" "teamctl $1 --dry-run for your own team"
+    ALL_TEAMS_KEYS="*"
+    return 0
+  fi
+  caller_require_proven
+  own="$(caller_team)"
+  own="${own:-$WOLFMUX_DEFAULT_TEAM}"
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
+    die "'teamctl $what' is for leads and the human. You are '$(team_identity "$own" "$role")': ask your lead." 77
+  fi
+  ALL_TEAMS_KEYS=""
+  if [ "$own" = cto ] && type cto_caller_in_cto_team cto_registry_intact >/dev/null 2>&1 && cto_caller_in_cto_team; then
+    if cto_registry_intact && [ -f "$WOLFMUX_DATA/cto/granted-keys" ]; then
+      ALL_TEAMS_KEYS="$(grep -v '^$' "$WOLFMUX_DATA/cto/granted-keys" 2>/dev/null || true)"
+    fi
+    return 0
+  fi
+  if [ -z "${IDENTITY_ROOT:-}" ]; then
+    die "'teamctl $what': the project of your pane is not known, so there is nothing it may show you. Use teamctl $1 --dry-run for your own team." 77
+  fi
+  ALL_TEAMS_KEYS="$(project_key "$IDENTITY_ROOT")"
+}
+
+# all_teams_in_scope <project key> — 0 when ALL_TEAMS_KEYS (all_teams_dry_scope) lets the sweep show it
+all_teams_in_scope() {
+  [ "${ALL_TEAMS_KEYS-*}" = "*" ] && return 0 # unset (the deleting form, the human's) or "*": every project; empty: none
+  [ -n "${1:-}" ] && printf '%s\n' "$ALL_TEAMS_KEYS" | grep -qxF "$1"
+}
+
 # You manage every team. A lead manages its own team and no other.
 is_manager() {
   local role team

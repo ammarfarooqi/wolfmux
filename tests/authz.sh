@@ -377,14 +377,42 @@ check "[keep] while pr's lead runs, the refusal still says: ask that lead" 'prin
 running
 
 echo "== 3. #56: --all-teams --dry-run is read-only, so a lead may run it"
+. "$WOLFMUX_HOME/lib/dashboard.sh" # dash_projects / dash_project_load, as bin/teamctl loads them
 as_agent fe lead
 load_at "$P1" fe
+IDENTITY_ROOT="$P1" # the project of fe.lead's pane (identity_in_own_pane sets it)
+for c in prune reclaim; do
+  OUT="$( (cd "$P2" && "cmd_$c" --all-teams --dry-run) 2>&1)"
+  RC=$?
+  check "[#56] $c --all-teams --dry-run for a lead: exit 0 and DRY RUN" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "DRY RUN"'
+  check "[t80#7] ...it shows the lead's own project (p1), from its pane, though it runs in p2" 'printf "%s" "$OUT" | grep -q "PROJECT p1-"'
+  check "[t80#7] ...and no other project (not p2, not the CTO home)" '! printf "%s" "$OUT" | grep -q "PROJECT p2-" && ! printf "%s" "$OUT" | grep -q "PROJECT home-"'
+done
+IDENTITY_ROOT=""
 OUT="$( (cmd_prune --all-teams --dry-run) 2>&1)"
 RC=$?
-check "[#56] prune --all-teams --dry-run is not refused for a lead (not 77)" '[ "$RC" != 77 ]'
+check "[t80#7] a lead whose pane names no project: 77" '[ "$RC" = 77 ]'
+as_agent fe worker1
+IDENTITY_ROOT="$P1"
+for c in prune reclaim; do
+  OUT="$( ("cmd_$c" --all-teams --dry-run) 2>&1)"
+  RC=$?
+  check "[t80#7] a worker may not $c --all-teams --dry-run: 77" '[ "$RC" = 77 ]'
+done
+as_agent fe lead
+OUT="$( (export WOLFMUX_IN_CHECK=1; cmd_reclaim --all-teams --dry-run) 2>&1)"
+RC=$?
+check "[t80#7] a check run may not reclaim --all-teams --dry-run: 77" '[ "$RC" = 77 ]'
+as_agent cto lead
 OUT="$( (cmd_reclaim --all-teams --dry-run) 2>&1)"
 RC=$?
-check "[#56] reclaim --all-teams --dry-run is not refused for a lead (not 77)" '[ "$RC" != 77 ]'
+check "[t80#7] the CTO lead: exit 0, its granted project p1 only" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "PROJECT p1-" && ! printf "%s" "$OUT" | grep -q "PROJECT p2-" && ! printf "%s" "$OUT" | grep -q "PROJECT home-"'
+as_human
+OUT="$( (cmd_prune --all-teams --dry-run) 2>&1)"
+RC=$?
+check "[keep] the human: exit 0 and every project (p1, p2 and the home)" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "PROJECT p1-" && printf "%s" "$OUT" | grep -q "PROJECT p2-" && printf "%s" "$OUT" | grep -q "PROJECT home-"'
+as_agent fe lead
+IDENTITY_ROOT="$P1"
 OUT="$( (cmd_prune --all-teams) 2>&1)"
 RC=$?
 check "[keep] prune --all-teams (deleting) stays the human's: 77 for a lead" '[ "$RC" = 77 ]'

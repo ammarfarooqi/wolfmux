@@ -683,7 +683,7 @@ _identity_upgrade_bind() {
 # when no record names the pane), IDENTITY_SESSION and IDENTITY_TEAM (the session's @wolfmux_team).
 identity_in_own_pane() {
   local role="${1:-}" want_session="${2:-}" got pid root dir recs n rec_pid rec_started upgrade
-  IDENTITY_WHY="" IDENTITY_PANE_ROLE="" IDENTITY_SESSION="" IDENTITY_TEAM=""
+  IDENTITY_WHY="" IDENTITY_PANE_ROLE="" IDENTITY_SESSION="" IDENTITY_TEAM="" IDENTITY_ROOT=""
   if [ -z "${TMUX_PANE:-}" ]; then
     IDENTITY_WHY="no TMUX_PANE"
     return 1
@@ -702,6 +702,7 @@ identity_in_own_pane() {
   IFS='|' read -r pid IDENTITY_TEAM root IDENTITY_SESSION <<EOF
 $got
 EOF
+  IDENTITY_ROOT="$root" # t80 #7: the project this pane belongs to (its records are checked below)
   dir="$(_identity_state_dir "$root" "${IDENTITY_TEAM:-$WOLFMUX_DEFAULT_TEAM}")" || dir=""
   recs=""
   [ -z "$dir" ] || recs="$(_identity_records "$dir" "$TMUX_PANE")" || recs=""

@@ -1093,15 +1093,23 @@ cmd_reclaim() {
 reclaim_all_teams() {
   local apply="$1" dry="$2" key team rc doubt
   local total=0 lanes=0 running=0 held=0 held_kb=0 teams=0 projects=0 skipped="" finished=0
-  require_operator "reclaim --all-teams" "every team of every project on this machine" \
-    "teamctl reclaim for your own team (no --all-teams), and teamctl reclaim --dry-run for a look at it"
   if [ "$dry" -eq 1 ]; then
+    all_teams_dry_scope reclaim # t80 #7: a lead sees its own project, the CTO lead its granted ones
+  else
+    unset ALL_TEAMS_KEYS
+    require_operator "reclaim --all-teams" "every team of every project on this machine" \
+      "teamctl reclaim for your own team (no --all-teams), and teamctl reclaim --dry-run for a look at it"
+  fi
+  if [ "$dry" -eq 1 ] && [ "$ALL_TEAMS_KEYS" != "*" ]; then
+    say "reclaim every team of the projects you may see   ·   DRY RUN: nothing is deleted"
+  elif [ "$dry" -eq 1 ]; then
     say "reclaim EVERY team on this machine   ·   DRY RUN: nothing is deleted"
   else
     say "reclaim EVERY team on this machine"
   fi
   say "  takes: $RECLAIM_TAKES"
   for key in $(dash_projects); do
+    all_teams_in_scope "$key" || continue
     rc=0
     dash_project_load "$key" || rc=$?
     if [ "$rc" -ne 0 ]; then
