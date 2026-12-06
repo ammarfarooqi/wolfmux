@@ -1285,9 +1285,9 @@ $prompt
 '''")
       if [ -n "$model_id" ]; then export WOLFMUX_ASTRA_MODEL="$model_id"; fi
       # Codex has no Stop hook; its `notify` program is the same thing under another name.
-      if notify_wanted "$(reg_field "$role" kind)"; then
-        args+=(-c "notify=[\"$TEAMCTL_SELF\",\"_notify\",\"--codex\"]")
-      fi
+      # Always: the hook is also how the role's conversation id is learned (lib/codex.sh). Whether a
+      # desktop notice follows is decided there, by notify_wanted, when it runs.
+      args+=(-c "notify=[\"$TEAMCTL_SELF\",\"_notify\",\"--codex\"]")
       if [ "$permissions" = "skip" ]; then args+=(--dangerously-bypass-approvals-and-sandbox); fi
       reader="$(reader_model_for "$role")"
       if [ -n "$reader" ]; then args+=(-c "agents.default_subagent_model=\"$reader\""); fi

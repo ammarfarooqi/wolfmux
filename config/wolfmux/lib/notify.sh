@@ -196,7 +196,11 @@ cmd_open_team() {
 cmd_notify() {
   local input
   if [ "${1:-}" = "--codex" ]; then
-    # Codex: `notify` program, JSON as the last argument, "last-assistant-message"
+    # Codex: `notify` program, JSON as the last argument. Two jobs, kept apart: the thread id is
+    # recorded for the role (lib/codex.sh) whatever WOLFMUX_NOTIFY says; the desktop notice only
+    # when this agent's kind is one that notifies.
+    codex_notify_record "${2:-}"
+    notify_wanted "$(codex_notify_kind)" || return 0
     input="$(printf '%s' "${2:-}" | "$JQ_BIN" -c '{last_assistant_message: (.["last-assistant-message"] // "")}' 2>/dev/null || true)"
   else
     input="$(/bin/cat 2>/dev/null || true)"
