@@ -300,6 +300,13 @@ OUT="$( (cmd_policy lead-model nosuch-model) 2>&1)"
 RC=$?
 check "[keep] lead-model with an unknown model is refused (64)" '[ "$RC" = 64 ]'
 check "[#55] ...and the confirm word was never asked (same cause)" '[ ! -s "$CONFIRM_LOG" ]'
+for k in lead-wake human-pane-typing; do
+  : >"$CONFIRM_LOG"
+  OUT="$( (WOLFMUX_TEAM_ARG=fe cmd_policy "$k" not-a-value) 2>&1)"
+  RC=$?
+  check "[keep] $k not-a-value is refused (64)" '[ "$RC" = 64 ]'
+  check "[#55] ...and the confirm word was never asked for $k (same cause)" '[ ! -s "$CONFIRM_LOG" ]'
+done
 : >"$CONFIRM_LOG"
 OUT="$( (cmd_policy orphan-steward cto) 2>&1)"
 RC=$?
