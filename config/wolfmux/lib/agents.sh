@@ -184,7 +184,8 @@ require_pin() {
   local holder
   [ -n "$1" ] || return 0
   if [ "$2" = "codex" ]; then
-    die_usage "--resume names a Claude Code conversation; a Codex agent resumes its own last one. Use --continue."
+    codex_pin_check "$1" "${3:-}"
+    return 0
   fi
   [ -n "$(session_transcript "$1")" ] ||
     die "--resume: no conversation $1 under $(short_path "$(transcripts_base)") (its transcript would be <folder>/$1.jsonl). teamctl status --json shows each agent's stored id."
@@ -294,6 +295,7 @@ start_permitted() {
 lead_session_remember() {
   local id
   [ "$1" = "$WOLFMUX_LEAD_ROLE" ] || return 0
+  [ "$(reg_field "$1" family 2>/dev/null || true)" != "codex" ] || return 0
   id="$(reg_field "$1" session_id 2>/dev/null || true)"
   [ -z "$id" ] || meta_put lead_session "$id"
 }
@@ -594,13 +596,13 @@ cmd_start() {
   # Which conversation: the one you name; with --continue the one this lead had. With --continue and none on
   # record (a first start, a team from before conversation ids, a team that was purged) NO id is stored: the
   # CLI refuses to resume an id it never used, so --continue is then what it always was, the newest
-  # conversation in this folder, and the pane says so. Codex takes no id.
-  if [ "$MODEL_FAMILY" != "codex" ]; then
-    if [ -n "$pin" ]; then
-      reg_set "$WOLFMUX_LEAD_ROLE" session_id "$pin"
-    elif [ "$resume" -eq 1 ]; then
-      reg_set "$WOLFMUX_LEAD_ROLE" session_id "$previous_session"
-    fi
+  # conversation in this folder, and the pane says so. A Codex lead learns its id at its first finished turn
+  # (lib/codex.sh); with --continue and none on record it is refused, not sent to `resume --last`.
+  if [ "$MODEL_FAMILY" = "codex" ] && [ -n "$previous_session" ] && ! codex_thread_ok "$previous_session"; then previous_session=""; fi
+  if [ -n "$pin" ]; then
+    reg_set "$WOLFMUX_LEAD_ROLE" session_id "$pin"
+  elif [ "$resume" -eq 1 ]; then
+    reg_set "$WOLFMUX_LEAD_ROLE" session_id "$previous_session"
   fi
   if [ "$resume" -eq 1 ]; then agent_command "$WOLFMUX_LEAD_ROLE" --continue; else agent_command "$WOLFMUX_LEAD_ROLE"; fi
   pane="$(tm_new_session "$SESSION" "$ROOT" "${AGENT_CMD[@]}")" || {
@@ -712,6 +714,7 @@ cmd_spawn() {
   require_metered_ok
   require_tools
   load_project
+  if [ -n "$pin" ] && [ "$MODEL_FAMILY" = "codex" ]; then die_usage "--resume: a new Codex agent starts in a new worktree and has no conversation to reopen. Start it, let it work, then: teamctl restart <role> --continue"; fi
   require_pin "$pin" "$MODEL_FAMILY"
   ensure_state_dirs
   require_session
@@ -1292,7 +1295,10 @@ $prompt
       reader="$(reader_model_for "$role")"
       if [ -n "$reader" ]; then args+=(-c "agents.default_subagent_model=\"$reader\""); fi
       if [ "$resume" -eq 1 ]; then
-        args+=(resume --last)
+        # Its own conversation, by id: `--last` is the newest one of the folder, and every lead shares it.
+        codex_continue_id "$role" || die "$role: no conversation to reopen: $CODEX_WHY"
+        session_id="$CODEX_ID"
+        args+=(resume "$session_id")
       elif [ "$(reg_field "$role" kickoff)" = "1" ]; then
         args+=("$(kickoff_text "$role" "$BEADS_ACTOR" "" "$family")")
       fi
@@ -1355,11 +1361,9 @@ $prompt
   fi
   # The memory team's lead starts with its boot at EVERY launch: fresh, --continue, --resume and restore alike, so a
   # lead with no kickoff and no handover does not sit idle (lib/memory.sh). One first prompt, the boot before the
-  # handover. A resumed Codex lead is the exception: `resume --last` would read the prompt as a conversation id.
+  # handover. `codex resume <id> [PROMPT]` takes the prompt after the id, so a resumed Codex lead is given it too.
   if [ -n "$memdir" ]; then
-    if [ "$family" = "codex" ] && [ "$resume" -eq 1 ]; then
-      printf '[wolfmux] team memory: a resumed Codex lead is given no first prompt; tell it to run %s/bin/mem boot\n' "$memdir"
-    elif [ -n "$first" ]; then
+    if [ -n "$first" ]; then
       first="$(memory_boot_text "$memdir") After that, your handover: $first"
     else
       first="$(memory_boot_text "$memdir")"
@@ -1511,7 +1515,7 @@ restart_undone() {
 }
 
 cmd_restart() {
-  local role="" resume=0 pin="" pane workdir target conversation was_session was_kept model new_model="" family on=""
+  local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on=""
   RESTART_PREV_RECORD="" RESTART_PREV_LEAD_MODEL=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -1521,6 +1525,12 @@ cmd_restart() {
         valid_session_id "$2" || die_usage "--resume: '$2' is not a conversation id (a uuid, 8-4-4-4-12 hex)"
         pin="$2"
         resume=1
+        shift
+        ;;
+      --adopt)
+        [ "$#" -ge 2 ] || die_usage "--adopt needs the conversation id this Codex agent is in now"
+        valid_session_id "$2" || die_usage "--adopt: '$2' is not a conversation id (a uuid, 8-4-4-4-12 hex)"
+        adopt="$2"
         shift
         ;;
       --model)
@@ -1542,6 +1552,20 @@ cmd_restart() {
   require_tools
   load_project
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
+  if [ -n "$adopt" ]; then
+    # Records the conversation a running Codex agent is in; restarts nothing. The one-time route for a pane
+    # that was started before ids were recorded (it also fills in by itself when its next turn finishes).
+    [ "$(reg_field "$role" family)" = "codex" ] || die_usage "--adopt is for Codex agents: a Claude agent has its conversation id from birth (teamctl status --json)"
+    [ "$resume" -eq 0 ] && [ -z "$new_model" ] || die_usage "--adopt only records the id; give it alone: teamctl restart $role --adopt <id>"
+    codex_pin_check "$adopt" "$role"
+    [ "$(codex_thread_cwd "$adopt")" = "$(reg_field "$role" workdir)" ] ||
+      die "--adopt: conversation $adopt was started in $(short_path "$(codex_thread_cwd "$adopt")"), not in $role's directory $(short_path "$(reg_field "$role" workdir)")."
+    _codex_id_lock "$role" || die "another teamctl is writing $role's record; try again"
+    reg_set "$role" session_id "$adopt"
+    _codex_id_unlock "$role"
+    say "recorded: $role is on conversation $adopt (nothing was restarted). teamctl restart $role --continue brings it back there."
+    return 0
+  fi
   family="$(reg_field "$role" family)"
   if [ -n "$new_model" ]; then
     model_info "$new_model"
@@ -1556,6 +1580,11 @@ cmd_restart() {
     agent_adopt_live "$role" "${MT_MODEL_AT:-}"
   fi
   require_pin "$pin" "$family" "$role"
+  continue_id=""
+  if [ "$family" = "codex" ] && [ "$resume" -eq 1 ] && [ -z "$pin" ]; then
+    codex_continue_id "$role" || codex_continue_refusal "$role"
+    continue_id="$CODEX_ID"
+  fi
   workdir="$(reg_field "$role" workdir)"
   [ -d "$workdir" ] || die "cannot restart '$role': its working directory is gone ($workdir)"
   SESSION="$(session_name_for_project)"
@@ -1604,6 +1633,12 @@ cmd_restart() {
     elif [ "$resume" -eq 0 ]; then
       reg_set "$role" session_id "$(new_session_id "$workdir" || true)"
     fi
+  elif [ -n "$pin" ]; then
+    reg_set "$role" session_id "$pin"
+  elif [ "$resume" -eq 0 ]; then
+    reg_set "$role" session_id "" # a fresh Codex conversation: its id is learned when it finishes a turn
+  else
+    reg_set "$role" session_id "$continue_id"
   fi
   lead_session_remember "$role"
   # t47 #2: the rotation's pending marker is bound to the conversation this restart starts

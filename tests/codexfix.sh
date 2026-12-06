@@ -124,6 +124,48 @@ rollout "$ID_A"
 turn_done qa default "$ID_A"
 check "a worker of the same project records its own id too" '[ "$(sid_of default qa)" = "$ID_A" ]'
 
+echo "== #44 step 3: resume <id>, --resume, --adopt, the refusals"
+rollout_in() { # <id> <cwd>: a root thread started in that directory
+  printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","thread_source":"user","parent_thread_id":null,"source":"cli"}}\n' "$1" "$2" \
+    >"$WOLFMUX_CODEX_SESSIONS/2026/12/06/rollout-2026-12-06T00-00-02-$1.jsonl"
+}
+wd_of() { teamctl status --json --team "$1" | "$JQ" -r --arg r "${2:-lead}" '[.agents[] | select(.role == $r)][0].workdir'; }
+resumed() { argv_of "$1" "${2:-lead}" | grep -q "STUB resumecodex=$3"; }
+check "restart --continue: the lead comes back on codex resume <its own id>" 'teamctl restart lead --continue --team default </dev/null && sleep 1 && resumed default lead "$ID_DEFAULT"'
+check "restart --continue: never resume --last" '! argv_of default | tail -30 | grep -q "STUB lastarg=--last"'
+check "restart --continue: the other team's lead is on ITS id, not the first team's" 'teamctl restart lead --continue --team night </dev/null && sleep 1 && resumed night lead "$ID_NIGHT"'
+ID_C=99999999-9999-4999-8999-999999999999
+rollout "$ID_C"
+check "--resume <id>: accepted for a Codex agent, recorded, and launched as resume <id>" 'teamctl restart lead --resume "$ID_C" --team default </dev/null && sleep 1 && resumed default lead "$ID_C" && [ "$(sid_of default)" = "$ID_C" ]'
+check "--resume of an id another role holds is refused, naming the holder" 'out="$(teamctl restart lead --resume "$ID_NIGHT" --team default </dev/null 2>&1)"; [ $? -ne 0 ] && printf "%s" "$out" | grep -q "on record"'
+check "--resume 'x;touch f' is refused and runs nothing" 'teamctl restart lead --resume "x;touch $TOP/pwned2" --team default </dev/null; [ $? -ne 0 ] && [ ! -e "$TOP/pwned2" ]'
+check "--resume ../x is refused" 'teamctl restart lead --resume ../x --team default </dev/null; [ $? -ne 0 ]'
+check "--resume of a uuid with no rollout is refused" 'out="$(teamctl restart lead --resume "$ID_NOFILE" --team default </dev/null 2>&1)"; [ $? -ne 0 ] && printf "%s" "$out" | grep -q "no Codex conversation"'
+check "--resume of a subagent's thread is refused" 'teamctl restart lead --resume "$ID_SUB" --team default </dev/null; [ $? -ne 0 ]'
+check "a refused --resume leaves the record and the pane as they were" '[ "$(sid_of default)" = "$ID_C" ]'
+teamctl restart lead --team night </dev/null >/dev/null 2>&1
+sleep 1
+check "fresh restart: the old id is dropped (a new conversation); it is learned at the next finished turn" '[ -z "$(sid_of night)" ]'
+check "--continue with no id on record, lead in a shared directory: refused, with the reason and the way out" 'out="$(teamctl restart lead --continue --team night </dev/null 2>&1)"; [ $? -ne 0 ] && printf "%s" "$out" | grep -q "is shared" && printf "%s" "$out" | grep -q -- "--resume <id>"'
+check "... and no pane was started on --last by it" '! argv_of night | tail -30 | grep -q "STUB lastarg=--last"'
+rollout_in "$ID_NIGHT" "$(wd_of night lead)"
+check "--adopt <id>: records the id and restarts nothing" 'before="$(teamctl status --json --team night | "$JQ" -r "[.agents[]|select(.role==\"lead\")][0].pane")"; teamctl restart lead --adopt "$ID_NIGHT" --team night </dev/null && [ "$(sid_of night)" = "$ID_NIGHT" ] && [ "$before" = "$(teamctl status --json --team night | "$JQ" -r "[.agents[]|select(.role==\"lead\")][0].pane")" ]'
+check "--adopt of an id started in another directory is refused" 'rollout_in "$ID_OUT" /somewhere/else; teamctl restart lead --adopt "$ID_OUT" --team night </dev/null; [ $? -ne 0 ] && [ "$(sid_of night)" = "$ID_NIGHT" ]'
+check "--adopt 'x;touch f' is refused" 'teamctl restart lead --adopt "x;touch $TOP/pwned3" --team night </dev/null; [ $? -ne 0 ] && [ ! -e "$TOP/pwned3" ]'
+check "--adopt together with --continue is refused" 'teamctl restart lead --adopt "$ID_NIGHT" --continue --team night </dev/null; [ $? -ne 0 ]'
+# A worker has a worktree of its own: with exactly one root thread started in it nothing else can be meant.
+teamctl restart qa --team default </dev/null >/dev/null 2>&1
+sleep 1
+ID_Q=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+rollout_in "$ID_Q" "$(wd_of default qa)"
+check "worker, no id, its own worktree holds exactly one thread: --continue reopens that one" 'teamctl restart qa --continue --team default </dev/null && sleep 1 && resumed default qa "$ID_Q" && [ "$(sid_of default qa)" = "$ID_Q" ]'
+teamctl restart qa --team default </dev/null >/dev/null 2>&1
+sleep 1
+ID_Q2=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+rollout_in "$ID_Q2" "$(wd_of default qa)"
+check "worker, no id, two threads in its worktree: refused, not guessed" 'teamctl restart qa --continue --team default </dev/null; [ $? -ne 0 ] && [ -z "$(sid_of default qa)" ]'
+check "a resumed Codex lead of a memory team is given its first prompt (no --last, the id first)" 'grep -q "resume <id> \[PROMPT\]\|takes the prompt after the id" "$REPO/config/wolfmux/lib/agents.sh"'
+
 echo
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
