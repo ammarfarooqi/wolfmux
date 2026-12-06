@@ -488,6 +488,20 @@ team_identity() {
   if [ "$1" = "$WOLFMUX_DEFAULT_TEAM" ]; then printf '%s\n' "$2"; else printf '%s.%s\n' "$1" "$2"; fi
 }
 
+# identity_norm [<project>:]<identity> — the one normal form two identities are compared in: the
+# form team_identity writes ("default.lead" -> "lead", "fe.lead" stays), a "<project>:" prefix
+# kept as it is. The CTO home stores another project's default-team agent as p1:default.lead,
+# which never equalled team_identity's bare "lead" (review round 3 item 1). Prints it.
+identity_norm() {
+  local p="" id="${1:-}"
+  case "$id" in *:*) p="${id%%:*}:" id="${id#*:}" ;; esac
+  [ -n "$id" ] || { printf '%s\n' "$p"; return 0; }
+  case "$id" in
+    *.*) [ "${id%%.*}" != "$WOLFMUX_DEFAULT_TEAM" ] || id="${id#*.}" ;;
+  esac
+  printf '%s%s\n' "$p" "$id"
+}
+
 # identity_split <identity> — sets ID_TEAM and ID_ROLE ("review.backend" -> review, backend)
 identity_split() {
   case "$1" in

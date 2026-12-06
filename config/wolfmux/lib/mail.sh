@@ -717,6 +717,7 @@ mail_address() {
   if [ -z "$from" ] && [ -n "$re" ]; then
     from="$(store_item_json "$re" 2>/dev/null | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
   fi
+  [ -z "$from" ] || from="$(identity_norm "$from")" # one form on both sides (round 3 item 1)
   case "$from" in "$lead_id" | *:"$lead_id") MAIL_ADDR_WHY="a reply to the lead's own message" && return 0 ;; esac
   if ! policy_valid mail-front "$front"; then
     MAIL_ADDR_WHY="mail-front '$front' is not a plain role other than the lead"
