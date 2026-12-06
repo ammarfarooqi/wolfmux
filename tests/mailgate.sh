@@ -145,7 +145,7 @@ echo "== inbox <role> (notices) =="
 check "[gate] a worker may not read the lead's notices (exit 77)" 'as qa inbox lead >/dev/null 2>&1; [ $? -eq 77 ]'
 check "[gate] a worker may not run inbox --all (exit 77)" 'as qa inbox --all >/dev/null 2>&1; [ $? -eq 77 ]'
 check "[gate] a bare teamctl inbox in a worker's pane shows its own notices, not the lead's" \
-  'as qa inbox --json --keep | jq -e "all(.[]; .role == \"qa\")"'
+  'as docs send qa "Seed notice" x >/dev/null 2>&1; sleep 1; as qa inbox --json --keep | jq -e "length > 0 and all(.[]; .role == \"qa\")"'
 check "[gate] the lead looking at a worker's notices does not mark them seen" \
   'before="$(human --team default inbox qa --json --keep | jq "[.[] | select(.new)] | length")"; as lead inbox qa >/dev/null 2>&1; after="$(human --team default inbox qa --json --keep | jq "[.[] | select(.new)] | length")"; [ "$before" -ge 1 ] && [ "$before" = "$after" ]'
 
@@ -178,10 +178,14 @@ check "[wait] mail --wait is the same command" \
   '( sleep 2; as lead send qa "Alias" x >/dev/null 2>&1 ) & out="$(as qa mail --wait --timeout 20s 2>/dev/null)"; rc=$?; wait; [ $rc -eq 0 ] && printf "%s" "$out" | grep -q "from lead: Alias"'
 check "[wait] a forged BEADS_ACTOR=lead in qa's pane waits for qa, not for the lead" \
   '( sleep 2; as docs send lead "For lead" x >/dev/null 2>&1 ) & out="$(BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead TEAM_ROLE=qa "$REPO/tests/in-pane" wait --timeout 5s 2>/dev/null)"; rc=$?; wait; [ $rc -eq 124 ] && ! printf "%s" "$out" | grep -q "For lead"'
-check "[wait] usage: a timeout above 60m, a bad duration, an unknown option: exit 64" \
-  'as qa wait --timeout 2h >/dev/null 2>&1; a=$?; as qa wait --timeout soon >/dev/null 2>&1; b=$?; as qa wait --bogus >/dev/null 2>&1; c=$?; [ $a -eq 64 ] && [ $b -eq 64 ] && [ $c -eq 64 ]'
+check "[wait] usage: a timeout above 60m, a bad duration, an unknown option: exit 64 with wait's own words (an unknown command is 64 too)" \
+  'a="$(as qa wait --timeout 2h 2>&1)"; ra=$?; b="$(as qa wait --timeout soon 2>&1)"; rb=$?; c="$(as qa wait --bogus 2>&1)"; rc=$?; [ $ra -eq 64 ] && [ $rb -eq 64 ] && [ $rc -eq 64 ] && printf "%s" "$a" | grep -q "wait: --timeout must be between" && printf "%s" "$b" | grep -q "wait: --timeout takes" && printf "%s" "$c" | grep -q "usage: teamctl wait .*unknown: --bogus"'
 check "[wait] the human (no agent role) is told wait is for an agent's own mail (exit 64)" \
-  'human --team default wait --timeout 2s >/dev/null 2>&1; [ $? -eq 64 ]'
+  'out="$(human --team default wait --timeout 2s 2>&1)"; [ $? -eq 64 ] && printf "%s" "$out" | grep -q "teamctl wait waits for an agent"'
+check "[wait] --count 2 with one arrival by the timeout: exit 124, after that one header" \
+  '( sleep 2; as lead send qa "Only one" x >/dev/null 2>&1 ) & out="$(as qa wait --count 2 --timeout 8s 2>/dev/null)"; rc=$?; wait; echo "rc=$rc out=$out"; [ $rc -eq 124 ] && printf "%s" "$out" | grep -q "Only one"'
+check "[wait] killed (TERM): it leaves no stamp file behind" \
+  'before="$(ls "${TMPDIR:-/tmp}" | grep -c "^wolfmux-wait-stamp")"; ( as qa wait --timeout 40s >/dev/null 2>&1 & ); n=0; p=""; while [ -z "$p" ] && [ $n -lt 40 ]; do sleep 0.25; n=$((n + 1)); p="$(pgrep -f "teamctl wait --timeout 40s" | head -1)"; done; sleep 1; mid_="$(ls "${TMPDIR:-/tmp}" | grep -c "^wolfmux-wait-stamp")"; kill -TERM $p; sleep 1; after="$(ls "${TMPDIR:-/tmp}" | grep -c "^wolfmux-wait-stamp")"; echo "p=$p before=$before during=$mid_ after=$after"; [ -n "$p" ] && [ "$mid_" -gt "$before" ] && [ "$after" = "$before" ]'
 DB="$(find "$WOLFMUX_DATA/state" -name store.db | head -1)"
 check "[wait] a store that cannot be read: exit 69, not 124" \
   '[ -n "$DB" ] && /bin/mv "$DB" "$DB.away" && /bin/mkdir "$DB"; as qa wait --timeout 3s >/dev/null 2>&1; rc=$?; /bin/rmdir "$DB"; /bin/mv "$DB.away" "$DB"; echo "rc=$rc"; [ $rc -eq 69 ]'
