@@ -196,7 +196,9 @@ add_event() { # <id> <seconds-from-now> <payload json>
   f="$(find "$WOLFMUX_CODEX_SESSIONS" -name "rollout-*-$1.jsonl" | head -1)"
   printf '{"timestamp":"%s","type":"event_msg","payload":%s}\n' "$(stamp_in "$2")" "$3" >>"$f"
 }
-ERR='{"type":"error","message":"Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.","codex_error_info":"unauthorized"}'
+# the real shape (captured): a task_complete that carries the error; and the older error event, kept
+ERR='{"type":"task_complete","turn_id":"t1","last_agent_message":null,"error":{"message":"unexpected status 401 Unauthorized","codex_error_info":{"http_connection_failed":{"http_status_code":401}}}}'
+OLDERR='{"type":"error","message":"Your access token could not be refreshed because your refresh token was revoked.","codex_error_info":"unauthorized"}'
 state_of() { teamctl status --json --team "$1" | "$JQ" -r --arg r "${2:-lead}" '[.agents[] | select(.role == $r)][0].state'; }
 # qa (a worker of team default) is on ID_Q (own worktree) from step 3; give it a rollout of its own and an id
 teamctl restart qa --team default --resume "$ID_Q" </dev/null >/dev/null 2>&1
@@ -236,6 +238,10 @@ check "a user message that quotes the error text leaves the state running" '[ "$
 add_event "$ID_D" 0 "$ERR"
 teamctl status --team default >/dev/null 2>&1
 check "the same agent, a real error line: auth-failed" '[ "$(state_of default dev)" = auth-failed ]'
+add_event "$ID_D" 0 '{"type":"task_complete","turn_id":"t3"}'
+add_event "$ID_D" 0 "$OLDERR"
+teamctl status --team default >/dev/null 2>&1
+check "the older error-event shape is still read" '[ "$(state_of default dev)" = auth-failed ]'
 add_event "$ID_D" 0 '{"type":"task_complete","turn_id":"t2"}'
 teamctl status --team default >/dev/null 2>&1
 check "a later finished turn clears it (the login works again)" '[ "$(state_of default dev)" = running ]'

@@ -142,11 +142,10 @@ stall_scan_due() {
 
 # --- a Codex agent that cannot sign in (#45) ------------------------------------------------------
 # A Codex pane whose login was revoked stays alive and answers every prompt with an error, so tmux says
-# "running" and nothing else fires: Codex's notify program runs only after a FINISHED turn. The one place
-# that records it is the agent's own rollout: a line {"type":"event_msg","payload":{"type":"error",
-# "codex_error_info":"unauthorized"}} (the CodexErrorInfo enum of codex-rs/protocol, docs of the Codex
-# repository; the shape is from its source, not from a capture: the failure cannot be provoked without
-# a logout). Only those structured fields are read, never the message text, so a user who quotes the
+# "running" and nothing else fires: Codex's notify program does not run for a failed turn. The one place
+# that records it is the agent's own rollout: a line {"type":"event_msg","payload":{"type":"task_complete",
+# "error":{"codex_error_info":{"http_connection_failed":{"http_status_code":401}}}}} (captured from codex-cli
+# 0.174 with a throwaway CODEX_HOME and a bogus key; no separate error event is written). Only those structured fields are read, never the message text, so a user who quotes the
 # error in a prompt does not trip it.
 #
 # auth_scan is run by the same three lookers as stall_scan (it is called from it): the lead's wake
@@ -159,12 +158,19 @@ stall_scan_due() {
 # (and a pane that never finished a turn has no id on record), so those stay "running"; `teamctl doctor
 # --probe` (the Codex login) is the backstop for them. The pane's text is never read.
 
-# _auth_error_epoch <rollout> — when the newest error/turn-complete line of the rollout is an unauthorized
-# error: the epoch of that error. Nothing otherwise.
+# _auth_error_epoch <rollout> — when the newest error/turn-complete line of the rollout is a refused login
+# (the real shape, captured from codex-cli 0.174: a task_complete whose payload.error.codex_error_info is
+# {"http_connection_failed":{"http_status_code":401}}; 403 and "unauthorized" count too; the older error event
+# with codex_error_info "unauthorized" is kept): the epoch of that line. Nothing otherwise. A task_complete
+# WITHOUT an error is the newest line when the login works again, so it clears. Only fields, never message text.
 _auth_error_epoch() {
   tail -n 300 "$1" 2>/dev/null | "$JQ_BIN" -Rrn '
+    def refused: . as $i | ($i == "unauthorized") or
+      (($i | type) == "object" and (($i | has("unauthorized")) or
+        ([$i | .. | objects | .http_status_code? | select(. == 401 or . == 403)] | length > 0)));
     [inputs | fromjson? | select(.type == "event_msg" and (.payload.type == "error" or .payload.type == "task_complete"))] | last // empty |
-    select(.payload.type == "error" and ((.payload.codex_error_info == "unauthorized") or ((.payload.codex_error_info | type) == "object" and (.payload.codex_error_info | has("unauthorized"))))) |
+    select((.payload.type == "error" and (.payload.codex_error_info | refused)) or
+           (.payload.type == "task_complete" and (.payload.error != null) and (.payload.error.codex_error_info | refused))) |
     (.timestamp // "" | sub("\\.[0-9]+"; "") | fromdateiso8601? // empty)' 2>/dev/null | sed -n 1p
 }
 

@@ -1387,8 +1387,8 @@ each show their own.
 
 **A Codex agent that cannot sign in (`auth-failed`).** A Codex pane whose login was revoked or expired stays
 alive and answers every prompt with an error, so tmux alone calls it `running`. Codex writes that error into
-the agent's own conversation file (`~/.codex/sessions`) as a structured record (`codex_error_info`:
-`unauthorized`). `teamctl status` (the one named sweep: run by status, the lead's wake waiter and the lead's tenth tool call, at most once per `WOLFMUX_AUTH_LOOK` seconds, default 30, per team) reads the newest such record of each running Codex
+the agent's own conversation file (`~/.codex/sessions`) as a structured record: a finished turn (`task_complete`) that carries an `error` whose
+`codex_error_info` is an HTTP 401 or 403 (or `unauthorized`). A later turn without an error clears it. `teamctl status` (the one named sweep: run by status, the lead's wake waiter and the lead's tenth tool call, at most once per `WOLFMUX_AUTH_LOOK` seconds, default 30, per team) reads the newest such record of each running Codex
 agent that has an id on record, and only when that file changed. It writes a small file under the project's
 state (`auth/<role>`); status, `status --json`, `teams` and the dashboard show the state `auth-failed` from
 that file and read nothing else. The match is on the structured field, never on message text, so a prompt or
