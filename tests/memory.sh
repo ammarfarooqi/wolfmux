@@ -215,6 +215,13 @@ OUT="$(teamctl memory enable mem 2>&1)"
 check "enable with an OLDER skeleton (mem-tool-version 1 < 2): nothing is replaced, no backup, no 'tool:' line" \
   '[ "$(cat "$DIR/bin/mem")" = "$V2_MEM" ] && [ "$(cat "$DIR/.meta/schema.md")" = "schema v2" ] &&
    [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] && ! printf "%s" "$OUT" | grep -q "^tool:"'
+# A version line too long for bash's integers (more than 9 digits) is malformed: it counts as 0, with no bash error.
+{ printf '#!/bin/bash\n# mem-tool-version: 12345678901234567890123\n'; tail -n +3 "$DIR/bin/mem"; } >"$SKEL/bin/mem.vlong"
+/bin/mv "$SKEL/bin/mem.vlong" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
+ERR="$(teamctl memory enable mem 2>&1 >/dev/null)"
+check "enable with a 23-digit mem-tool-version: counted as 0, nothing replaced, no bash error on stderr" \
+  '[ "$(cat "$DIR/bin/mem")" = "$V2_MEM" ] && [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] &&
+   ! printf "%s" "$ERR" | grep -qE "\[:|integer"'
 check "teamctl memory path prints the folder" '[ "$(teamctl memory path)" = "$DIR" ]'
 
 echo "== the prompt block, the setting and the boot prompt: the mem lead, nobody else"
