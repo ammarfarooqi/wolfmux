@@ -419,22 +419,13 @@ finish_park_all() {
   done
 }
 
-# finish_caller_may — would the gate of the real command (require_manager finish) let this caller
-# run it? Only the read-only parts of that gate are asked, in a subshell so that a refusal inside
-# them is an answer and not an exit: the lead of the team, or while its lead is not running its
-# founder or the orphan steward. The CTO team's own route (cto_may_manage) records who acts when it
-# is asked, so it is not asked here; it is named in the line instead (#74).
-finish_caller_may() {
-  ( is_manager || founder_may_act || steward_may_act finish "" ) >/dev/null 2>&1
-}
-
-# finish_who_line <hint> — the dry run's last word: how to take it, or who may
+# finish_who_line <hint> — the dry run's last word. The dry run is open to anyone, the real command
+# is not: it is reserved for the lead of the team (require_manager finish; while that lead is not
+# running also its founder, the orphan steward and the CTO team). The line says so and does NOT ask
+# the gate whether THIS caller may: the gate has no read-only form (an unproven caller's refusal
+# writes an identity-refused stamp and an event), and a dry run changes nothing (#74).
 finish_who_line() {
-  if finish_caller_may; then
-    printf 'take it: teamctl finish%s\n' "$1"
-  else
-    printf "the real command is not yours: teamctl finish%s is reserved for the lead of team '%s' (when that lead is not running: its founder, the orphan steward, or the CTO team). Ask the lead.\n" "$1" "$TEAM"
-  fi
+  printf "to take it: teamctl finish%s, run by the lead of team '%s' (when that lead is not running: its founder, the orphan steward or the CTO team). This dry run is open to anyone; the real command is not.\n" "$1" "$TEAM"
 }
 
 # --- teamctl finish [--dry-run] --------------------------------------------------------
@@ -495,7 +486,7 @@ cmd_finish() {
     else
       say "would keep: team '$TEAM', holding $(human_size "$RECLAIM_HOLD_KB"): $TEAM_WHY"
       say "  teamctl finish$hint would still end its session; the next teamctl reclaim --all-teams would finish it once nothing holds it"
-      if ! finish_caller_may; then say "  $(finish_who_line "$hint")"; fi
+      say "  $(finish_who_line "$hint")"
     fi
     return 0
   fi

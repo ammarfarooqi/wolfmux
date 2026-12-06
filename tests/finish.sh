@@ -409,8 +409,8 @@ check "anyone may look: finish --dry-run judges the team, says what it would do,
 teamctl restart g1 --team guard >/dev/null 2>&1
 check "a worker of the team cannot finish it (exit 77, nothing touched)" \
   'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && listed guard && [ ! -e "$(state_of guard)/lead-end.json" ]'
-check "#74 the dry run of a worker does not offer it the command: it says the lead runs it" \
-  'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it: teamctl finish" && printf "%s" "$out" | grep -q "is reserved for the lead of team .guard."'
+check "#74 the dry run does not say \"take it\" to anyone: it names the lead of the team as the one who runs the real command" \
+  'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "^  take it:" && printf "%s" "$out" | grep -q "run by the lead of team .guard." && printf "%s" "$out" | grep -q "open to anyone; the real command is not"'
 teamctl stop g1 --team guard >/dev/null 2>&1
 teamctl start fable --team outsider --no-attach --skip-beads >/dev/null 2>&1
 remember_session outsider
@@ -424,8 +424,6 @@ check "nor can a lead whose pane is gone: its claim is not proven (exit 77)" \
 LEAD_SID="$(st_of guard | jq -r '.agents[] | select(.role == "lead") | .session_id')"
 /bin/mkdir -p "$WOLFMUX_CLAUDE_PROJECTS/guard-lead"
 printf '{"type":"user"}\n' >"$WOLFMUX_CLAUDE_PROJECTS/guard-lead/$LEAD_SID.jsonl"
-check "#74 the dry run of the team's own lead still says: take it" \
-  'out="$(as_lead guard finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "take it: teamctl finish --team guard"'
 as_lead guard finish --team guard >/dev/null 2>&1
 check "finish never deletes the lead's transcript, and the ledger keeps its conversation id" \
   '! listed guard && [ -f "$WOLFMUX_CLAUDE_PROJECTS/guard-lead/$LEAD_SID.jsonl" ] && jq -se "[.[] | select(.event == \"team-destroyed\" and .team == \"guard\" and .lead_session == \"$LEAD_SID\")] | length == 1" "$LEDGER" >/dev/null'
