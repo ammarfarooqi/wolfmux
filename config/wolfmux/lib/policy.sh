@@ -1267,6 +1267,10 @@ _policy_steward_value_check() {
   policy_valid orphan-steward "$value" || die_usage "orphan-steward must be $(policy_choices orphan-steward)"
   [ "$value" != "off" ] || return 0
   if [ "$value" = cto ] && type cto_exists >/dev/null 2>&1 && cto_exists; then
+    # t80 review r1 #5: the CTO team's own home is neither granted nor a project to grant
+    if type cto_is_home >/dev/null 2>&1 && cto_is_home "$ROOT"; then
+      die_usage "orphan-steward: nothing set. This is the CTO team's own home project: 'cto' is never named here, and the CTO lead does not look after its home's teams through this policy. Name another team of this project, or off"
+    fi
     if type cto_granted_root >/dev/null 2>&1 && cto_granted_root "$ROOT" && ! cto_is_home "$ROOT"; then
       die_usage "orphan-steward: nothing set. This project is granted to the CTO team, and its lead already looks after the teams here whose lead is not running and that nobody running founded (restart and stop of teams the human founded; prune, reclaim and finish). The policy names a team of this project only"
     fi
