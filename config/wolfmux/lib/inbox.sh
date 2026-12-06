@@ -1327,7 +1327,6 @@ cmd_inbox_wake() {
       esac
     fi
     if [ -n "$esc_at" ] && [ $(($(now_epoch) - esc_at)) -lt "$kq" ]; then continue; fi
-    if [ -n "$fail_until" ] && [ "$(now_epoch)" -lt "$fail_until" ]; then continue; fi
     stall_left=$((stall_left - WOLFMUX_WAKE_POLL))
     # The stall and clock looks are the lead's alone; a front door's waiter only delivers.
     if [ "$stall_left" -le 0 ] && [ "$INBOX_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && declare -F stall_scan >/dev/null 2>&1; then
@@ -1335,6 +1334,8 @@ cmd_inbox_wake() {
       stall_scan >/dev/null 2>&1 || true
       if declare -F clock_tick >/dev/null; then clock_tick wake >/dev/null 2>&1 || true; fi
     fi
+    # The back-off after a failed turn holds the hand-over only: stall and clock looks go on.
+    if [ -n "$fail_until" ] && [ "$(now_epoch)" -lt "$fail_until" ]; then continue; fi
     count="$(inbox_count_undelivered "$INBOX_ROLE")"
     case "$count" in "" | *[!0-9]* | 0) continue ;; esac
     _inbox_lead_rotating && continue # the lead's rotation runs: the new conversation gets them
