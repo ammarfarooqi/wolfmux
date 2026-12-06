@@ -641,7 +641,55 @@ _mail_send_target() {
     known="$(reg_list | tr '\n' ' ')"
     die_usage "no such agent '$word'; roles of this team: ${known:-none}"
   fi
-  MAIL_SEND_TEAM="$team" MAIL_SEND_ROLE="$role"
+  # Mail from outside the team for its lead goes to the team's front door (issue #61)
+  mail_address "$team" "$role" "${2:-${BEADS_ACTOR:-${TEAM_ROLE:-$WOLFMUX_HUMAN}}}" "${3:-}"
+  MAIL_SEND_TEAM="$team" MAIL_SEND_ROLE="$MAIL_ADDR_ROLE"
+}
+
+# mail_address <team> <role> <sender-identity> [<re-id>] — the front door (issue #61, ADR-0043).
+# The recipient's team is the one loaded ($STATE_DIR): its own policy mail-front is read, never
+# the caller's. Sets MAIL_ADDR_ROLE: <role>, or the team's front door when ALL of these hold:
+#   - the message is for that team's lead (tasks never come here: they keep their assignee);
+#   - the sender is not of that team and is not the human (wolfmux's own clock mail is outside);
+#   - mail-front names a plain role of the team, not the lead, on record, with a running pane
+#     (otherwise the lead gets it, and the fallback is logged: mail-front-fallback);
+#   - it is not a reply (--re) to a message the lead itself sent.
+# One step only: the front door's address is never resolved again, so two front doors cannot
+# pass a message back and forth.
+mail_address() {
+  local team="$1" role="$2" sender="$3" re="${4:-}" front pane lead_id from
+  MAIL_ADDR_ROLE="$role" MAIL_ADDR_WHY=""
+  [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 0
+  case "$sender" in
+    "$WOLFMUX_HUMAN" | *:"$WOLFMUX_HUMAN" | "") return 0 ;;
+    wolfmux | *:*) ;;
+    *)
+      identity_split "$sender"
+      [ "$ID_TEAM" != "$team" ] || return 0
+      ;;
+  esac
+  front="$(meta_get policy_mail_front 2>/dev/null || true)"
+  case "$front" in "" | off) return 0 ;; esac
+  lead_id="$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
+  if [ -n "$re" ]; then
+    from="$(store_item_json "$re" 2>/dev/null | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
+    case "$from" in "$lead_id" | *:"$lead_id") MAIL_ADDR_WHY="a reply to the lead's own message" && return 0 ;; esac
+  fi
+  if ! policy_valid mail-front "$front"; then
+    MAIL_ADDR_WHY="mail-front '$front' is not a plain role other than the lead"
+  elif ! reg_exists "$front"; then
+    MAIL_ADDR_WHY="mail-front '$front' is not on record"
+  else
+    pane="$(reg_field "$front" pane 2>/dev/null || true)"
+    if [ -z "$pane" ] || [ "$(tm_pane_state "$pane" 2>/dev/null)" != running ]; then
+      MAIL_ADDR_WHY="mail-front '$front' is not running"
+    else
+      MAIL_ADDR_ROLE="$front"
+      return 0
+    fi
+  fi
+  event_log mail-front-fallback "$sender" "for $lead_id: $MAIL_ADDR_WHY; the lead gets it" 2>/dev/null || true
+  return 0
 }
 
 # _mail_send_one <team> <role> <subject> <body> <re-bead> <sender-identity> — creates the
@@ -736,7 +784,7 @@ cmd_send() {
       return 0
     fi
     case "$re" in *:*) die_usage "invalid --re bead id '$re' (a <store>:<id> reply goes across projects only)" ;; esac
-    _mail_send_target "$target"
+    _mail_send_target "$target" "$self" "$re"
     # release 5 (P7, t29): where the CTO team is the voice to the human, others send to the CTO
     if [ "$MAIL_SEND_ROLE" = "$WOLFMUX_HUMAN" ] && type cto_human_send_refused >/dev/null 2>&1 && cto_human_send_refused "$self"; then
       die "$(cto_human_refusal_text "$subject")" 77
