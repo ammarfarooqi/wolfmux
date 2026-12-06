@@ -115,6 +115,7 @@ load_at "$P1"
 add_agent fe lead lead operator
 add_agent fe w1 worker
 add_agent default lead lead operator
+add_agent default frontdesk worker
 add_agent ops lead lead operator
 add_agent ops desk worker
 load_at "$P2"
@@ -376,6 +377,26 @@ as_agent fe w1
 check "#61 two front doors: fe.w1 to ops.lead lands at ops.desk" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
 check "#61 two front doors: fe.w1 to ops.desk stays at ops.desk (a front door is never re-routed)" '( _mail_send_target ops.desk && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
 load_at "$P1" fe
+meta_put policy_mail_front off
+# Review round 2 point 1: the default team's front door, and the CTO lead as the sender. The CTO
+# lead signs its mail into another project as plain "cto"; read by the shape of the name that is a
+# member of team default, so its mail to p1:default.lead counted as inside mail and went to the lead.
+load_at "$P1" default
+meta_put policy_mail_front frontdesk
+load_at "$HOME_DIR" cto
+as_agent cto lead
+out="$(cto_send_remote p1:default.lead "" "from the CTO lead" "body" "" 2>&1)"
+check "round 2.1 the CTO lead's mail to p1:default.lead lands at the default team's front door" '[ "$(recipients_of "$P1" | tail -1)" = "frontdesk" ]'
+as_agent cto comms
+out="$(cto_send_remote p1:default.lead "" "from cto.comms" "body" "" 2>&1)"
+check "round 2.1 guard: cto.comms' mail to p1:default.lead lands there too" '[ "$(recipients_of "$P1" | tail -1)" = "frontdesk" ]'
+load_at "$P1" default
+as_agent default frontdesk
+check "round 2.1 guard: the default team's own front door still writes to its lead" '( _mail_send_target lead && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+load_at "$P1" fe
+as_agent fe lead
+check "round 2.1 guard: fe's lead writing to default.lead reaches the front door" '( _mail_send_target default.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "default.frontdesk" ] )'
+load_at "$P1" default
 meta_put policy_mail_front off
 
 echo "== #35: the wake waiter is armed at every turn boundary Claude Code reports"
