@@ -417,6 +417,13 @@ check "#74 who may finish leaves out the orphan steward: finish is not one of th
   'out="$(lib_eval "team_founder() { echo operator; }; orphan_steward() { echo stew; }; caller_is_you() { return 0; }; _policy_cto_granted_here() { return 1; }; printf \"%s|%s|%s\" \"\$(team_may_act_list)\" \"\$(team_may_act_list finish)\" \"\$(team_may_act_list restart lead)\"")"; [ "$out" = "you, stew.lead (steward)|you|you, stew.lead (steward)" ]'
 check "#74 and names the CTO team only for a command the CTO may run there" \
   'out="$(lib_eval ". \"\$WOLFMUX_HOME/lib/cto-address.sh\"; team_founder() { echo x.lead; }; caller_is_you() { return 1; }; _policy_cto_granted_here() { return 0; }; printf \"%s|%s|%s\" \"\$(team_may_act_list)\" \"\$(team_may_act_list finish)\" \"\$(team_may_act_list remove)\"")"; [ "$out" = "the human, x.lead (its founder), cto.lead (the CTO team)|the human, x.lead (its founder), cto.lead (the CTO team)|the human, x.lead (its founder)" ]'
+# The refusal of an agent on an orphaned team: its "May act on it" names who may run THAT command.
+# Every gate is stubbed to say no, so require_manager reaches the refusal; die exits 77 in its subshell.
+REFUSE_STUBS='_policy_refuse_in_check() { :; }; _policy_no_role_refuse() { :; }; is_manager() { return 1; }; is_founder() { return 1; }; is_steward() { return 1; }; cto_may_manage() { return 1; }; team_orphaned() { return 0; }; team_founder() { echo operator; }; orphan_steward() { echo stew; }; caller_is_you() { return 1; }; caller_role() { echo w1; }; caller_team() { echo other; }; _policy_cto_granted_here() { return 1; }; _policy_orphan_ask() { :; };'
+check "#74 a refused finish names only who may run finish: not the orphan steward" \
+  'out="$(lib_eval "$REFUSE_STUBS"" (require_manager finish) 2>&1; true")"; printf "%s" "$out" | grep -q "May act on it: the human\. " && ! printf "%s" "$out" | grep -q "stew.lead"'
+check "#74 a refused restart of the lead still names the steward, whose command it is" \
+  'out="$(lib_eval "$REFUSE_STUBS"" (require_manager restart lead) 2>&1; true")"; printf "%s" "$out" | grep -q "May act on it: the human, stew.lead (steward)\. "'
 teamctl start fable --team dryo --no-attach --skip-beads >/dev/null 2>&1
 remember_session dryo
 sleep 2
