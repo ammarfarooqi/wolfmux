@@ -1,0 +1,16 @@
+{
+  "name": "wolfmux-site",
+  "private": true,
+  "type": "module",
+  "description": "Static site for Wolfmux, published with GitHub Pages",
+  "scripts": {
+    "build": "node build.mjs",
+    "preview": "node build.mjs && node preview.mjs",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "marked": "^15.0.0",
+    "@fontsource-variable/pixelify-sans": "^5.0.0",
+    "@fontsource-variable/ibm-plex-sans": "^5.0.0"
+  }
+}
