@@ -78,12 +78,20 @@ team_down_file() { printf '%s/lead-down.json\n' "$STATE_DIR"; }
 
 _finish_epoch() { date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null; }
 
-# team_lead_down_since — the epoch since which the loaded team's lead is known to be down: the time of
-# its stop on record, else the time a finish by another first found it down (written now when neither)
-team_lead_down_since() {
+# team_lead_down_ts — read only: the time on record since which the lead is down (its stop, else when a
+# finish by another first found it down), empty when neither is on record
+team_lead_down_ts() {
   local ts=""
   [ ! -f "$(team_end_file)" ] || ts="$("$JQ_BIN" -r '.ts // empty' "$(team_end_file)" 2>/dev/null || true)"
   [ -n "$ts" ] || [ ! -f "$(team_down_file)" ] || ts="$("$JQ_BIN" -r '.ts // empty' "$(team_down_file)" 2>/dev/null || true)"
+  printf '%s\n' "$ts"
+}
+
+# team_lead_down_since — the epoch since which the loaded team's lead is known to be down: the time of
+# its stop on record, else the time a finish by another first found it down (written now when neither)
+team_lead_down_since() {
+  local ts
+  ts="$(team_lead_down_ts)"
   if [ -z "$ts" ]; then
     ts="$(now_iso)"
     { "$JQ_BIN" -n --arg ts "$ts" --arg by "$(finish_by)" '{ts: $ts, seen_by: $by}' | _reg_write_atomic "$(team_down_file)"; } 2>/dev/null || true
@@ -560,20 +568,48 @@ finish_who_line() {
     if caller_is_you; then who="you"; else who="the human"; fi
     who="May run it: $who, $(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE") (its lead)"
   fi
+  local wait=""
+  FINISH_MAY_OTHER=0
   if finish_caller_may; then
-    printf "to take it: teamctl finish%s (you may run it). %s. This dry run is open to anyone; the real command is not.\n" "$1" "$who"
+    [ "$FINISH_MAY_OTHER" -eq 0 ] || wait="$(finish_other_wait)"
+    printf "to take it: teamctl finish%s (you may run it%s). %s. This dry run is open to anyone; the real command is not.\n" "$1" "${wait:+ once $wait}" "$who"
   else
     printf "you may not run the real command (teamctl finish%s). %s. This dry run is open to anyone; the real command is not.\n" "$1" "$who"
   fi
 }
 
+# finish_other_wait — read only, for the dry run: what finish_by_other_check would still refuse a
+# founder or the CTO lead for, as words after "once" (a live pane, the quiet time, something that
+# holds the team: TEAM_CLEAR of this dry run); empty when nothing. No clock is written: with no stop
+# and no first sighting on record the real finish starts the clock now, so it reads "0 so far".
+finish_other_wait() {
+  local p ts since age reasons=""
+  p="$(finish_live_pane)"
+  [ -z "$p" ] || reasons="pane $p is no longer alive"
+  ts="$(team_lead_down_ts)"
+  since=""
+  [ -z "$ts" ] || since="$(_finish_epoch "$ts" || true)"
+  [ -n "$since" ] || since="$(now_epoch)"
+  age=$(($(now_epoch) - since))
+  if [ "$age" -lt $((FINISH_QUIET_MIN * 60)) ]; then
+    reasons="${reasons:+$reasons, and }its lead has been down for $FINISH_QUIET_MIN minutes: $((age / 60)) so far"
+  fi
+  [ "${TEAM_CLEAR:-0}" -eq 1 ] || reasons="${reasons:+$reasons, and }nothing holds the team"
+  printf '%s\n' "$reasons"
+}
+
 # finish_caller_may — 0 when this caller would pass require_manager finish on the loaded team, asked
-# without writing anything: not in a check run; proven in its pane; you (the human, when the human
-# must be proven); the team's own lead; while that lead is not running its founder, or the CTO lead
-# on a granted project when nobody running answers for the team. Never the orphan steward.
+# without writing anything: not in a check run (the gate's own two tests: WOLFMUX_IN_CHECK, and
+# operator_in_check_run as _policy_refuse_in_check reads it); proven in its pane; you (the human,
+# when the human must be proven); the team's own lead; while that lead is not running its founder,
+# or the CTO lead on a granted project when nobody running answers for the team. Never the orphan
+# steward. FINISH_MAY_OTHER=1 for the founder or the CTO lead: finish_by_other_check still applies.
 finish_caller_may() {
   local role team id founder
   [ -z "${WOLFMUX_IN_CHECK:-}" ] || return 1
+  if type operator_in_check_run >/dev/null 2>&1 && operator_in_check_run; then
+    [ "${OPERATOR_CHECK_WHY:-runner}" != runner ] && ! _policy_human_proof_on || return 1
+  fi
   caller_resolve
   [ -z "$CALLER_NOT_HERE" ] || return 1
   role="$CALLER_ROLE"
@@ -584,10 +620,16 @@ finish_caller_may() {
   team_lead_running && return 1
   id="$(caller_identity)"
   founder="$(team_founder)"
-  if [ "$founder" != "operator" ] && [ "$founder" = "$id" ] && founder_session_is_callers; then return 0; fi
+  if [ "$founder" != "operator" ] && [ "$founder" = "$id" ] && founder_session_is_callers; then
+    FINISH_MAY_OTHER=1
+    return 0
+  fi
   [ "$id" = cto.lead ] && _policy_cto_granted_here || return 1
-  [ "$founder" = cto.lead ] && return 0
-  type cto_orphan_command >/dev/null 2>&1 && cto_orphan_command "$founder" finish && team_unanswered
+  if [ "$founder" = cto.lead ] || { type cto_orphan_command >/dev/null 2>&1 && cto_orphan_command "$founder" finish && team_unanswered; }; then
+    FINISH_MAY_OTHER=1
+    return 0
+  fi
+  return 1
 }
 
 # --- teamctl finish [--dry-run] --------------------------------------------------------
