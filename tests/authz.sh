@@ -1,0 +1,347 @@
+#!/bin/bash
+# tests/authz.sh — t73 (design stage): who may act on an orphaned team, and founding a team in
+# another project. GitHub issues #55, #56, #57 and #72.
+#
+# Written BEFORE the fix: the checks marked [#nn] fail on v1.29.2 for the reason the issue gives;
+# the checks marked [keep] pass today and must keep passing after the build (they are the fences
+# the fix must not open: remove/destroy stay out of reach, a running lead stays in charge, a
+# worker stays refused, the human-only sweep keeps its proof).
+#
+# Standalone, in-process, like tests/cto-address.sh: its own WOLFMUX_DATA and HOME in a temp dir,
+# no tmux, no agents. The pane proof is stubbed through caller_resolve (as_agent / as_human), the
+# human proof through operator_is_human, and the confirm word through operator_confirm (which
+# records that it was asked). Nothing here reads ~/.wolfmux or a running team.
+#
+#   TMPDIR=/tmp/az tests/authz.sh
+set -u
+
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/wm-authz.XXXXXX")"
+WORK="$(cd -P "$WORK" && pwd -P)"
+export WOLFMUX_HOME="$REPO/config/wolfmux"
+export WOLFMUX_DATA="$WORK/data"
+export WOLFMUX_PROVIDERS=""
+export WOLFMUX_HUMAN=human # lib/inbox.sh's default; inbox.sh is not loaded here
+export HOME="$WORK/home"
+/bin/mkdir -p "$HOME"
+unset WOLFMUX_IN_CHECK WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY BEADS_DIR WOLFMUX_ORPHAN_STEWARD
+
+for module in provider-env common registry tmuxctl worktree beads policy approvals agents store preset; do
+  # shellcheck source=/dev/null
+  . "$WOLFMUX_HOME/lib/$module.sh"
+done
+for module in cto-registry disk reclaim finish mail; do
+  # shellcheck source=/dev/null
+  . "$WOLFMUX_HOME/lib/$module.sh"
+done
+. "$WOLFMUX_HOME/lib/operator.sh"
+
+passed=0
+failed=0
+check() { # <description> <command string>; the body runs in a subshell (a die must not end the suite)
+  if (eval "$2") >/dev/null 2>&1; then
+    passed=$((passed + 1))
+    printf '  pass  %s\n' "$1"
+  else
+    failed=$((failed + 1))
+    printf '  FAIL  %s\n' "$1"
+  fi
+}
+cleanup() { /bin/rm -rf "$WORK"; }
+trap cleanup EXIT
+
+# --- stubs: no tmux, no notices, the proofs -------------------------------------------------
+tm_session_exists() { return 1; }
+# RUNNING_TEAM: the teams whose lead runs, space-separated. The build must ask whether a founder's
+# own lead runs through team_lead_running (with that team loaded), so this stub answers for it too.
+team_lead_running() {
+  case " ${RUNNING_TEAM:-} " in *" ${TEAM:-$WOLFMUX_DEFAULT_TEAM} "*) return 0 ;; esac
+  return 1
+}
+notify_deliver() { return 0; }
+founder_announce() { return 0; }
+mail_announce() { return 0; }
+event_log() { return 0; }
+cto_session() { printf 'wolfmux-cto\n'; }
+cto_lead_running() { return 0; }
+cto_caller_in_cto_team() {
+  caller_resolve
+  [ "$CALLER_TEAM" = cto ] && [ -n "$CALLER_ROLE" ] && [ -z "$CALLER_NOT_HERE" ]
+}
+cto_caller_session() { session_name_for_project; }
+operator_is_human() { OPERATOR_WHY="stubbed: an agent's tree"; [ "${STUB_TREE:-human}" = human ]; }
+CONFIRM_LOG="$WORK/confirm.log"
+operator_confirm() { printf '%s\n' "$1" >>"$CONFIRM_LOG"; return 0; }
+operator_in_check_run() { return 1; }
+operator_refuse_in_check() { return 0; }
+
+as_agent() { # <team> <role> — a proven agent
+  CALLER_RESOLVED=1 CALLER_TEAM="$1" CALLER_ROLE="$2" CALLER_NOT_HERE=""
+  export WOLFMUX_TEAM="$1" TEAM_ROLE="$2" BEADS_ACTOR
+  BEADS_ACTOR="$(team_identity "$1" "$2")"
+}
+as_human() {
+  CALLER_RESOLVED=1 CALLER_TEAM="$WOLFMUX_DEFAULT_TEAM" CALLER_ROLE="" CALLER_NOT_HERE=""
+  STUB_TREE=human
+  unset WOLFMUX_TEAM TEAM_ROLE BEADS_ACTOR
+}
+
+new_repo() { # <dir>
+  /bin/mkdir -p "$1"
+  (cd "$1" && "$GIT_BIN" init -q -b main && echo hello >README.md && "$GIT_BIN" add -A \
+    && "$GIT_BIN" -c user.name=test -c user.email=test@example.invalid commit -qm initial) >/dev/null
+}
+load_at() { # <dir> [<team>] — load that project as a command run there would
+  cd "$1" || return 1
+  WOLFMUX_TEAM_ARG="${2:-}" load_project
+}
+add_agent() { # <team> <role> <kind> [<spawned_by>] — in the loaded project
+  team_paths "$1"
+  /bin/mkdir -p "$STATE_DIR/agents"
+  "$JQ_BIN" -cn --arg r "$2" --arg k "$3" --arg s "${4:-}" \
+    '{role:$r, kind:$k, created_at:"2026-12-05T10:00:00Z", spawned_by:$s}' >"$STATE_DIR/agents/$2.json"
+}
+write_registry() { # <name>=<root> ... — the CTO registry, granted (as tests/cto-address.sh writes it)
+  local pair json='{"version":1,"projects":[],"requests":[]}' keys=""
+  for pair in "$@"; do
+    json="$(printf '%s' "$json" | "$JQ_BIN" -c --arg n "${pair%%=*}" --arg r "${pair#*=}" --arg k "$(project_key "${pair#*=}")" \
+      '.projects += [{name:$n, root:$r, key:$k, granted_by:"human", granted_at:"2026-12-05T17:00:00Z", parent:""}]')"
+    keys="$keys$(project_key "${pair#*=}")
+"
+  done
+  printf '%s\n' "$json" >"$WOLFMUX_DATA/cto/projects.json"
+  printf '%s' "$keys" >"$WOLFMUX_DATA/cto/granted-keys"
+  if type _cto_sum_text >/dev/null 2>&1; then
+    _cto_sum_text "$WOLFMUX_DATA/cto/projects.json" "$WOLFMUX_DATA/cto/granted-keys" >"$WOLFMUX_DATA/cto/registry.sum"
+  fi
+  printf '2026-12-05T17:00:00Z\treseal\t%s\thuman\t\n' "$(printf '%s' "$keys" | /usr/bin/tr '\n' ',')" >"$WOLFMUX_DATA/cto/changes.log"
+}
+# gate <command> [<role>] — require_manager in a subshell; sets RC and OUT
+gate() {
+  OUT="$( (require_manager "$@") 2>&1)"
+  RC=$?
+}
+
+# --- the world --------------------------------------------------------------------------------
+# P1 (granted to the CTO) has these teams, every lead stopped:
+#   release   founded by the human            (its lead, release.lead, founded the two below)
+#   pr        founded by release.lead         (the founder is a lead that is not running: #55, #56, #72)
+#   ui        founded by release.lead
+#   fe        founded by the human            (an orphan the steward may look after)
+#   steward   founded by the human            (the steward team; its lead runs in some checks)
+#   ops       founded by cto.lead
+# P2 is not granted.
+HOME_DIR="$WOLFMUX_DATA/cto/home"
+P1="$WORK/p1"
+P2="$WORK/p2"
+new_repo "$HOME_DIR"
+new_repo "$P1"
+new_repo "$P2"
+for d in "$HOME_DIR" "$P1" "$P2"; do
+  load_at "$d"
+  store_set_kind native
+  store_native_ensure
+done
+load_at "$HOME_DIR"
+add_agent cto lead lead
+load_at "$P1"
+add_agent release lead lead operator
+add_agent pr lead lead release.lead
+add_agent pr worker1 worker
+add_agent ui lead lead release.lead
+add_agent fe lead lead operator
+add_agent fe worker1 worker
+add_agent steward lead lead operator
+add_agent ops lead lead cto.lead
+load_at "$P2"
+add_agent x lead lead release.lead
+/bin/mkdir -p "$WOLFMUX_DATA/cto"
+: >"$WOLFMUX_DATA/cto/team.json"
+write_registry "p1=$P1"
+. "$WOLFMUX_HOME/lib/cto-address.sh"
+. "$WOLFMUX_HOME/lib/cto-human.sh" 2>/dev/null || true
+RUNNING_TEAM=""
+
+echo "== 0. the setup holds"
+as_human
+load_at "$P1" pr
+check "setup: pr's founder is release.lead" '[ "$(team_founder)" = release.lead ]'
+check "setup: pr is orphaned (no lead running)" '! team_lead_running'
+check "setup: p1 is granted to the CTO, p2 is not" 'cto_granted_root "$P1" && ! cto_granted_root "$P2"'
+
+echo "== 1. #56: prune and reclaim on an orphaned team"
+# the founder, while it runs (release.lead acting on pr)
+as_agent release lead
+load_at "$P1" pr
+gate prune
+check "[#56] the founder may prune its orphaned team" '[ "$RC" = 0 ]'
+gate reclaim
+check "[#56] the founder may reclaim its orphaned team" '[ "$RC" = 0 ]'
+RUNNING_TEAM=pr
+gate prune
+check "[keep] the founder may not prune while the team's own lead runs" '[ "$RC" = 77 ]'
+RUNNING_TEAM=""
+# the granted CTO lead, on a team whose founder (release.lead) is not running
+as_agent cto lead
+load_at "$P1" pr
+gate prune
+check "[#56] the CTO lead may prune an orphaned team of a granted project" '[ "$RC" = 0 ]'
+gate reclaim
+check "[#56] the CTO lead may reclaim an orphaned team of a granted project" '[ "$RC" = 0 ]'
+for c in remove destroy policy approve deny spawn; do
+  gate "$c" worker1
+  check "[keep] the CTO lead may not $c on a team release.lead founded" '[ "$RC" = 77 ]'
+done
+RUNNING_TEAM=pr
+gate prune
+check "[keep] the CTO lead may not prune while the team's own lead runs" '[ "$RC" = 77 ]'
+RUNNING_TEAM=""
+# not granted: the CTO has no standing in p2
+as_agent cto lead
+load_at "$P2" x
+gate prune
+check "[keep] the CTO lead may not prune in a project that is not granted" '[ "$RC" = 77 ]'
+# the orphan steward, on a team the human founded
+as_human
+load_at "$P1" fe
+policy_set orphan-steward steward
+as_agent steward lead
+load_at "$P1" fe
+gate prune
+check "[#56] the orphan steward may prune a human-founded orphaned team" '[ "$RC" = 0 ]'
+gate reclaim
+check "[#56] the orphan steward may reclaim a human-founded orphaned team" '[ "$RC" = 0 ]'
+for c in remove destroy finish; do
+  gate "$c" worker1
+  check "[keep] the orphan steward may not $c" '[ "$RC" = 77 ]'
+done
+# a worker, another lead: refused as today
+as_agent fe worker1
+load_at "$P1" pr
+gate prune
+check "[keep] a worker of another team may not prune pr" '[ "$RC" = 77 ]'
+as_agent ui lead
+load_at "$P1" pr
+gate prune
+check "[keep] another team's lead (not the founder, not the steward) may not prune pr" '[ "$RC" = 77 ]'
+
+echo "== 2. #56/#72: the refusal never sends you to a lead that is not running"
+as_agent fe worker1
+load_at "$P1" pr
+gate finish
+check "[keep] the refusal is exit 77" '[ "$RC" = 77 ]'
+check "[#56] it says the lead of pr is not running" 'printf "%s" "$OUT" | grep -q "not running"'
+check "[#56] it does not tell you to ask that lead" '! printf "%s" "$OUT" | grep -q "Ask that lead"'
+check "[#56] it names who may act (the human)" 'printf "%s" "$OUT" | grep -q "the human"'
+RUNNING_TEAM=pr
+gate finish
+check "[keep] while pr's lead runs, the refusal still says: ask that lead" 'printf "%s" "$OUT" | grep -q "Ask that lead"'
+RUNNING_TEAM=""
+
+echo "== 3. #56: --all-teams --dry-run is read-only, so a lead may run it"
+as_agent fe lead
+load_at "$P1" fe
+OUT="$( (cmd_prune --all-teams --dry-run) 2>&1)"
+RC=$?
+check "[#56] prune --all-teams --dry-run is not refused for a lead (not 77)" '[ "$RC" != 77 ]'
+OUT="$( (cmd_reclaim --all-teams --dry-run) 2>&1)"
+RC=$?
+check "[#56] reclaim --all-teams --dry-run is not refused for a lead (not 77)" '[ "$RC" != 77 ]'
+OUT="$( (cmd_prune --all-teams) 2>&1)"
+RC=$?
+check "[keep] prune --all-teams (deleting) stays the human's: 77 for a lead" '[ "$RC" = 77 ]'
+OUT="$( (cmd_reclaim --all-teams) 2>&1)"
+RC=$?
+check "[keep] reclaim --all-teams (deleting) stays the human's: 77 for a lead" '[ "$RC" = 77 ]'
+as_human
+STUB_TREE=agent
+OUT="$( (cmd_prune --all-teams) 2>&1)"
+RC=$?
+check "[keep] a no-role caller that fails the human proof: 77 (sec3)" '[ "$RC" = 77 ]'
+STUB_TREE=human
+
+echo "== 4. #72: a granted CTO finishes an orphaned team nobody running founded"
+as_agent cto lead
+load_at "$P1" pr
+gate finish
+check "[#72] the CTO lead may finish pr (founder release.lead is not running)" '[ "$RC" = 0 ]'
+load_at "$P1" fe
+gate finish
+check "[#72] the CTO lead may finish fe (founded by the human, lead not running)" '[ "$RC" = 0 ]'
+RUNNING_TEAM=fe
+gate finish
+check "[keep] not while fe's lead runs" '[ "$RC" = 77 ]'
+RUNNING_TEAM=""
+load_at "$P1" pr
+RUNNING_TEAM=release
+gate finish
+check "[keep] while pr's founder (release.lead) runs, pr is its founder's: the CTO lead may not finish it" '[ "$RC" = 77 ]'
+gate prune
+check "[keep] ...nor prune it" '[ "$RC" = 77 ]'
+RUNNING_TEAM=""
+for c in destroy remove; do
+  gate "$c"
+  check "[keep] finish is not $c: the CTO lead may not $c pr" '[ "$RC" = 77 ]'
+done
+load_at "$P1" ops
+gate destroy
+check "[keep] the CTO lead keeps its founder rights on ops (destroy)" '[ "$RC" = 0 ]'
+
+echo "== 5. #55: policy orphan-steward validates before it asks for the word"
+as_human
+cd "$P1"
+: >"$CONFIRM_LOG"
+OUT="$( (cmd_policy orphan-steward nosuch) 2>&1)"
+RC=$?
+check "[keep] a team that is not in the project is refused (64)" '[ "$RC" = 64 ]'
+check "[#55] ...and the confirm word was never asked" '[ ! -s "$CONFIRM_LOG" ]'
+: >"$CONFIRM_LOG"
+OUT="$( (cmd_policy lead-model nosuch-model) 2>&1)"
+RC=$?
+check "[keep] lead-model with an unknown model is refused (64)" '[ "$RC" = 64 ]'
+check "[#55] ...and the confirm word was never asked (same cause)" '[ ! -s "$CONFIRM_LOG" ]'
+: >"$CONFIRM_LOG"
+OUT="$( (cmd_policy orphan-steward cto) 2>&1)"
+RC=$?
+check "[#55] orphan-steward cto in a granted project: not 'not a team of this project'" '! printf "%s" "$OUT" | grep -q "is not a team of this project"'
+check "[#55] ...it says the CTO already looks after this project's orphans" 'printf "%s" "$OUT" | grep -q "CTO"'
+check "[#55] ...and no word was asked for a setting that changes nothing" '[ ! -s "$CONFIRM_LOG" ]'
+cd "$P2"
+: >"$CONFIRM_LOG"
+OUT="$( (cmd_policy orphan-steward cto) 2>&1)"
+RC=$?
+check "[keep] orphan-steward cto in a project that is not granted: refused (64)" '[ "$RC" = 64 ]'
+check "[#55] ...it says the project is not granted (teamctl cto grant)" 'printf "%s" "$OUT" | grep -q "grant"'
+as_agent steward lead
+cd "$P1"
+OUT="$( (cmd_policy orphan-steward steward) 2>&1)"
+RC=$?
+check "[keep] an agent may not set orphan-steward (77, sec3)" '[ "$RC" = 77 ]'
+
+echo "== 6. #57: send <team>.<role> names the team"
+as_human
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_send fe.lead "subject" "body") 2>&1)"
+RC=$?
+check "[#57] send fe.lead in a project of several teams, no --team: sent (0)" '[ "$RC" = 0 ]'
+check "[#57] ...not 'say which one'" '! printf "%s" "$OUT" | grep -q "say which one"'
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_send lead "subject" "body") 2>&1)"
+RC=$?
+check "[keep] a bare role in a project of several teams still asks which team (64)" '[ "$RC" = 64 ]'
+OUT="$(cd "$P1" && (WOLFMUX_TEAM_ARG=fe cmd_send ui.lead "subject" "body") 2>&1)"
+RC=$?
+check "[keep] --team fe with a ui.lead address still reaches ui (0)" '[ "$RC" = 0 ]'
+OUT="$(cd "$P1" && unset WOLFMUX_TEAM_ARG && (cmd_send nosuch.lead "subject" "body") 2>&1)"
+RC=$?
+check "[keep] send to a team that does not exist: refused, nothing queued (64)" '[ "$RC" = 64 ]'
+
+echo "== 7. #57: start --handover-file writes the handover into the new team's store"
+as_human
+OUT="$(cd "$P1" && (WOLFMUX_TEAM_ARG=newt cmd_start fable --no-attach --handover-file "$WORK/no-such-file") 2>&1)"
+RC=$?
+check "[#57] --handover-file is a known option of start (not 'unknown option')" '! printf "%s" "$OUT" | grep -qi "unknown option\|usage: teamctl start"'
+check "[#57] ...a file that is not there is refused before anything is made (64)" '[ "$RC" = 64 ] && printf "%s" "$OUT" | grep -q "no-such-file"'
+check "[#57] ...and no team 'newt' was made" '[ ! -d "$WOLFMUX_DATA/state/$(project_key "$P1")/teams/newt" ]'
+
+echo
+printf '%s passed, %s failed\n' "$passed" "$failed"
+[ "$failed" -eq 0 ]
