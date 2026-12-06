@@ -741,7 +741,9 @@ mail_address() {
     esac
   fi
   [ -z "$from" ] || from="$(identity_norm "$from")" # one form on both sides (round 3 item 1)
-  case "$from" in "$lead_id" | *:"$lead_id") MAIL_ADDR_WHY="a reply to the lead's own message" && return 0 ;; esac
+  # The exact form only: across projects the callers already mapped the prefix (cto-address.sh
+  # _cto_re), and here a <project>: prefix names ANOTHER project's lead (round 4 item 2).
+  case "$from" in "$lead_id") MAIL_ADDR_WHY="a reply to the lead's own message" && return 0 ;; esac
   if ! policy_valid mail-front "$front"; then
     MAIL_ADDR_WHY="mail-front '$front' is not a plain role other than the lead"
   elif ! reg_exists "$front"; then
