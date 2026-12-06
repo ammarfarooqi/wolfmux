@@ -757,27 +757,50 @@ team_lead_running() {
 # reached only when every other sign said "not running". A ps that cannot be read, or that shows no
 # environment of any process in the session's live panes (r2 C, below), counts as running.
 lead_ps_table() { /bin/ps -axwwE -o pid=,ppid=,command= 2>/dev/null; } # pid ppid command+environment, every process
+lead_ps_plain() { /bin/ps -axww -o pid=,ppid=,command= 2>/dev/null; }  # the same without the environments
 team_lead_process_in_session() {
   local me pids table
   me="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
   pids="$({ tmx list-panes -s -t "=$1" -F '#{pane_pid} #{pane_dead}' 2>/dev/null || true; } | awk '$2 == "0" && $1 ~ /^[0-9]+$/ { print $1 }')"
   [ -n "$pids" ] || return 1
   table="$(lead_ps_table)" && [ -n "$table" ] || return 0
-  # t80 r2 C: a ps that gives a table but hides environments (a sandbox) would hide the lead's as well,
-  # and "no lead seen" would read as "not running". So "not running" needs proof that ps CAN see here: at
-  # least one process inside the session's live panes shows an environment (PATH=). Those processes are
-  # not in the caller's own tree, so a sandboxed caller cannot make one visible. Seen none (a sandbox; or
-  # only system binaries such as a plain /bin/zsh, whose environment macOS never shows): running.
+  # t80 r2 C, r3 #1: a ps that gives a table but hides environments (a sandbox) would hide the lead's as
+  # well, and "no lead seen" would read as "not running". So it is asked first, of the machine, whether
+  # ps shows environments here at all (ps_shows_environments); if not: running.
+  ps_shows_environments "$table" || return 0
   printf '%s\n' "$table" | awk -v roots="$pids" -v me="$me" -v role="$WOLFMUX_LEAD_ROLE" '
     BEGIN { n = split(roots, r, /[ \n]+/); for (i = 1; i <= n; i++) if (r[i] != "") live[r[i]] = 1 }
     { par[$1] = $2; line = $0 " "
-      if (index(line, " PATH=")) env[$1] = 1
       if (index(line, " TEAM_ROLE=" role " ") && index(line, " BEADS_ACTOR=" me " ")) hit[$1] = 1 }
     function in_pane(p,   q, d) { q = p; for (d = 0; d < 64 && q != "" && q != "0" && q != "1"; d++) { if (q in live) return 1; q = par[q] }; return 0 }
     END {
       for (p in hit) if (in_pane(p)) exit 0
-      for (p in env) if (in_pane(p)) exit 1
-      exit 0
+      exit 1
+    }'
+}
+
+# ps_shows_environments <ps -E table> — t80 r3 #1 #2: 0 when ps shows here the environment of at least one
+# process OUTSIDE the caller's own tree (not this shell, its ancestors or its children): a sandbox that
+# shows only its own processes, or none, does not count. A process shows its environment when its ps -E
+# line is its plain command line (lead_ps_plain) plus more, so a command line that holds " PATH=x" is not
+# taken for one. Asked of the machine, not of the team's panes: macOS never shows the environment of a
+# system binary (a plain zsh, sleep), and a team whose panes run only those is still read normally.
+ps_shows_environments() {
+  local plain
+  plain="$(lead_ps_plain)" && [ -n "$plain" ] || return 1
+  { printf '%s\n' "$plain"; printf -- '--wolfmux-ps-E--\n'; printf '%s\n' "$1"; } | awk -v self="$$" '
+    $0 == "--wolfmux-ps-E--" { second = 1; next }
+    !second { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); plain[$1] = line; par[$1] = $2; next }
+    { line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line)
+      if (($1 in plain) && length(line) > length(plain[$1]) && substr(line, 1, length(plain[$1])) == plain[$1]) env[$1] = 1 }
+    END {
+      q = self; for (d = 0; d < 64 && q != "" && q != "0"; d++) { mine[q] = 1; q = par[q] }
+      for (x in env) {
+        if (x in mine) continue
+        own = 0; q = par[x]; for (d = 0; d < 64 && q != "" && q != "0" && q != "1"; d++) { if (q == self) { own = 1; break }; q = par[q] }
+        if (!own) exit 0
+      }
+      exit 1
     }'
 }
 
