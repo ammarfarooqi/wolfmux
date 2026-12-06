@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { Marked, Renderer } from 'marked';
 
-const DESCRIPTION_MAX = 158;
+const DESCRIPTION_MAX = 155;
 
 export function escapeHtml(text) {
   return String(text)
@@ -128,7 +128,7 @@ function buildRenderer({ resolveLink, resolveImage, headings, links }) {
  * Render one Markdown document.
  * Returns the HTML, the headings (for the table of contents), every link
  * (for the broken-link check), the title taken from a leading H1 and the
- * first paragraph as plain text.
+ * paragraphs as plain text (`lead` is the first).
  */
 export function renderMarkdown(source, { resolveLink = (h) => h, resolveImage = (h) => h } = {}) {
   const headings = [];
@@ -143,13 +143,14 @@ export function renderMarkdown(source, { resolveLink = (h) => h, resolveImage = 
     title = plainText(tokens[firstContent].text);
     tokens.splice(firstContent, 1);
   }
-  const firstParagraph = tokens.find((token) => token.type === 'paragraph');
+  const paragraphs = tokens.filter((token) => token.type === 'paragraph').map((token) => plainText(token.text));
 
   return {
     html: marked.parser(tokens),
     headings,
     links,
     title,
-    lead: firstParagraph ? plainText(firstParagraph.text) : '',
+    lead: paragraphs[0] ?? '',
+    paragraphs,
   };
 }

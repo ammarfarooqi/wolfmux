@@ -32,6 +32,8 @@ const FONT_FILES = [
   '@fontsource-variable/pixelify-sans/files/pixelify-sans-latin-wght-normal.woff2',
 ];
 const BLOB_URL = `${SITE.repoUrl}/blob/${SITE.branch}`;
+const META_TITLE_MAX = 58;
+const DESCRIPTION_MIN = 80;
 const HOME_CRUMB = { title: 'Wolfmux', url: '/' };
 
 const readRepo = (repoPath) => fs.readFileSync(path.join(REPO_DIR, repoPath), 'utf8');
@@ -111,6 +113,12 @@ function crumbsFor(page) {
   return [...trail, page];
 }
 
+/** The first paragraph long enough to describe the page; an ADR opens with a "Date, Status" line that is not one. */
+function describe(paragraphs, fallback) {
+  const candidate = paragraphs.find((text) => text.length >= DESCRIPTION_MIN && !text.startsWith('Date:'));
+  return truncate(candidate ?? fallback);
+}
+
 /** Render one Markdown source into a full page object (not yet written). */
 function buildPage(sourcePage, routes) {
   const resolver = createLinkResolver({
@@ -126,7 +134,8 @@ function buildPage(sourcePage, routes) {
     ...sourcePage,
     title,
     navTitle: sourcePage.navTitle ?? title.split(':')[0],
-    description: sourcePage.description ?? truncate(rendered.lead || title),
+    metaTitle: truncate(title, META_TITLE_MAX),
+    description: sourcePage.description ?? describe(rendered.paragraphs, title),
     html: rendered.html,
     headings: rendered.headings,
     links: rendered.links,

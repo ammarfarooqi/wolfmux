@@ -34,7 +34,7 @@ const CAPABILITIES = [
   },
   {
     title: 'Nothing is lost by accident',
-    text: 'stop and destroy keep worktrees, branches and commits. remove refuses while a teammate holds uncommitted or unmerged work, and lists it. destroy --purge shows what it frees and asks before it deletes.',
+    text: 'Work that exists nowhere else is kept: stop and destroy leave commits, branches and unmerged worktrees alone, and only take build output and a finished lane whose work is already in main. remove refuses while a teammate holds uncommitted or unmerged work, and lists it. destroy --purge shows what it frees and asks before it deletes.',
     href: '/wiki/disk-cleanup/',
     link: 'Disk cleanup',
   },
@@ -205,7 +205,7 @@ function quickStart(site) {
   return `<section class="section" id="quick-start" aria-labelledby="quick-start-title">
   <div class="section__intro">
     <h2 id="quick-start-title">From clone to a working team</h2>
-    <p>About ten minutes on a Mac that already has its subscriptions signed in. Wolfmux needs macOS, tmux, git, jq, Claude Code, the Codex CLI and Beads. It needs no Node, Docker, database server or daemon.</p>
+    <p>About ten minutes on a Mac that already has its subscriptions signed in. Wolfmux needs macOS, tmux, git, jq, Claude Code and the Codex CLI. Beads is optional. It needs no Node, Docker, database server or daemon.</p>
   </div>
   <ol class="steps">
 ${steps}

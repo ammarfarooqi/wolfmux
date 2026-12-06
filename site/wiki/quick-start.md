@@ -108,7 +108,7 @@ cd ~/code/shop
 
 ## If something goes wrong
 
-Start with `teamctl doctor`, then `teamctl status`, then `teamctl capture <role>`. [Troubleshooting Wolfmux](/wiki/troubleshooting/) lists symptoms and fixes. After a reboot, `teamctl restart lead --continue` brings the team back, as described in [Restore after reboot](/wiki/restore-after-reboot/).
+Start with `teamctl doctor`, then `teamctl status`, then `teamctl capture <role>`. [Troubleshooting Wolfmux](/wiki/troubleshooting/) lists symptoms and fixes. After a reboot, run `teamctl restore` from your own terminal, as described in [Restore after reboot](/wiki/restore-after-reboot/).
 
 ## Related pages
 

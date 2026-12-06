@@ -74,6 +74,7 @@ test('renderMarkdown lifts the H1, numbers duplicate ids and lists links', () =>
   const result = renderMarkdown('# Title\n\nFirst **para**.\n\n## Same\n\n## Same\n\n[x](https://e.com)\n');
   assert.equal(result.title, 'Title');
   assert.equal(result.lead, 'First para.');
+  assert.deepEqual(result.paragraphs, ['First para.', 'x']);
   assert.ok(!result.html.includes('<h1'));
   assert.deepEqual(result.headings.map((h) => h.id), ['same', 'same-1']);
   assert.deepEqual(result.links, ['https://e.com']);

@@ -21,9 +21,14 @@ const TYPES = {
 
 function resolveFile(urlPath) {
   if (!urlPath.startsWith(SITE.base)) return null;
-  const relative = decodeURIComponent(urlPath.slice(SITE.base.length)) || '/';
+  let relative;
+  try {
+    relative = decodeURIComponent(urlPath.slice(SITE.base.length)) || '/';
+  } catch {
+    return null; // a malformed % escape
+  }
   const target = path.join(DIST_DIR, relative.endsWith('/') ? `${relative}index.html` : relative);
-  if (!target.startsWith(DIST_DIR) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) return null;
+  if (!target.startsWith(DIST_DIR + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) return null;
   return target;
 }
 

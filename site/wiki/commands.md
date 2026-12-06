@@ -186,7 +186,7 @@ See [Mail, tasks and memory](/wiki/mail-tasks-and-memory/). `teamctl store` show
 
 | Command | What it does |
 |---------|--------------|
-| `teamctl destroy [--worktrees] [--yes]` | Ends the team and keeps worktrees; `--worktrees` also removes teammates that hold nothing. |
+| `teamctl destroy [--worktrees] [--yes]` | Ends the team and keeps worktrees that still hold work; build output is swept and a finished lane whose work is in main is reclaimed. `--worktrees` also removes teammates that hold nothing. |
 | `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | Deletes the whole team and returns its disk space, after showing sizes and unmerged work and asking. |
 | `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | Reports closed, accepted, reopened and blocked tasks, messages to the human and estimated tokens (native store only). |
 | `teamctl doctor --prompts` | Reports prompt health of the project's instruction files. |
