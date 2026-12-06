@@ -782,6 +782,21 @@ WAKE_RESULTS="$WORK/wake-results"
   HOOK_IN='{"hook_event_name":"SessionStart"}'
   run
   if [ "$R1" = "rc=2 left=0" ] && [ "$RC" -eq 2 ] && grep -q "(r-1)" "$OUT"; then result session-requeue ok; else result session-requeue "$R1 / rc=$RC left=$(left)"; fi
+
+  # A human's prompt hands p-1 over (the prompt hook) and that turn fails: p-1 waits again and
+  # the prompt waiter hands it over after the back-off (look 1 + 4 = 5).
+  clear_inbox
+  : >"$TRANSCRIPT"; row "$END_ROW"; row "$PROMPT_ROW"
+  mkdir -p "$STATE_DIR/settings"
+  /usr/bin/grep -q '_inbox-wake prompt' "$STATE_DIR/settings/lead.json" 2>/dev/null || printf '{"x":"_inbox-wake prompt"}\n' >"$STATE_DIR/settings/lead.json"
+  add p-1
+  cmd_inbox_prompt </dev/null >/dev/null 2>&1
+  P1L="left=$(left)"
+  HOOK_IN="{\"hook_event_name\":\"UserPromptSubmit\",\"transcript_path\":\"$TRANSCRIPT\"}"
+  on_tick() { [ "$TICKS" -ne 1 ] || row "$API_ERR"; }
+  run prompt
+  on_tick() { :; }
+  if [ "$P1L" = "left=0" ] && [ "$RC" -eq 2 ] && [ "$TICKS" -eq 5 ] && grep -q "(p-1)" "$OUT"; then result prompt-failed ok; else result prompt-failed "$P1L / rc=$RC ticks=$TICKS left=$(left)"; fi
   HOOK_IN="{\"hook_event_name\":\"UserPromptSubmit\",\"transcript_path\":\"$TRANSCRIPT\"}"
 
   # Round 3 item 3: a subagent's rows (isSidechain) never end the main turn. On 2.1.337 a
@@ -828,6 +843,7 @@ check "round 3.2 ... the back-off stops at 1800 s" '[ "$(wake_result backoff-cap
 check "round 3.2 a turn that ends well clears the failure count and the sent record" '[ "$(wake_result good-end)" = ok ]'
 check "round 3.2 a Stop waiter's start clears them too" '[ "$(wake_result stop-clears)" = ok ]'
 check "round 3.2 a fresh conversation (SessionStart) gets the notices of a wake whose turn never ended well" '[ "$(wake_result session-requeue)" = ok ]'
+check "round 3.2 notices the prompt hook handed into a turn that then fails are handed over again after the back-off" '[ "$(wake_result prompt-failed)" = ok ]'
 check "#35 a subagent's API error or Esc row (isSidechain) does not end the main turn: the prompt-armed waiter holds until the main turn_duration (round 3 item 3)" '[ "$(wake_result sidechain)" = ok ]'
 check "#35 a transcript it cannot read: holds, logs one event, never wakes for a notice" '[ "$(wake_result format)" = ok ]'
 cc_kinds() {
