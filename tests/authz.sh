@@ -913,6 +913,26 @@ check "[r2 C] control: the pane's process shows a worker's environment: not runn
 ps_tables " PATH=/bin HOME=/x" "python3 -c sleep" " PATH=/bin TEAM_ROLE=lead BEADS_ACTOR=r4.lead"
 check "[r2 C] control: ... and the lead's: running" \
   '(load_at "$P1" r4; eval "$PS_STUB"; team_lead_running)'
+# r4 #1: a detached process whose command line changes between ps reads (it execs itself with one
+# argument fewer, or one more) must not pass for "ps shows environments" on a ps that hides them all.
+# Each ps call moves a clock; process 4003's command line is "sh shrink.sh" and one " x" per tick left
+# (shrinking) or per tick gone by (growing). Nothing else shows an environment.
+PS_CLOCK="$WORK/ps-clock"
+PS_MOVING_STUB='ps_moving() { local n t i a=""; n="$(/bin/cat "$PS_CLOCK")"; echo $((n + 1)) >"$PS_CLOCK"
+    if [ "$PS_MOVE" = shrink ]; then t=$((10 - n)); else t=$((n + 1)); fi
+    for i in $(seq 1 "$t"); do a="$a x"; done
+    printf "%s 1 bash tests/authz.sh\n4003 1 sh shrink.sh%s\n%s 1 python3 -c sleep\n" "$$" "$a" "$LEADPID"; }
+  lead_ps_table() { ps_moving; }; lead_ps_plain() { ps_moving; }'
+printf 's-r4 %%r4x w9 0 %s\n' "$LEADPID" >"$PANES"
+for move in shrink grow; do
+  echo 0 >"$PS_CLOCK"
+  check "[r4 #1] ps hides every environment, a detached command line that ${move}s between the reads: the retagged r4 lead still counts as running" \
+    '(load_at "$P1" r4; PS_MOVE='"$move"'; eval "$PS_MOVING_STUB"; team_lead_running)'
+done
+# ...and a real environment is still seen (control): " PATH=/bin HOME=/x" after a steady command line
+ps_tables " PATH=/bin HOME=/x" "/bin/zsh" ""
+check "[r4 #1] control: a steady command line plus an environment: ps shows environments" \
+  '(load_at "$P1" r4; eval "$PS_STUB"; ps_shows_environments)'
 printf 's-r4 %%r4x w9 1 %s\n' "$LEADPID" >"$PANES"
 check "[r1#4] control: the lead process is there but its pane is dead: not running" '(load_at "$P1" r4; ! team_lead_running)'
 kill "$LEADPID" "$W9PID" 2>/dev/null; wait "$LEADPID" "$W9PID" 2>/dev/null
