@@ -296,6 +296,16 @@ for words in "send lead" "start x" "task t1 t2"; do
 done
 report "help <command> <word> for a command without sub-commands: rc 64, 'too many words' (not 'sub-command')" "$out"
 out=""
+# t93: a command with no positional word refuses a stray one with 64 'too many words', before it does anything
+for words in "status stray" "workers stray" "teams stray" "dashboard stray" "panes stray" "attach stray" "open stray" "worktrees stray" "doctor stray" "models stray" "ledger stray" "bar stray" "approvals stray" "restore stray" "prune stray" "reclaim stray" "finish stray" "destroy stray" "metrics stray" "version stray" "--version stray" "-V stray" "status --json stray" "teams --json stray" "dashboard --interval 3 stray" "metrics --since 2026-01-01 stray"; do
+  # shellcheck disable=SC2086
+  run_tc "$WORK/repo" $words
+  { [ "$RC" -eq 64 ] && printf '%s' "$OUT" | /usr/bin/grep -q "too many words" && [ "$(lines "$OUT")" -le 3 ]; } || out="$out [$words rc=$RC]"
+done
+report "t93: a stray word after a command with no positional word: rc 64, 'too many words'" "$out"
+run_tc "$WORK/repo" version
+report "t93: version alone still prints the version, rc 0" "$({ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | /usr/bin/grep -q "^teamctl "; } || echo " rc=$RC")"
+out=""
 for flag in --help -h; do
   run_tc "$WORK/repo" help "$flag"
   { [ "$RC" -eq 0 ] && [ "$(first_line "$OUT")" = "usage: teamctl help [<command> [<sub-command>]]" ] && [ "$(lines "$OUT")" -le 10 ]; } || out="$out [help $flag rc=$RC]"

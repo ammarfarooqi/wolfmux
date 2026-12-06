@@ -592,6 +592,14 @@ main() {
   [ "$#" -gt 0 ] && shift
   TEAMCTL_COMMAND="$command" # t58 #4: load_project refuses an unknown --team for these
   TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked send approve deny stop remove restart model destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
+  # t93: commands with no positional word refuse a stray one (64) before they do anything
+  case "$command" in
+    status | workers | teams | panes | attach | open | worktrees | doctor | models | ledger | bar | approvals | restore | prune | reclaim | finish | destroy | version | --version | -V)
+      no_stray_word "$command" -- "$@"
+      ;;
+    dashboard) no_stray_word dashboard --interval --socket -- "$@" ;;
+    metrics) no_stray_word metrics --since -- "$@" ;;
+  esac
   if [ "$command" = ask ] && ! declare -F cmd_ask >/dev/null; then die "teamctl ask is unavailable" 78; fi
   case "$command" in
     start) cmd_start "$@" ;;
