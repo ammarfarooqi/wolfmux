@@ -593,6 +593,62 @@ RC=$?
 check "[#57] --handover-file is a known option of start (not 'unknown option')" '! printf "%s" "$OUT" | grep -qi "unknown option\|usage: teamctl start"'
 check "[#57] ...a file that is not there is refused before anything is made (64)" '[ "$RC" = 64 ] && printf "%s" "$OUT" | grep -q "no-such-file"'
 check "[#57] ...and no team 'newt' was made" '[ ! -d "$WOLFMUX_DATA/state/$(project_key "$P1")/teams/newt" ]'
+HF="$WORK/handover.txt"
+msg_rows() { # <marker> — "sender recipient" of every message in P1's store whose body holds <marker>
+  (load_at "$P1" fe && _sqr "SELECT sender||' '||recipient FROM msg WHERE instr(body,(SELECT j->>'s' FROM p))>0;" "$("$JQ_BIN" -cn --arg s "$1" '{s:$s}')")
+}
+lead_field() { # <team> <field> — the lead record of a team of P1
+  (load_at "$P1" "$1" && reg_field "$WOLFMUX_LEAD_ROLE" "$2")
+}
+start_stubs() { # a start that gets as far as a tmux session, without tmux or an agent CLI
+  models_refresh() { :; }
+  memory_require_pinned() { :; }
+  agent_command() { AGENT_CMD=(true); }
+  tm_new_session() { printf '%%new\n'; }
+  tm_set_session_root() { :; }
+  tm_set_session_team() { :; }
+  tm_tag() { :; }
+  reg_bind_pane() { :; }
+  inbox_tag_session() { :; }
+  lead_session_remember() { :; }
+  tm_set_splash() { :; }
+  layout_apply() { :; }
+  brand_banner() { :; }
+}
+/bin/mkdir -p "$HOME/bin" && printf '#!/bin/sh\nexit 0\n' >"$HOME/bin/claude-fable" && /bin/chmod +x "$HOME/bin/claude-fable"
+printf 'H57-opts carry on with t9\n' >"$HF"
+for extra in "--continue" "--resume 11111111-2222-3333-4444-555555555555" "--handover m1"; do
+  OUT="$(cd "$P1" && (start_stubs && WOLFMUX_TEAM_ARG=newo cmd_start fable --no-attach --handover-file "$HF" $extra) 2>&1)"
+  RC=$?
+  check "[t80#9] --handover-file with $extra: refused (64)" '[ "$RC" = 64 ]'
+done
+check "[t80#9] ...and nothing was written for those" '[ -z "$(msg_rows H57-opts)" ] && [ -z "$(lead_field newo role)" ]'
+printf 'H57-existing\n' >"$HF"
+as_human
+OUT="$(cd "$P1" && (start_stubs && WOLFMUX_TEAM_ARG=fe cmd_start fable --no-attach --handover-file "$HF") 2>&1)"
+RC=$?
+check "[t80#9] --handover-file on an existing team (fe): refused (64), 'only for a new team'" '[ "$RC" = 64 ] && printf "%s" "$OUT" | grep -q "only for a new team"'
+as_agent steward lead
+OUT="$(cd "$P1" && (start_stubs && LEAD_RESTART=1 WOLFMUX_TEAM_ARG=fe cmd_start fable --no-attach --handover-file "$HF") 2>&1)"
+RC=$?
+check "[t80#9] --handover-file in a steward recovery of fe: refused, not started" '[ "$RC" = 64 ] || [ "$RC" = 77 ]'
+check "[t80#9] ...nothing was written, as the human or anyone" '[ -z "$(msg_rows H57-existing)" ]'
+printf 'H57-new carry on with t9\n' >"$HF"
+as_agent release lead
+OUT="$(cd "$P1" && (start_stubs && WOLFMUX_TEAM_ARG=newt cmd_start fable --no-attach --handover-file "$HF") 2>&1)"
+RC=$?
+check "[t80#9] release.lead starts the new team newt with --handover-file: 0" '[ "$RC" = 0 ]'
+check "[t80#9] ...the store holds the handover from release.lead (the proven caller) to newt.lead" '[ "$(msg_rows H57-new)" = "release.lead newt.lead" ]'
+check "[t80#9] ...and the lead record names that message as its handover" '[ -n "$(lead_field newt handover)" ] && (load_at "$P1" fe && store_item_json "$(lead_field newt handover)") | grep -q H57-new'
+printf 'H57-rb1\n' >"$HF"
+OUT="$(cd "$P1" && (start_stubs && tm_new_session() { return 1; } && WOLFMUX_TEAM_ARG=newr cmd_start fable --no-attach --handover-file "$HF") 2>&1)"
+RC=$?
+check "[t80#9] no tmux session could be made: failed, the handover message deleted, no lead record" '[ "$RC" != 0 ] && [ -z "$(msg_rows H57-rb1)" ] && [ -z "$(lead_field newr role)" ]'
+printf 'H57-rb2\n' >"$HF"
+OUT="$(cd "$P1" && (start_stubs && tm_tag() { return 1; } && WOLFMUX_TEAM_ARG=news cmd_start fable --no-attach --handover-file "$HF") 2>&1)"
+RC=$?
+check "[t80#9] the session could not be set up: rolled back, the handover message deleted" '[ "$RC" != 0 ] && [ -z "$(msg_rows H57-rb2)" ] && [ -z "$(lead_field news role)" ]'
+as_human
 
 echo
 printf '%s passed, %s failed\n' "$passed" "$failed"
