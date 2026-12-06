@@ -145,6 +145,11 @@ _doc_astra() {
       *[Aa][Pp][Ii]*) _risk "codex login status: $status — API-key login means metered API billing. Run: codex logout && codex login" ;;
       *) _risk "codex login status: ${status:-unknown} — sign in with ChatGPT: codex login" ;;
     esac
+    if [ "$DOC_PROBE" = 1 ]; then
+      # The backstop for #45: an agent that failed to sign in at its start, or at the resume dialog, wrote no
+      # rollout line, so teamctl status cannot show auth-failed for it. Doctor does not read panes either.
+      _note "probe: 'codex login status' reads the local login file only. A login the server has since revoked still shows as signed in here; a running agent that hit it shows as auth-failed in 'teamctl status', one that failed before its first turn does not. After 'codex login': teamctl restart --auth-failed"
+    fi
   else
     _fail "Codex CLI not found (PATH and ChatGPT.app were checked)"
   fi

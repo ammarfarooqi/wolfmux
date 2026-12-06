@@ -144,7 +144,7 @@ if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
 fi
 unset _wm_home_given _wm_data_given
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify codex inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -228,7 +228,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       lane's work is all in main, then it is reclaimed (see Disk)
     teamctl remove <role>... [--force] [--yes]        take a stopped worker off the books (worktree, branch,
                                                       record); --force discards work that is nowhere else
-    teamctl restart <role> [--continue] [--resume <session-id>] [--model <model>]    its own conversation, or the one you name;
+    teamctl restart --auth-failed [--team <name>]     after `codex login`: every auth-failed Codex agent, on --continue
+    teamctl restart <role> [--continue] [--resume <session-id>] [--model <model>] [--adopt <id>]    its own conversation, or the one you name;
                                                       on its recorded model, or the one --model records
                                                       (ids: teamctl status --json | jq -r '.agents[].session_id')
     teamctl rotate <role> [--reason <text>] [--now]   a worker's fresh conversation in the same worktree and branch,
