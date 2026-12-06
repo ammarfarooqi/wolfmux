@@ -17,30 +17,42 @@
 WOLFMUX_MAIL_BODY_MAX="${WOLFMUX_MAIL_BODY_MAX:-6000}"
 WOLFMUX_MAIL_HOOK_BUDGET=8000 # hooks.sh caps the whole answer at 9000; leave it room for the rest
 
-# mail_quiet_route <identity> — sets TEAM, STATE_DIR, WORKTREES_DIR, SESSION and MAIL_ROLE for
-# an identity that may name another team ("review.backend" is backend of team review). 1 when
-# nothing can be notified: a tool is missing, there is no project here, the team name is bad,
-# or no session is running. Never dies: this runs from a detached background process started
-# by a Beads hook, which must never fail `bd`. Shared by cmd_nudge --quiet (agents.sh) and
-# cmd_deliver, so there is exactly one place either resolves an identity to a team.
+# mail_quiet_route <store-identity> [<root>] — sets ROOT, PROJECT_*, TEAM, STATE_DIR,
+# WORKTREES_DIR, SESSION and MAIL_ROLE for a store identity: "review.backend" is backend of team
+# review, a bare "lead" is the lead of the default team (team_identity writes it so). <root> is
+# the project the identity lives in; a caller that has a project loaded passes its ROOT, which
+# is the recipient's after cto_enter (issue #59: re-deriving it from $PWD found the SENDER's
+# project). Without <root> it is derived from the folder: only cmd_deliver and cmd_nudge, which
+# run where no project is loaded yet. Never dies: it runs from a detached process a Beads hook
+# started, which must never fail `bd`.
+#   0  routed; 1  nothing to notify, which is normal: a tool is missing or the team's session
+#   is not running; 2  the identity names nothing in that project (bad team, no such team, no
+#   project there): the caller may say so (MAIL_ROUTE_ERR has the reason).
 mail_quiet_route() {
-  local identity="$1" team="${WOLFMUX_TEAM_ARG:-$WOLFMUX_DEFAULT_TEAM}" role
-  role="$identity"
-  case "$identity" in
-    *.*)
-      identity_split "$identity"
-      valid_team_name "$ID_TEAM" || return 1
-      team="$ID_TEAM"
-      role="$ID_ROLE"
-      ;;
-  esac
+  local identity="$1" root="${2:-}" team role
+  MAIL_ROUTE_ERR=""
+  identity_split "$identity"
+  team="$ID_TEAM" role="$ID_ROLE"
+  if ! valid_team_name "$team"; then
+    MAIL_ROUTE_ERR="invalid team in '$identity'"
+    return 2
+  fi
   [ -n "$TMUX_BIN" ] && [ -n "$JQ_BIN" ] && [ -n "$GIT_BIN" ] || return 1
-  ROOT="$(resolve_root 2>/dev/null)" || return 1
+  if [ -z "$root" ]; then
+    root="$(resolve_root 2>/dev/null)" || {
+      MAIL_ROUTE_ERR="no project here"
+      return 2
+    }
+  fi
+  ROOT="$root"
   PROJECT_KEY="$(project_key "$ROOT")"
   PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
   PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
   team_paths "$team"
-  [ -d "$STATE_DIR" ] || return 1
+  if [ ! -d "$STATE_DIR" ]; then
+    MAIL_ROUTE_ERR="team '$team' has no record in $ROOT"
+    return 2
+  fi
   SESSION="$(session_name_for_project)"
   tm_session_exists "$SESSION" || return 1
   MAIL_ROLE="$role"
@@ -74,9 +86,12 @@ _mail_spool_write() {
 # Stop and prompt hooks, the lead's wake waiter and the gated typing already cover an idle and
 # a busy agent. A Codex-family agent gets exactly what v1.23.0 gave it: no spool, the notice.
 # Shared by cmd_deliver (the Beads hook) and mail_announce (the native store's own delivery).
-# Must never fail or delay whoever called it: every exit here is 0.
+# Must never fail or delay whoever called it: every exit here is 0. A notice the inbox could not
+# write (lock, disk, permissions: _nudge_one returns 5) is kept in MAIL_DELIVER_ERR for the caller,
+# which tells the sender and logs it in the sender's team (review m261 point 1).
 _mail_deliver_to() {
-  local role="$1" event="$2" payload="$3" identity="$4" bead pane
+  local role="$1" event="$2" payload="$3" identity="$4" bead pane nrc=0
+  MAIL_DELIVER_ERR=""
   known_role_name "$role" && reg_exists "$role" || return 0
   bead="$(printf '%s' "$payload" | "$JQ_BIN" -r '.id // empty' 2>/dev/null)"
   if [ "$(reg_field "$role" family)" != "codex" ]; then
@@ -86,7 +101,13 @@ _mail_deliver_to() {
       agent_attention "$role"
     fi
   fi
-  _nudge_one "$role" "$bead" >/dev/null 2>&1 || true
+  NUDGE_FILE_ERR=""
+  _nudge_one "$role" "$bead" >/dev/null 2>&1 || nrc=$?
+  if [ "$nrc" -eq 5 ]; then
+    MAIL_DELIVER_ERR="${NUDGE_FILE_ERR:-}"
+    [ -n "$MAIL_DELIVER_ERR" ] || MAIL_DELIVER_ERR="could not write the notice for $role"
+    return 0
+  fi
   event_log deliver "$role" "$bead"
   return 0
 }
@@ -130,6 +151,10 @@ cmd_deliver() {
     done
   fi
   _mail_deliver_to "$MAIL_ROLE" "$event" "$payload" "$identity"
+  # A Beads hook has no sender to tell: the recipient's team is the only log there is.
+  [ -z "${MAIL_DELIVER_ERR:-}" ] ||
+    event_log mail-notice-failed "$MAIL_ROLE" "$(printf '%s' "$payload" | "$JQ_BIN" -r '.id // ""' 2>/dev/null): $MAIL_DELIVER_ERR" 2>/dev/null || true
+  return 0
 }
 
 # _mail_had_message <role> <payload-json>: 0 when the payload is a message whose id this role's
@@ -181,7 +206,8 @@ _mail_done_notice_genuine() {
 # actor itself. A no-op for the Beads backend: its own hook already delivers, and calling
 # this there too would notify twice.
 mail_announce() {
-  local event="$1" item="$2" actor="$3" assignee type status lead target
+  local event="$1" item="$2" actor="$3" assignee type status lead target rc=0
+  MAIL_ANNOUNCE_ERR=""
   [ "$(store_kind)" = "native" ] || return 0
   [ -n "$item" ] || return 0
   assignee="$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""' 2>/dev/null)"
@@ -217,8 +243,35 @@ mail_announce() {
       ;;
   esac
   [ -n "$target" ] || return 0
-  mail_quiet_route "$target" || return 0
-  _mail_deliver_to "$MAIL_ROLE" "$event" "$item" "$target"
+  # The human has no pane and no registry record, so no notice to file (its index is fed above).
+  # Routing it would report "team 'default' has no record" in a project without a default team.
+  [ "$target" != "$WOLFMUX_HUMAN" ] || return 0
+  # The recipient lives in the project loaded now: after cto_enter that is the recipient's, not
+  # the folder's (issue #59). A team that is not running is normal; a recipient that names
+  # nothing there is said in MAIL_ANNOUNCE_ERR, for a caller that can tell its sender.
+  mail_quiet_route "$target" "${ROOT:-}" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    [ "$rc" -ne 2 ] || MAIL_ANNOUNCE_ERR="${MAIL_ROUTE_ERR:-no route to $target}"
+    return 0
+  fi
+  # Routed: a notice the inbox could not write is said in MAIL_ANNOUNCE_ERR too (m261 point 1).
+  MAIL_DELIVER_ERR=""
+  _mail_deliver_to "$MAIL_ROLE" "$event" "$item" "$target" || MAIL_DELIVER_ERR="${MAIL_DELIVER_ERR:-the hand-over failed}"
+  [ -z "${MAIL_DELIVER_ERR:-}" ] || MAIL_ANNOUNCE_ERR="$MAIL_DELIVER_ERR"
+  return 0
+}
+
+# mail_notice_report <stored-id> <recipient> <why> [<state-dir>] — a message that is stored but whose
+# notice was not filed: one line on stderr for the sender, and the event mail-notice-failed in the
+# SENDER's team (<state-dir>, taken before mail_announce switched STATE_DIR to the recipient's).
+# Always 0: the message is stored, and a caller that saw a failure would store it again.
+mail_notice_report() {
+  local saved="${STATE_DIR:-}"
+  printf 'teamctl: %s is stored, but no notice was filed for %s (%s); it reads it with teamctl mail\n' "$1" "$2" "$3" >&2
+  [ -z "${4:-}" ] || STATE_DIR="$4"
+  event_log mail-notice-failed "${CALLER_ROLE:-${TEAM_ROLE:-}}" "$1 for $2: $3" 2>/dev/null || true
+  STATE_DIR="$saved"
+  return 0
 }
 
 # _mail_sanitize_body <text> <bead-id> — strips control characters (and so neutralises escape
@@ -621,18 +674,130 @@ _mail_send_target() {
     known="$(reg_list | tr '\n' ' ')"
     die_usage "no such agent '$word'; roles of this team: ${known:-none}"
   fi
-  MAIL_SEND_TEAM="$team" MAIL_SEND_ROLE="$role"
+  # Mail from outside the team for its lead goes to the team's front door (issue #61)
+  mail_address "$team" "$role" "${2:-${BEADS_ACTOR:-${TEAM_ROLE:-$WOLFMUX_HUMAN}}}" "${3:-}"
+  MAIL_SEND_TEAM="$team" MAIL_SEND_ROLE="$MAIL_ADDR_ROLE"
 }
 
-# _mail_send_one <team> <role> <subject> <body> <re-bead> <sender-identity> — creates the
-# message, prints its new id. In Beads mode the hook does the delivery; in native mode this
-# announces it itself, after the write.
+# mail_re_for_me <re-recipient> <identity> <team> — 0 when <re-recipient>, the recipient of a
+# message replied to as this project's store holds it, is <identity> itself or <team>'s front
+# door (its policy mail-front, read from that team, not the loaded one). Compared in one form
+# (identity_norm). So a --re lets a reply past a front door only when it answers a message that
+# was sent to the replier (review round 3 item 5).
+mail_re_for_me() {
+  local to="${1:-}" me="${2:-}" team="${3:-}" front
+  [ -n "$to" ] && [ -n "$me" ] || return 1
+  to="$(identity_norm "$to")"
+  [ "$to" != "$(identity_norm "$me")" ] || return 0
+  [ -n "$team" ] && [ -n "${PROJECT_STATE:-}" ] || return 1
+  front="$(team_paths "$team" && meta_get policy_mail_front 2>/dev/null || true)"
+  case "$front" in "" | off) return 1 ;; esac
+  [ "$to" = "$(identity_norm "$(team_identity "$team" "$front")")" ]
+}
+
+# mail_address <team> <role> <sender-identity> [<re-id>] [<sender-team>] [<re-author>] — the front
+# door (issue #61, ADR-0043). <sender-team> is the team the sender really is in, when the caller
+# knows it: "-" for a sender in another project (the CTO team writing in: its lead signs as plain
+# "cto", which by its shape would read as a member of team default). Without it the sender's
+# identity is read the way this project names its own agents (a bare role is team default).
+# <re-author> is who wrote the message replied to, in this team's naming, when that message lives
+# in another store (a reply across projects); without it <re-id> is read from this store.
+# The recipient's team is the one loaded ($STATE_DIR): its own policy mail-front is read, never
+# the caller's. Sets MAIL_ADDR_ROLE: <role>, or the team's front door when ALL of these hold:
+#   - the message is for that team's lead (tasks never come here: they keep their assignee);
+#   - the sender is not of that team and is not the human (wolfmux's own clock mail is outside);
+#   - mail-front names a plain role of the team, not the lead, on record, with a running pane
+#     (otherwise the lead gets it, and the fallback is logged: mail-front-fallback);
+#   - it is not a reply (--re) to a message the lead itself sent to this sender or to the
+#     sender's team's front door (mail_re_for_me).
+# One step only: the front door's address is never resolved again, so two front doors cannot
+# pass a message back and forth.
+mail_address() {
+  local team="$1" role="$2" sender="$3" re="${4:-}" sender_team="${5:-}" re_from="${6:-}" front pane lead_id from item
+  MAIL_ADDR_ROLE="$role" MAIL_ADDR_WHY=""
+  [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 0
+  case "$sender" in
+    "$WOLFMUX_HUMAN" | *:"$WOLFMUX_HUMAN" | "") return 0 ;;
+    wolfmux | *:*) ;;
+    *)
+      if [ -z "$sender_team" ]; then
+        identity_split "$sender"
+        sender_team="$ID_TEAM"
+      fi
+      [ "$sender_team" != "$team" ] || return 0
+      ;;
+  esac
+  front="$(meta_get policy_mail_front 2>/dev/null || true)"
+  case "$front" in "" | off) return 0 ;; esac
+  lead_id="$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
+  from="$re_from" # across projects the caller checked who the message was for (_cto_re)
+  if [ -z "$from" ] && [ -n "$re" ]; then
+    item="$(store_item_json "$re" 2>/dev/null || true)"
+    from="$(printf '%s' "$item" | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
+    # Only a message the lead sent to this sender or its team's front door (round 3 item 5).
+    case "$sender" in
+      wolfmux | *:*) from="" ;;
+      *) mail_re_for_me "$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""' 2>/dev/null || true)" "$sender" "$sender_team" || from="" ;;
+    esac
+  fi
+  [ -z "$from" ] || from="$(identity_norm "$from")" # one form on both sides (round 3 item 1)
+  # The exact form only: across projects the callers already mapped the prefix (cto-address.sh
+  # _cto_re), and here a <project>: prefix names ANOTHER project's lead (round 4 item 2).
+  case "$from" in "$lead_id") MAIL_ADDR_WHY="a reply to the lead's own message" && return 0 ;; esac
+  if ! policy_valid mail-front "$front"; then
+    MAIL_ADDR_WHY="mail-front '$front' is not a plain role other than the lead"
+  elif ! reg_exists "$front"; then
+    MAIL_ADDR_WHY="mail-front '$front' is not on record"
+  else
+    pane="$(reg_field "$front" pane 2>/dev/null || true)"
+    if [ -z "$pane" ] || [ "$(tm_pane_state "$pane" 2>/dev/null)" != running ]; then
+      MAIL_ADDR_WHY="mail-front '$front' is not running"
+    else
+      MAIL_ADDR_ROLE="$front"
+      return 0
+    fi
+  fi
+  event_log mail-front-fallback "$sender" "for $lead_id: $MAIL_ADDR_WHY; the lead gets it" 2>/dev/null || true
+  return 0
+}
+
+# mail_front_identity <identity> <sender> — prints the identity a message from <sender> for the
+# store identity <identity> (this project's naming: a bare role is team default) is written to:
+# the front door of that team when mail_address says so, <identity> itself otherwise. For
+# wolfmux's own mail (the clocks, review round 2 point 2), which has a stored recipient and no
+# teamctl send. The loaded team is left as it was.
+mail_front_identity() {
+  local id="$1" out=""
+  case "$id" in "" | "$WOLFMUX_HUMAN" | *:*) printf '%s\n' "$id" && return 0 ;; esac
+  identity_split "$id"
+  if [ "$ID_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && valid_team_name "$ID_TEAM" 2>/dev/null; then
+    out="$(
+      team_paths "$ID_TEAM" >/dev/null 2>&1 || exit 1
+      reg_exists "$ID_ROLE" || exit 1
+      mail_address "$ID_TEAM" "$ID_ROLE" "$2" >/dev/null 2>&1 || exit 1
+      team_identity "$ID_TEAM" "$MAIL_ADDR_ROLE"
+    )" || out=""
+  fi
+  printf '%s\n' "${out:-$id}"
+}
+
+# _mail_send_one <team> <role> <subject> <body> <re-bead> <sender-identity> [<sender-state>] —
+# creates the message, prints its new id. In Beads mode the hook does the delivery; in native mode
+# this announces it itself, after the write. <sender-state> is the sender's team folder, where a
+# failed notice is logged: a caller that already switched STATE_DIR to the recipient's team
+# (_mail_send_target does) passes the one it had before.
 _mail_send_one() {
-  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id
+  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id item from_state="${7:-${STATE_DIR:-}}"
   identity="$(team_identity "$team" "$role")"
   [ "$role" != "$WOLFMUX_HUMAN" ] || identity="$WOLFMUX_HUMAN" # the human has no team prefix
   id="$(store_msg_create "$sender" "$identity" "$subject" "$body" "$re")" || return 1
-  mail_announce create "$(store_item_json "$id")" "$sender"
+  item="$(store_item_json "$id" 2>/dev/null)" || item=""
+  if [ -z "$item" ]; then
+    mail_notice_report "$id" "$identity" "it could not be read back from the store" "$from_state"
+  else
+    mail_announce create "$item" "$sender"
+    [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || mail_notice_report "$id" "$identity" "$MAIL_ANNOUNCE_ERR" "$from_state"
+  fi
   printf '%s\n' "$id"
 }
 
@@ -716,12 +881,16 @@ cmd_send() {
       return 0
     fi
     case "$re" in *:*) die_usage "invalid --re bead id '$re' (a <store>:<id> reply goes across projects only)" ;; esac
-    _mail_send_target "$target"
+    # the sender's team, taken before _mail_send_target switches STATE_DIR to the recipient's
+    local from_state="${STATE_DIR:-}"
+    _mail_send_target "$target" "$self" "$re"
     # release 5 (P7, t29): where the CTO team is the voice to the human, others send to the CTO
     if [ "$MAIL_SEND_ROLE" = "$WOLFMUX_HUMAN" ] && type cto_human_send_refused >/dev/null 2>&1 && cto_human_send_refused "$self"; then
       die "$(cto_human_refusal_text "$subject")" 77
     fi
-    id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self")" || die "could not create the message"
+    id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self" "$from_state")" || die "could not create the message"
+    # A lead's reply to a question its front door holds in its place answers it (ADR-0043).
+    if [ -n "$re" ] && declare -F ask_lead_answer >/dev/null; then ask_lead_answer "$re" "$self" "$id"; fi
     say "$id"
   fi
 }

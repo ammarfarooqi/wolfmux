@@ -104,7 +104,7 @@ exec "$REAL_JQ" "$@"
 STUB
   chmod +x "$RESTORE_TEST/bin/"*
   export PATH="$RESTORE_TEST/bin:$PATH"
-  for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore brand inbox memory; do
+  for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore brand codex inbox memory; do
     . "$WOLFMUX_HOME/lib/$module.sh"
   done
   TEAMCTL_SELF="$REPO/bin/teamctl"
@@ -164,18 +164,21 @@ selection() {
 resume_order() {
   team a; team b codex ''; team c claude ''; snapshot a b c
   run_restore --yes --no-tabs
-  printf '%s\n' '--team a restart lead --resume sid-a' 'ready a' '--team a nudge lead --id test-abc' '--team b restart lead --continue' 'ready b' '--team b nudge lead --id test-abc' >"$RESTORE_TEST/expected"
+  printf '%s\n' '--team a restart lead --resume sid-a' 'ready a' '--team a nudge lead --id test-abc' >"$RESTORE_TEST/expected"
   cmp "$RESTORE_TEST/expected" "$RESTORE_TEST/actions"
   [ "$(grep -c 'skip c ' "$RESTORE_TEST/out")" = 2 ]
   has "$RESTORE_TEST/out" "no stored conversation id: --continue could open another lead's conversation"
   has "$RESTORE_TEST/out" 'teamctl restart lead --team c --resume <session-id>'
-  has "$RESTORE_TEST/out" 'Codex: --continue'
-  [ "$(wc -l <"$RESTORE_TEST/beads" | tr -d ' ')" = 2 ]
-  for name in a b; do
+  # a Codex lead with no id of its own is not reopened by --continue any more (t77): it is skipped with the way out
+  [ "$(grep -c 'skip b ' "$RESTORE_TEST/out")" = 2 ]
+  has "$RESTORE_TEST/out" 'no Codex conversation of its own to reopen'
+  has "$RESTORE_TEST/out" 'teamctl restart lead --team b --resume <id>'
+  [ "$(wc -l <"$RESTORE_TEST/beads" | tr -d ' ')" = 1 ]
+  for name in a; do
     has "$RESTORE_TEST/beads" "-t message -a $name.lead"
     jq -e '.type == "restore" and .by == "operator"' "$WOLFMUX_DATA/state/$TEST_KEY/teams/$name/events.jsonl"
   done
-  [ "$(jq -s 'length' "$WOLFMUX_DATA/state/restore.log")" = 2 ]
+  [ "$(jq -s 'length' "$WOLFMUX_DATA/state/restore.log")" = 1 ]
 }
 missing_id_skip() {
   team a claude ''; snapshot a

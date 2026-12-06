@@ -232,7 +232,7 @@ real_rotate() { # sources rotate.sh in this subshell and stubs only what cmd_rot
   unset -f cmd_rotate
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/rotate.sh"
-  require_role_arg() { :; }
+  require_role_arg() { ROLE_ARG="${1%%.*}"; case "$1" in *.*) ROLE_ARG_TEAM="${1%%.*}" ROLE_ARG="${1#*.}" ;; *) ROLE_ARG_TEAM="" ROLE_ARG="$1" ;; esac; ROLE_ARG_WORD="$1"; } # as common.sh sets them
   require_tools() { :; }
   load_project() { :; }
   reg_exists() { :; }

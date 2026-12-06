@@ -144,7 +144,7 @@ if [ ! -r "${TEAMCTL_SELF%/*}/../config/wolfmux/lib/common.sh" ]; then
 fi
 unset _wm_home_given _wm_data_given
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard restore doctor brand notify codex inbox layout guard memory completion hooks store mail recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -165,6 +165,8 @@ tm_adopt_legacy_server
 usage() {
   /bin/cat <<'EOF'
 teamctl — tmux panes, models, worktrees and lifecycle for your AI team
+
+  Help per command (v1.29.4): teamctl <command> --help, or teamctl help <command>, prints that command's usage and options.
 
   Anywhere  --project <name|path> or -C <path> (before or after any command) picks the project when you are not in its
          repository: a CTO-registry name, cto (the CTO home), or a folder. Outside a repository, teamctl teams lists every
@@ -228,7 +230,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       lane's work is all in main, then it is reclaimed (see Disk)
     teamctl remove <role>... [--force] [--yes]        take a stopped worker off the books (worktree, branch,
                                                       record); --force discards work that is nowhere else
-    teamctl restart <role> [--continue] [--resume <session-id>] [--model <model>]    its own conversation, or the one you name;
+    teamctl restart --auth-failed [--team <name>]     after `codex login`: every auth-failed Codex agent, on --continue
+    teamctl restart <role> [--continue] [--resume <session-id>] [--model <model>] [--adopt <id>]    its own conversation, or the one you name;
                                                       on its recorded model, or the one --model records
                                                       (ids: teamctl status --json | jq -r '.agents[].session_id')
     teamctl rotate <role> [--reason <text>] [--now]   a worker's fresh conversation in the same worktree and branch,
@@ -274,8 +277,11 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       branch-template (how this team names workers' branches: {team} {role} {ts} {ticket})
                                                       human-pane-typing off|idle (type a notice into a pane you are watching?
                                                       default off = never; idle = once it is quiet. Yours alone: an agent gets 77)
-                                                      lead-wake unwatched|off (may an idle lead wake itself for a notice while
-                                                      you are not using its pane? default unwatched. Yours alone: 77)
+                                                      lead-wake unwatched|on|off (may an idle lead wake itself for a notice while
+                                                      you are not using its pane? on = also while you watch it, after 30 s
+                                                      with no key; nothing is typed. default unwatched. Yours alone: 77)
+                                                      mail-front <role>|off (the teammate that gets the messages other teams
+                                                      send this team's lead; tasks are not moved. default off. Yours alone: 77)
                                                       orphan-steward <team>|off (for the whole project: whose lead may restart or
                                                       stop a team you founded while its lead is not running. Yours alone: 77)
                                                       lead-model <model>|default (for the whole project: what a NEW lead starts
@@ -460,8 +466,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                   [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
     teamctl contract <id> [<contract options>]  (lead)  change a task's contract; with no option, print it
     teamctl claim [<id>]                              the caller's only open task, if none is named
-    teamctl done [<id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
-    teamctl blocked [<id>] "<why>"                    marks it blocked, tells the lead
+    teamctl done [--task <id>|<id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
+    teamctl blocked [--task <id>|<id>] "<why>"            marks it blocked, tells the lead
     teamctl tasks [<role>|--all] [--status <list>] [--json]      default status: open,in_progress,blocked
     teamctl show <id> [--json]                        one task (body, notes, blockers), or a message with its thread
     teamctl show <id> --report                        the whole report teamctl done stored for that task (ADR-0040)
@@ -563,6 +569,9 @@ main() {
     shift
   done
   if [ "${#rest[@]}" -gt 0 ]; then set -- "${rest[@]}"; fi
+  # per-command help (lib/helpspec.sh, one spec file): before the --team and --project checks and
+  # before every gate, so it works for a caller who may not run the command and outside a repository
+  if [ "${#rest[@]}" -gt 0 ] && helpspec_hook "${rest[@]}"; then exit 0; fi
   TEAMCTL_REST=(${rest[@]+"${rest[@]}"}) # the command as typed, for the "which project?" lines
   if [ -n "${WOLFMUX_TEAM_ARG:-}" ]; then
     valid_team_name "$WOLFMUX_TEAM_ARG" || die_usage "$(team_name_error "$WOLFMUX_TEAM_ARG")"

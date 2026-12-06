@@ -238,7 +238,8 @@ teamctl policy auto-reclaim on|off              # take a FINISHED parked lane of
 teamctl policy output-offload on|off            # a long Bash output goes to a log, the agent sees a short form  default on
 teamctl policy worker-rotation off|ask|auto     # a worker near its limit gets a fresh conversation with a hand-over  default auto
 teamctl policy human-pane-typing off|idle       # type notices into a pane you are watching?  default off (yours alone)
-teamctl policy lead-wake unwatched|off          # may an idle lead wake itself for a notice?  default unwatched (yours alone)
+teamctl policy lead-wake unwatched|on|off       # may an idle lead wake itself for a notice? on = also while you watch, 30 s after your last key. default unwatched (yours alone)
+teamctl policy mail-front <role>|off            # v1.29.4: which teammate gets the messages other teams send the lead  default off (yours alone)
 teamctl policy orphan-steward <team>|off        # whose lead may bring back a team YOU founded  default off (yours alone)
 teamctl policy team-memory <team>|off           # the one team whose lead keeps a private memory folder  default off (yours alone to turn on)
 teamctl start fable --worker-permissions lead --worker-spawn on    # or set them at start
@@ -613,11 +614,18 @@ there by whoever needs it.
   notice is waiting and nobody is using the lead's pane, it hands the notices over and
   the lead takes a turn. Nothing is typed: the pane shows one line, `wolfmux: team
   notice`. `teamctl nudge` tells the sender "held for <lead> (idle since 10:46Z): it
-  wakes itself within ~15s", or why not; `teamctl status` shows held notices under the
+  is woken within ~15s of nobody using its pane; when it answers is up to it", or why not; `teamctl status` shows held notices under the
   lead. Once a week the waiter re-arms with one short "nothing to do" turn (Claude Code
   kills a hook after 7 days). `teamctl policy lead-wake off` is yours alone; an agent
   gets exit 77. A terminal that never reports focus reads focused for ever, so its lead
-  waits as before; `WOLFMUX_WATCH_FOCUS_MAX` changes that.
+  waits as before; `WOLFMUX_WATCH_FOCUS_MAX` changes that. `teamctl policy lead-wake on`
+  (yours alone) also wakes it while you watch, once no key was pressed for 30 s
+  (`WOLFMUX_WAKE_KEY_QUIET`); nothing is typed. Wolfmux installs no hooks for a Codex lead,
+  and no Codex hook can start a turn while it is idle, so nothing wakes it (ADR-0043).
+- **A team's front door** (policy `mail-front`, default `off`, yours alone). Messages other
+  teams send the lead go to that teammate; tasks stay with the lead. A stopped front door
+  sends them back to the lead (event `mail-front-fallback`). It gets the lead's waiter at
+  its next restart (ADR-0043).
 - `teamctl policy human-pane-typing idle` brings back the v1.16.1
   rule for typing: typed in once the pane is quiet, no keystroke in it for `WOLFMUX_NUDGE_LEAD_IDLE`
   (300 s), nothing half-typed on the input line, not in copy mode. Only you may change
@@ -1034,6 +1042,8 @@ the same name wins for a launcher you start by hand.
 | `WOLFMUX_HUMAN_PANE_TYPING` | `off` | the default of the `human-pane-typing` policy: may a notice be typed into a pane you are using (your client shows it, with focus or a key in the last 2 minutes)? `off`: never, and never into a Claude lead's pane while you are attached; it is filed for the agent's own hooks. `idle`: the v1.16.1 rule, typed once that pane is quiet. A value that is neither word is read as `off` ([Notices](#notices-and-why-they-are-not-in-your-conversation)) |
 | `WOLFMUX_LEAD_WAKE` | `unwatched` | the default of the `lead-wake` policy: may an idle Claude lead wake itself for a notice while you are not using its pane? `unwatched`: yes, its waiter hook hands the notices over and it takes a turn; nothing is typed. `off`: it waits for its next turn end or prompt. A value that is neither word is read as `unwatched` ([Notices](#notices-and-why-they-are-not-in-your-conversation)) |
 | `WOLFMUX_WATCH_FOCUS_MAX` | `0` | how long, in seconds, a focused terminal counts as "you are using this pane" with no key pressed. `0`: no limit. A terminal that never reports focus reads focused for ever, so a lead shown in it never wakes itself; `600` makes focus count only with a key in the last 10 minutes |
+| `WOLFMUX_WAKE_KEY_QUIET` | `30` | under `lead-wake on`: how long, in seconds, no key may be pressed in an attached client that shows the lead before its waiter wakes it. An Esc counts as a key, so a lead you just stopped is not woken at once (ADR-0043) |
+| `WOLFMUX_WAKE_FAIL_BACKOFF` | `60` | after a turn that ended on an API error: how long, in seconds, the lead's (or front door's) waiter waits before it hands notices over; doubled for each further failed turn in a row, at most 1800 |
 | `WOLFMUX_AUTO_RECLAIM` | `on` | the default of the `auto-reclaim` policy: take a parked lane off the books by itself (worktree, branch, record) once its task is closed, its content is in main, nothing is uncommitted or stashed and no PR is open. `off`: nothing is removed unless you run `teamctl reclaim`. A value that is neither word is read as `off`: this one deletes a checkout and a branch, so an unreadable setting must never read as yes. A team's own policy wins over it, and `teamctl keep <role>` protects one lane ([Disk](#disk)) |
 | `WOLFMUX_OFFLOAD` | `on` | `off`: no Bash output is shortened and, for agents started with it, no hook entry of the feature is written (ADR-0036). `WOLFMUX_OFFLOAD_MIN` (default `4000`): an output longer than this many characters is shortened; `WOLFMUX_OFFLOAD_LOG_MAX` (bytes, default `52428800`): a log over it keeps its head and tail when the command ends, and the summary says how many bytes were left out; `WOLFMUX_OFFLOAD_BACKSTOP` (default `16000`): the CLI's own cap on a Bash result for those agents. `WOLFMUX_OUTPUT_OFFLOAD` is the default of the `output-offload` policy |
 | `WOLFMUX_HUMAN` | `human` | your own name in Beads. Agents write to you with `bd create "Subject" -t message -a human`; the 📨 number next to the wolf counts those still unread, and `prefix N` or a click on the number opens them (Enter reads one, `r` marks it read). Letters, digits, `.`, `_`, `-` |

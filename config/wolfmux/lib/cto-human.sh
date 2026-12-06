@@ -178,9 +178,9 @@ cto_human_refusal_text() {
 # announced as cmd_send would (the home's human inbox index, the recipient's notice). Runs in a
 # subshell, so the caller's loaded project is untouched. Prints "cto:m<n>". The home store must
 # be native: a Beads home is refused with one line on stderr, exit 1.
-_cto_h_home_write() {
+_cto_h_home_write_in() {
   (
-    local home id
+    local home id item to
     _cto_h_have cto_home || exit 1
     home="$(cto_home 2>/dev/null)" || exit 1
     [ -n "$home" ] && [ -d "$home" ] || exit 1
@@ -196,13 +196,51 @@ _cto_h_home_write() {
     fi
     ! _cto_h_have team_paths || team_paths cto >/dev/null 2>&1 || true
     TEAM="cto"
-    id="$(store_msg_create "$1" "$2" "$3" "$4" "" 2>/dev/null)" || exit 1
-    [ -n "$id" ] || exit 1
-    if _cto_h_have mail_announce store_item_json; then
-      (mail_announce create "$(store_item_json "$id" 2>/dev/null)" "$1") >/dev/null 2>&1 || true
+    # Mail for the CTO lead goes to the CTO team's front door, as all outside mail does (review
+    # round 2 point 2: the escalation clocks named cto.lead outright).
+    to="$2"
+    if [ "$to" = "cto.${WOLFMUX_LEAD_ROLE:-lead}" ] && _cto_h_have mail_address; then
+      mail_address cto "${WOLFMUX_LEAD_ROLE:-lead}" "$1" "" - >/dev/null 2>&1 || true
+      to="cto.${MAIL_ADDR_ROLE:-${WOLFMUX_LEAD_ROLE:-lead}}"
     fi
+    id="$(store_msg_create "$1" "$to" "$3" "$4" "" 2>/dev/null)" || exit 1
+    [ -n "$id" ] || exit 1
     printf 'cto:%s\n' "$id"
+    printf 'to\t%s\n' "$to"
+    # A notice that could not be filed goes out as a second line, for the wrapper below to tell
+    # the sender and log in the SENDER's team: this subshell has the CTO home loaded (m261 point 2).
+    if _cto_h_have mail_announce store_item_json; then
+      item="$(store_item_json "$id" 2>/dev/null)" || item=""
+      if [ -z "$item" ]; then
+        printf 'notice-failed\t%s\n' "it could not be read back from the store"
+      else
+        MAIL_ANNOUNCE_ERR=""
+        mail_announce create "$item" "$1" >/dev/null 2>&1 || MAIL_ANNOUNCE_ERR="${MAIL_ANNOUNCE_ERR:-the hand-over failed}"
+        [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || printf 'notice-failed\t%s\n' "$MAIL_ANNOUNCE_ERR"
+      fi
+    fi
+    exit 0
   )
+}
+
+# _cto_h_home_write <sender> <recipient> <subject> <body> — see _cto_h_home_write_in. Prints
+# "cto:m<n>"; a notice that was not filed is said on stderr and logged in the caller's team.
+_cto_h_home_write() {
+  local out id err to
+  out="$(_cto_h_home_write_in "$@")" || return 1
+  id="$(printf '%s\n' "$out" | /usr/bin/sed -n 1p)"
+  [ -n "$id" ] || return 1
+  to="$(printf '%s\n' "$out" | /usr/bin/sed -n 's/^to	//p' | /usr/bin/head -n 1)"
+  to="${to:-$2}"
+  err="$(printf '%s\n' "$out" | /usr/bin/sed -n 's/^notice-failed	//p' | /usr/bin/head -n 1)"
+  if [ -n "$err" ]; then
+    if _cto_h_have mail_notice_report; then
+      mail_notice_report "$id" "$to" "$err"
+    else
+      printf 'teamctl: %s is stored, but no notice was filed for %s (%s)\n' "$id" "$to" "$err" >&2
+    fi
+  fi
+  printf '%s\n' "$id"
 }
 
 # --- 3. the escalation route -----------------------------------------------------------------
@@ -210,7 +248,8 @@ _cto_h_home_write() {
 # cto_escalate <from> <subject> <body> [<task-id>] — for the tool's own escalations (release 3's
 # clocks). 2 when there is no CTO or the loaded project is not granted: the caller then does what
 # it does today. Otherwise one message in the CTO home store, and its id printed ("cto:m<n>"):
-#   - in a granted project, CTO lead running: to the CTO lead (cto.lead), sender <project>:<from>;
+#   - in a granted project, CTO lead running: to the CTO lead (cto.lead), or the CTO team's front
+#     door when its policy mail-front names one (ADR-0043), sender <project>:<from>;
 #   - CTO lead not running: to the human, same sender;
 #   - called from the CTO team itself, or in the CTO home: to the human.
 # A <task-id> is a task of the loaded project; it is named in the body as <project>:<task-id>
