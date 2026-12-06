@@ -822,6 +822,10 @@ require_manager() { # <command name> [<role>]
   fi
   local lead ask
   lead="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
+  # t80 (#56, #72): a lead that is not running reads no message, so the refusal never sends anyone to it
+  if team_orphaned; then
+    die "'teamctl $1' is reserved for the lead of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}', and that lead is not running, so a message to it would wait unread. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")'$hint. May act on it: $(team_may_act_list). $(_policy_orphan_ask)" 77
+  fi
   if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then
     ask="teamctl send $lead \"<what you need>\" \"<why>\""
   else
@@ -833,8 +837,15 @@ require_manager() { # <command name> [<role>]
 # team_orphaned_note: who may act on the loaded team while its lead is not running. "you" is said to you only:
 # in an agent's pane it reads as that agent, so an agent is told "the human".
 team_orphaned_note() {
+  printf 'orphaned: its lead is not running. May act on it: %s.' "$(team_may_act_list)"
+}
+
+# team_may_act_list — who may act on the loaded team while its lead is not running, as words for a person
+# ("you, release.lead (its founder)"). PURE (t80 #4): it asks no proof, writes nothing and sets nothing,
+# so the refusal, teamctl status and teamctl teams may all call it. Wording only: the gates decide.
+team_may_act_list() {
   local founder steward note="you"
-  caller_is_you || note="the human" # wording only: teamctl status and teams must not refuse anybody
+  caller_is_you || note="the human" # in an agent's pane "you" reads as that agent
   founder="$(team_founder)"
   if [ "$founder" != "operator" ]; then
     note="$note, $founder (its founder)"
@@ -842,7 +853,38 @@ team_orphaned_note() {
     steward="$(orphan_steward)"
     if [ -n "$steward" ] && [ "$steward" != "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]; then note="$note, $(team_identity "$steward" "$WOLFMUX_LEAD_ROLE") (steward)"; fi
   fi
-  printf 'orphaned: its lead is not running. May act on it: %s.' "$note"
+  if _policy_cto_granted_here; then
+    case "$founder" in
+      cto.lead) ;; # named above, as its founder
+      *) note="$note, cto.lead (the CTO team)" ;;
+    esac
+  fi
+  printf '%s\n' "$note"
+}
+
+# _policy_cto_granted_here — a CTO exists and the loaded project is granted to it (not its home).
+# Asks the grant registry only: no pane, no proof.
+_policy_cto_granted_here() {
+  type cto_exists cto_granted_root cto_is_home >/dev/null 2>&1 || return 1
+  cto_exists || return 1
+  [ -n "${ROOT:-}" ] || return 1
+  ! cto_is_home "$ROOT" && cto_granted_root "$ROOT"
+}
+
+# _policy_orphan_ask — what a refused agent does instead of messaging a lead that is not running:
+# a worker asks its own lead, a lead tells the CTO team (cto.comms) or, without one, the human.
+_policy_orphan_ask() {
+  local role team
+  role="$(caller_role)"
+  team="$(caller_team)"
+  team="${team:-$WOLFMUX_DEFAULT_TEAM}"
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
+    printf 'Ask your own lead: teamctl send %s "<what you need>" "<why>"\n' "$(team_identity "$team" "$WOLFMUX_LEAD_ROLE")"
+  elif type cto_exists >/dev/null 2>&1 && cto_exists && [ "$team" != cto ]; then
+    printf 'Tell the CTO team: teamctl send cto.comms "<what you need>" "<why>"\n'
+  else
+    printf 'Tell the human: teamctl send human "<what you need>" "<why>"\n'
+  fi
 }
 
 policy_summary() {
@@ -1091,6 +1133,27 @@ agent_context_settings() {
 }
 
 # teamctl policy [<key> <value>]
+# _policy_steward_value_check <value> — dies 64 unless <value> may be stored as orphan-steward: off, or a
+# team of this project. 'cto' is never stored (t80 #10): in a project granted to the CTO its lead already
+# looks after the teams nobody running answers for (lib/cto-address.sh), so nothing is set; elsewhere the
+# project is not granted. Only the grant registry is asked (cto_granted_root), never a pane or a record.
+_policy_steward_value_check() {
+  local value="$1" teams
+  policy_valid orphan-steward "$value" || die_usage "orphan-steward must be $(policy_choices orphan-steward)"
+  [ "$value" != "off" ] || return 0
+  if [ "$value" = cto ] && type cto_exists >/dev/null 2>&1 && cto_exists; then
+    if type cto_granted_root >/dev/null 2>&1 && cto_granted_root "$ROOT" && ! cto_is_home "$ROOT"; then
+      die_usage "orphan-steward: nothing set. This project is granted to the CTO team, and its lead already looks after the teams here whose lead is not running and that nobody running founded (restart and stop of teams the human founded; prune, reclaim and finish). The policy names a team of this project only"
+    fi
+    die_usage "orphan-steward: 'cto' is not a team of this project, and this project is not granted to the CTO team. To let the CTO look after it: teamctl cto grant $(short_path "$ROOT")"
+  fi
+  teams="$(team_list | tr '\n' ' ')" # in a variable: no pipe for a grep -q to close under pipefail
+  case " $teams " in
+    *" $value "*) ;;
+    *) die_usage "orphan-steward: '$value' is not a team of this project (teams: ${teams% })" ;;
+  esac
+}
+
 cmd_policy() {
   local key="${1:-}" value="${2:-}" template teams exclude
   # context-exclude takes a list: every further word is one more glob
@@ -1178,6 +1241,7 @@ cmd_policy() {
   if [ "$key" = "human-pane-typing" ]; then
     require_operator "policy human-pane-typing" "the human's own screen (may a notice be typed into a pane they are watching)" \
       "nothing to change: your notices reach you through your own Stop and UserPromptSubmit hooks. If that is not enough, tell the human"
+    policy_valid "$key" "$value" || die_usage "$key must be one of: $(policy_choices "$key")" # t80 #10: before the word
     _policy_operator_confirm "policy human-pane-typing"
   fi
   # Whether an idle lead takes a turn by itself is the human's call too: each wake is a model
@@ -1185,6 +1249,7 @@ cmd_policy() {
   if [ "$key" = "lead-wake" ]; then
     require_operator "policy lead-wake" "this team's lead (may it take a turn by itself for a notice while it is idle)" \
       "nothing to change: your notices reach you through your own hooks. If that is not enough, tell the human"
+    policy_valid "$key" "$value" || die_usage "$key must be one of: $(policy_choices "$key")" # t80 #10: before the word
     _policy_operator_confirm "policy lead-wake"
   fi
   # Which teammate receives the mail other teams send to the lead is the human's call (issue #61).
@@ -1212,15 +1277,10 @@ cmd_policy() {
   if [ "$key" = "orphan-steward" ]; then
     require_operator "policy orphan-steward" "every team the human founded in this project (which team's lead may restart or stop them)" \
       "nothing to set: if a team the human founded needs bringing back, tell the human"
+    # t80 #10: the value is checked before the confirm word, and again after it, before it is written
+    _policy_steward_value_check "$value"
     _policy_operator_confirm "policy orphan-steward"
-    policy_valid "$key" "$value" || die_usage "orphan-steward must be $(policy_choices "$key")"
-    if [ "$value" != "off" ]; then
-      teams="$(team_list | tr '\n' ' ')" # in a variable: no pipe for a grep -q to close under pipefail
-      case " $teams " in
-        *" $value "*) ;;
-        *) die_usage "orphan-steward: '$value' is not a team of this project (teams: ${teams% })" ;;
-      esac
-    fi
+    _policy_steward_value_check "$value"
     policy_set "$key" "$value"
     event_log policy "" "$key=$value"
     say "policy: $key = $value   (for the whole project)"
@@ -1238,6 +1298,10 @@ cmd_policy() {
   if [ "$key" = "lead-model" ]; then
     require_operator "policy lead-model" "every team of this project (the model each new lead starts on)" \
       "teamctl model lead <model> changes your own team's lead, at its next restart (or --now)"
+    # t80 #10: checked before the confirm word, and again after it
+    if [ "$value" != "default" ]; then
+      policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"
+    fi
     _policy_operator_confirm "policy lead-model"
     if [ "$value" != "default" ]; then
       policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"
