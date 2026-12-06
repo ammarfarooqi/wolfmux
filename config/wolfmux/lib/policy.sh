@@ -444,8 +444,11 @@ effective_permissions() {
 # the comms lead's environment (2026-10-19) must not become you by failing the proof. Every
 # check of who may act (is_operator, is_manager, is_founder, is_steward, and through them
 # require_manager and require_operator) refuses such a caller with exit 77 instead
-# (caller_require_proven). What only reads (status, teams, dashboard, inbox, diff, capture,
-# doctor) asks none of them and keeps working for it.
+# (caller_require_proven). What only reads state (status, teams, dashboard, diff, capture,
+# doctor) asks none of them and keeps working for it. What reads someone's mail or notices
+# (mail, show <message>, inbox, wait, _human-inbox) is private since t83: it takes the read gate
+# (lib/mailwait.sh), which refuses an unproven claim (77), lets an agent read its own, and lets
+# a caller with no role read as the human only when operator_is_human_reader agrees.
 caller_role() {
   caller_resolve
   printf '%s\n' "$CALLER_ROLE"

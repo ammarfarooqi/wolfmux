@@ -6,8 +6,9 @@
 #   - the lead of a team may LOOK at the mail and notices of the roles of its own team, read-only
 #     (nothing is marked read or seen for them): TROUBLESHOOTING.md tells it to, for a worker that
 #     never reacts. Never another team's roles, never the human's mail;
-#   - the human reads everyone's, proven the way every other human gate proves it
-#     (operator_is_human, lib/operator.sh): a caller with no agent role is not taken at its word,
+#   - the human reads everyone's, proven by the process tree (operator_is_human_reader,
+#     lib/operator.sh: a terminal of its own, no agent CLI above it, not an agent's pane; any
+#     terminal app, inside tmux too): a caller with no agent role is not taken at its word,
 #     because `env -u TEAM_ROLE -u TMUX_PANE teamctl mail lead` would otherwise be the human.
 # BEADS_ACTOR is never read to decide who the caller is: anybody can set it.
 #
@@ -73,7 +74,7 @@ mail_read_gate() {
       [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && printf ' (a lead may look at the roles of its own team, never another team'"'"'s or the human'"'"'s)'
     ). Ask $identity with teamctl send." 77
   fi
-  if type operator_is_human >/dev/null 2>&1 && operator_is_human; then return 0; fi
+  if type operator_is_human_reader >/dev/null 2>&1 && operator_is_human_reader; then return 0; fi
   die "'teamctl $what' for $identity claims no agent role, which means the human, but this process does not look like the human's: ${OPERATOR_WHY:-unknown}. An agent reads its own mail only." 77
 }
 
@@ -96,7 +97,7 @@ mail_thread_gate() {
   me="$(mail_caller_identity)"
   caller_resolve
   if [ -z "$me" ]; then
-    if type operator_is_human >/dev/null 2>&1 && operator_is_human; then
+    if type operator_is_human_reader >/dev/null 2>&1 && operator_is_human_reader; then
       MAIL_THREAD_SHOWN="$thread"
       return 0
     fi
