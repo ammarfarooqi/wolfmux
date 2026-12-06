@@ -239,7 +239,7 @@ teamctl policy output-offload on|off            # a long Bash output goes to a l
 teamctl policy worker-rotation off|ask|auto     # a worker near its limit gets a fresh conversation with a hand-over  default auto
 teamctl policy human-pane-typing off|idle       # type notices into a pane you are watching?  default off (yours alone)
 teamctl policy lead-wake unwatched|on|off       # may an idle lead wake itself for a notice? on = also while you watch, 30 s after your last key. default unwatched (yours alone)
-teamctl policy mail-front <role>|off            # which teammate gets the messages other teams send the lead  default off (yours alone)
+teamctl policy mail-front <role>|off            # v1.29.4: which teammate gets the messages other teams send the lead  default off (yours alone)
 teamctl policy orphan-steward <team>|off        # whose lead may bring back a team YOU founded  default off (yours alone)
 teamctl policy team-memory <team>|off           # the one team whose lead keeps a private memory folder  default off (yours alone to turn on)
 teamctl start fable --worker-permissions lead --worker-spawn on    # or set them at start

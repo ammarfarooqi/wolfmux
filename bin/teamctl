@@ -166,6 +166,8 @@ usage() {
   /bin/cat <<'EOF'
 teamctl — tmux panes, models, worktrees and lifecycle for your AI team
 
+  Help per command (v1.29.4): teamctl <command> --help, or teamctl help <command>, prints that command's usage and options.
+
   Anywhere  --project <name|path> or -C <path> (before or after any command) picks the project when you are not in its
          repository: a CTO-registry name, cto (the CTO home), or a folder. Outside a repository, teamctl teams lists every
          known project's teams and --team cto means the CTO home. Only you and the CTO team may use it.
