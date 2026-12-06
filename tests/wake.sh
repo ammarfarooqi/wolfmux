@@ -398,6 +398,42 @@ as_agent fe lead
 check "round 2.1 guard: fe's lead writing to default.lead reaches the front door" '( _mail_send_target default.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "default.frontdesk" ] )'
 load_at "$P1" default
 meta_put policy_mail_front off
+# Review round 2 point 5: a reply to a lead's own message across projects reaches that lead. The
+# message replied to lives in the replier's store, so CTO_RE stayed empty and the rule never ran;
+# and the CTO lead is stored there as plain "cto", which never equalled cto.lead.
+# (The CTO home's front door is still comms, from above.) The CTO lead writes to p1:fe.lead:
+load_at "$HOME_DIR" cto
+as_agent cto lead
+cto_msg="$(cto_send_remote p1:fe.lead "" "a question from the CTO lead" "" "" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+out="$(cto_send_remote cto "" "Re: the question" "" "${cto_msg#p1:}" 2>&1)"
+check "round 2.5 fe.lead's reply to the CTO lead's own message reaches cto.lead, not cto.comms" '[ -n "$cto_msg" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.lead" ]'
+out="$(cto_send_remote cto "" "Re: the question" "" "$cto_msg" 2>&1)"
+check "round 2.5 ... and so does the reply that names the id as p1:<id>" '[ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.lead" ]'
+load_at "$HOME_DIR" cto
+as_agent cto comms
+comms_msg="$(cto_send_remote p1:fe.lead "" "a note from cto.comms" "" "" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+out="$(cto_send_remote cto "" "Re: the note" "" "${comms_msg#p1:}" 2>&1)"
+check "round 2.5 guard: a reply to cto.comms' message still reaches the front door" '[ -n "$comms_msg" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
+# The other way: fe's front door is w1; fe.lead writes to the CTO, the CTO lead replies.
+meta_put policy_mail_front w1
+home_msg="$(cto_send_remote cto.lead "" "a question from fe.lead" "" "" 2>/dev/null | tail -1)"
+load_at "$HOME_DIR" cto
+as_agent cto lead
+out="$(cto_send_remote p1:fe.lead "" "Re: your question" "" "$home_msg" 2>&1)"
+check "round 2.5 the CTO's reply to fe.lead's own message reaches fe.lead, not fe.w1" '[ -n "$home_msg" ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.lead" ]'
+load_at "$P1" fe
+as_agent fe w1
+w1_msg="$(cto_send_remote cto "" "a note from fe.w1" "" "" 2>/dev/null | tail -1)"
+load_at "$HOME_DIR" cto
+as_agent cto lead
+out="$(cto_send_remote p1:fe.lead "" "Re: your note" "" "$w1_msg" 2>&1)"
+check "round 2.5 guard: a reply to fe.w1's message for fe.lead still reaches the front door" '[ -n "$w1_msg" ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.w1" ]'
+load_at "$P1" fe
+meta_put policy_mail_front off
 
 echo "== #35: the wake waiter is armed at every turn boundary Claude Code reports"
 load_at "$HOME_DIR" cto
