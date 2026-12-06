@@ -55,7 +55,11 @@ helpspec_options() {
   helpspec_need
   /usr/bin/awk -v name="$*" '
     /^command: / { if (found) exit; n = split(substr($0, 10), a, /, */); for (i = 1; i <= n; i++) if (a[i] == name) found = 1; next }
-    found && /^option: / { s = substr($0, 9); sub(/ \|.*/, "", s); sub(/ .*/, "", s); print s }' "$(helpspec_file)"
+    found && /^option: / {
+      s = substr($0, 9); k = index(s, " | "); if (k > 0) s = substr(s, 1, k - 1)
+      m = split(s, a, /, */)
+      for (i = 1; i <= m; i++) { sub(/ .*/, "", a[i]); print a[i] }
+    }' "$(helpspec_file)"
 }
 
 # helpspec_print <word>... — the help of one command or sub-command. Exit status 3: no such stanza.
@@ -108,7 +112,8 @@ helpspec_hook() {
     help)
       shift
       [ "$#" -gt 0 ] || return 1
-      helpspec_is_help "$1" && return 1
+      # "help --help", "help -h": the help of help itself
+      if helpspec_is_help "$1"; then set -- help; fi
       # "help cto grant", "help cto grant --help": drop a trailing help word
       case "$#" in 3) helpspec_is_help "$3" && set -- "$1" "$2" ;; 2) helpspec_is_help "$2" && set -- "$1" ;; esac
       words="$*"
@@ -131,7 +136,10 @@ helpspec_hook() {
   # shellcheck disable=SC2086
   set -- $words
   if [ "$#" -gt 1 ] && helpspec_has "$1"; then
-    die_usage "unknown $1 sub-command: $2 (teamctl help $1)"
+    case "$1" in
+      cto | policy | memory) die_usage "unknown $1 sub-command: $2 (teamctl help $1)" ;;
+      *) die_usage "too many words: $1 has no sub-commands (teamctl help $1)" ;;
+    esac
   fi
   die_usage "unknown command: $1 (teamctl help)"
 }
