@@ -301,6 +301,7 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl cto request <path> "<why>"                the CTO lead asks you for a project
     teamctl cto projects [--json] · ledger · digest [--send]   granted projects, one line per team, the digest
     teamctl cto page <name> [--set <file>] [--find <words>] · tidy [--dry-run]   a project's memory page, the tidy pass
+    teamctl cto attach                                the CTO team's session, from any folder (none: it says so)
                                                       Its memory: teamctl memory enable cto. --project <name> runs a command
                                                       on a granted project (CTO team only); <project>:<team>.<role> and cto
                                                       are addresses across projects; teamctl task --parent <id> links tasks

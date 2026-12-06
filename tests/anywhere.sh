@@ -193,6 +193,18 @@ check "the CTO team: a granted path is allowed" '(anywhere_project_arg "$WORK/co
 check "the CTO team: --project cto allowed" '(anywhere_project_arg cto && [ "$WOLFMUX_ROOT" = "$(cto_home)" ])'
 as_human
 
+echo "== 6. teamctl cto attach"
+tc "$PLAIN" cto attach
+check "cto attach from a plain folder reaches the CTO team (no 'which project', no 'not inside a git repository')" '! printf "%s" "$OUT" | grep -q "which project\|not inside a git repository"'
+check "cto attach with no CTO session running says so (exit 1)" '[ "$RC" = 1 ] && printf "%s" "$OUT" | grep -qi "cto\|session\|team"'
+tc "$PLAIN" cto attach extra
+check "cto attach takes no argument (64)" '[ "$RC" = 64 ]'
+/bin/mv "$WOLFMUX_DATA/cto/team.json" "$WORK/team.json.off"
+tc "$PLAIN" cto attach
+check "cto attach with no CTO: says there is no CTO team (exit 1)" '[ "$RC" = 1 ] && printf "%s" "$OUT" | grep -q "no CTO team"'
+/bin/mv "$WORK/team.json.off" "$WOLFMUX_DATA/cto/team.json"
+check "cto is a known subcommand in the completion lists" 'grep -q "tidy attach" "$WOLFMUX_HOME/lib/completion.sh"'
+
 echo
 printf '%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
