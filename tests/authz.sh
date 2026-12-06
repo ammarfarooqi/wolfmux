@@ -933,6 +933,12 @@ ENVOUT="$(env CTO_ACTING=1 CTO_RECORDED=1 FOUNDER_ACTING=1 STEWARD_RECORDED=1 /b
   eval "$(grep -E "^WOLFMUX_INTERNAL_FLAGS=" "$1")"; unset $WOLFMUX_INTERNAL_FLAGS
   printf "[%s%s%s%s]" "${CTO_ACTING:-}" "${CTO_RECORDED:-}" "${FOUNDER_ACTING:-}" "${STEWARD_RECORDED:-}"' _ "$REPO/bin/teamctl")"
 check "[r1#2] CTO_ACTING=1 CTO_RECORDED=1 from the environment are gone after the drop" '[ "$ENVOUT" = "[]" ]'
+# r3 #5: FINISH_LEAD_BACK (set by team_finish_remove, read by finish_by_other_lead_back) is internal too
+check "[r3 #5] FINISH_LEAD_BACK is in bin/teamctl's drop list" 'printf "%s" "$FLAGS_LINE" | grep -qw FINISH_LEAD_BACK'
+ENVOUT="$(env FINISH_LEAD_BACK=1 /bin/bash -c '
+  eval "$(grep -E "^WOLFMUX_INTERNAL_FLAGS=" "$1")"; unset $WOLFMUX_INTERNAL_FLAGS
+  printf "[%s]" "${FINISH_LEAD_BACK:-}"' _ "$REPO/bin/teamctl")"
+check "[r3 #5] ...FINISH_LEAD_BACK=1 from the environment is gone after the drop" '[ "$ENVOUT" = "[]" ]'
 
 echo
 printf '%s passed, %s failed\n' "$passed" "$failed"
