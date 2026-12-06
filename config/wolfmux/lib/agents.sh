@@ -539,6 +539,9 @@ cmd_start() {
   esac
   models_refresh "$model" # as in spawn: at most one probe a day, outside the lock
   lock_acquire
+  # t80 review r1 #3: a founder or the orphan steward bringing the team back is asked again here: its
+  # lead (or founder) may have come back between the first answer and the lock.
+  acting_recheck start
   # t80 step 8: asked again under the lock, where nothing can make the team in between.
   if [ -n "$hfile" ] && start_team_exists; then
     lock_release
@@ -1477,6 +1480,7 @@ cmd_stop() {
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
   require_manager stop "$role"
   lock_acquire
+  acting_recheck stop # t80 review r1 #3: a founder's, steward's or CTO's right, asked again under the lock
   SESSION="$(session_name_for_project)"
   # How the lead's session ended, written before its pane is touched: a lead that stops itself
   # takes the hangup with it. Evidence for `teamctl teams` only (lib/finish.sh): a stopped
@@ -1682,6 +1686,7 @@ cmd_restart() {
   model="${new_model:-$(reg_field "$role" model)}"
   models_refresh "$model" # fable/opus/sonnet/haiku: a restart is how an agent moves to a newer model
   lock_acquire
+  acting_recheck restart # t80 review r1 #3: asked again under the lock
   # t47 #2: a rotation's own restart stops here if a human restarted the lead first (no-op unless
   # the rotation set ROTATE_LEAD_EXPECT)
   if [ -n "${ROTATE_LEAD_EXPECT:-}" ] && type -t rotate_lead_restart_guard >/dev/null; then
@@ -1819,6 +1824,7 @@ cmd_model() {
     fi
   fi
   lock_acquire
+  acting_recheck model # t80 review r1 #3: asked again under the lock
   if [ "$state" = "running" ]; then agent_set_model "$role" "$model"; else agent_set_model "$role" "$model" all; fi
   event_log model "$role" "recorded $model (was $old)"
   lock_release
