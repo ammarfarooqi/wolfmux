@@ -223,6 +223,14 @@ check "the default team: recipient is plain lead" '[ "$(msgs_of "$P1" | tail -1)
 first="$(msgs_of "$P1" | head -1)"
 out="$(cto_send_remote p1:fe.lead cto.lead "Threaded" "" "p1:m1")"
 check "--re p1:m1 threads under m1 in p1" '[ "$("$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT reply_to FROM msg ORDER BY id DESC LIMIT 1;")" = 1 ]'
+m1_parties="$("$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT sender||'|'||recipient FROM msg WHERE id=1;")"
+before="$(msgs_of "$P1" | wc -l | tr -d ' ')"
+as_agent cto comms
+out="$(cto_send_remote p1:fe.lead cto.comms "Not mine" "" "p1:m1" 2>&1)"
+rc=$?
+check "t83: a CTO teammate that is no party to p1:m1 ($m1_parties) may not reply to it: exit 77, nothing written" \
+  '[ "$rc" -eq 77 ] && [ "$(msgs_of "$P1" | wc -l | tr -d " ")" = "$before" ]'
+as_agent cto lead
 out="$(cto_send_remote p1:fe.lead cto.lead "Wrong re" "" "p2:m1" 2>&1)"
 rc=$?
 check "--re naming another project: exit 64" '[ "$rc" -eq 64 ]'
