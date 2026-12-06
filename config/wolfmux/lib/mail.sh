@@ -725,11 +725,13 @@ mail_address() {
   return 0
 }
 
-# _mail_send_one <team> <role> <subject> <body> <re-bead> <sender-identity> — creates the
-# message, prints its new id. In Beads mode the hook does the delivery; in native mode this
-# announces it itself, after the write.
+# _mail_send_one <team> <role> <subject> <body> <re-bead> <sender-identity> [<sender-state>] —
+# creates the message, prints its new id. In Beads mode the hook does the delivery; in native mode
+# this announces it itself, after the write. <sender-state> is the sender's team folder, where a
+# failed notice is logged: a caller that already switched STATE_DIR to the recipient's team
+# (_mail_send_target does) passes the one it had before.
 _mail_send_one() {
-  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id item from_state="${STATE_DIR:-}"
+  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id item from_state="${7:-${STATE_DIR:-}}"
   identity="$(team_identity "$team" "$role")"
   [ "$role" != "$WOLFMUX_HUMAN" ] || identity="$WOLFMUX_HUMAN" # the human has no team prefix
   id="$(store_msg_create "$sender" "$identity" "$subject" "$body" "$re")" || return 1
@@ -823,12 +825,14 @@ cmd_send() {
       return 0
     fi
     case "$re" in *:*) die_usage "invalid --re bead id '$re' (a <store>:<id> reply goes across projects only)" ;; esac
+    # the sender's team, taken before _mail_send_target switches STATE_DIR to the recipient's
+    local from_state="${STATE_DIR:-}"
     _mail_send_target "$target" "$self" "$re"
     # release 5 (P7, t29): where the CTO team is the voice to the human, others send to the CTO
     if [ "$MAIL_SEND_ROLE" = "$WOLFMUX_HUMAN" ] && type cto_human_send_refused >/dev/null 2>&1 && cto_human_send_refused "$self"; then
       die "$(cto_human_refusal_text "$subject")" 77
     fi
-    id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self")" || die "could not create the message"
+    id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self" "$from_state")" || die "could not create the message"
     say "$id"
   fi
 }
