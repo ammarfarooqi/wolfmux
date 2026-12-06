@@ -1109,9 +1109,10 @@ reader_explore_json() {
 # a resumed lead that has had no turn yet. Workers keep the typed path. The command execs
 # teamctl, so no shell sits between Claude and the waiter: its parent pid is Claude's, which is
 # how it notices its agent has gone. The timeout is WOLFMUX_WAKE_TIMEOUT (a hook killed at its
-# timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms).
+# timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms). t79 step 2 (#35,
+# ADR-0043): a fourth copy on UserPromptSubmit, `_inbox-wake prompt`, for a turn stopped by Esc.
 write_agent_settings() {
-  local role="$1" path="$STATE_DIR/settings/$1.json" kind notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
+  local role="$1" path="$STATE_DIR/settings/$1.json" kind front="" notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
   /bin/mkdir -p "$STATE_DIR/settings"
   kind="$(reg_field "$role" kind)"
   if [ "$kind" = "worker" ]; then
@@ -1159,7 +1160,9 @@ write_agent_settings() {
   # auto-mode classifier ever runs on it (bypass mode does not switch that off).
   # The memory team's lead only (lib/memory.sh): Claude Code's auto memory is its private folder,
   #   so the MEMORY.md there is what it loads at start (measured on Claude Code 2.1.308).
-  "$JQ_BIN" -n --arg kind "$kind" --arg mode "$(reg_field "$role" permissions)" --arg memdir "$memdir" \
+  # #61 (ADR-0043): the team's front door (policy mail-front) gets the lead's waiter too.
+  if [ "$kind" = "worker" ] && [ "$(policy_get mail-front 2>/dev/null || true)" = "$role" ]; then front=1; fi
+  "$JQ_BIN" -n --arg kind "$kind" --arg front "$front" --arg mode "$(reg_field "$role" permissions)" --arg memdir "$memdir" \
     --arg permission_command "\"$TEAMCTL_SELF\" _permission-hook" --argjson timeout "$(($(approval_timeout) + 30))" \
     --arg notify_command "$notify_command" --arg silence "$(notify_silence_value)" --arg guard_command "$guard_command" \
     --arg inbox_stop "\"$TEAMCTL_SELF\" _inbox-stop" --arg inbox_prompt "\"$TEAMCTL_SELF\" _inbox-prompt" \
@@ -1170,6 +1173,7 @@ write_agent_settings() {
     --argjson context "$(agent_context_settings "$kind")" --arg compact "$compact" --arg reader "$reader" '
     {type: "command", command: $inbox_wake, asyncRewake: true, timeout: $wake_timeout,
      rewakeSummary: "wolfmux: team notice"} as $wake
+    | ($wake | .command += " prompt") as $wake_prompt
     | def turn($ev): {hooks: [{type: "command", command: ($hook_command + " " + $ev), timeout: $hook_timeout}]};
     (if $kind == "worker" then {env: {CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "0"}, teammateMode: "in-process"} else {} end)
     * $context
@@ -1181,9 +1185,10 @@ write_agent_settings() {
            (if $notify_command != "" then [{hooks: [{type: "command", command: $notify_command, timeout: 10}]}] else [] end)
            + [{hooks: [{type: "command", command: $inbox_stop, timeout: 10}]}]
            + [turn("Stop")]
-           + (if $kind == "lead" then [{hooks: [$wake]}] else [] end)),
-         UserPromptSubmit: [{hooks: [{type: "command", command: $inbox_prompt, timeout: 10}]}, turn("UserPromptSubmit")],
-         SessionStart: ([turn("SessionStart")] + (if $kind == "lead" then [{hooks: [$wake]}] else [] end)),
+           + (if $kind == "lead" or $front == "1" then [{hooks: [$wake]}] else [] end)),
+         UserPromptSubmit: ([{hooks: [{type: "command", command: $inbox_prompt, timeout: 10}]}, turn("UserPromptSubmit")]
+           + (if $kind == "lead" or $front == "1" then [{hooks: [$wake_prompt]}] else [] end)),
+         SessionStart: ([turn("SessionStart")] + (if $kind == "lead" or $front == "1" then [{hooks: [$wake]}] else [] end)),
          PostToolUse: [turn("PostToolUse")],
          PreCompact: [turn("PreCompact")]}}
     # PreToolUse is ONE array built here: `*` replaces an array, it would not add to it.
@@ -2358,7 +2363,8 @@ notify_lead() {
   if [ "$kind" = "approval" ]; then cap="$WOLFMUX_NUDGE_APPROVAL_DEFER_MAX"; fi
   # The record, before anything is decided about typing: from here on nothing can lose
   # the notice. The bead or the approval stays where it is too.
-  inbox_add "$WOLFMUX_LEAD_ROLE" "$kind" "$text"
+  inbox_add "$WOLFMUX_LEAD_ROLE" "$kind" "$text" ||
+    event_log mail-notice-failed "$WOLFMUX_LEAD_ROLE" "$kind: could not write the notice in $(inbox_dir)" 2>/dev/null || true
   # v1.20.0, and ahead of everything below, the approval overrides included: with a human
   # attached the lead's pane is his, and under the default policy nothing is typed into it.
   # An approval still gets the bell on the status bar and the banner, and the lead's agent
@@ -2367,7 +2373,8 @@ notify_lead() {
   # v1.23.0: the question is whether a human is USING the pane (inbox_human_pane), and for a
   # Claude-family lead the answer stays "never typed" while any client is attached
   # (INBOX_KEEP_OFF=lead); its wake waiter hands an approval over once nobody is using it.
-  # A Codex-family lead has no hooks, so it falls through to the typed path when not in use.
+  # A Codex-family lead gets no Wolfmux hooks (and no Codex hook starts an idle turn), so it
+  # falls through to the typed path when not in use.
   if inbox_keep_off_human_pane "$WOLFMUX_LEAD_ROLE" "$pane"; then
     inbox_held_words "$WOLFMUX_LEAD_ROLE" "$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
     event_log inbox-filed "$WOLFMUX_LEAD_ROLE" "$kind (human-pane-typing=off: $INBOX_HUMAN_REASON; $INBOX_HELD_WHY)"
@@ -2548,7 +2555,13 @@ _nudge_one() {
   # The record first, so nothing below can lose the notice (lib/inbox.sh). The bead
   # itself is in Beads either way; this is what the badge counts and what the agent's
   # own Stop and UserPromptSubmit hooks hand over.
-  inbox_add "$role" beads "$(_nudge_text "$who" "$bead")"
+  # 5: the notice could not be written (NUDGE_FILE_ERR says why). Nothing is typed then: the
+  # typed line points at an inbox record that does not exist. The caller tells the sender.
+  NUDGE_FILE_ERR=""
+  if ! inbox_add "$role" beads "$(_nudge_text "$who" "$bead")"; then
+    NUDGE_FILE_ERR="could not write ${role}'s notice in $(inbox_dir)"
+    return 5
+  fi
   # Who may be typed into at all, and under which rule. Typing that is off by the knob
   # (off, workers) stops here: the badge, the hooks and prefix N carry the notice.
   #
@@ -2844,6 +2857,7 @@ cmd_nudge() {
       fi
       return 4
       ;;
+    5) die "$NUDGE_FILE_ERR (the bead itself is stored; $role reads it with teamctl mail)" ;;
     *) die "'$role' has no running pane (its beads are waiting in Beads; start it with: teamctl restart $role)" ;;
   esac
 }

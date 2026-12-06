@@ -79,7 +79,7 @@
 #                                           nothing in a watched pane (v1.22.1).
 #                                           Only you may change it, never an agent: it is about
 #                                           your own screen (require_operator).
-#   lead-wake           unwatched | off     DEFAULT unwatched (v1.23.0, issue #34). May an IDLE
+#   lead-wake           unwatched|off|on    DEFAULT unwatched (v1.23.0, issue #34). May an IDLE
 #                                           Claude-family lead wake ITSELF when a notice arrives
 #                                           and nobody is using its pane (not focused, no key for
 #                                           WOLFMUX_WATCH_QUIET seconds)? unwatched = yes: a waiter
@@ -90,7 +90,8 @@
 #                                           while you are attached, focused or not: held only while
 #                                           a key was pressed in the last WOLFMUX_WAKE_KEY_QUIET
 #                                           seconds (30); nothing is ever typed (ADR-0043). A Codex
-#                                           lead has no hooks: `on` changes nothing for it. Only you
+#                                           lead gets no Wolfmux hooks, and no Codex hook can start
+#                                           a turn while it is idle: `on` changes nothing for it. Only you
 #                                           may change it, never an agent (require_operator).
 #   orphan-steward      <team> | off        DEFAULT off. The one team of this project whose LEAD may
 #                                           bring back a team YOU founded while that team's lead is
@@ -119,7 +120,7 @@
 # Precedence: `teamctl start` flags / `teamctl policy` (stored in this project's
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
-POLICY_KEYS="lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy"
+POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy"
 
 policy_default() {
   case "$1" in
@@ -152,6 +153,7 @@ policy_default() {
     human-pane-typing) printf '%s\n' "${WOLFMUX_HUMAN_PANE_TYPING:-off}" ;;
     lead-wake) printf '%s\n' "${WOLFMUX_LEAD_WAKE:-unwatched}" ;;
     orphan-steward) printf '%s\n' "${WOLFMUX_ORPHAN_STEWARD:-off}" ;;
+    mail-front) printf 'off\n' ;;
     lead-model) printf '%s\n' "${WOLFMUX_LEAD_MODEL:-opus}" ;;
     team-memory) printf 'off\n' ;; # no setting: only `teamctl memory enable` turns it on
     restore-on-limit) printf '%s\n' "${WOLFMUX_RESTORE_ON_LIMIT:-report}" ;;
@@ -185,6 +187,13 @@ policy_valid() { # <key> <value>
   # A team's name, or off. Whether that team exists is asked where it is set (cmd_policy).
   if [ "$1" = "orphan-steward" ] || [ "$1" = "team-memory" ]; then
     [ "$2" = "off" ] || valid_team_name "$2"
+    return
+  fi
+  # A plain role of this team (not the lead), or off. Whether it is on record is asked where it
+  # is set (cmd_policy) and again at every send (mail_address, issue #61).
+  if [ "$1" = "mail-front" ]; then
+    [ "$2" = "off" ] && return 0
+    [ "$2" != "${WOLFMUX_LEAD_ROLE:-lead}" ] && known_role_name "$2"
     return
   fi
   # Any model a lead can be started on (teamctl start <model>), as the resolver reads it. In a subshell: model_info
@@ -276,6 +285,7 @@ policy_choices() {
     disk-min-gb) printf 'a whole number of GB, no leading zero (0 = no limit)\n' ;;
     branch-template) printf "'<template>' with {team} {role} {ts} {ticket}, or the word default\n" ;;
     orphan-steward | team-memory) printf 'a team of this project, or off\n' ;;
+    mail-front) printf 'a role of this team other than the lead, or off\n' ;;
     lead-model) printf 'a model (opus, fable, sonnet, haiku, astra, …), or default\n' ;;
     restore-on-limit) printf 'report, or a model (opus, sonnet, claude:<model-id>, ...)\n' ;;
   esac
@@ -1147,6 +1157,7 @@ cmd_policy() {
     say "                      Yours alone to change, from your own terminal. Who is typed into at all: WOLFMUX_NUDGE_TYPE=$WOLFMUX_NUDGE_TYPE"
     say "  lead-wake           $(policy_get lead-wake) (unwatched|on|off)  may an idle lead wake itself for a notice while nobody is using its pane (on: also while you watch it)"
     say "                      (no focus, no key for ${WOLFMUX_WATCH_QUIET:-120}s)? Nothing is typed. off = it waits for its next turn end or prompt. Yours alone."
+    say "  mail-front          $(policy_get mail-front)       (<role>|off)      which teammate receives the mail other teams send this team's lead (yours alone)"
     say "  orphan-steward      $(policy_get orphan-steward)       (<team>|off)      for the whole project: the team whose lead may restart the lead of a team"
     say "                      you founded, or stop its agents, while that lead is not running. Nothing else. Yours alone to change."
     say "  lead-model          $(policy_get lead-model)      (<model>|default) for the whole project: what a NEW lead starts on when"
@@ -1175,6 +1186,26 @@ cmd_policy() {
     require_operator "policy lead-wake" "this team's lead (may it take a turn by itself for a notice while it is idle)" \
       "nothing to change: your notices reach you through your own hooks. If that is not enough, tell the human"
     _policy_operator_confirm "policy lead-wake"
+  fi
+  # Which teammate receives the mail other teams send to the lead is the human's call (issue #61).
+  if [ "$key" = "mail-front" ]; then
+    require_operator "policy mail-front" "this team's lead (which teammate receives the mail other teams send it)" \
+      "nothing to set: if another teammate should receive the mail other teams send, tell the human"
+    _policy_operator_confirm "policy mail-front"
+    policy_valid "$key" "$value" || die_usage "mail-front must be $(policy_choices "$key")"
+    [ "$value" = "off" ] || reg_exists "$value" || die_usage "mail-front: '$value' is not a role of team '$TEAM' (roles: $(reg_list | tr '\n' ' '))"
+    policy_set "$key" "$value"
+    event_log policy "" "$key=$value"
+    if [ "$value" = "off" ]; then
+      say "policy: $key = off   (team $TEAM: mail from other teams goes to its lead)"
+      return 0
+    fi
+    say "policy: $key = $value   (team $TEAM: mail from other teams for its lead goes to $value)"
+    # Its wake waiter is in its settings from its next start (write_agent_settings); until then
+    # it gets its mail the way any worker does (inbox_wake_role).
+    /usr/bin/grep -q '_inbox-wake' "$STATE_DIR/settings/$value.json" 2>/dev/null ||
+      say "  $value gets the lead's wake waiter at its next restart: teamctl restart $value --continue"
+    return 0
   fi
   # Who may bring back the teams the human founded is the human's call, and the steward's own lead is the
   # last one who should decide that it is the steward.

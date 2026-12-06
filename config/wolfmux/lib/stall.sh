@@ -48,13 +48,12 @@ EOF
   [ "$STALL_IDLE" -ge "$after" ] || return 1
   # The last row that is about the conversation: the main thread's answers and prompts. A prompt
   # after the error (mail typed in, a human) means it went on; system rows (turn_duration) do not.
-  row="$(/usr/bin/tail -n 40 "$transcript" 2>/dev/null | "$JQ_BIN" -R -r '
-    fromjson? | objects | select(.isSidechain != true) |
-    if .type == "assistant" then
-      (if .isApiErrorMessage == true then
-        "E\u001f" + (.timestamp // "") + "\u001f" + ([.message.content[]? | objects | .text? | strings] | join(" ") | split("\n")[0] | .[0:200])
-      else "A" end)
-    elif .type == "user" and .isMeta != true then "U"
+  # The rows are read by cc_row (CC_ROW_JQ, lib/common.sh), the one reader of the format.
+  row="$(/usr/bin/tail -n 40 "$transcript" 2>/dev/null | "$JQ_BIN" -R -r "$CC_ROW_JQ"'
+    fromjson? | objects | cc_row | select(.side | not) |
+    if .k == "error" then "E\u001f" + .ts + "\u001f" + .text
+    elif .k == "answer" then "A"
+    elif .k == "user" or .k == "interrupt" or .k == "command" then "U"
     else empty end' 2>/dev/null | /usr/bin/tail -n 1)" || row=""
   case "$row" in E*) ;; *) return 1 ;; esac
   IFS=$'\037' read -r _ STALL_AT STALL_TEXT <<EOF
