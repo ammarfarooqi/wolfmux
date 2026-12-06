@@ -614,7 +614,7 @@ there by whoever needs it.
   notice is waiting and nobody is using the lead's pane, it hands the notices over and
   the lead takes a turn. Nothing is typed: the pane shows one line, `wolfmux: team
   notice`. `teamctl nudge` tells the sender "held for <lead> (idle since 10:46Z): it
-  is woken within ~15s of nobody using its pane; when it answers is up to it", or why not; `teamctl status` shows held notices under the
+  is woken within about 15 s once nobody is using its pane; this says nothing about when it answers", or why not; `teamctl status` shows held notices under the
   lead. Once a week the waiter re-arms with one short "nothing to do" turn (Claude Code
   kills a hook after 7 days). `teamctl policy lead-wake off` is yours alone; an agent
   gets exit 77. A terminal that never reports focus reads focused for ever, so its lead
