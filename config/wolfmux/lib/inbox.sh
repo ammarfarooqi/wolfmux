@@ -435,7 +435,7 @@ inbox_held_words() {
   fi
   inbox_wake_state "$role"
   case "$WAKE_STATE" in
-    waiting) INBOX_HELD_WHY="held for $who (idle since $(inbox_hhmmz "${WAKE_SINCE:-0}")): it wakes itself within ~${WOLFMUX_WAKE_POLL}s" ;;
+    waiting) INBOX_HELD_WHY="held for $who (idle since $(inbox_hhmmz "${WAKE_SINCE:-0}")): it is woken within ~${WOLFMUX_WAKE_POLL}s of nobody using its pane; when it answers is up to it" ;;
     turn) INBOX_HELD_WHY="held for $who (in a turn since $(inbox_hhmmz "${WAKE_SINCE:-0}")): its Stop hook hands this over when that turn ends" ;;
     off) INBOX_HELD_WHY="held for $who: policy lead-wake is off, so it reads this at its next turn end or prompt" ;;
     *) INBOX_HELD_WHY="held for $who: no wake waiter runs for it (started before v1.23.0, or its waiter ended), so it reads this at its next turn end or prompt" ;;

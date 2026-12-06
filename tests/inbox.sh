@@ -1975,7 +1975,7 @@ echo "== v1.23.0 (issue #34): what the sender is told, the lead-wake policy, and
   [ ! -s "$TYPED" ] || exit 1
   # 2. a live waiter on record: idle since when it armed, wakes itself within ~poll
   inbox_wake_write lead tok-1 "$OLD" "$$" || exit 1
-  held w-2 4 "held for lead (idle since $(inbox_hhmmz "$OLD")): it wakes itself within ~15s" || exit 1
+  held w-2 4 "held for lead (idle since $(inbox_hhmmz "$OLD")): it is woken within ~15s of nobody using its pane; when it answers is up to it" || exit 1
   # 3. a waiter whose process has gone is no waiter
   sleep 0 &
   gone=$!
