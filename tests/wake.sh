@@ -473,6 +473,14 @@ as_agent default lead
 ( operator_send_guard() { OPERATOR_SENDER=lead; }; cmd_send fe.lead "Answer" "dev" --re "$dask" ) >/dev/null 2>&1
 check "round 3.1 the default lead's own reply answers an ask its front door frontdesk received in its place" '[ -n "$dask" ] && [ "$(store_item_json "$dask" | "$JQ_BIN" -r ".ask.state")" = answered ]'
 check "round 3.1 the default lead's clock mail goes to frontdesk" '[ "$(mail_front_identity lead wolfmux)" = frontdesk ]'
+# Round 4 item 2: on the local path a message written by ANOTHER project's default lead
+# (p9:default.lead, which normalizes to p9:lead) is not this project's lead's own message: a reply
+# to it with --re still reaches this project's front door.
+load_at "$P1" default
+p9_msg="$(_mail_send_one fe lead "from another project's default lead" "" "" "p9:default.lead" 2>/dev/null | tail -1)"
+load_at "$P1" fe
+as_agent fe lead
+check "round 4.2 a reply to p9:default.lead's message for fe.lead, addressed to this project's default.lead, reaches frontdesk" '[ -n "$p9_msg" ] && ( _mail_send_target default.lead "$(team_identity fe lead)" "$p9_msg" && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "default.frontdesk" ] )'
 meta_put policy_mail_front off
 # Review round 3 item 5: --re skips the front door only for a message the lead sent to that sender
 # or to the sender's team's front door, not for any message the lead wrote. ops' front door is desk.
@@ -753,10 +761,18 @@ WAKE_RESULTS="$WORK/wake-results"
   : >"$TRANSCRIPT"; row "$END_ROW"; row "$PROMPT_ROW"
   export WOLFMUX_WAKE_TIMEOUT=7200
   on_tick() { [ "$TICKS" -ne 1 ] || row "$API_ERR"; }
+  # Round 4 item 1: the back-off holds only the hand-over. The stall and clock looks go on
+  # (every WOLFMUX_STALL_LOOK, 60 s): about 30 of each in 1800 s, not none.
+  STALLS=0 TICKS_CLOCK=0
+  stall_scan() { STALLS=$((STALLS + 1)); }
+  clock_tick() { TICKS_CLOCK=$((TICKS_CLOCK + 1)); }
   run prompt
+  stall_scan() { :; }
+  clock_tick() { :; }
   on_tick() { :; }
   export WOLFMUX_WAKE_TIMEOUT=1200
   if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 121 ] && [ "$(cat "$WFAIL" 2>/dev/null)" = 10 ]; then result backoff-cap ok; else result backoff-cap "rc=$RC ticks=$TICKS fail=$(cat "$WFAIL" 2>/dev/null)"; fi
+  if [ "$STALLS" -ge 29 ] && [ "$TICKS_CLOCK" -ge 29 ]; then result backoff-looks ok; else result backoff-looks "stalls=$STALLS clock=$TICKS_CLOCK"; fi
 
   # A turn after it that ends well (turn_duration) clears the count and the sent record: what was
   # handed over is now delivered, and the next failure starts again at 60 s.
@@ -840,6 +856,7 @@ check "round 3.2 a turn that ends on an API error: the waiter waits a 60 s back-
 check "round 3.2 a wake turn that itself fails: its notices count as undelivered again and are handed over after the back-off" '[ "$(wake_result wake-failed)" = ok ]'
 check "round 3.2 ... a second failed turn in a row doubles the back-off to 120 s" '[ "$(wake_result wake-failed-twice)" = ok ]'
 check "round 3.2 ... the back-off stops at 1800 s" '[ "$(wake_result backoff-cap)" = ok ]'
+check "round 4.1 during the back-off the stall and clock looks go on: it holds only the hand-over" '[ "$(wake_result backoff-looks)" = ok ]'
 check "round 3.2 a turn that ends well clears the failure count and the sent record" '[ "$(wake_result good-end)" = ok ]'
 check "round 3.2 a Stop waiter's start clears them too" '[ "$(wake_result stop-clears)" = ok ]'
 check "round 3.2 a fresh conversation (SessionStart) gets the notices of a wake whose turn never ended well" '[ "$(wake_result session-requeue)" = ok ]'
