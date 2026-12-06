@@ -434,6 +434,33 @@ out="$(cto_send_remote p1:fe.lead "" "Re: your note" "" "$w1_msg" 2>&1)"
 check "round 2.5 guard: a reply to fe.w1's message for fe.lead still reaches the front door" '[ -n "$w1_msg" ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.w1" ]'
 load_at "$P1" fe
 meta_put policy_mail_front off
+# Review round 2 point 2: the clocks' own mail follows the front door, through the real paths.
+# A local escalation (clock_dispatch -> store_clock_dispatch): ops' front door is desk, from above.
+load_at "$P1" ops
+as_agent ops lead
+r2_task="$(store_task_create ops.lead ops.w9 2 "Wire the queue" "" 2>/dev/null)"
+r2_cid="$(store_clock_set blocked "$r2_task" ops.w9 20 40 ops.lead 2026-12-06T10:00:00Z 2>/dev/null)"
+( clock_dispatch "$r2_cid" 1 blocked "$r2_task" ops.w9 ops.lead 2026-12-06T10:00:00Z 2026-12-06T10:20:00Z ) >/dev/null 2>&1
+( clock_dispatch "$r2_cid" 2 blocked "$r2_task" ops.w9 ops.lead 2026-12-06T10:00:00Z 2026-12-06T10:40:00Z ) >/dev/null 2>&1
+check "round 2.2 a local clock escalation for ops.lead lands at ops' front door ops.desk" '[ -n "$r2_cid" ] && [ "$(recipients_of "$P1" | tail -1)" = "ops.desk" ]'
+r2_task2="$(store_task_create ops.lead ops.w9 2 "Wire the cache" "" 2>/dev/null)"
+r2_cid2="$(store_clock_set blocked "$r2_task2" ops.lead 20 40 human 2026-12-06T10:00:00Z 2>/dev/null)"
+( clock_dispatch "$r2_cid2" 1 blocked "$r2_task2" ops.lead human 2026-12-06T10:00:00Z 2026-12-06T10:20:00Z ) >/dev/null 2>&1
+check "round 2.2 ... and so does a reminder whose owner is ops.lead" '[ -n "$r2_cid2" ] && [ "$(recipients_of "$P1" | tail -1)" = "ops.desk" ]'
+# The escalation up to the CTO (clock_dispatch -> clock_remote_notice -> cto_escalate): it named
+# cto.lead outright. The CTO home's front door is comms, from above.
+load_at "$P1" fe
+as_agent fe lead
+printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
+r2_task3="$(store_task_create fe.lead fe.w1 2 "Ship the tags" "" 2>/dev/null)"
+r2_cid3="$(store_clock_set blocked "$r2_task3" fe.lead 20 40 human 2026-12-06T10:00:00Z 2>/dev/null)"
+(
+  cto_lead_running() { return 0; }
+  cto_caller_in_cto_team() { return 1; }
+  clock_dispatch "$r2_cid3" 2 blocked "$r2_task3" fe.lead human 2026-12-06T10:00:00Z 2026-12-06T10:40:00Z
+) >/dev/null 2>&1
+: >"$WOLFMUX_DATA/cto/team.json"
+check "round 2.2 a clock escalation up to the CTO lands at the CTO's front door cto.comms" '[ -n "$r2_cid3" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ] && "$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")/store.db" "SELECT subject FROM msg ORDER BY id DESC LIMIT 1;" | /usr/bin/grep -q "$r2_task3: escalation"'
 
 echo "== #35: the wake waiter is armed at every turn boundary Claude Code reports"
 load_at "$HOME_DIR" cto
