@@ -519,6 +519,19 @@ main() {
         rest+=("$@")
         break
         ;;
+      # v1.29.2: global options stop at the first `--`, and after the command word of `run`
+      # (its words belong to the command it runs: `teamctl run -- git -C sub ls-files`)
+      --)
+        rest+=("$@")
+        break
+        ;;
+      run)
+        if [ "${#rest[@]}" -eq 0 ]; then
+          rest+=("$@")
+          break
+        fi
+        rest+=("$1")
+        ;;
       --team | -T)
         [ "$#" -ge 2 ] || die_usage "--team needs a name"
         WOLFMUX_TEAM_ARG="$2"
@@ -527,14 +540,17 @@ main() {
       --team=*) WOLFMUX_TEAM_ARG="${1#--team=}" ;;
       # release 5: --project <name> (the CTO team's, for a granted project); P2 below decides
       --project)
-        [ "$#" -ge 2 ] || die_usage "--project needs a name"
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--project needs a name or a folder"
         WOLFMUX_PROJECT_ARG="$2"
         shift
         ;;
-      --project=*) WOLFMUX_PROJECT_ARG="${1#--project=}" ;;
+      --project=*)
+        WOLFMUX_PROJECT_ARG="${1#--project=}"
+        [ -n "$WOLFMUX_PROJECT_ARG" ] || die_usage "--project needs a name or a folder"
+        ;;
       # v1.29.2: -C <path> is --project for a folder
       -C)
-        [ "$#" -ge 2 ] || die_usage "-C needs a folder"
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "-C needs a folder"
         WOLFMUX_PROJECT_ARG="$2"
         WOLFMUX_PROJECT_IS_PATH=1
         shift
@@ -544,6 +560,7 @@ main() {
     shift
   done
   if [ "${#rest[@]}" -gt 0 ]; then set -- "${rest[@]}"; fi
+  TEAMCTL_REST=(${rest[@]+"${rest[@]}"}) # the command as typed, for the "which project?" lines
   if [ -n "${WOLFMUX_TEAM_ARG:-}" ]; then
     valid_team_name "$WOLFMUX_TEAM_ARG" || die_usage "$(team_name_error "$WOLFMUX_TEAM_ARG")"
   fi
