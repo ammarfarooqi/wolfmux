@@ -158,12 +158,32 @@ _clock_qualified() {
 }
 
 _clock_announce() { # <message ids, one per line>
-  local id item
+  local id item err from_state="${STATE_DIR:-}"
+  local s_root="${ROOT:-}" s_key="${PROJECT_KEY:-}" s_pstate="${PROJECT_STATE:-}" s_ptrees="${PROJECT_TREES:-}"
+  local s_team="${TEAM:-}" s_trees="${WORKTREES_DIR:-}" s_session="${SESSION:-}"
   for id in $1; do
-    item="$(store_item_json "$id" 2>/dev/null)" || continue
-    # The message is already stored: announce it only (never a second store write).
-    mail_announce create "$item" wolfmux >/dev/null 2>&1 || true
+    # The message is already stored: announce it only (never a second store write). A notice
+    # that could not be filed is logged, never returned as a failure: the caller would unmark
+    # its key and store the message again (issue #59). A stored message that cannot be read
+    # back is such a notice too (review m261 point 3).
+    err=""
+    item="$(store_item_json "$id" 2>/dev/null)" || item=""
+    if [ -z "$item" ]; then
+      err="it could not be read back from the store"
+    else
+      MAIL_ANNOUNCE_ERR=""
+      mail_announce create "$item" wolfmux >/dev/null 2>&1 || MAIL_ANNOUNCE_ERR="${MAIL_ANNOUNCE_ERR:-the hand-over failed}"
+      err="${MAIL_ANNOUNCE_ERR:-}"
+    fi
+    # mail_announce switched the loaded team (STATE_DIR and the rest) to the recipient's: the
+    # event belongs to the clock's own (sender's) team (m261 point 4), and clock_remote_once
+    # keeps its key in that team's folder, so all of it is put back first.
+    ROOT="$s_root" PROJECT_KEY="$s_key" PROJECT_STATE="$s_pstate" PROJECT_TREES="$s_ptrees"
+    TEAM="$s_team" STATE_DIR="$from_state" WORKTREES_DIR="$s_trees" SESSION="$s_session"
+    [ -z "$err" ] ||
+      event_log mail-notice-failed wolfmux "$id: $err" 2>/dev/null || true
   done
+  return 0
 }
 
 # clock_remote_once <key> <command...> - the dedupe of a relayed notice: a key already seen is
@@ -236,6 +256,21 @@ Reply: teamctl send $asker \"Answer\" \"<answer>\" --re $ref"
 Task: $title
 Reminded first: $owner
 See it: teamctl show $ref"
+    # A blocked task says what it is stuck on (t79 step 4): the reason its worker gave
+    # (`teamctl blocked` writes it as the task's last note) and the tasks it waits on.
+    if [ "$kind" = blocked ] && [ -n "$item" ]; then
+      local why blockers bid btitle
+      why="$(printf '%s' "$item" | "$JQ_BIN" -r '(.notes // "") | split("\n") | map(select(length > 0)) | last // ""' 2>/dev/null)"
+      [ -z "$why" ] || body="$body
+Why: $why"
+      blockers=""
+      for bid in $(printf '%s' "$item" | "$JQ_BIN" -r '.blocked_by[]?' 2>/dev/null); do
+        btitle="$(store_item_json "$bid" 2>/dev/null | "$JQ_BIN" -r '.title // ""' 2>/dev/null)"
+        blockers="$blockers${blockers:+; }$bid${btitle:+ ($btitle)}"
+      done
+      [ -z "$blockers" ] || body="$body
+Blocked by: $blockers"
+    fi
   fi
 
   # Never a question: a relay only fires the stage, and a propose question's default is applied by
@@ -259,6 +294,12 @@ Key: clock $cid stage $stage" "$ref" >/dev/null 2>&1 || rc=$?
     esac
   fi
 
+  # The clock's mail is outside mail (ADR-0043): for a team's lead it goes to that team's front
+  # door (review round 2 point 2). Not a question's: it is about the asker's own message, and its
+  # asked side was already given the front door when the question was asked.
+  if [ "$kind" != question ] && declare -F mail_front_identity >/dev/null 2>&1; then
+    to="$(mail_front_identity "$to" wolfmux)"
+  fi
   # 3 = stale or already fired; any other failure leaves the stage for the next look.
   ids="$(store_clock_dispatch "$cid" "$stage" "$to" "$subject" "$body" "$also" 2>/dev/null)" || return 0
   _clock_announce "$ids"

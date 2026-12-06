@@ -1756,7 +1756,7 @@ DEFAULT_QA_PERMKEY="$(jq -c '(.permissions // {}) | has("allow")' "$(settings_of
 # v1.23.0: the lead's wake waiter on SessionStart and as the third Stop entry (exec'd)
 # v1.24.0 (D7): and `teamctl _hook <Event>` exactly once for each of the five turn events (lib/hooks.sh)
 # v1.25.0 (ADR-0036): and the offload rewrite on Bash, its own PreToolUse entry after the guard
-EXPECT_LEAD_HOOKS='{"PostToolUse":["\"<TEAMCTL>\" _hook PostToolUse"],"PreCompact":["\"<TEAMCTL>\" _hook PreCompact"],"PreToolUse":["\"<TEAMCTL>\" _offload-pre"],"SessionStart":["\"<TEAMCTL>\" _hook SessionStart","exec \"<TEAMCTL>\" _inbox-wake"],"Stop":["\"<TEAMCTL>\" _notify","\"<TEAMCTL>\" _inbox-stop","\"<TEAMCTL>\" _hook Stop","exec \"<TEAMCTL>\" _inbox-wake"],"UserPromptSubmit":["\"<TEAMCTL>\" _inbox-prompt","\"<TEAMCTL>\" _hook UserPromptSubmit"]}'
+EXPECT_LEAD_HOOKS='{"PostToolUse":["\"<TEAMCTL>\" _hook PostToolUse"],"PreCompact":["\"<TEAMCTL>\" _hook PreCompact"],"PreToolUse":["\"<TEAMCTL>\" _offload-pre"],"SessionStart":["\"<TEAMCTL>\" _hook SessionStart","exec \"<TEAMCTL>\" _inbox-wake"],"Stop":["\"<TEAMCTL>\" _notify","\"<TEAMCTL>\" _inbox-stop","\"<TEAMCTL>\" _hook Stop","exec \"<TEAMCTL>\" _inbox-wake"],"UserPromptSubmit":["\"<TEAMCTL>\" _inbox-prompt","\"<TEAMCTL>\" _hook UserPromptSubmit","exec \"<TEAMCTL>\" _inbox-wake prompt"]}'
 EXPECT_QA_HOOKS='{"PostToolUse":["\"<TEAMCTL>\" _hook PostToolUse"],"PreCompact":["\"<TEAMCTL>\" _hook PreCompact"],"PreToolUse":["\"<TEAMCTL>\" _guard","\"<TEAMCTL>\" _offload-pre"],"SessionStart":["\"<TEAMCTL>\" _hook SessionStart"],"Stop":["\"<TEAMCTL>\" _notify","\"<TEAMCTL>\" _inbox-stop","\"<TEAMCTL>\" _hook Stop"],"UserPromptSubmit":["\"<TEAMCTL>\" _inbox-prompt","\"<TEAMCTL>\" _hook UserPromptSubmit"]}'
 teamctl policy browser-writes allow >/dev/null 2>&1
 teamctl restart lead >/dev/null 2>&1
@@ -1774,7 +1774,7 @@ check "settings delta (lead): at the default there is no permissions key at all,
 check "settings delta (worker): the same both ways round (for a worker the key is permissions.allow: its permissions also hold worker-context's deny list)" '[ "$DEFAULT_QA_PERMKEY" = "false" ] && [ "$DEFAULT_QA_DOC" = "$(settings_doc_noallow qa)" ]'
 # The DRIFT, which the delta cannot see: if something else in that jq chain quietly changes
 # shape, BOTH documents change together and the delta still passes.
-check "settings drift (lead): the key set is exactly bashOutputMaxChars, disableAgentView, env and hooks, and the hooks are exactly the notification hook, the inbox Stop hook, the wake waiter (Stop and SessionStart), the inbox UserPromptSubmit hook, the turn hooks and the offload rewrite" '[ "$DEFAULT_LEAD_KEYS" = "[\"bashOutputMaxChars\",\"disableAgentView\",\"env\",\"hooks\"]" ] && [ "$DEFAULT_LEAD_HOOKS" = "$EXPECT_LEAD_HOOKS" ]'
+check "settings drift (lead): the key set is exactly bashOutputMaxChars, disableAgentView, env and hooks, and the hooks are exactly the notification hook, the inbox Stop hook, the wake waiter (Stop, SessionStart and UserPromptSubmit, ADR-0043), the inbox UserPromptSubmit hook, the turn hooks and the offload rewrite" '[ "$DEFAULT_LEAD_KEYS" = "[\"bashOutputMaxChars\",\"disableAgentView\",\"env\",\"hooks\"]" ] && [ "$DEFAULT_LEAD_HOOKS" = "$EXPECT_LEAD_HOOKS" ]'
 # v1.24.0: plus enabledPlugins, and only that, which the worker-context policy (default trim)
 # writes when the machine has plugins to switch off (lib/policy.sh worker_context_settings).
 # v1.25.0: plus permissions, the deny list of the tools a pane agent cannot use (the same policy).
@@ -1975,7 +1975,7 @@ echo "== v1.23.0 (issue #34): what the sender is told, the lead-wake policy, and
   [ ! -s "$TYPED" ] || exit 1
   # 2. a live waiter on record: idle since when it armed, wakes itself within ~poll
   inbox_wake_write lead tok-1 "$OLD" "$$" || exit 1
-  held w-2 4 "held for lead (idle since $(inbox_hhmmz "$OLD")): it wakes itself within ~15s" || exit 1
+  held w-2 4 "held for lead (idle since $(inbox_hhmmz "$OLD")): it is woken within ~15s of nobody using its pane; when it answers is up to it" || exit 1
   # 3. a waiter whose process has gone is no waiter
   sleep 0 &
   gone=$!

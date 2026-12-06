@@ -7,6 +7,7 @@ codexnotify=false
 name=""
 newsession=""
 resumed=""
+codexresume=""
 sources=""
 previous=""
 for arg in "$@"; do
@@ -17,6 +18,7 @@ for arg in "$@"; do
   if [ "$previous" = "--model" ]; then modelarg="$arg"; fi
   if [ "$previous" = "--session-id" ]; then newsession="$arg"; fi
   if [ "$previous" = "--resume" ]; then resumed="$arg"; fi
+  if [ "$previous" = "resume" ]; then codexresume="$arg"; fi
   if [ "$previous" = "--setting-sources" ]; then sources="$arg"; fi
   case "$arg" in notify=*_notify*) codexnotify=true ;; esac
   previous="$arg"
@@ -48,6 +50,7 @@ fi
 echo "STUB role=${TEAM_ROLE:-} actor=${BEADS_ACTOR:-} model=${WOLFMUX_MODEL:-} argc=$#"
 echo "STUB cwd=$PWD branch=$(git branch --show-current 2>/dev/null)"
 echo "STUB leaked=$(env | cut -d= -f1 | grep -E '^(ANTHROPIC_|OPENAI_|CLAUDECODE$|CLAUDE_CODE_CHILD_SESSION$)' | tr '\n' ' ')"
+echo "STUB resumecodex=${codexresume:-none}"
 echo "STUB flags=${flags:-none}"
 echo "STUB beadsdir=${BEADS_DIR:-none}"
 echo "STUB name=${name:-none}"

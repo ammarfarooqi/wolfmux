@@ -110,6 +110,13 @@ _status_rows() { # emits one JSON object per agent
     if [ "$kind" = "lead" ]; then
       inbox_wake_state "$role"
       wake="$WAKE_STATE"
+      # A Codex lead gets no Wolfmux hooks, and no Codex hook starts an idle turn, so no waiter
+      # can wake it (issue #60, ADR-0043)
+      [ "$(reg_field "$role" family)" != codex ] || wake=codex
+    elif [ "$role" = "$(policy_get mail-front 2>/dev/null || true)" ]; then
+      # The team's front door (#61): its waiter as the lead's; stopped, new outside mail goes
+      # to the lead and what it already holds waits for it (ADR-0043).
+      if [ "$state" != running ]; then wake=front-down; elif inbox_wake_role "$role"; then inbox_wake_state "$role" && wake="$WAKE_STATE"; else wake=front-worker; fi
     fi
     agent_context "$workdir" "$model" "$(reg_field "$role" family)" "$session_id" "$(reg_field "$role" model_context)" "$recorded_id" "$(reg_field "$role" model_at)" "$(reg_field "$role" compact_window)"
     # A /model typed into its pane: the record follows, so its next restart keeps that model (agent_adopt_live).
@@ -307,7 +314,7 @@ _status_team_text() {
       # A backgrounded agent (Claude's agent view in its pane) says where its conversation went.
       # A lead whose agent has notices it has not been given (v1.23.0, issue #34): how many, how
       # old, and whether it wakes itself for them.
-      if [ "$kind" = "lead" ] && [ "${held_n:-0}" != "0" ]; then
+      if { [ "$kind" = "lead" ] || [ -n "$wake" ]; } && [ "${held_n:-0}" != "0" ]; then
         printf '        %s\n' "$(inbox_held_line "$role" "$held_n" "$held_oldest" "$wake" "$wake_since")"
       fi
       if [ "$state" = "backgrounded" ]; then
@@ -525,6 +532,7 @@ cmd_capture() {
     shift
   done
   require_role_arg "$role"
+  role="$ROLE_ARG"
   case "$lines" in all) ;; "" | *[!0-9]*) die_usage "-n expects a number" ;; esac
   require_tools
   load_project
@@ -542,6 +550,7 @@ cmd_capture() {
 cmd_focus() {
   local role="${1:-}" pane
   require_role_arg "$role"
+  role="$ROLE_ARG"
   require_tools
   load_project
   require_session

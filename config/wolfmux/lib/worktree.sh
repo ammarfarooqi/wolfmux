@@ -264,6 +264,7 @@ cmd_worktrees() {
 cmd_diff() {
   local role="${1:-}" mode="full" branch base path repo pager=()
   require_role_arg "$role"
+  role="$ROLE_ARG"
   shift
   while [ "$#" -gt 0 ]; do
     case "$1" in

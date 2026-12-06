@@ -42,16 +42,44 @@ reg_field() {
   "$JQ_BIN" -r --arg f "$2" '.[$f] // empty' "$(reg_path "$1")"
 }
 
+# reg_lock <role> / reg_unlock <role> — a short mkdir lock around ONE record's read-modify-write. reg_set
+# rewrites the whole record, so two writers at once (a Codex notify hook recording a thread id, and
+# `teamctl model`, restart ...) would lose one of the changes: every reg_set takes it. Reentrant in one
+# process (REG_LOCKED lists the roles this shell holds). Waits up to 5 s; a lock whose holder is gone is
+# taken over. Returns 1 when it could not be had.
+REG_LOCKED=" "
+reg_lock() {
+  local dir="$STATE_DIR/agents/.$1.lock" n=0 pid
+  case "$REG_LOCKED" in *" $1 "*) return 0 ;; esac
+  while ! /bin/mkdir "$dir" 2>/dev/null; do
+    pid="$(/bin/cat "$dir/pid" 2>/dev/null || true)"
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then /bin/rm -rf "$dir"; continue; fi
+    n=$((n + 1))
+    [ "$n" -le 50 ] || return 1
+    sleep 0.1
+  done
+  printf '%s\n' "$$" >"$dir/pid"
+  REG_LOCKED="$REG_LOCKED$1 "
+}
+reg_unlock() {
+  case "$REG_LOCKED" in *" $1 "*) ;; *) return 0 ;; esac
+  REG_LOCKED="${REG_LOCKED/ $1 / }"
+  /bin/rm -rf "$STATE_DIR/agents/.$1.lock"
+}
+
 # reg_set <role> <field> <value> [<field> <value> ...] — string fields
 reg_set() {
-  local role="$1" record
+  local role="$1" record held=0
   shift
-  record="$(reg_get "$role")" || die "no such agent: $role"
+  case "$REG_LOCKED" in *" $role "*) held=1 ;; esac
+  reg_lock "$role" || die "another teamctl is writing $role's record; try again"
+  record="$(reg_get "$role")" || { [ "$held" -eq 1 ] || reg_unlock "$role"; die "no such agent: $role"; }
   while [ "$#" -ge 2 ]; do
     record="$(printf '%s' "$record" | "$JQ_BIN" --arg f "$1" --arg v "$2" '.[$f] = $v')"
     shift 2
   done
   printf '%s' "$record" | "$JQ_BIN" --arg t "$(now_iso)" '.updated_at = $t' | reg_put "$role"
+  [ "$held" -eq 1 ] || reg_unlock "$role"
 }
 
 # reg_list — role names, lead first, then creation order

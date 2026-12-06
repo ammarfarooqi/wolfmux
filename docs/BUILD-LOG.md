@@ -2794,6 +2794,23 @@ Upgrading: after `install.sh`, the owner runs `teamctl memory enable <team>` onc
 memory folder. Whoever changes `bin/mem` must raise its `# mem-tool-version:` line; otherwise
 existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 
+## 56. One mail delivery model, help per command, Codex logins (v1.29.4)
+
+- **Help per command (#58).** `teamctl <command> --help` and `teamctl help <command>` print that
+  command's usage and options. The text lives in one spec file, `config/wolfmux/help/commands.spec`,
+  that `install.sh` installs; `tests/helpcmd.sh` checks it against the handlers. A usage line lists
+  every option, and a word after a command with no sub-commands is exit 64, "too many words".
+- **One mail delivery model (#59 #35 #60 #61).** A message from another project files its notice
+  in the receiving team. An idle lead's waiter also arms at the prompt. `policy lead-wake` takes
+  `unwatched`, `on` or `off`. `policy mail-front <role>|off` sends the messages other teams write
+  to the lead to one teammate (the lead keeps its tasks). See ADR-0043.
+- **`done` picks the right task, counts and role names (#63 #65 #68).** `done` and `blocked`
+  take `--task <id>`. A `<team>.<role>` name is read the same way by `checkpoint --show` and the
+  prompt hook. The unread count names whose it is. `nudge` got a fix.
+- **Codex (#44 #45).** Each Codex role keeps its own conversation (`restart <role> --adopt <id>`
+  records it). A Codex pane whose login failed shows `auth-failed`, and after `codex login`
+  `teamctl restart --auth-failed [--team <name>]` brings those agents back on `--continue`.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

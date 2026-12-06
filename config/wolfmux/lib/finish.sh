@@ -375,7 +375,8 @@ team_finish_remove() {
   # As _purge_team, plus what it leaves: the notices (inbox/) and the lead's end. The first
   # team's directory is also the parent of the named teams: its files go, never teams/.
   # run/ (v1.24.0, lib/hooks.sh): reg_delete empties run/<role>; the empty run/ kept the rmdir below from working.
-  /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/inbox" "$STATE_DIR/run"
+  # auth/ (v1.29.x, auth_scan in lib/stall.sh) goes too, for the same reason.
+  /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/inbox" "$STATE_DIR/run" "$STATE_DIR/auth"
   /bin/rm -f "$STATE_DIR/events.jsonl" "$STATE_DIR/meta.json" "$STATE_DIR/disk-kb" "$STATE_DIR/disk-parked-kb" "$(team_end_file)"
   lock_release
   if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then /bin/rmdir "$STATE_DIR" 2>/dev/null || true; fi # only when empty
@@ -417,6 +418,15 @@ finish_park_all() {
     fi
     event_log stop "$role" "by teamctl finish"
   done
+}
+
+# finish_who_line <hint> — the dry run's last word. The dry run is open to anyone, the real command
+# is not: it is reserved for the lead of the team (require_manager finish; while that lead is not
+# running also its founder, the orphan steward and the CTO team). The line says so and does NOT ask
+# the gate whether THIS caller may: the gate has no read-only form (an unproven caller's refusal
+# writes an identity-refused stamp and an event), and a dry run changes nothing (#74).
+finish_who_line() {
+  printf "to take it: teamctl finish%s, run by the lead of team '%s' (when that lead is not running: its founder, the orphan steward or the CTO team). This dry run is open to anyone; the real command is not.\n" "$1" "$TEAM"
 }
 
 # --- teamctl finish [--dry-run] --------------------------------------------------------
@@ -473,10 +483,11 @@ cmd_finish() {
   if [ "$dry" -eq 1 ]; then
     if [ "$TEAM_CLEAR" -eq 1 ]; then
       say "would finish: team '$TEAM' — $TEAM_WHY"
-      say "  take it: teamctl finish$hint"
+      say "  $(finish_who_line "$hint")"
     else
       say "would keep: team '$TEAM', holding $(human_size "$RECLAIM_HOLD_KB"): $TEAM_WHY"
       say "  teamctl finish$hint would still end its session; the next teamctl reclaim --all-teams would finish it once nothing holds it"
+      say "  $(finish_who_line "$hint")"
     fi
     return 0
   fi

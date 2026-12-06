@@ -460,16 +460,12 @@ models_turn_idle() {
   MT_TURN="unknown"
   [ -n "${1:-}" ] && [ -r "$1" ] || return 1
   case "$quiet" in "" | *[!0123456789]*) quiet=10 ;; esac
-  last="$(tail -n 200 "$1" 2>/dev/null | "$JQ_BIN" -R -r '
-    fromjson? | objects |
-    if .type == "system" and .subtype == "turn_duration" then "ended"
-    elif .type == "assistant" then
-      (if ((.message.stop_reason // "") as $s | $s == "end_turn" or $s == "stop_sequence") then "ended" else "running" end)
-    elif .type == "user" then
-      (if .isMeta == true then empty
-       elif ((.message.content | type) == "string" and
-             (.message.content | test("^\\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr)>"))) then empty
-       else "running" end)
+  # The rows are read by cc_row (CC_ROW_JQ, lib/common.sh), the one reader of the format.
+  last="$(tail -n 200 "$1" 2>/dev/null | "$JQ_BIN" -R -r "$CC_ROW_JQ"'
+    fromjson? | objects | cc_row |
+    if .k == "ended" then "ended"
+    elif .k == "answer" or .k == "error" then (if .end then "ended" else "running" end)
+    elif .k == "user" or .k == "interrupt" then "running"
     else empty end' 2>/dev/null | tail -n 1)" || last=""
   MT_TURN="${last:-unknown}"
   [ "$last" = "ended" ] || return 1

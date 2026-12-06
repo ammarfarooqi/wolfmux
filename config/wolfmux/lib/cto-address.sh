@@ -144,9 +144,12 @@ _cto_target_root() {
 # _cto_re <re> <store-label> <other-label> — map a --re word to an id of the store written to.
 # Sets CTO_RE (id, or empty) and CTO_RE_NOTE (a "re: <label>:<id>" line for a reply that cannot
 # thread because it names the other store). Exit 64 for a project neither side is.
+# The other store is the one loaded when this runs (the caller's own): for a reply into it,
+# CTO_RE_FROM is who wrote the message replied to, as stored there, so the front door can still
+# send a reply to a lead's own message back to that lead (review round 2 point 5).
 _cto_re() {
-  local re="$1" here="$2" other="$3" p id
-  CTO_RE="" CTO_RE_NOTE=""
+  local re="$1" here="$2" other="$3" p id item
+  CTO_RE="" CTO_RE_NOTE="" CTO_RE_FROM=""
   [ -n "$re" ] || return 0
   case "$re" in
     *:*) p="${re%%:*}" id="${re#*:}" ;;
@@ -157,15 +160,48 @@ _cto_re() {
     CTO_RE="$id"
   elif [ "$p" = "$other" ]; then
     CTO_RE_NOTE="re: $other:$id"
+    item="$(store_item_json "$id" 2>/dev/null || true)"
+    CTO_RE_FROM="$(printf '%s' "$item" | "$JQ_BIN" -r '.created_by // ""' 2>/dev/null || true)"
+    # Only a message sent to the replier or its team's front door counts (round 3 item 5).
+    if [ -z "${CALLER_ROLE:-}" ] || ! type mail_re_for_me >/dev/null 2>&1 ||
+      ! mail_re_for_me "$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""' 2>/dev/null || true)" \
+        "$(team_identity "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$CALLER_ROLE")" "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}"; then
+      CTO_RE_FROM=""
+    fi
   else
     die_usage "--re '$re' names project '$p'; this message goes to '$here' (use $here:<id>, or an id of your own store)"
   fi
 }
 
-# _cto_announce <id> <sender> — mail_announce in the switched project, when mail.sh is loaded
+# _cto_announce <id> <sender> — mail_announce in the switched project, when mail.sh is loaded.
+# The item is already stored, so this never fails its caller (a clock that saw a failure would
+# store it again): a notice that could not be filed is kept in CTO_ANNOUNCE_ERR, and
+# _cto_announce_report says so once the caller's project is loaded again. A recipient whose team
+# is not running is normal and says nothing.
 _cto_announce() {
+  local item
+  CTO_ANNOUNCE_ERR=""
   type mail_announce >/dev/null 2>&1 || return 0
-  mail_announce create "$(store_item_json "$1" 2>/dev/null)" "$2" >/dev/null 2>&1 || true
+  # A stored message that cannot be read back reached mail_announce as an empty item, which
+  # returns 0: stored, no notice, nothing said (review m261 point 3).
+  item="$(store_item_json "$1" 2>/dev/null)" || item=""
+  if [ -z "$item" ]; then
+    CTO_ANNOUNCE_ERR="it could not be read back from the store"
+    return 0
+  fi
+  MAIL_ANNOUNCE_ERR=""
+  if ! mail_announce create "$item" "$2" >/dev/null 2>&1; then
+    CTO_ANNOUNCE_ERR="the hand-over failed"
+  fi
+  [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || CTO_ANNOUNCE_ERR="$MAIL_ANNOUNCE_ERR"
+  return 0
+}
+
+# _cto_announce_report <project>:<id> <recipient> — after cto_leave: tell the sender and log it
+# in the sender's team (the caller's project and team are loaded again by then)
+_cto_announce_report() {
+  [ -n "${CTO_ANNOUNCE_ERR:-}" ] || return 0
+  mail_notice_report "$1" "$2" "$CTO_ANNOUNCE_ERR"
 }
 
 # --- addresses -----------------------------------------------------------------------------
@@ -220,7 +256,11 @@ $body}"
         cto_leave
         die_usage "no such agent '$word'; roles of team '$CTO_A_TEAM' in '$name': ${role:-none}"
       fi
-      recipient="$(team_identity "$CTO_A_TEAM" "$CTO_A_ROLE")"
+      MAIL_ADDR_ROLE="$CTO_A_ROLE" # the front door (#61); the sender is in another project ("-"):
+      # A reply to a message from this project's agent: the CTO home stored it as <project>:<id>.
+      case "$CTO_RE_FROM" in "$name":*) CTO_RE_FROM="${CTO_RE_FROM#*:}" ;; *) CTO_RE_FROM="" ;; esac
+      ! type mail_address >/dev/null 2>&1 || mail_address "$CTO_A_TEAM" "$CTO_A_ROLE" "$sender" "$CTO_RE" - "$CTO_RE_FROM"
+      recipient="$(team_identity "$CTO_A_TEAM" "$MAIL_ADDR_ROLE")"
       ;;
     *)
       role="$(_cto_up_role "$word")" || die_usage "invalid address '$word' (cto or cto.<role>)"
@@ -244,7 +284,11 @@ $body}"
         cto_leave
         die_usage "no such agent '$word'; roles of the CTO team: ${recipient:-none}"
       fi
-      recipient="cto.$role"
+      MAIL_ADDR_ROLE="$role" # the front door (#61):
+      # A reply to a message the CTO team wrote into this project: its lead signs there as "cto".
+      case "$CTO_RE_FROM" in cto) CTO_RE_FROM=cto.lead ;; cto.*) ;; *) CTO_RE_FROM="" ;; esac
+      ! type mail_address >/dev/null 2>&1 || mail_address cto "$role" "$sender" "$CTO_RE" - "$CTO_RE_FROM"
+      recipient="cto.$MAIL_ADDR_ROLE"
       ;;
   esac
   id="$(store_msg_create "$sender" "$recipient" "$subject" "$body" "$CTO_RE")" || {
@@ -253,6 +297,7 @@ $body}"
   }
   _cto_announce "$id" "$sender"
   cto_leave
+  _cto_announce_report "$name:$id" "$recipient"
   printf '%s:%s\n' "$name" "$id"
 }
 
@@ -302,6 +347,7 @@ cto_task_remote() {
   }
   _cto_announce "$id" cto
   cto_leave
+  _cto_announce_report "$name:$id" "$assignee"
   printf '%s:%s\n' "$name" "$id"
 }
 

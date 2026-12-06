@@ -174,6 +174,10 @@ teamctl destroy --worktrees          # later: drops clean worktrees and fully me
 
 ![Several teams in one project: own session, lead and worktrees each; one Beads for all](diagrams/teams.svg)
 
+Everywhere a command takes a role (`task`, `send`, `nudge`, `stop`, `diff`, `capture` …), `<team>.<role>`
+names the same agent as the bare role when `<team>` is the team the command works on. For another team
+the command refuses and says how to reach it: `teamctl --team <team> <command> <role>`.
+
 ```bash
 teamctl start astra                       # the first team ("default")
 teamctl start --team review               # a second one, named by you, in its own tmux session; defaults to Opus
@@ -889,8 +893,8 @@ root"). Where that guard ends is in
 [SECURITY.md](SECURITY.md#team-memory-who-can-read-a-leads-private-folder).
 
 Team memory is built for a Claude lead. A Codex lead has no `autoMemoryDirectory`, so `MEMORY.md` is not
-loaded for it, and a resumed Codex lead (`codex resume --last`) opens the newest conversation of the
-folder every lead shares and is given no first prompt. `teamctl memory status` warns when the memory
+loaded for it, and a Codex lead is resumed by id (`codex resume <id>`, the id it reported at its last finished turn)
+and is given its first prompt. `teamctl memory status` warns when the memory
 team's lead runs Codex; move it back with `teamctl model lead opus --team <team>`.
 
 ### The memory map
@@ -990,7 +994,8 @@ teamctl ask <role>|<team>.<role> "<question>" [--default "<fallback>" --within <
 
 With a default and a time, no answer means the default applies and both sides are told. Without them
 the question stays open. Answer with `teamctl send <role> "Answer" "..." --re <message-id>`. Needs
-`clocks on`.
+`clocks on`. A question for another team's lead goes to that team's front door when it has one
+(`policy mail-front`); the front door or that lead answers it, nobody else in that team.
 
 ### Who decides
 
@@ -1064,6 +1069,15 @@ random word it shows (not `yes`). The first `cto start`, `cto grant` and `cto re
 exists, so do `policy human-pane-typing`, `lead-wake`, `orphan-steward` and `lead-model`. `policy
 autonomy` checks the terminal but asks for no word.
 
+### Help for one command (v1.29.4)
+
+`teamctl <command> --help`, `teamctl <command> -h` and `teamctl help <command>` print the usage
+line, every option and a short meaning for that command; `teamctl help <command> <sub-command>`
+does the same for `cto`, `policy` and `memory` sub-commands. They are answered before the project
+is looked up, so they work from any folder. All of it is read from one file,
+`config/wolfmux/help/commands.spec`, which `install.sh` copies next to the libraries; a missing
+file stops with exit 78.
+
 ### From a folder that is not a repository (v1.29.2)
 
 `teamctl` needs a project. From your home folder or a parent folder of your repositories:
@@ -1119,7 +1133,7 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl cto start\|grant\|revoke\|request\|projects\|ledger\|digest\|page\|tidy\|attach` | [the CTO team](#the-cto-team) |
 | `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. No model named: keep an existing lead's recorded model, or use policy `lead-model` for a new lead (default Opus). Fable only when asked: `teamctl start fable`. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
 | `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
-| `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `browser-writes` (ask\|allow, DEFAULT ask: allow writes an explicit `permissions.allow` rule for `mcp__claude-in-chrome__*` into every agent's settings — lead and workers alike — so a Chrome write resolves before Claude Code's auto-mode classifier runs on it), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)), `human-pane-typing` (off\|idle, DEFAULT off: never type a notice into a pane you are watching; only you may change it), `lead-wake` (unwatched\|off, DEFAULT unwatched: an idle lead wakes itself for a notice while you are not using its pane; only you may change it: [idle leads](#an-idle-lead-wakes-itself)), `orphan-steward` (a team of the project, or off; DEFAULT off; one value for the whole project: whose lead may restart or stop a team you founded while its lead is not running; only you may change it: [the orphan steward](#when-the-lead-of-a-founded-team-is-gone)), `disk-guard` (refuse\|warn\|off), `disk-min-gb` (a whole number of GB, 0 = no limit), `link-node-modules` (on\|off), `auto-prune` (on\|off, DEFAULT on: sweep a lane's build output as soon as the lane is parked — `teamctl keep <role>` protects one lane), `auto-reclaim` (on\|off, DEFAULT on: take a parked lane off the books by itself once its task is closed and its work is all in main — `teamctl keep <role>` protects one lane; a value that is neither on nor off counts as off: [a finished lane](#a-finished-lane-takes-itself-off-the-books)) |
+| `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `browser-writes` (ask\|allow, DEFAULT ask: allow writes an explicit `permissions.allow` rule for `mcp__claude-in-chrome__*` into every agent's settings — lead and workers alike — so a Chrome write resolves before Claude Code's auto-mode classifier runs on it), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)), `human-pane-typing` (off\|idle, DEFAULT off: never type a notice into a pane you are watching; only you may change it), `lead-wake` (unwatched\|on\|off, DEFAULT unwatched: an idle lead wakes itself for a notice while you are not using its pane; on: also while you watch, 30 s after your last key; only you may change it: [idle leads](#an-idle-lead-wakes-itself)), `mail-front` (<role>\|off, DEFAULT off: the teammate that gets the messages other teams send this team's lead; only you may change it: [front door](#an-idle-lead-wakes-itself)), `orphan-steward` (a team of the project, or off; DEFAULT off; one value for the whole project: whose lead may restart or stop a team you founded while its lead is not running; only you may change it: [the orphan steward](#when-the-lead-of-a-founded-team-is-gone)), `disk-guard` (refuse\|warn\|off), `disk-min-gb` (a whole number of GB, 0 = no limit), `link-node-modules` (on\|off), `auto-prune` (on\|off, DEFAULT on: sweep a lane's build output as soon as the lane is parked — `teamctl keep <role>` protects one lane), `auto-reclaim` (on\|off, DEFAULT on: take a parked lane off the books by itself once its task is closed and its work is all in main — `teamctl keep <role>` protects one lane; a value that is neither on nor off counts as off: [a finished lane](#a-finished-lane-takes-itself-off-the-books)) |
 | `teamctl start <model> [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). A fresh project's first start creates its store, native by default; `--init-beads` chooses Beads instead, `--skip-beads` skips that question for a project already on the Beads backend ([teamctl store](#mail-tasks-and-memory)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
 | `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
 | `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `worker-context` (full\|trim\|lean: what of `~/.claude` a worker's conversation starts with, default `trim`), `lead-context` (full\|trim: the same reductions for the lead, default `full`), `context-exclude` (globs of instruction files a trimmed agent does not load, default none), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)) |
@@ -1132,7 +1146,8 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl keep [<role> [on\|off]]` | never sweep that lane's build output, and never reclaim the lane, automatically — for a checkout that is expensive to rebuild, or a worker you mean to restart. `prune` and `reclaim` honour it too; with no role it lists what is protected ([disk](#disk-what-a-lane-costs-and-how-it-is-given-back)) |
 | `teamctl bar [--explain]` | the one line tmux shows in `status-right`; `--explain` is the legend naming every field of it ([the segment in the status bar](#the-segment-in-the-status-bar)) |
 | `teamctl heavy [--timeout <seconds>] [--quiet] <command>...` | run a heavy thing — a test gate, a measurement, a long build — holding the machine's heavy lock, so nothing else heavy runs beside it and no lane is swept while it does. Returns the **command's** exit status, not the wrapper's, and says what it waited for. `--timeout`: give up after that many seconds (exit 75) rather than wait; `--quiet`: say nothing about waiting. One voice about the lock: `lockf`'s own "already locked" line is silenced, the command's own output is not. An exit 75 that is the command's own is reported as the command's, not as the lock timing out. Prefer it to `lockf` by hand ([disk](#disk-what-a-lane-costs-and-how-it-is-given-back)) |
-| `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>]` | same worktree and branch, on its recorded model; `--model` records and uses a different model. `--continue` resumes that agent's own conversation, `--resume` the one you name; both require the same CLI family. Without either it starts a new one |
+| `teamctl restart --auth-failed [--team <name>]` | after `codex login`: restart every agent of the team that shows `auth-failed`, each on `--continue` |
+| `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>] [--adopt <id>]` | same worktree and branch, on its recorded model; `--model` records and uses a different model. `--continue` resumes that agent's own conversation, `--resume` the one you name; both require the same CLI family. Without either it starts a new one |
 | `teamctl model <role> <model> [--team <name>] [--now]` | record the model for the next start, restart or restore. `--now` also switches a Claude agent by a resume-restart when it is between turns, has a recorded conversation id, and nobody is at its pane. An unsafe switch waits until the next restart, with a reason printed. Same model keys as `spawn` |
 | `teamctl policy lead-model <model>\|default` | only the human may set this project-wide default for new leads. Default Opus, or `WOLFMUX_LEAD_MODEL` when set; `default` returns to that config value. Existing teams keep their lead's model |
 | `teamctl memory [status]` · `teamctl memory enable <team>` · `teamctl memory adopt <team>` · `teamctl memory disable` · `teamctl memory path` · `teamctl memory check` | team memory, see [Team memory](#team-memory-one-leads-private-notes). `status` anyone; `enable` the human only (77 for an agent; refused for a team an agent founded); `adopt` the human only (77 for an agent): the team's founder becomes the human, logged; `disable` the human or the memory team's own lead; `path` prints the folder (exit 1 when off) and `check` runs the folder's own `mem check` and passes its exit code: both the human's or the memory team's own lead's only (77 for anyone else; `check` writes the index and prints names) |
@@ -1169,8 +1184,8 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl mail [<role>] [--peek] [--json]` | your (or that role's) unread mail and open tasks; `--peek` leaves it unread |
 | `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn <model>]` | assign work; `--after` adds a dependency, `--spawn` starts the role if it is not already running |
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
-| `teamctl done [<id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | close a task, then report it: the full report (summary, tests, branch, commits, diff stat, `--body-file`) is written to `<state>/reports/<id>.md` and the lead gets a `Done:` notice of at most 600 characters that names it, already marked read. Only the task's assignee (or the lead) may; a message id, a closed task and a task still waiting on a blocker are refused |
-| `teamctl blocked [<id>] "<why>"` | mark a task blocked and tell the lead why; only the task's assignee (or the lead) may |
+| `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | close a task, then report it: the full report (summary, tests, branch, commits, diff stat, `--body-file`) is written to `<state>/reports/<id>.md` and the lead gets a `Done:` notice of at most 600 characters that names it, already marked read. Only the task's assignee (or the lead) may; a message id, a closed task and a task still waiting on a blocker are refused. With no id it takes your one task, if it is claimed; with more than one open or in-progress task it refuses (64) and lists them, and `--task <id>` names one |
+| `teamctl blocked [<id>] "<why>" [--task <id>]` | mark a task blocked and tell the lead why; only the task's assignee (or the lead) may |
 | `teamctl tasks [<role>\|--all] [--status <list>] [--json]` | a list of tasks; default is your own team, not closed |
 | `teamctl show <id> [--json\|--report]` | one task (body, notes, blockers; a done task names its report file), or a message with its whole thread; `--report` prints the stored `teamctl done` report |
 | `teamctl ledger` | the team's table from the store, at most 4,000 characters: open and in-progress tasks, tasks done lately with their report paths, the decisions. The lead gets it by itself after a compaction or a resume |
@@ -1184,7 +1199,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl remember "<fact>" [--key <slug>]` | add to shared team notes, shown to every agent at session start (a note is at most 1500 characters; one that does not fit the 4000-character block is skipped, the others still show; control characters are removed and a line starting `[wolfmux` is quoted) |
 | `teamctl memories [<query>] [--json]` | search shared team notes |
 | `teamctl forget <key>` | remove one memory |
-| `teamctl store [native\|beads [--migrate]]` | show, or switch, which backend holds this project's tasks, mail and memory; `--migrate` moves a Beads project's open work into the native store |
+| `teamctl store [native\|beads [--migrate]]` | show, or switch, which backend holds this project's tasks, mail and memory (the unread count is the whole store's and names whose it is: `unread messages: 3 (lead 2, human 1)`); `--migrate` moves a Beads project's open work into the native store |
 
 ### Models
 
@@ -1376,13 +1391,32 @@ The lead's id is kept with the team, so `teamctl destroy` in the evening and `te
 | the agent never said a word (the CLI wrote no transcript, and refuses to resume an id without one) | starts that conversation fresh, under the same id, and says so in the pane |
 | no id on record: an agent from before 1.12, a first `start --continue`, a team that was purged | what it did before: the newest conversation in that folder, with one warning line. In a shared folder that is a guess; pin one with `--resume <session-id>` |
 | a Claude lead after a Codex lead led the team in between | the last Claude lead's own conversation: the team keeps that id, and a Codex lead does not overwrite it |
-| a Codex-family agent (`astra`, `codex:<id>`) | `resume --last`: Codex takes no conversation id from teamctl, so in a shared folder the ambiguity stays. `--resume` is refused for it (exit 64) |
+| a Codex-family agent (`astra`, `codex:<id>`) | `codex resume <id>`: Codex chooses its own id, and teamctl learns it from the `notify` hook at the end of every finished turn (root threads only, never a subagent's) and keeps it as the role's `session_id`. `--resume <id>` needs a rollout under `~/.codex/sessions` whose name ends in that id, not held by another role. `teamctl restart <role> --adopt <id>` records the id of a pane that is running now, without restarting. A running pane fills its id in at its next finished turn, no restart needed. With no id on record, `--continue` is refused (a worker with its own worktree and exactly one thread there is the only exception), with the reason and the way out. A pane that has never finished a turn has no id; a fresh restart drops the old one |
 
 `--resume` of an id that has no transcript anywhere is refused before anything is restarted,
 and so is the id another agent of the project has on record: two agents in one conversation
 write over each other. A restart that produces no pane leaves the id as it was.
 `teamctl status` reads CONTEXT from the same conversation, by id, so two leads in one folder
 each show their own.
+
+**A Codex agent that cannot sign in (`auth-failed`).** A Codex pane whose login was revoked or expired stays
+alive and answers every prompt with an error, so tmux alone calls it `running`. Codex writes that error into
+the agent's own conversation file (`~/.codex/sessions`) as a structured record: a finished turn (`task_complete`) that carries an `error` whose
+`codex_error_info` is an HTTP 401 or 403 (or `unauthorized`). A later turn without an error clears it. `teamctl status` (the one named sweep: run by status, the lead's wake waiter and the lead's tenth tool call, at most once per `WOLFMUX_AUTH_LOOK` seconds, default 30, per team) reads the newest such record of each running Codex
+agent that has an id on record, and only when that file changed. It writes a small file under the project's
+state (`auth/<role>`); status, `status --json`, `teams` and the dashboard show the state `auth-failed` from
+that file and read nothing else. The match is on the structured field, never on message text, so a prompt or
+a log line that quotes the error does not trip it. An error older than the pane's own start is the last
+pane's, so a relaunch clears it, and so does a later finished turn.
+
+The team's lead (the founder, when the lead itself failed) and the human's own inbox get ONE message per failure (a failure is one pane start that cannot sign in: more error lines from more prompts are the same failure), and the attached
+terminal a banner. Nothing here can sign in for you: run `codex login`, then `teamctl restart <role> --continue`
+for one agent, or `teamctl restart --auth-failed [--team <name>]` for every `auth-failed` agent of the team
+(each comes back in its own conversation). A running pane keeps the login it started with.
+What it cannot see: a failure at startup or at the resume dialog writes no record, and a Codex agent with no
+id on record is not looked at. `teamctl doctor --probe` prints `codex login status` as the backstop (it reads
+the local login file only). Code that must not feed a prompt to such a pane asks `agent_auth_failed <role>`
+(exit 0 when failed).
 
 Notifications and the session names (`🐺 team/lead`, `🐶 team/<role>`) reach an agent when it starts:
 after an update, `teamctl restart <role> --continue`.
@@ -1439,7 +1473,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   hook stays silent while you are attached, because it would print the notices in full.
 - **The tab in front of you** behaves as before: the notice waits for your next prompt.
 - **What a sender sees.** `teamctl nudge` says "held for tagging.lead (idle since
-  10:46Z): it wakes itself within ~15s", or why it will not (its pane is in front of you,
+  10:46Z): it is woken within ~15s of nobody using its pane; when it answers is up to it", or why it will not (its pane is in front of you,
   it is in a turn, `lead-wake` is off, or it was started before v1.23.0).
   `teamctl status` shows held notices under the lead: how many, the oldest, and whether it
   wakes itself.
@@ -1448,6 +1482,28 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   nothing to do". That turn's end arms a fresh one.
 - **Off switch.** `teamctl policy lead-wake off`, yours alone (an agent gets exit 77). A
   lead started before v1.23.0 gets the waiter at its next start or restart.
+- **Also while you watch: `teamctl policy lead-wake on`** (issue #60; yours alone; the
+  default stays `unwatched`). The lead also wakes itself while its tab is in front of you,
+  once no key has been pressed for 30 s (`WOLFMUX_WAKE_KEY_QUIET`). Focus alone holds
+  nothing. Still nothing is typed: you see the one line, then the lead's turn, and a
+  half-typed line stays where it was. An Esc is a key too, so a lead you just stopped is
+  not woken for 30 s. **Not for a Codex lead:** Codex CLI (0.174.0) has hooks, but none
+  starts a turn while it is idle, so a Codex lead still waits for a typed notice or your
+  next prompt. `teamctl status` says so under it.
+- **A front door for outside mail: `teamctl policy mail-front <role>`** (issue #61; yours
+  alone; default `off`). Messages from other teams (and the clock) to this team's lead go to
+  that teammate instead. Not tasks, not your own messages, not mail from inside the team,
+  and not a reply to a message the lead itself sent to that sender (or to the sender's
+  team's front door). If the teammate is stopped or not on
+  record, the lead gets the message and the team logs `mail-front-fallback`; `teamctl
+  status` shows what the stopped front door still holds. The front door gets the lead's
+  waiter at its next start or restart (`teamctl restart <role> --continue`): it wakes
+  itself, and nothing is typed into its pane while you are attached. Two front doors never
+  pass a message back and forth: only mail for a lead is redirected. The clock's reminders
+  and escalations for the lead go to the front door too, and so does a `teamctl ask` from
+  another team: the front door answers it, or the lead does (a direct reply from the lead
+  closes it too; nobody else in the team can), and the front door brings the lead what needs
+  a decision.
 - **A terminal that never reports focus** reads focused for ever, so its lead never wakes
   itself (it waits, as before). The same holds for a tab attached in the background until
   you first visit it. `WOLFMUX_WATCH_FOCUS_MAX=600` makes focus count only with a key in the
