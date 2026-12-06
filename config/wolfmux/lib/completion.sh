@@ -186,6 +186,7 @@ complete_first_word() {
   complete_emit "$prefix" ask '<to> "<question>" with an optional timed default'
   complete_emit "$prefix" cto "start, grant, revoke, request, projects, ledger, digest, page, tidy, attach: the CTO team"
   complete_emit "$prefix" mail "[<role>]: unread mail and open tasks, with their bodies"
+  complete_emit "$prefix" wait "wait for new mail; print its headers and exit"
   complete_emit "$prefix" task "<role> \"<title>\": assign work"
   complete_emit "$prefix" claim "[<id>]: claim your only open task, or the one you name"
   complete_emit "$prefix" done "[<id>] \"<summary>\": close a task and report it"
@@ -245,7 +246,8 @@ complete_options() {
     metrics) options="--since" ;;
     models) options="--json --refresh" ;;
     send) options="--all --body-file --re" ;;
-    mail) options="--peek --json" ;;
+    mail) options="--peek --json --wait" ;;
+    wait) options="--from --count --timeout" ;;
     checkpoint) options="--body-file --show" ;;
     rotate) options="--reason --now" ;;
     task) options="--after --body-file --spawn --done --check --evidence --authority --review-within --rounds --budget-tokens --parent" ;;
