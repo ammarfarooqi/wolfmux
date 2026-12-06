@@ -956,6 +956,7 @@ teamctl cto ledger
 teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]
 teamctl cto page <name> [--set <file>]     # or: page [<name>] --find <words>
 teamctl cto tidy [--dry-run]
+teamctl cto attach                           # the CTO team's session, from any folder
 ```
 
 `policy autonomy` and the human-only `cto` commands check that you are at your own terminal. Where a command

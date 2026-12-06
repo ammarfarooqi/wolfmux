@@ -462,6 +462,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]` | the digest for you; `--send` files it |
 | `teamctl cto page <name> [--set <file>]` · `teamctl cto page [<name>] --find <words>` | a project's memory page |
 | `teamctl cto tidy [--dry-run]` | run the memory tidy pass now |
+| `teamctl cto attach` | attach to the CTO team's tmux session from any folder; with no CTO it says so |
 
 **New policy keys** (the lead of the team or you set them, unless said)
 

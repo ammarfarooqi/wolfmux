@@ -171,3 +171,20 @@ $lines
 EOF
   die "$msg"$'\n'"or cd into the project."
 }
+
+# cto_cmd_attach — `teamctl cto attach`: the CTO team's tmux session, from any folder (the same as
+# `teamctl --team cto attach` from the CTO home). Inside the team's tmux it switches the client, as
+# attach does. Whoever may attach may use it; it changes nothing. Without a CTO it says so (exit 1).
+cto_cmd_attach() {
+  local home
+  [ "$#" -eq 0 ] || die_usage "usage: teamctl cto attach"
+  if ! type cto_exists >/dev/null 2>&1 || ! cto_exists; then
+    die "there is no CTO team on this machine (the human starts it once: teamctl cto start)" 1
+  fi
+  home="$(cto_home)"
+  [ -d "$home" ] || die "the CTO home is gone: $home" 1
+  WOLFMUX_ROOT="$home"
+  WOLFMUX_TEAM_ARG=cto
+  export WOLFMUX_ROOT
+  cmd_attach
+}
