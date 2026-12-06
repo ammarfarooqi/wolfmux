@@ -5,11 +5,12 @@
 # still prints the help, exit 0.
 
 command: start
-usage: teamctl start [<model>] [--no-attach|-d] [--continue] [--resume <session-id>] [--handover <bead-id>] [--ticket <KEY>] [--init-beads|--skip-beads] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]
+usage: teamctl start [<model>] [--no-attach|-d] [--continue] [--resume <session-id>] [--handover <bead-id>] [--handover-file <path>] [--ticket <KEY>] [--init-beads|--skip-beads] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]
 summary: start this project's team and its lead pane
 option: --no-attach, -d | start the team without attaching your terminal
 option: --continue | reopen this agent's own conversation (its stored id)
 option: --handover <bead-id> | the new lead starts by reading it
+option: --handover-file <path> | a new team only: the file becomes a message from you to its lead, which starts by reading it
 option: --ticket <KEY> | the ticket key for the branch name
 option: --init-beads | set up Beads in this project
 option: --skip-beads | do not set up Beads
