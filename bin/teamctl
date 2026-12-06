@@ -166,6 +166,9 @@ usage() {
   /bin/cat <<'EOF'
 teamctl — tmux panes, models, worktrees and lifecycle for your AI team
 
+  Anywhere  --project <name|path> or -C <path> (before or after any command) picks the project when you are not in its
+         repository: a CTO-registry name, cto (the CTO home), or a folder. Outside a repository, teamctl teams lists every
+         known project's teams and --team cto means the CTO home. Only you and the CTO team may use it.
   Teams  a project can have several: add --team <name> to any command (before or after it).
          With one team you never need it. teamctl status shows them all; teamctl teams is the short list.
     teamctl start fable --team review               a second team, named by you, with its own session

@@ -1026,6 +1026,28 @@ random word it shows (not `yes`). The first `cto start`, `cto grant` and `cto re
 exists, so do `policy human-pane-typing`, `lead-wake`, `orphan-steward` and `lead-model`. `policy
 autonomy` checks the terminal but asks for no word.
 
+### From a folder that is not a repository (v1.29.2)
+
+`teamctl` needs a project. From your home folder or a parent folder of your repositories:
+
+```bash
+teamctl teams                              # with a CTO: the teams of every known project, one block each
+teamctl --project shop-fe status           # a project by name (the CTO registry; `cto` is the CTO home)
+teamctl --project ~/code/shop-fe status    # or by path: that path's repository
+teamctl -C ~/code/shop-fe status           # -C is --project for a folder
+teamctl --team cto attach                  # the CTO home, when a CTO exists
+```
+
+`--project` and `-C` may stand before or after the command, like `--team`. They set the project the
+way `WOLFMUX_ROOT` does; who you are and the human proof stay as they were. A name that matches
+nothing exits 64 and lists the known names. Any other command run outside a repository still fails
+with the same exit code, but now says "which project?" and prints one ready line per known project
+(at most 8). Without a CTO, `teams` says so and points at `teamctl dashboard --once`.
+
+Only you (the human, at your own terminal) and the CTO team may choose a project this way, and the
+CTO team only a granted one. An agent with any other role is refused; a path outside the registry
+is yours alone.
+
 ### What is not a hard lock
 
 Agents run as your macOS user, so these are guards against mistakes, not walls.

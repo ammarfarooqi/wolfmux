@@ -209,7 +209,8 @@ complete_first_word() {
   complete_emit "$prefix" memories "[<query>]: search the shared team notes"
   complete_emit "$prefix" forget "<key>: remove one shared team note"
   complete_emit "$prefix" --team "<name>: act on another team of this project"
-  complete_emit "$prefix" --project "<name>: the CTO team, on a granted project"
+  complete_emit "$prefix" --project "<name|path>: act on another project (you, or the CTO team on a granted one)"
+  complete_emit "$prefix" -C "<path>: act on the project of that folder (same as --project <path>)"
   complete_emit "$prefix" help "the full help"
   complete_emit "$prefix" version "the version line"
 }
@@ -298,7 +299,8 @@ complete_options() {
     esac
   done
   complete_emit "$prefix" --team "<name>: act on another team of this project"
-  complete_emit "$prefix" --project "<name>: the CTO team, on a granted project"
+  complete_emit "$prefix" --project "<name|path>: act on another project (you, or the CTO team on a granted one)"
+  complete_emit "$prefix" -C "<path>: act on the project of that folder (same as --project <path>)"
 }
 
 # complete_value <option> <prefix> — what the option before the cursor expects.
