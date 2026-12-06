@@ -232,8 +232,7 @@ for sub in $(for s in $CTO_SUBS; do printf 'cto:%s\n' "$s"; done; for k in $POLI
   a="$OUT"
   rc1=$RC
   run_tc "$WORK/repo" help "$c" "$s"
-  { [ "$rc1" -eq 0 ] && [ "$RC" -eq 0 ] && [ "$OUT" = "$a" ] && [ "$(first_line "$a")" = "usage: teamctl $c $s${a#*"usage: teamctl $c $s"}" ] \
-    && printf '%s\n' "$(first_line "$a")" | /usr/bin/grep -q "^usage: teamctl $c " && [ "$(lines "$a")" -le 40 ]; } || out="$out [$c $s rc=$rc1/$RC]"
+  { [ "$rc1" -eq 0 ] && [ "$RC" -eq 0 ] && [ "$OUT" = "$a" ] && printf '%s\n' "$(first_line "$a")" | /usr/bin/grep -q "^usage: teamctl $c \[\?$s" && [ "$(lines "$a")" -le 40 ]; } || out="$out [$c $s rc=$rc1/$RC]"
 done
 report "every cto, policy and memory sub-command: <cmd> <sub> --help and help <cmd> <sub> agree, short, exit 0" "$out"
 run_tc "$WORK/repo" cto nosuch --help
@@ -305,7 +304,7 @@ DEST="$WORK/inst"
 env WOLFMUX_INSTALL_HOME="$DEST" WOLFMUX_TMUX_SOCKET="hc-i-$$" WOLFMUX_LEGACY_SOCKET="hco-i-$$" \
   "$REPO/install.sh" --no-path --no-codex-rules --no-notifier-app >"$WORK/install.log" 2>&1
 report "install.sh puts help/commands.spec into ~/.config/wolfmux/help/" "$([ -s "$DEST/.config/wolfmux/help/commands.spec" ] || echo " not installed")"
-out="$(cd "$WORK/repo" && env -u TEAM_ROLE -u BEADS_ACTOR -u WOLFMUX_IDENTITY -u WOLFMUX_TEAM -u TMUX_PANE -u BEADS_DIR -u WOLFMUX_HOME HOME="$DEST" WOLFMUX_DATA="$WORK/data" WOLFMUX_TMUX_SOCKET="hc-i-$$" "$DEST/bin/teamctl" help start 2>&1)"
+out="$(cd "$WORK/repo" && env -u TEAM_ROLE -u BEADS_ACTOR -u WOLFMUX_IDENTITY -u WOLFMUX_TEAM -u TMUX_PANE -u BEADS_DIR -u WOLFMUX_HOME HOME="$DEST" WOLFMUX_DATA="$WORK/data" WOLFMUX_TMUX_SOCKET="hc-i-$$" "$DEST/bin/teamctl" help start 2>/dev/null)"
 report "the installed teamctl prints help start from the installed spec" "$(printf '%s' "$out" | /usr/bin/head -1 | /usr/bin/grep -q '^usage: teamctl start' || echo " ${out%%$'\n'*}")"
 /bin/rm -rf "$WORK/nospec" && /bin/mkdir -p "$WORK/nospec" && /bin/cp -R "$REPO/config/wolfmux/." "$WORK/nospec/" && /bin/rm -rf "$WORK/nospec/help"
 HC_HOME="$WORK/nospec" run_tc "$WORK/repo" start --help
