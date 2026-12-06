@@ -83,27 +83,43 @@ mail_inbox_gate() {
   mail_read_gate inbox "$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$1")"
 }
 
-# mail_thread_gate <thread-json> — teamctl show <message-id>: the caller must be a party to the
-# thread (its sender or addressee), the lead of a team one of the parties belongs to, or the human.
+# mail_thread_gate <what> <message-id> <thread-json> — teamctl show <message-id>, and
+# send --re <message-id> before anything is written. The caller must be the sender or addressee
+# of THAT message, the lead of a team its sender or addressee belongs to, or the human. Party
+# status never comes from the rest of the thread: a reply someone attached to a message, or sent
+# you, makes you no party to the message it answers (t83 review #1). Sets MAIL_THREAD_SHOWN: the
+# thread cut down to the messages the caller passes the same rule for (the human: all of it).
+# Dies 77 otherwise.
 mail_thread_gate() {
-  local thread="$1" me parties p
+  local what="$1" id="$2" thread="$3" me lead=0
   caller_require_proven
   me="$(mail_caller_identity)"
   caller_resolve
-  parties="$(printf '%s' "$thread" | "$JQ_BIN" -r '[.[] | .created_by // empty, .assignee // empty] | unique | .[]' 2>/dev/null)"
-  if [ -n "$me" ]; then
-    for p in $parties; do [ "$p" != "$me" ] || return 0; done
-    if [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ]; then
-      for p in $parties; do
-        [ "$p" != "${WOLFMUX_HUMAN:-human}" ] || continue
-        identity_split "$p"
-        [ "$ID_TEAM" != "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" ] || return 0
-      done
+  if [ -z "$me" ]; then
+    if type operator_is_human >/dev/null 2>&1 && operator_is_human; then
+      MAIL_THREAD_SHOWN="$thread"
+      return 0
     fi
-    die "'teamctl show': $me is not a party to this message thread. An agent reads its own mail only." 77
+    die "'teamctl $what' of a message claims no agent role, which means the human, but this process does not look like the human's: ${OPERATOR_WHY:-unknown}." 77
   fi
-  if type operator_is_human >/dev/null 2>&1 && operator_is_human; then return 0; fi
-  die "'teamctl show' of a message claims no agent role, which means the human, but this process does not look like the human's: ${OPERATOR_WHY:-unknown}." 77
+  [ "$CALLER_ROLE" != "$WOLFMUX_LEAD_ROLE" ] || lead=1
+  # seen: the caller is the message's sender or addressee, or (a lead) one of them, not the
+  # human, is in its team. A plain name is the default team's (identity_split).
+  MAIL_THREAD_SHOWN="$(printf '%s' "$thread" | "$JQ_BIN" -c --arg me "$me" --argjson lead "$lead" \
+    --arg team "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" --arg dteam "$WOLFMUX_DEFAULT_TEAM" --arg human "${WOLFMUX_HUMAN:-human}" '
+    def team_of: if test("[.]") then sub("[.].*$"; "") else $dteam end;
+    def seen: [.created_by // empty, .assignee // empty] as $p
+      | ($p | any(.[]; . == $me))
+        or ($lead == 1 and ($p | any(.[]; . != $human and team_of == $team)));
+    [.[] | select(seen)]' 2>/dev/null)" || MAIL_THREAD_SHOWN=""
+  if [ -n "$MAIL_THREAD_SHOWN" ] &&
+    printf '%s' "$MAIL_THREAD_SHOWN" | "$JQ_BIN" -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null 2>&1; then
+    return 0
+  fi
+  MAIL_THREAD_SHOWN=""
+  die "'teamctl $what': $me is neither the sender nor the addressee of message $id$(
+    [ "$lead" -eq 0 ] || printf ', and neither is in team %s' "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}"
+  ). An agent reads, and replies to, its own mail only." 77
 }
 
 # _wait_seconds <text> — 30, 30s, 10m, 1h → seconds on stdout; 1 when it is not a duration

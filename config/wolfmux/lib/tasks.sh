@@ -621,7 +621,8 @@ cmd_show() {
     [ -n "$thread" ] || thread="$(printf '%s' "$item" | "$JQ_BIN" -c '[.]')"
     # t83: a message is private to the parties of its thread (lib/mailwait.sh); tasks stay open
     # to the whole team, as teamctl tasks shows them
-    mail_thread_gate "$thread"
+    mail_thread_gate show "$(printf '%s' "$item" | "$JQ_BIN" -r '.id // empty')" "$thread"
+    thread="$MAIL_THREAD_SHOWN"
     if [ "$asjson" -eq 1 ]; then
       printf '%s\n' "$thread"
       return 0
