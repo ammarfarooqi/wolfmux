@@ -1,8 +1,17 @@
 # The Wolfmux website
 
 The public site at <https://ammarfarooqi.github.io/wolfmux/>. It is built from this
-directory and published by `.github/workflows/pages.yml` on every push to `main` that
-touches the site or the docs.
+directory and served by GitHub Pages from the `gh-pages` branch.
+
+## Publish
+
+```bash
+site/deploy/publish.sh    # from a clean checkout of main
+```
+
+It runs the tests, builds, and replaces the `gh-pages` branch with the result. Run it
+after a change to the site or the docs. `deploy/pages.workflow.yml` is a GitHub Actions
+workflow that does the same on every push to `main`; its first lines say how to turn it on.
 
 | Part | Where it comes from |
 |------|---------------------|
