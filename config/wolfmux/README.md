@@ -238,7 +238,7 @@ teamctl policy auto-reclaim on|off              # take a FINISHED parked lane of
 teamctl policy output-offload on|off            # a long Bash output goes to a log, the agent sees a short form  default on
 teamctl policy worker-rotation off|ask|auto     # a worker near its limit gets a fresh conversation with a hand-over  default auto
 teamctl policy human-pane-typing off|idle       # type notices into a pane you are watching?  default off (yours alone)
-teamctl policy lead-wake unwatched|off          # may an idle lead wake itself for a notice?  default unwatched (yours alone)
+teamctl policy lead-wake unwatched|on|off       # may an idle lead wake itself for a notice? on = also while you watch, 30 s after your last key. default unwatched (yours alone)
 teamctl policy orphan-steward <team>|off        # whose lead may bring back a team YOU founded  default off (yours alone)
 teamctl policy team-memory <team>|off           # the one team whose lead keeps a private memory folder  default off (yours alone to turn on)
 teamctl start fable --worker-permissions lead --worker-spawn on    # or set them at start
@@ -617,7 +617,10 @@ there by whoever needs it.
   lead. Once a week the waiter re-arms with one short "nothing to do" turn (Claude Code
   kills a hook after 7 days). `teamctl policy lead-wake off` is yours alone; an agent
   gets exit 77. A terminal that never reports focus reads focused for ever, so its lead
-  waits as before; `WOLFMUX_WATCH_FOCUS_MAX` changes that.
+  waits as before; `WOLFMUX_WATCH_FOCUS_MAX` changes that. `teamctl policy lead-wake on`
+  (yours alone) also wakes it while you watch, once no key was pressed for 30 s
+  (`WOLFMUX_WAKE_KEY_QUIET`); nothing is typed. A Codex lead has no hook that can wake it
+  (ADR-0043).
 - `teamctl policy human-pane-typing idle` brings back the v1.16.1
   rule for typing: typed in once the pane is quiet, no keystroke in it for `WOLFMUX_NUDGE_LEAD_IDLE`
   (300 s), nothing half-typed on the input line, not in copy mode. Only you may change

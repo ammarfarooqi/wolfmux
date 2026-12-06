@@ -86,8 +86,12 @@
 #                                           hook (teamctl _inbox-wake, lib/inbox.sh) hands the
 #                                           notices over and the lead takes a turn; nothing is
 #                                           typed. off = the v1.22.1 answer: it gets them at its
-#                                           next turn end or prompt. Only you may change it, never
-#                                           an agent (require_operator).
+#                                           next turn end or prompt. on = (t79, issue #60) also
+#                                           while you are attached, focused or not: held only while
+#                                           a key was pressed in the last WOLFMUX_WAKE_KEY_QUIET
+#                                           seconds (30); nothing is ever typed (ADR-0043). A Codex
+#                                           lead has no hooks: `on` changes nothing for it. Only you
+#                                           may change it, never an agent (require_operator).
 #   orphan-steward      <team> | off        DEFAULT off. The one team of this project whose LEAD may
 #                                           bring back a team YOU founded while that team's lead is
 #                                           not running: restart its lead, stop its agents, nothing
@@ -219,7 +223,7 @@ policy_valid() { # <key> <value>
     auto-reclaim:on | auto-reclaim:off) return 0 ;;
     output-offload:on | output-offload:off) return 0 ;;
     human-pane-typing:off | human-pane-typing:idle) return 0 ;;
-    lead-wake:unwatched | lead-wake:off) return 0 ;;
+    lead-wake:unwatched | lead-wake:off | lead-wake:on) return 0 ;;
     # A number, not a word: whole gigabytes, 0 switches the limit off, and the ceiling is
     # only there so that a slip of the hand cannot refuse every spawn for ever.
     # A leading zero is refused on purpose. `test -le` reads base ten but shell arithmetic
@@ -268,7 +272,7 @@ policy_choices() {
     context-exclude) printf "one or more globs of instruction files ('**/rules/pack/zh/**'), or the word none\n" ;;
     disk-guard) printf 'refuse|warn|off\n' ;;
     human-pane-typing) printf 'off|idle\n' ;;
-    lead-wake) printf 'unwatched|off\n' ;;
+    lead-wake) printf 'unwatched|on|off\n' ;;
     disk-min-gb) printf 'a whole number of GB, no leading zero (0 = no limit)\n' ;;
     branch-template) printf "'<template>' with {team} {role} {ts} {ticket}, or the word default\n" ;;
     orphan-steward | team-memory) printf 'a team of this project, or off\n' ;;
@@ -1141,7 +1145,7 @@ cmd_policy() {
     say "  human-pane-typing   $(policy_get human-pane-typing)       (off|idle)        type a notice into a pane you are watching (the lead's while you are attached,"
     say "                      and any pane on your screen)? off = never, it is filed for the agent's own hooks · idle = once that pane is quiet."
     say "                      Yours alone to change, from your own terminal. Who is typed into at all: WOLFMUX_NUDGE_TYPE=$WOLFMUX_NUDGE_TYPE"
-    say "  lead-wake           $(policy_get lead-wake) (unwatched|off)  may an idle lead wake itself for a notice while nobody is using its pane"
+    say "  lead-wake           $(policy_get lead-wake) (unwatched|on|off)  may an idle lead wake itself for a notice while nobody is using its pane (on: also while you watch it)"
     say "                      (no focus, no key for ${WOLFMUX_WATCH_QUIET:-120}s)? Nothing is typed. off = it waits for its next turn end or prompt. Yours alone."
     say "  orphan-steward      $(policy_get orphan-steward)       (<team>|off)      for the whole project: the team whose lead may restart the lead of a team"
     say "                      you founded, or stop its agents, while that lead is not running. Nothing else. Yours alone to change."

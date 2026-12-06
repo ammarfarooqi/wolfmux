@@ -17,30 +17,42 @@
 WOLFMUX_MAIL_BODY_MAX="${WOLFMUX_MAIL_BODY_MAX:-6000}"
 WOLFMUX_MAIL_HOOK_BUDGET=8000 # hooks.sh caps the whole answer at 9000; leave it room for the rest
 
-# mail_quiet_route <identity> — sets TEAM, STATE_DIR, WORKTREES_DIR, SESSION and MAIL_ROLE for
-# an identity that may name another team ("review.backend" is backend of team review). 1 when
-# nothing can be notified: a tool is missing, there is no project here, the team name is bad,
-# or no session is running. Never dies: this runs from a detached background process started
-# by a Beads hook, which must never fail `bd`. Shared by cmd_nudge --quiet (agents.sh) and
-# cmd_deliver, so there is exactly one place either resolves an identity to a team.
+# mail_quiet_route <store-identity> [<root>] — sets ROOT, PROJECT_*, TEAM, STATE_DIR,
+# WORKTREES_DIR, SESSION and MAIL_ROLE for a store identity: "review.backend" is backend of team
+# review, a bare "lead" is the lead of the default team (team_identity writes it so). <root> is
+# the project the identity lives in; a caller that has a project loaded passes its ROOT, which
+# is the recipient's after cto_enter (issue #59: re-deriving it from $PWD found the SENDER's
+# project). Without <root> it is derived from the folder: only cmd_deliver and cmd_nudge, which
+# run where no project is loaded yet. Never dies: it runs from a detached process a Beads hook
+# started, which must never fail `bd`.
+#   0  routed; 1  nothing to notify, which is normal: a tool is missing or the team's session
+#   is not running; 2  the identity names nothing in that project (bad team, no such team, no
+#   project there): the caller may say so (MAIL_ROUTE_ERR has the reason).
 mail_quiet_route() {
-  local identity="$1" team="${WOLFMUX_TEAM_ARG:-$WOLFMUX_DEFAULT_TEAM}" role
-  role="$identity"
-  case "$identity" in
-    *.*)
-      identity_split "$identity"
-      valid_team_name "$ID_TEAM" || return 1
-      team="$ID_TEAM"
-      role="$ID_ROLE"
-      ;;
-  esac
+  local identity="$1" root="${2:-}" team role
+  MAIL_ROUTE_ERR=""
+  identity_split "$identity"
+  team="$ID_TEAM" role="$ID_ROLE"
+  if ! valid_team_name "$team"; then
+    MAIL_ROUTE_ERR="invalid team in '$identity'"
+    return 2
+  fi
   [ -n "$TMUX_BIN" ] && [ -n "$JQ_BIN" ] && [ -n "$GIT_BIN" ] || return 1
-  ROOT="$(resolve_root 2>/dev/null)" || return 1
+  if [ -z "$root" ]; then
+    root="$(resolve_root 2>/dev/null)" || {
+      MAIL_ROUTE_ERR="no project here"
+      return 2
+    }
+  fi
+  ROOT="$root"
   PROJECT_KEY="$(project_key "$ROOT")"
   PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
   PROJECT_TREES="$WOLFMUX_DATA/worktrees/$PROJECT_KEY"
   team_paths "$team"
-  [ -d "$STATE_DIR" ] || return 1
+  if [ ! -d "$STATE_DIR" ]; then
+    MAIL_ROUTE_ERR="team '$team' has no record in $ROOT"
+    return 2
+  fi
   SESSION="$(session_name_for_project)"
   tm_session_exists "$SESSION" || return 1
   MAIL_ROLE="$role"
@@ -181,7 +193,8 @@ _mail_done_notice_genuine() {
 # actor itself. A no-op for the Beads backend: its own hook already delivers, and calling
 # this there too would notify twice.
 mail_announce() {
-  local event="$1" item="$2" actor="$3" assignee type status lead target
+  local event="$1" item="$2" actor="$3" assignee type status lead target rc=0
+  MAIL_ANNOUNCE_ERR=""
   [ "$(store_kind)" = "native" ] || return 0
   [ -n "$item" ] || return 0
   assignee="$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // ""' 2>/dev/null)"
@@ -217,7 +230,14 @@ mail_announce() {
       ;;
   esac
   [ -n "$target" ] || return 0
-  mail_quiet_route "$target" || return 0
+  # The recipient lives in the project loaded now: after cto_enter that is the recipient's, not
+  # the folder's (issue #59). A team that is not running is normal; a recipient that names
+  # nothing there is said in MAIL_ANNOUNCE_ERR, for a caller that can tell its sender.
+  mail_quiet_route "$target" "${ROOT:-}" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    [ "$rc" -ne 2 ] || MAIL_ANNOUNCE_ERR="${MAIL_ROUTE_ERR:-no route to $target}"
+    return 0
+  fi
   _mail_deliver_to "$MAIL_ROLE" "$event" "$item" "$target"
 }
 
