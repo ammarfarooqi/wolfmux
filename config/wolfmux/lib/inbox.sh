@@ -1154,7 +1154,11 @@ cmd_inbox_prompt() {
   # v1.23.0: a turn starts here, so the wake waiter armed at the last Stop must not fire into
   # it. Replacing its token ends it at its next look (cmd_inbox_wake). Only where a waiter has
   # ever written a record: a lead started before v1.23.0 has none, and keeps none.
-  if [ -f "$(inbox_wake_file "$INBOX_ROLE")" ]; then
+  # t79 step 2 (#35): an agent whose settings arm a waiter at the prompt writes no `busy`: that
+  # waiter's own token ends the Stop waiter, and hooks of one event run in parallel, so a `busy`
+  # written just after it would end the prompt waiter at its first look (review change 1).
+  if [ -f "$(inbox_wake_file "$INBOX_ROLE")" ] &&
+    ! /usr/bin/grep -q '_inbox-wake prompt' "$STATE_DIR/settings/$INBOX_ROLE.json" 2>/dev/null; then
     inbox_wake_write "$INBOX_ROLE" busy "$(now_epoch)" - || true
   fi
   [ "$(inbox_count_undelivered "$INBOX_ROLE")" != "0" ] || return 0
@@ -1207,15 +1211,26 @@ cmd_inbox_prompt() {
 # Every outcome is one event: inbox-wake, -superseded, -gone, -off, -rearm, -failed.
 cmd_inbox_wake() {
   local start owner token life notices left count stall_left wake_pol
+  local mode="${1:-stop}" input transcript="" offset=0 esc_at="" told="" kq
   set +e # a long-running loop: one read that fails in passing must not end it
   # A write to a Claude that has just gone fails with an error rather than killing this
   # process mid-hand-over, so the notices it took are put back (inbox_requeue)
   trap '' PIPE
   start="$(now_epoch)"
   owner="$PPID" # the hook command execs teamctl, so this is Claude itself
-  /bin/cat >/dev/null 2>&1 || true
+  input="$(/bin/cat 2>/dev/null)" || input=""
   _inbox_hook_ready || return 0
   inbox_wake_role "$INBOX_ROLE" || return 0 # the lead, or the team's front door (#61)
+  # t79 step 2 (#35): armed at the prompt, for a turn the human may stop with Esc (no Stop runs
+  # then). Where the transcript stood when the turn began: only the turn-end markers written
+  # after that point count (inbox_turn_mark).
+  if [ "$mode" = prompt ]; then
+    transcript="$(printf '%s' "$input" | "$JQ_BIN" -r '.transcript_path // ""' 2>/dev/null)" || transcript=""
+    offset="$(/usr/bin/stat -f %z "$transcript" 2>/dev/null || printf 0)"
+    case "$offset" in "" | *[!0-9]*) offset=0 ;; esac
+  fi
+  kq="${WOLFMUX_WAKE_KEY_QUIET:-30}"
+  case "$kq" in "" | *[!0-9]*) kq=30 ;; esac
   if [ "$(policy_get lead-wake 2>/dev/null || true)" = "off" ]; then
     inbox_wake_write "$INBOX_ROLE" off "$start" - || true
     event_log inbox-wake-off "$INBOX_ROLE" "policy lead-wake is off: not armed" 2>/dev/null || true
@@ -1223,11 +1238,12 @@ cmd_inbox_wake() {
   fi
   # A prompt stamped in a LATER second than this hook started came after the Stop that
   # started it: that turn is the human's, so this waiter does not arm.
-  if inbox_wake_read "$INBOX_ROLE" && [ "$WAKE_TOKEN" = "busy" ] && [ -n "$WAKE_SINCE" ] && [ "$WAKE_SINCE" -gt "$start" ]; then
+  if [ "$mode" != prompt ] && inbox_wake_read "$INBOX_ROLE" && [ "$WAKE_TOKEN" = "busy" ] && [ -n "$WAKE_SINCE" ] && [ "$WAKE_SINCE" -gt "$start" ]; then
     event_log inbox-wake-superseded "$INBOX_ROLE" "a prompt started a turn before this waiter armed" 2>/dev/null || true
     return 0
   fi
-  token="w$$.$start.$RANDOM"
+  # Who armed it is in the token: w = a Stop or SessionStart, p = a prompt.
+  if [ "$mode" = prompt ]; then token="p$$.$start.$RANDOM"; else token="w$$.$start.$RANDOM"; fi
   if ! inbox_wake_write "$INBOX_ROLE" "$token" "$start" "$$"; then
     event_log inbox-wake-failed "$INBOX_ROLE" "could not write the waiter record: not armed" 2>/dev/null || true
     return 0
@@ -1255,6 +1271,29 @@ cmd_inbox_wake() {
       _inbox_wake_rearm "$token" "$start"
       return $?
     fi
+    # A prompt-armed waiter holds while its turn runs, however long a tool call or an answer
+    # takes: nothing is taken from the inbox, so a lead killed or rotated mid-turn gets every
+    # notice again. A normal end leaves it to the Stop waiter; an Esc counts as a fresh key.
+    if [ "$mode" = prompt ] && [ -z "$esc_at" ]; then
+      inbox_turn_mark "$transcript" "$offset"
+      case "$TURN_MARK" in
+        ended)
+          event_log inbox-wake-turn-ended "$INBOX_ROLE" "the turn ended after $(($(now_epoch) - start))s; the Stop waiter takes over" 2>/dev/null || true
+          return 0
+          ;;
+        interrupt)
+          esc_at="$(now_epoch)"
+          event_log inbox-wake-esc "$INBOX_ROLE" "the turn was stopped (Esc) after $(($(now_epoch) - start))s; no wake for ${kq}s" 2>/dev/null || true
+          ;;
+        none) continue ;;
+        *)
+          [ -n "$told" ] || event_log inbox-wake-format "$INBOX_ROLE" "the transcript cannot be read as Claude Code's ($TURN_MARK: ${transcript:-no transcript_path}); holding, never waking" 2>/dev/null || true
+          told=1
+          continue
+          ;;
+      esac
+    fi
+    if [ -n "$esc_at" ] && [ $(($(now_epoch) - esc_at)) -lt "$kq" ]; then continue; fi
     stall_left=$((stall_left - WOLFMUX_WAKE_POLL))
     # The stall and clock looks are the lead's alone; a front door's waiter only delivers.
     if [ "$stall_left" -le 0 ] && [ "$INBOX_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && declare -F stall_scan >/dev/null 2>&1; then
@@ -1306,6 +1345,31 @@ cmd_inbox_wake() {
 # _inbox_wake_life — how long a waiter may wait: WOLFMUX_WAKE_TIMEOUT - 300 s, so it ends
 # itself before Claude Code kills it (a killed hook wakes nobody). A timeout of 600 s or less
 # (a test) halves instead.
+# inbox_turn_mark <transcript> <offset> — how the turn that began at <offset> bytes stands, in
+# TURN_MARK: ended (a turn_duration row after it), interrupt (an Esc row after it), none (no
+# marker yet: the turn runs, a long tool call or answer writes nothing until it ends), or why
+# the transcript cannot be read: unreadable, shrunk, unknown (rows after it, none of a kind
+# cc_row knows). The rows are read by cc_row (CC_ROW_JQ, lib/common.sh) and nowhere else.
+inbox_turn_mark() {
+  local size kinds
+  TURN_MARK=unreadable
+  [ -n "${1:-}" ] && [ -r "$1" ] || return 0
+  size="$(/usr/bin/stat -f %z "$1" 2>/dev/null || printf '')"
+  case "$size" in "" | *[!0-9]*) return 0 ;; esac
+  if [ "$size" -lt "${2:-0}" ]; then TURN_MARK=shrunk && return 0; fi
+  kinds="$(/usr/bin/tail -c "+$((${2:-0} + 1))" "$1" 2>/dev/null | "$JQ_BIN" -R -r "$CC_ROW_JQ"'
+    fromjson? | objects | if (.type | type) == "string" then cc_row.k else "other" end' 2>/dev/null)" || return 0
+  TURN_MARK=none
+  [ -n "$kinds" ] || return 0
+  # The last marker wins; rows that are all of an unknown kind mean the format changed.
+  case "$(printf '%s\n' "$kinds" | /usr/bin/grep -E '^(ended|interrupt)$' | /usr/bin/tail -n 1)" in
+    ended) TURN_MARK=ended ;;
+    interrupt) TURN_MARK=interrupt ;;
+    *) printf '%s\n' "$kinds" | /usr/bin/grep -qv '^other$' || TURN_MARK=unknown ;;
+  esac
+  return 0
+}
+
 _inbox_wake_life() {
   if [ "$WOLFMUX_WAKE_TIMEOUT" -gt 600 ]; then
     printf '%s\n' $((WOLFMUX_WAKE_TIMEOUT - 300))
