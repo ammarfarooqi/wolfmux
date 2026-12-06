@@ -110,3 +110,71 @@ codex_notify_record() {
   ( codex_notify_load && codex_record_thread "$INBOX_ROLE" "$id" ) >/dev/null 2>&1 || true
   return 0
 }
+
+# --- resume, --resume, --adopt -------------------------------------------------------------------
+
+# codex_pin_check <id> [<own-role>] — a conversation named with --resume (or --adopt) has to be one
+# `codex resume <id>` can reopen, and nobody else's: a uuid, a rollout whose name ends in exactly
+# -<id>.jsonl, a root thread, and not on another agent's record (any team of the project). Dies with
+# the reason. Needs the project loaded.
+codex_pin_check() {
+  local holder
+  valid_session_id "${1:-}" || die_usage "--resume: '${1:-}' is not a conversation id (a uuid, 8-4-4-4-12 hex)"
+  codex_thread_ok "$1" ||
+    die "--resume: no Codex conversation $1 under $(short_path "$(codex_sessions_base)") (a root thread whose rollout is named rollout-<time>-$1.jsonl). \`codex resume\` lists the conversations of a folder."
+  holder="$(session_holder "$1" "${2:-}")"
+  [ -z "$holder" ] ||
+    die "--resume: conversation $1 is the one '$holder' has on record. Two agents in one conversation write over each other; name another one."
+}
+
+# codex_cwd_threads <dir> — ids of the root threads that were started in <dir>, one per line
+codex_cwd_threads() {
+  local base f id
+  base="$(codex_sessions_base)"
+  [ -d "$base" ] || return 0
+  grep -rlF --include='rollout-*.jsonl' -- "$1" "$base" 2>/dev/null | while IFS= read -r f; do
+    id="$(head -n 1 "$f" 2>/dev/null | "$JQ_BIN" -r --arg d "$1" '
+      select(.type == "session_meta" and .payload.cwd == $d and ((.payload.parent_thread_id // null) == null) and ((.payload.source | type) == "string")) | .payload.id // empty' 2>/dev/null || true)"
+    [ -z "$id" ] || printf '%s\n' "$id"
+  done
+}
+
+# codex_continue_id <role> — the conversation that --continue of this Codex agent reopens, on stdout.
+# Its own recorded one, when that still has a rollout. With none on record: a worker that has a
+# worktree of its own and exactly one root thread started in it (nothing else can be meant); never
+# a guess otherwise, for a lead works in the project root, where every other lead and the human's own
+# Codex runs write too. Returns 1 with CODEX_WHY set.
+codex_continue_id() {
+  local role="$1" id kind workdir n
+  CODEX_WHY=""
+  id="$(reg_field "$role" session_id 2>/dev/null || true)"
+  if [ -n "$id" ]; then
+    if codex_thread_ok "$id"; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+    CODEX_WHY="the conversation on its record ($id) has no rollout under $(short_path "$(codex_sessions_base)"): it was deleted or archived."
+    return 1
+  fi
+  kind="$(reg_field "$role" kind 2>/dev/null || true)"
+  workdir="$(reg_field "$role" workdir 2>/dev/null || true)"
+  if [ "$kind" = "worker" ] && [ -n "$workdir" ] && [ "$workdir" != "${ROOT:-}" ]; then
+    n="$(codex_cwd_threads "$workdir")"
+    if [ -n "$n" ] && [ "$(printf '%s\n' "$n" | wc -l | tr -d ' ')" -eq 1 ]; then
+      printf '%s\n' "$n"
+      return 0
+    fi
+    CODEX_WHY="no conversation id is on its record, and its worktree holds $([ -z "$n" ] && printf 'no' || printf '%s' "$(printf '%s\n' "$n" | wc -l | tr -d ' ')") conversations, so which one is its own cannot be told."
+    return 1
+  fi
+  CODEX_WHY="no conversation id is on its record, and its directory ($(short_path "${workdir:-the project root}")) is shared: the newest conversation there may belong to another lead or to you. An id is recorded when it finishes a turn."
+  return 1
+}
+
+# codex_continue_refusal <role> — die with the reason and the way out when --continue of a Codex agent has
+# no conversation of its own to reopen
+codex_continue_refusal() {
+  local team_flag=""
+  [ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || team_flag=" --team $TEAM"
+  die "$1: --continue has no conversation to reopen: $CODEX_WHY Name its conversation (the id is in the rollout's name; \`codex resume\` lists them): teamctl restart $1$team_flag --resume <id>. Or start it fresh, without --continue."
+}
