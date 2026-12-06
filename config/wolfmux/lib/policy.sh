@@ -868,6 +868,10 @@ founder_announce() {
     (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $STEWARD_ACTING $1 team '$TEAM', which you founded; its lead was not running." >/dev/null 2>&1) || true
     return 0
   fi
+  if [ -n "${CTO_ACTING:-}" ]; then
+    (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $CTO_ACTING $1 team '$TEAM' of a granted project; nobody running answered for it (its lead and its founder were not running)." >/dev/null 2>&1) || true
+    return 0
+  fi
   [ -n "${FOUNDER_ACTING:-}" ] || return 0
   (WOLFMUX_TEAM="$TEAM" notify_deliver "$WOLFMUX_LEAD_MARK $FOUNDER_ACTING $1 team '$TEAM', which it founded (its lead was not running)." >/dev/null 2>&1) || true
 }
