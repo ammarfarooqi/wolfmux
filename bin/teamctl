@@ -311,6 +311,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       folder's path and the lead's conversation id: only to you or that lead
     teamctl memory enable <team>                      yours alone (77 for an agent): sets policy team-memory, creates the folder
                                                       (mode 700) from the installed skeleton, runs mem init. An existing folder is kept.
+                                                      v1.29.3: on an existing folder it puts in a newer bin/mem and schema.md
+                                                      (higher # mem-tool-version; old ones backed up) and runs mem check: after
+                                                      install.sh, run it once per team with a memory folder
                                                       Refused for a team an agent founded: its lead would never get it
     teamctl memory adopt <team>                       yours alone (77 for an agent): the team's founder becomes you (record and
                                                       meta.json), logged; then enable may give its lead the memory
