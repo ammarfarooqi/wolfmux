@@ -294,6 +294,12 @@ Key: clock $cid stage $stage" "$ref" >/dev/null 2>&1 || rc=$?
     esac
   fi
 
+  # The clock's mail is outside mail (ADR-0043): for a team's lead it goes to that team's front
+  # door (review round 2 point 2). Not a question's: it is about the asker's own message, and its
+  # asked side was already given the front door when the question was asked.
+  if [ "$kind" != question ] && declare -F mail_front_identity >/dev/null 2>&1; then
+    to="$(mail_front_identity "$to" wolfmux)"
+  fi
   # 3 = stale or already fired; any other failure leaves the stage for the next look.
   ids="$(store_clock_dispatch "$cid" "$stage" "$to" "$subject" "$body" "$also" 2>/dev/null)" || return 0
   _clock_announce "$ids"

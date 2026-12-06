@@ -735,6 +735,26 @@ mail_address() {
   return 0
 }
 
+# mail_front_identity <identity> <sender> — prints the identity a message from <sender> for the
+# store identity <identity> (this project's naming: a bare role is team default) is written to:
+# the front door of that team when mail_address says so, <identity> itself otherwise. For
+# wolfmux's own mail (the clocks, review round 2 point 2), which has a stored recipient and no
+# teamctl send. The loaded team is left as it was.
+mail_front_identity() {
+  local id="$1" out=""
+  case "$id" in "" | "$WOLFMUX_HUMAN" | *:*) printf '%s\n' "$id" && return 0 ;; esac
+  identity_split "$id"
+  if [ "$ID_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && valid_team_name "$ID_TEAM" 2>/dev/null; then
+    out="$(
+      team_paths "$ID_TEAM" >/dev/null 2>&1 || exit 1
+      reg_exists "$ID_ROLE" || exit 1
+      mail_address "$ID_TEAM" "$ID_ROLE" "$2" >/dev/null 2>&1 || exit 1
+      team_identity "$ID_TEAM" "$MAIL_ADDR_ROLE"
+    )" || out=""
+  fi
+  printf '%s\n' "${out:-$id}"
+}
+
 # _mail_send_one <team> <role> <subject> <body> <re-bead> <sender-identity> [<sender-state>] —
 # creates the message, prints its new id. In Beads mode the hook does the delivery; in native mode
 # this announces it itself, after the write. <sender-state> is the sender's team folder, where a
