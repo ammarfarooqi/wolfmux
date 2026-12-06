@@ -69,6 +69,7 @@ as_agent() { # <team> <role> — a proven agent
 # The one hand-over (lib/mail.sh): record which state folder and role the notice was filed for.
 DELIVERED="$WORK/delivered"
 FAIL_DELIVER=0
+eval "_real_mail_deliver_to() $(declare -f _mail_deliver_to | tail -n +2)"
 _mail_deliver_to() { [ "$FAIL_DELIVER" -eq 0 ] || return 1; printf '%s|%s|%s\n' "$STATE_DIR" "$1" "$SESSION" >>"$DELIVERED"; }
 
 # --- the world: a CTO home and two native projects (as tests/cto-address.sh builds it) ---------
@@ -223,6 +224,56 @@ clock_remote_once k59 _clock_announce "$clock_id"
 rc=$?
 FAIL_DELIVER=0
 check "#59 clock: a notice it could not file keeps the key, exit 0, event logged" '[ -n "$clock_id" ] && [ "$rc" -eq 0 ] && [ -e "$STATE_DIR/clock/sent/k59" ] && grep -q "mail-notice-failed.*$clock_id" "$STATE_DIR/events.jsonl"'
+# Review m261 point 4: the clock's event belongs to the SENDER's team. A clock mail for another
+# team (here p1's default lead) switched STATE_DIR to that team before event_log ran.
+load_at "$P1" fe
+FE_EVENTS="$(state_of "$P1" fe)/events.jsonl"
+clock_id2="$(store_msg_create wolfmux lead "Clock: overdue elsewhere" "body" 2>/dev/null)"
+/bin/rm -f "$STATE_DIR/clock/sent/k59b"
+FAIL_DELIVER=1
+clock_remote_once k59b _clock_announce "$clock_id2"
+FAIL_DELIVER=0
+check "m261.4 clock: mail-notice-failed for another team's lead is logged in the sender's team" '[ -n "$clock_id2" ] && grep -q "mail-notice-failed.*$clock_id2" "$FE_EVENTS"'
+# Review m261 point 3: a message that is stored but cannot be read back (store_item_json fails)
+# reached mail_announce as an empty item, which returned 0: stored, no notice, nothing said.
+load_at "$P1" fe
+clock_id3="$(store_msg_create wolfmux fe.lead "Clock: unreadable" "body" 2>/dev/null)"
+( store_item_json() { return 1; }; _clock_announce "$clock_id3" ) >/dev/null 2>&1
+check "m261.3 clock: a stored message it cannot read back is logged, not skipped" '[ -n "$clock_id3" ] && grep -q "mail-notice-failed.*$clock_id3" "$FE_EVENTS"'
+load_at "$P1" fe
+as_agent fe lead
+out="$( store_item_json() { return 1; }; cto_send_remote cto.lead "" "unreadable" "" "" 2>&1 )"
+rc=$?
+check "m261.3 send across projects: a stored message it cannot read back is told, exit 0" '[ "$rc" -eq 0 ] && case "$out" in *"no notice"*) true ;; *) false ;; esac'
+# Review m261 point 2: cto_escalate (cto-human.sh) announced in a subshell with || true.
+load_at "$P1" fe
+as_agent fe lead
+/bin/rm -f "$FE_EVENTS.m2"
+out="$( cto_lead_running() { return 0; }; FAIL_DELIVER=1; cto_escalate wolfmux "Escalation: stuck" "body" 2>&1 )"
+rc=$?
+check "m261.2 cto_escalate: a notice it could not file is told, exit 0" '[ "$rc" -eq 0 ] && case "$out" in *"no notice"*) true ;; *) false ;; esac'
+check "m261.2 cto_escalate: ... and logged in the sender's team" 'grep -q "mail-notice-failed.*Escalation\|mail-notice-failed.*cto:m" "$FE_EVENTS"'
+# Review m261 point 1: a notice the inbox cannot WRITE (lock, disk, permissions). inbox_add returned
+# 0 and _mail_deliver_to ran _nudge_one with || true: stored, no notice, nothing said.
+load_at "$P1" fe
+FE_INBOX="$(state_of "$P1" fe)/inbox"
+/bin/rm -rf "$FE_INBOX"
+: >"$FE_INBOX" # a file where the folder should be: mkdir fails
+( inbox_add lead beads "a notice" ) >/dev/null 2>&1
+rc=$?
+check "m261.1 inbox_add: a notice it cannot write returns 1" '[ "$rc" -eq 1 ]'
+as_agent fe w1
+out="$(
+  _mail_deliver_to() { _real_mail_deliver_to "$@"; }
+  tm_pane_for_role() { printf '%%lead\n'; }
+  agent_attention() { :; }
+  _mail_send_one fe lead "cannot be filed" "" "" fe.w1 2>&1 >/dev/null
+)"
+check "m261.1 send: a notice the inbox cannot write is told to the sender" 'case "$out" in *"no notice"*) true ;; *) false ;; esac'
+check "m261.1 send: ... and logged in the sender's team" 'grep -q "mail-notice-failed.*fe.lead" "$FE_EVENTS"'
+/bin/rm -f "$FE_INBOX"
+load_at "$P1" fe
+as_agent fe lead
 # The clock's mail about a blocked task names what it is stuck on: the reason and the blockers.
 blocker_id="$(store_task_create fe.lead fe.w1 2 "Schema migration lands" "" 2>/dev/null)"
 stuck_id="$(store_task_create fe.lead fe.w1 2 "Wire the new table" "" 2>/dev/null)"
