@@ -99,16 +99,25 @@ _tasks_own_item() {
   printf '%s\n' "$item"
 }
 
-# _tasks_default_id <identity> — the caller's only in_progress task, when no bead id was
-# given on the command line.
+# _tasks_default_id <identity> <verb> — the one task of the caller's that `teamctl <verb>` acts on
+# when no id was given. Every open and in_progress task counts, not only the claimed ones: a
+# standing task in progress next to a new one that is still open is TWO tasks, and guessing
+# between them closed the wrong one (#63). With exactly one, it must be claimed (in_progress);
+# a lone open task is refused with the claim command. More than one: refused, all listed.
 _tasks_default_id() {
-  local me="$1" json count
-  json="$(tasks_store_list "$me" in_progress)" || die "could not read the store"
+  local me="$1" verb="${2:-done}" json count one_status
+  json="$(tasks_store_list "$me" open,in_progress)" || die "could not read the store"
   count="$(printf '%s' "$json" | "$JQ_BIN" -r 'length' 2>/dev/null)"
   case "$count" in
-    1) printf '%s' "$json" | "$JQ_BIN" -r '.[0].id' ;;
-    0) die "no bead id given, and '$me' has no in_progress task. Name one: teamctl done <bead-id> \"...\"" 64 ;;
-    *) die "no bead id given, and '$me' has more than one in_progress task: $(printf '%s' "$json" | "$JQ_BIN" -r '[.[].id] | join(" ")'). Name one of them." 64 ;;
+    1)
+      one_status="$(printf '%s' "$json" | "$JQ_BIN" -r '.[0].status')"
+      if [ "$one_status" != in_progress ]; then
+        die "no bead id given, and '$me' has no in_progress task; its only task, $(printf '%s' "$json" | "$JQ_BIN" -r '.[0].id'), is not claimed yet. Claim it first: teamctl claim $(printf '%s' "$json" | "$JQ_BIN" -r '.[0].id')" 64
+      fi
+      printf '%s' "$json" | "$JQ_BIN" -r '.[0].id'
+      ;;
+    0) die "no bead id given, and '$me' has no open or in_progress task. Name one: teamctl $verb --task <bead-id> ..." 64 ;;
+    *) die "no bead id given, and '$me' has more than one open task: $(printf '%s' "$json" | "$JQ_BIN" -r '[.[] | .id + " (" + .status + ")"] | join(", ")'). Name one: teamctl $verb --task <bead-id> ..." 64 ;;
   esac
 }
 
@@ -225,9 +234,9 @@ cmd_task() {
   say "task $id -> $me"
 }
 
-# teamctl done [<bead-id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]
+# teamctl done [--task <bead-id> | <bead-id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]
 cmd_done() {
-  local id="" summary="" tests="" body_file="" allow_dirty=0 args=()
+  local id="" summary="" tests="" body_file="" allow_dirty=0 args=() task_opt=""
   local role me path branch base_commit title tests_line commits_block stat_line short_sha report extra lead_id item blocked_by force="" lead=0
   local report_path notice gate_out="" gated=0
   while [ "$#" -gt 0 ]; do
@@ -243,6 +252,11 @@ cmd_done() {
         shift
         ;;
       --allow-dirty) allow_dirty=1 ;;
+      --task)
+        [ "$#" -ge 2 ] || die_usage "--task needs a task id"
+        task_opt="$2"
+        shift
+        ;;
       -*) die_usage "unknown option for done: $1" ;;
       *) args+=("$1") ;;
     esac
@@ -251,9 +265,13 @@ cmd_done() {
   case "${#args[@]}" in
     1) summary="${args[0]}" ;;
     2) id="${args[0]}" summary="${args[1]}" ;;
-    *) die_usage 'usage: teamctl done [<bead-id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]' ;;
+    *) die_usage 'usage: teamctl done [--task <bead-id> | <bead-id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]' ;;
   esac
-  [ -n "$summary" ] || die_usage 'usage: teamctl done [<bead-id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]'
+  [ -n "$summary" ] || die_usage 'usage: teamctl done [--task <bead-id> | <bead-id>] "<summary>" [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]'
+  if [ -n "$task_opt" ]; then
+    [ -z "$id" ] || [ "$id" = "$task_opt" ] || die_usage "give the task once: --task $task_opt or the id $id, not both"
+    id="$task_opt"
+  fi
   require_tools
   load_project
   store_backend_ready
@@ -264,7 +282,7 @@ cmd_done() {
   if [ -n "$id" ]; then
     valid_bead_id "$id" || die_usage "invalid bead id '$id'"
   else
-    id="$(_tasks_default_id "$me")" || exit $?
+    id="$(_tasks_default_id "$me" done)" || exit $?
   fi
   if _tasks_lead_exempt "$role"; then lead=1; fi
   item="$(_tasks_own_item "$id" "$me" "$role" done "$lead")" || exit $?
@@ -377,9 +395,14 @@ _tasks_report_send() {
 
 # teamctl blocked [<bead-id>] "<why>"
 cmd_blocked() {
-  local id="" why="" args=() role me title lead_id item lead=0
+  local id="" why="" args=() role me title lead_id item lead=0 task_opt=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --task)
+        [ "$#" -ge 2 ] || die_usage "--task needs a task id"
+        task_opt="$2"
+        shift
+        ;;
       -*) die_usage "unknown option for blocked: $1" ;;
       *) args+=("$1") ;;
     esac
@@ -388,9 +411,13 @@ cmd_blocked() {
   case "${#args[@]}" in
     1) why="${args[0]}" ;;
     2) id="${args[0]}" why="${args[1]}" ;;
-    *) die_usage 'usage: teamctl blocked [<bead-id>] "<why>"' ;;
+    *) die_usage 'usage: teamctl blocked [--task <bead-id> | <bead-id>] "<why>"' ;;
   esac
-  [ -n "$why" ] || die_usage 'usage: teamctl blocked [<bead-id>] "<why>"'
+  [ -n "$why" ] || die_usage 'usage: teamctl blocked [--task <bead-id> | <bead-id>] "<why>"'
+  if [ -n "$task_opt" ]; then
+    [ -z "$id" ] || [ "$id" = "$task_opt" ] || die_usage "give the task once: --task $task_opt or the id $id, not both"
+    id="$task_opt"
+  fi
   require_tools
   load_project
   store_backend_ready
@@ -400,7 +427,7 @@ cmd_blocked() {
   if [ -n "$id" ]; then
     valid_bead_id "$id" || die_usage "invalid bead id '$id'"
   else
-    id="$(_tasks_default_id "$me")" || exit $?
+    id="$(_tasks_default_id "$me" blocked)" || exit $?
   fi
   if _tasks_lead_exempt "$role"; then lead=1; fi
   item="$(_tasks_own_item "$id" "$me" "$role" blocked "$lead")" || exit $?
