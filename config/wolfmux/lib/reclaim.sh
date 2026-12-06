@@ -822,8 +822,11 @@ reclaim_one() {
     branch="$RECLAIM_BRANCH"
     tip="$RECLAIM_TIP"
     lock_acquire
-    # Asked again now that nobody else can change the team: the check above took seconds.
-    if reclaim_local "$role" && [ "$RECLAIM_TIP" = "$tip" ] && [ "$RECLAIM_BRANCH" = "$branch" ]; then
+    # Asked again now that nobody else can change the team: the check above took seconds. So is the
+    # right of a founder, steward or CTO lead acting on a team whose lead was not running (t80 #3).
+    if ! acting_still_holds; then
+      RECLAIM_WHY="the team's lead (or its founder) is running again, and the lane is theirs"
+    elif reclaim_local "$role" && [ "$RECLAIM_TIP" = "$tip" ] && [ "$RECLAIM_BRANCH" = "$branch" ]; then
       if reclaim_remove "$role" "$trigger" "$indent"; then
         lock_release
         RECLAIM_RESULT="gone"
