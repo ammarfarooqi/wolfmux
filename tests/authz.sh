@@ -657,6 +657,30 @@ RC=$?
 check "[t80#9] the session could not be set up: rolled back, the handover message deleted" '[ "$RC" != 0 ] && [ -z "$(msg_rows H57-rb2)" ] && [ -z "$(lead_field news role)" ]'
 as_human
 
+echo "== r1#3: stop, model and restart by the founder are asked again under the lock"
+(load_at "$P1" release && add_agent r3 lead lead release.lead && add_agent r3 w3 worker release.lead && team_paths r3 && reg_set lead workdir "$P1" && reg_set w3 model opus)
+as_agent release lead
+running
+# under the lock r3's lead is alive again: the founder's right is gone
+OUT="$( (load_at "$P1" r3; export WOLFMUX_TEAM_ARG=r3; lock_acquire() { running r3; }; lock_release() { :; }; cmd_stop w3) 2>&1)"
+RC=$?
+running
+check "[r1#3] the founder's stop of r3's worker, r3's lead starting while the lock is taken: 77" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again"'
+OUT="$( (load_at "$P1" r3; export WOLFMUX_TEAM_ARG=r3; lock_acquire() { running r3; }; lock_release() { :; }; cmd_model w3 sonnet) 2>&1)"
+RC=$?
+running
+check "[r1#3] the founder's model change of r3's worker, the same race: 77, the record unchanged" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again" && [ "$(load_at "$P1" r3; reg_field w3 model)" != sonnet ]'
+OUT="$(cd "$P1" && (start_stubs && lock_acquire() { running r3; } && lock_release() { :; } && WOLFMUX_TEAM_ARG=r3 cmd_restart lead --continue) 2>&1)"
+RC=$?
+running
+check "[r1#3] the founder's restart of r3's lead, another start of it while the lock is taken: 77" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again"'
+# the control: with the lead still down under the lock, the founder's model change goes through
+/bin/mkdir -p "$HOME/bin" && printf '#!/bin/sh\nexit 0\n' >"$HOME/bin/claude-sonnet" && /bin/chmod +x "$HOME/bin/claude-sonnet"
+OUT="$( (load_at "$P1" r3; export WOLFMUX_TEAM_ARG=r3; cmd_model w3 sonnet) 2>&1)"
+RC=$?
+check "[r1#3] control: the founder's model change of r3's worker, nobody back: 0, recorded" '[ "$RC" = 0 ] && [ "$(load_at "$P1" r3; reg_field w3 model)" = sonnet ]'
+as_human
+
 # --- review round 1 #2: permission flags never come in from the environment ---
 FLAGS_LINE="$(grep -E '^WOLFMUX_INTERNAL_FLAGS=' "$REPO/bin/teamctl" | head -1)"
 check "[r1#2] CTO_ACTING and CTO_RECORDED are in bin/teamctl's drop list" \
