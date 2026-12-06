@@ -62,7 +62,10 @@ no_stray_word() {
   [ "$#" -gt 0 ] && shift
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --) break ;;
+      --)
+        [ "$#" -gt 1 ] && die_usage "too many words: $cmd has no sub-commands (teamctl help $cmd)"
+        break
+        ;;
       -*)
         v="${1%%=*}"
         case "$vopts" in *" $v "*) [ "$v" = "$1" ] && [ "$#" -gt 1 ] && shift ;; esac
