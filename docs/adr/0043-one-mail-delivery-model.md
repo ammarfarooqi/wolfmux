@@ -190,9 +190,11 @@ mid-turn exit 2 or the input line.
   (`/* Forward mouse keys if disabled. */`). So under `on`, a click, a wheel turn, a mouse move
   the terminal reports, or switching to or from the terminal all count as a key. Each holds the
   wake for another 30 s. That errs toward not waking a lead a human is handling, which is the
-  side the gate is for. A worker's guard refuses ad-hoc tmux, so the live check on a throwaway
-  server was left to the lead (`/tmp/wk/live/fakeclient.py`: focus-in, focus-out+in, mouse
-  move, click, key, 4 s apart, `client_activity` polled each second).
+  side the gate is for. Measured by the lead on 2026-12-06 on a throwaway server (tmux 3.7c,
+  `focus-events on`, `mouse on`, a pty client `fakeclient.py` sending focus-in, focus-out+in,
+  mouse move, click and a key 4 s apart, `client_activity` polled each second). It changed in
+  the same second as each event: attach +0, focus-in +4, focus-out+in +8, mouse move +12,
+  click +16, key +20. The source reading holds on this Mac.
 
 ## Alternatives Considered
 
