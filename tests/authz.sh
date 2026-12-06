@@ -425,6 +425,55 @@ load_at "$P1" ops
 gate destroy
 check "[keep] the CTO lead keeps its founder rights on ops (destroy)" '[ "$RC" = 0 ]'
 
+echo "== 4b. t80 #2 #3: a finish by anyone but the team's lead takes only a team that is over"
+# old: founded by release.lead, a lane on record; done1: founded by release.lead, lead only
+load_at "$P1" pr
+add_agent old lead lead release.lead
+add_agent old w1 worker
+add_agent done1 lead lead release.lead
+reg_set lead session_id conv-123
+fin() { # <team> — cmd_finish as the current caller, in a subshell
+  OUT="$( (load_at "$P1" "$1"; export WOLFMUX_TEAM_ARG="$1"; cmd_finish) 2>&1)"
+  RC=$?
+}
+long_down() { # <team> — its lead has been down long enough
+  (load_at "$P1" "$1"; printf '{"ts":"2026-01-01T00:00:00Z","seen_by":"test"}\n' >"$STATE_DIR/lead-down.json")
+}
+as_agent cto lead
+running
+fin old
+check "[t80#3] the CTO's finish of a team whose lead crashed just now: 77" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has been down for 0 of the 10 minutes"'
+check "[t80#3] ...and the time it was first found down is written (lead-down.json)" '(load_at "$P1" old; [ "$("$JQ_BIN" -r .seen_by "$STATE_DIR/lead-down.json")" = cto.lead ])'
+check "[t80#3] ...and nothing was touched (the lane is still on record)" '(load_at "$P1" old; reg_exists w1)'
+(load_at "$P1" old; printf '{"ts":"%s","how":"stop","by":"old.lead"}\n' "$(now_iso)" >"$STATE_DIR/lead-end.json")
+fin old
+check "[t80#3] a lead stopped just now (lead-end.json): 77 too" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "minutes"'
+(load_at "$P1" old; /bin/rm -f "$STATE_DIR/lead-end.json")
+long_down old
+printf 's-old %%w1 w1 0\n' >"$PANES"
+fin old
+check "[t80#2] finish while a worker pane runs: 77, naming the pane" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "pane %w1 of team .old. is alive"'
+printf 's-old %%w1 w1 1\n' >"$PANES"
+fin old
+check "[t80#2] no live pane, but a lane holds it (the dry run would keep it): 77" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "something still holds team"'
+check "[t80#2] ...and nothing was touched" '(load_at "$P1" old; reg_exists w1 && reg_exists lead)'
+running
+long_down done1
+# the lead comes back while the lock is taken
+OUT="$( (load_at "$P1" done1; export WOLFMUX_TEAM_ARG=done1; lock_acquire() { running done1; }; lock_release() { :; }; cmd_finish) 2>&1)"
+RC=$?
+running
+check "[t80#3] the CTO's finish, the lead starting while the lock is taken: 77, nothing touched" '[ "$RC" = 77 ] && (load_at "$P1" done1; reg_exists lead)'
+: >"$PROJECT_STATE/steward.jsonl"
+fin done1
+check "[t80#2] the CTO lead finishes done1 (no live pane, nothing holds it, down long enough): 0" '[ "$RC" = 0 ]'
+check "[t80#2] ...the lead's conversation id was written to steward.jsonl" '"$JQ_BIN" -e "select(.kind == \"finish\" and .team == \"done1\" and .lead_session == \"conv-123\" and .steward == \"cto.lead\")" "$PROJECT_STATE/steward.jsonl" >/dev/null'
+check "[t80#5] ...after a line of kind cto (the act), and before the records went" '[ "$("$JQ_BIN" -r .kind "$PROJECT_STATE/steward.jsonl" | tr "\n" " ")" = "cto finish " ] && (load_at "$P1" done1; ! reg_exists lead)'
+# the founder is held to the same (it is not the team's lead either)
+as_agent release lead
+fin old
+check "[t80#2] the founder's finish of a team a lane holds: 77 as well" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "something still holds team"'
+
 echo "== 5. #55: policy orphan-steward validates before it asks for the word"
 as_human
 cd "$P1"
