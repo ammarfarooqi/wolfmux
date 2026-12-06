@@ -994,7 +994,8 @@ teamctl ask <role>|<team>.<role> "<question>" [--default "<fallback>" --within <
 
 With a default and a time, no answer means the default applies and both sides are told. Without them
 the question stays open. Answer with `teamctl send <role> "Answer" "..." --re <message-id>`. Needs
-`clocks on`.
+`clocks on`. A question for another team's lead goes to that team's front door when it has one
+(`policy mail-front`); the front door or that lead answers it, nobody else in that team.
 
 ### Who decides
 
@@ -1468,7 +1469,11 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   status` shows what the stopped front door still holds. The front door gets the lead's
   waiter at its next start or restart (`teamctl restart <role> --continue`): it wakes
   itself, and nothing is typed into its pane while you are attached. Two front doors never
-  pass a message back and forth: only mail for a lead is redirected.
+  pass a message back and forth: only mail for a lead is redirected. The clock's reminders
+  and escalations for the lead go to the front door too, and so does a `teamctl ask` from
+  another team: the front door answers it, or the lead does (a direct reply from the lead
+  closes it too; nobody else in the team can), and the front door brings the lead what needs
+  a decision.
 - **A terminal that never reports focus** reads focused for ever, so its lead never wakes
   itself (it waits, as before). The same holds for a tab attached in the background until
   you first visit it. `WOLFMUX_WATCH_FOCUS_MAX=600` makes focus count only with a key in the

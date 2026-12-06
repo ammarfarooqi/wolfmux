@@ -36,7 +36,7 @@ _ask_self() {
 # With a default it is a propose-tier question, without one a human-tier question.
 cmd_ask() {
   local word="" question="" fallback="" within="" task="" has_default=0 has_within=0 has_task=0
-  local n=0 target to_team to_role to item tier=human id
+  local n=0 target to_team to_role to item tier=human id asked_role
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --default)
@@ -104,6 +104,12 @@ cmd_ask() {
   fi
 
   id="$(store_ask_create "$ASK_SELF" "$to" "$question" "$tier" "$fallback" "$within" ${task:+"$task"})" || exit $?
+  # Asked of a lead, held by its front door (ADR-0043 step 4 point 10): that lead may answer too.
+  case "$word" in *.*) identity_split "$word" && asked_role="$ID_ROLE" ;; *) asked_role="$word" ;; esac
+  if [ "$asked_role" = "$WOLFMUX_LEAD_ROLE" ] && [ "$to_role" != "$WOLFMUX_LEAD_ROLE" ]; then
+    store_ask_front_mark "$id" "$(team_identity "$to_team" "$WOLFMUX_LEAD_ROLE")" ||
+      printf 'teamctl: %s went to %s, but its lead could not be recorded as one who may answer it\n' "$id" "$to" >&2
+  fi
   # The question is stored; a notice that fails must not read as "not filed".
   mail_announce create "$(store_item_json "$id")" "$ASK_SELF" >/dev/null || true
   say "$id"
@@ -165,6 +171,17 @@ ask_reply_guard() {
   _ask_self
   [ "$sender" = "$ASK_SELF" ] ||
     die "$re is a question: this reply claims to be from $sender but the caller is $ASK_SELF" 77
+}
+
+# ask_lead_answer <re-id> <sender> <reply-id> — after a reply is stored: when <re-id> is a question
+# its front door received in <sender>'s place (the lead it was asked of), the reply answers it,
+# as the front door's would (the store's trigger takes the recipient's reply only). Anyone else's
+# reply stays an ordinary message. Says nothing, always 0.
+ask_lead_answer() {
+  case "$1" in m[0123456789]*) ;; *) return 0 ;; esac
+  [ "$(store_kind)" = native ] || return 0
+  store_ask_lead_answer "$1" "$2" "$3" >/dev/null 2>&1 || true
+  return 0
 }
 
 # ask_clock_candidates_json — the question clocks of the loaded team. A question belongs to its

@@ -146,6 +146,35 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
 7. **The clock names the blocker.** The clock's reminder and escalation for a blocked task now
    carry `Why:` (the task's last note, which `teamctl blocked` writes) and `Blocked by:` (each
    unclosed blocker's id and title).
+8. **The sender's real team, not the shape of its name** (review round 2 point 1). A sender in
+   another project is outside every team here: `cto_send_remote` says so (`mail_address ... -`).
+   The CTO lead signs its mail into a project as plain `cto`, which by its shape is a member of
+   team `default`; read that way, its mail to `<project>:default.lead` counted as inside mail.
+   A sender of this project is still read the way the project names its agents (a bare role is
+   team `default`), which is true for them.
+9. **The clocks' own mail takes the front door** (review round 2 point 2). The clock stores its
+   messages itself (`store_clock_dispatch`), not through `teamctl send`, so `clock_dispatch`
+   passes a task clock's recipient through `mail_front_identity` first. The escalation up to the
+   CTO (`cto_escalate`) gives mail for `cto.lead` to the CTO team's front door the same way. A
+   question's clock is left alone: its asked side already is the front door (point 10), and its
+   asker is told about its own question.
+10. **`teamctl ask` reaches the front door** (the lead's decision, review round 2 point 3). A
+    question from another team for the lead is stored for the front door. Its clock follows it
+    (the clock's owner is the question's recipient), and the front door's reply answers it: the
+    store's `trg_ask_answer` takes the recipient's reply to the asker. That team's lead may
+    answer it too (the lead's decision, m315): the lead decides, and if its direct reply left
+    the question open, the clocks would remind and escalate about a question already answered.
+    `cmd_ask` records the event `ask_front` (the lead's identity) when it hands a question asked
+    of a lead to the front door; after a reply is stored, `ask_lead_answer` answers the question
+    when the replier is the lead that event names (`store_ask_lead_answer`). Nobody else of the
+    team may answer, and a question put to the front door by name has no such event, so its lead
+    does not answer that one. The front door takes other teams' questions, answers what is
+    routine, and brings the lead the decisions.
+11. **A reply to a lead's own message, across projects** (review round 2 point 5). The message
+    replied to lives in the replier's store, so `--re` cannot thread there and `mail_address`
+    had nothing to read. `_cto_re` now reads who wrote it in the caller's store, and
+    `cto_send_remote` maps that name into the recipient's naming (`cto` is `cto.lead`;
+    `<project>:<id>` written into the CTO home is `<id>` in that project).
 
 ### Measurements (Claude Code 2.1.337, this Mac, 2026-12-06)
 

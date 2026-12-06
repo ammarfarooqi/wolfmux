@@ -863,6 +863,8 @@ cmd_send() {
       die "$(cto_human_refusal_text "$subject")" 77
     fi
     id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self" "$from_state")" || die "could not create the message"
+    # A lead's reply to a question its front door holds in its place answers it (ADR-0043).
+    if [ -n "$re" ] && declare -F ask_lead_answer >/dev/null; then ask_lead_answer "$re" "$self" "$id"; fi
     say "$id"
   fi
 }
