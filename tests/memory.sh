@@ -240,7 +240,7 @@ check "no runnable bin/mem in the folder (missing, or edited by hand): no block"
 BEFORE="$(launches mem lead)"
 teamctl restart lead --team mem >/dev/null 2>&1
 check "a fresh restart of the mem lead: its first prompt is the boot" \
-  'launched_after mem lead "$BEFORE" && last_argv mem lead | jq -e --arg d "$DIR" ".[-1] == (\"Team memory is on. Run \" + \$d + \"/bin/mem boot, read what it prints, re-create the crons it lists, then read your Beads inboxes.\")"'
+  'launched_after mem lead "$BEFORE" && last_argv mem lead | jq -e --arg d "$DIR" ".[-1] == (\"Team memory is on. Run \" + \$d + \"/bin/mem boot, read what it prints, re-create the crons it lists, then read your mail (teamctl mail).\")"'
 check "  ... and its settings carry autoMemoryDirectory = the folder" \
   '[ "$(settings_of lead mem | jq -r .autoMemoryDirectory)" = "$DIR" ]'
 teamctl restart w1 --team mem >/dev/null 2>&1

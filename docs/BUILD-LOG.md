@@ -2811,6 +2811,22 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
   records it). A Codex pane whose login failed shows `auth-failed`, and after `codex login`
   `teamctl restart --auth-failed [--team <name>]` brings those agents back on `--continue`.
 
+## 57. Teamctl wait, mail read gate, stray words, authz (v1.29.5)
+
+- **`teamctl wait`, `mail --peek`, the mail read gate (#62 #66 #64).** `wait` blocks until a
+  task or message changes. `mail --peek` reads without marking read. Reading somebody else's
+  mail is refused (ADR-0047).
+- **Stray words (t93 t94).** A stray word after a command with no positional word is exit 64,
+  also after `--`.
+- **Authz (t80 t92).** Orphaned teams and cross-project founding (#55 #56 #57 #72).
+  `finish --dry-run` names who may run it and when (#74). The held-notice text promises no
+  reply time.
+- **Wording (t91).** "Beads inboxes" now says mail (`teamctl mail`) in the first prompt, the
+  memory skeleton and the README; other native-store texts say "the store". `mem boot` adds one
+  note when an old `core/boot.md` still has the old sentence.
+- **Tests (t89).** `offload.sh` ignores the caller's `WOLFMUX_OFFLOAD_SAFETY`; `smoke.sh`
+  expects the GPT-6.2 Astra label.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

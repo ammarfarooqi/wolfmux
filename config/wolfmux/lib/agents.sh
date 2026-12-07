@@ -410,9 +410,15 @@ agent_adopt_live() {
 }
 
 # --- teamctl start <fable|astra> ------------------------------------------------
+# start_team_exists — t80 step 8: the loaded team is not new: it has a record of any agent, or a
+# tmux session (running or ended). --handover-file is only for a team where both are absent.
+start_team_exists() {
+  [ -n "$(reg_list 2>/dev/null)" ] || tm_session_exists "$(session_name_for_project)" 2>/dev/null
+}
+
 cmd_start() {
   local model="" attach=1 beads="ask" pane branch opt_lead="" opt_worker="" opt_spawn="" resume=0 role stopped="" previous previous_model="" previous_session="" previous_kept="" handover="" founder="operator" ticket="" pin=""
-  local prior_created="" prior_handover="" prior_by=""
+  local prior_created="" prior_handover="" prior_by="" hfile="" hbody="" hsender="" hmsg=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --no-attach | -d) attach=0 ;;
@@ -428,6 +434,17 @@ cmd_start() {
         [ "$#" -ge 2 ] || die_usage "--handover needs the id of the bead that holds the handover"
         valid_bead_id "$2" || die_usage "--handover: '$2' is not a bead id"
         handover="$2"
+        shift
+        ;;
+      --handover-file)
+        # t80 step 8 (#57): the handover's text, read once here, is written as a message into the
+        # NEW team's own store under the lock (a bead id of another project's store means nothing here).
+        [ "$#" -ge 2 ] || die_usage "--handover-file needs the path of a file that holds the handover"
+        [ -z "$hfile" ] || die_usage "--handover-file is given once"
+        hfile="$2"
+        [ -f "$hfile" ] && [ -r "$hfile" ] || die_usage "--handover-file: cannot read '$hfile'; nothing was made"
+        hbody="$(/bin/cat -- "$hfile")" || die_usage "--handover-file: cannot read '$hfile'; nothing was made"
+        [ -n "$hbody" ] || die_usage "--handover-file: '$hfile' is empty; nothing was made"
         shift
         ;;
       --ticket)
@@ -453,6 +470,10 @@ cmd_start() {
     esac
     shift
   done
+  if [ -n "$hfile" ]; then
+    [ "$resume" -eq 0 ] || die_usage "--handover-file starts a new team; it does not go with --continue or --resume"
+    [ -z "$handover" ] || die_usage "--handover-file and --handover: name one handover"
+  fi
   [ -z "$model" ] || model_info "$model" ||
     die_usage "usage: teamctl start [<opus|fable|astra|…>] [--no-attach] [--continue] [--resume <session-id>] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]   (models: $WOLFMUX_MODEL_KEYS)"
   require_tools
@@ -473,6 +494,14 @@ cmd_start() {
   # Here, in this shell: start_permitted runs in a substitution, where a refusal would only end the subshell.
   caller_require_proven
   founder="$(start_permitted)" || exit 77
+  if [ -n "$hfile" ]; then
+    # Only a team that is truly new: an existing one returns early or is restarted below, and a
+    # steward recovery is a restart. The sender is the PROVEN caller, never "the founder" (which is
+    # "operator" in a steward recovery and would write as the human).
+    [ -z "${LEAD_RESTART:-}" ] && ! start_team_exists ||
+      die_usage "--handover-file is only for a new team; team '$TEAM' already exists, so nothing was done. Send the handover: teamctl send $TEAM.$WOLFMUX_LEAD_ROLE \"<subject>\" --body-file $hfile"
+    if [ -n "${CALLER_ROLE:-}" ]; then hsender="$(team_identity "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$CALLER_ROLE")"; else hsender="$WOLFMUX_HUMAN"; fi
+  fi
   # The conversation --continue would reopen, as the paths below find it: the lead's record, else what the team kept.
   previous_session="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
   [ -n "$previous_session" ] || previous_session="$(meta_get lead_session 2>/dev/null || true)"
@@ -510,6 +539,14 @@ cmd_start() {
   esac
   models_refresh "$model" # as in spawn: at most one probe a day, outside the lock
   lock_acquire
+  # t80 review r1 #3: a founder or the orphan steward bringing the team back is asked again here: its
+  # lead (or founder) may have come back between the first answer and the lock.
+  acting_recheck start
+  # t80 step 8: asked again under the lock, where nothing can make the team in between.
+  if [ -n "$hfile" ] && start_team_exists; then
+    lock_release
+    die_usage "--handover-file is only for a new team; team '$TEAM' was made meanwhile, so nothing was done"
+  fi
   # What the lead record says about the team's beginnings, before anything below rewrites it.
   if reg_exists "$WOLFMUX_LEAD_ROLE"; then
     prior_created="$(reg_field "$WOLFMUX_LEAD_ROLE" created_at || true)"
@@ -607,6 +644,14 @@ cmd_start() {
   new_record "$WOLFMUX_LEAD_ROLE" lead "$model" "$ROOT" "$branch" "$branch" "$(gitr rev-parse HEAD)" 0 "$founder" "" 0
   lead_restore "$prior_created" "$prior_handover" "$prior_by"
   if [ -n "$handover" ]; then reg_set "$WOLFMUX_LEAD_ROLE" handover "$handover"; fi
+  if [ -n "$hfile" ]; then
+    hmsg="$(store_msg_create "$hsender" "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" "Handover for team $TEAM" "$hbody" "")" && [ -n "$hmsg" ] || {
+      reg_delete "$WOLFMUX_LEAD_ROLE"
+      lock_release
+      die "the handover could not be written to the store; nothing was started"
+    }
+    reg_set "$WOLFMUX_LEAD_ROLE" handover "$hmsg"
+  fi
   # Which conversation: the one you name; with --continue the one this lead had. With --continue and none on
   # record (a first start, a team from before conversation ids, a team that was purged) NO id is stored: the
   # CLI refuses to resume an id it never used, so --continue is then what it always was, the newest
@@ -621,6 +666,7 @@ cmd_start() {
   if [ "$resume" -eq 1 ]; then agent_command "$WOLFMUX_LEAD_ROLE" --continue; else agent_command "$WOLFMUX_LEAD_ROLE"; fi
   pane="$(tm_new_session "$SESSION" "$ROOT" "${AGENT_CMD[@]}")" || {
     reg_delete "$WOLFMUX_LEAD_ROLE"
+    [ -z "$hmsg" ] || store_msg_delete "$hmsg" || warn "the handover message $hmsg could not be deleted"
     die "could not create tmux session '$SESSION'"
   }
   # A half-configured session would be invisible to every later command: roll back.
@@ -633,18 +679,27 @@ cmd_start() {
   if ! { tm_set_session_root "$SESSION" "$ROOT" && tm_set_session_team "$SESSION" "$TEAM" && tm_tag "$pane" "$WOLFMUX_LEAD_ROLE" "$MODEL_LABEL"; }; then
     tmx kill-session -t "=$SESSION" 2>/dev/null || true
     reg_delete "$WOLFMUX_LEAD_ROLE"
+    [ -z "$hmsg" ] || store_msg_delete "$hmsg" || warn "the handover message $hmsg could not be deleted"
     die "could not configure tmux session '$SESSION'; it was rolled back"
   fi
   reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane"
   # founder: kept beside the records, because a plain `teamctl destroy` deletes the lead's (team_founder)
   meta_put root "$ROOT" session "$SESSION" lead_model "$model" team "$TEAM" founder "$(reg_field "$WOLFMUX_LEAD_ROLE" spawned_by)"
+  # t80 review r1 #6: a founder name carries no project. When a lead founds the team, the session it was
+  # proven in is kept beside the name, once, so "x.lead" is later read as this project's team x only when
+  # that team's session is the one the founder ran in (founder_session_is_local).
+  if [ -z "$prior_by" ] && [ "$founder" != operator ] && [ "$founder" != cto.lead ] && [ -z "$(meta_get founder_session 2>/dev/null || true)" ]; then
+    local fsess
+    fsess="$(fteam="$(caller_team)" && team_paths "${fteam:-$WOLFMUX_DEFAULT_TEAM}" && session_name_for_project 2>/dev/null)" || fsess=""
+    [ -z "$fsess" ] || meta_put founder_session "$fsess"
+  fi
   lead_session_remember "$WOLFMUX_LEAD_ROLE"
   event_log start "$WOLFMUX_LEAD_ROLE" "$model"
   lock_release
   tm_set_splash "$SESSION"
   layout_apply
   # A team that an agent founded, or brought back, is news for you.
-  if [ -n "${FOUNDER_ACTING:-}${STEWARD_ACTING:-}" ]; then
+  if [ -n "${FOUNDER_ACTING:-}${STEWARD_ACTING:-}${CTO_ACTING:-}" ]; then
     founder_announce restarted
   elif [ "$founder" != "operator" ]; then
     # release 5 (P11b, t28): a team the CTO founds gets the delivery preset
@@ -922,7 +977,7 @@ build_role_prompt() {
     printf -- '- Your private worktree (work ONLY here): %s\n' "$workdir"
     printf -- '- Your branch: %s   (base: %s @ %s)\n' "$(reg_field "$role" branch)" "$(reg_field "$role" base_ref)" "$(reg_field "$role" base_commit | cut -c1-12)"
     if [ -n "$repo" ]; then
-      printf -- '- Your worktree is a worktree of ANOTHER repository: %s. Your branch lives there, and your work belongs there. The project root above is your lead'"'"'s repository: you may read it, you may not change it. Your team, your Beads inbox and your lead are unchanged.\n' "$repo"
+      printf -- '- Your worktree is a worktree of ANOTHER repository: %s. Your branch lives there, and your work belongs there. The project root above is your lead'"'"'s repository: you may read it, you may not change it. Your team, your mail and your lead are unchanged.\n' "$repo"
     fi
   fi
   printf -- '- Your team: %s\n' "$TEAM"
@@ -1433,6 +1488,7 @@ cmd_stop() {
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
   require_manager stop "$role"
   lock_acquire
+  acting_recheck stop # t80 review r1 #3: a founder's, steward's or CTO's right, asked again under the lock
   SESSION="$(session_name_for_project)"
   # How the lead's session ended, written before its pane is touched: a lead that stops itself
   # takes the hangup with it. Evidence for `teamctl teams` only (lib/finish.sh): a stopped
@@ -1469,7 +1525,7 @@ cmd_stop() {
   # flag the check set before its last step. Do not pass a flag back out of it.
   # Not when the orphan steward stopped it: a reclaim takes lanes off the books, which is `remove`, and the
   # steward may never do that. The lane is asked the next time its own lead or you park one.
-  if [ "$(reg_field "$role" kind)" = "worker" ] && [ -z "${STEWARD_ACTING:-}" ]; then reclaim_after_park "$role" stop 0 ""; fi
+  if [ "$(reg_field "$role" kind)" = "worker" ] && [ -z "${STEWARD_ACTING:-}${CTO_ACTING:-}" ]; then reclaim_after_park "$role" stop 0 ""; fi
   if ! reg_exists "$role"; then
     say "stopped: $role   (its task is closed and its work is all in main, so the lane is off the books: worktree, branch and record. To keep a lane you mean to restart: teamctl keep $role before you stop it · for the team: teamctl policy auto-reclaim off)"
   else
@@ -1638,6 +1694,7 @@ cmd_restart() {
   model="${new_model:-$(reg_field "$role" model)}"
   models_refresh "$model" # fable/opus/sonnet/haiku: a restart is how an agent moves to a newer model
   lock_acquire
+  acting_recheck restart # t80 review r1 #3: asked again under the lock
   # t47 #2: a rotation's own restart stops here if a human restarted the lead first (no-op unless
   # the rotation set ROTATE_LEAD_EXPECT)
   if [ -n "${ROTATE_LEAD_EXPECT:-}" ] && type -t rotate_lead_restart_guard >/dev/null; then
@@ -1775,6 +1832,7 @@ cmd_model() {
     fi
   fi
   lock_acquire
+  acting_recheck model # t80 review r1 #3: asked again under the lock
   if [ "$state" = "running" ]; then agent_set_model "$role" "$model"; else agent_set_model "$role" "$model" all; fi
   event_log model "$role" "recorded $model (was $old)"
   lock_release
@@ -1855,6 +1913,7 @@ cmd_remove() {
   done
 
   lock_acquire
+  acting_recheck remove # t80 r3 #3: a founder's, steward's or CTO's right, asked again under the lock
   # What counts as "still holds work" here is disk_work_dirty_count, not wt_dirty_count: an
   # untracked entry that is only build output is not work. Two of those are this tool's own
   # doing — the node_modules symlink --link-node-modules puts in a lane, and the trash an
@@ -2202,7 +2261,7 @@ _purge_report() {
   printf '  %-21s %9s   records, approvals, event log\n' "teamctl's state" "$(human_size "$kb")"
   say ""
   printf '  %-21s %9s   is what this frees%s\n' "total" "$(human_size "$PURGE_KB")" "$([ "$PURGE_TRANSCRIPTS" -eq 1 ] && printf ' (worktrees, and the agents'"'"' Claude Code transcripts)' || printf ' (transcripts are kept)')"
-  say "  Not touched: your checkout and its branch, every branch teamctl did not create, Beads, other teams."
+  say "  Not touched: your checkout and its branch, every branch teamctl did not create, the task store, other teams."
 }
 
 # _purge_team — the deleting itself. Every path comes from a record, so every path is checked.
@@ -2305,6 +2364,7 @@ cmd_destroy() {
     fi
     ensure_state_dirs
     lock_acquire
+    acting_recheck "destroy --purge" # t80 r3 #3: asked again under the lock, before anything goes
     _purge_team
     lock_release
     if [ "$purge_memory" -eq 1 ]; then memory_purge "$TEAM"; fi
@@ -2316,7 +2376,7 @@ cmd_destroy() {
     return 0
   fi
   say "About to stop every agent of this project's team ($SESSION)."
-  say "Kept in all cases: your source files, every branch whose work is not all in main and every commit on it, credentials, Beads data."
+  say "Kept in all cases: your source files, every branch whose work is not all in main and every commit on it, credentials, the task store."
   if [ "$remove_worktrees" -ne 1 ] && [ "$(policy_get auto-reclaim)" = "on" ]; then
     say "A lane whose task is closed and whose work is all in main is taken off the books (policy auto-reclaim); where its branch was is printed first."
   fi
@@ -2328,6 +2388,7 @@ cmd_destroy() {
   fi
   ensure_state_dirs
   lock_acquire
+  acting_recheck destroy # t80 r3 #3: asked again under the lock, before the session goes
   # Before the session goes: run inside the team it ends, this command takes the hangup at
   # kill-session, and nothing after that line may run (common.sh). Evidence only, as in
   # cmd_stop: a plain destroy keeps every lane that holds work, and never finishes a team.
@@ -2927,6 +2988,6 @@ cmd_nudge() {
       return 4
       ;;
     5) die "$NUDGE_FILE_ERR (the bead itself is stored; $role reads it with teamctl mail)" ;;
-    *) die "'$role' has no running pane (its beads are waiting in Beads; start it with: teamctl restart $role)" ;;
+    *) die "'$role' has no running pane (its tasks and mail are waiting in the store; start it with: teamctl restart $role)" ;;
   esac
 }

@@ -774,16 +774,20 @@ check "it gives a total per team and one for the machine" \
   'printf "%s" "$ALL" | grep -qE "^    team total +[0-9.]+ (KB|MB|GB) +would be freed in this team" && printf "%s" "$ALL" | grep -qE "^  machine total +[0-9.]+ (KB|MB|GB) +is what this would free in [0-9]+ parked lanes? across [0-9]+ teams in [0-9]+ projects?"'
 check "it says plainly that nothing is deleted" \
   'printf "%s" "$ALL" | grep -q "DRY RUN: nothing is deleted"'
-check "a lead is refused with 77, told why, and told what it may run instead" \
-  'out="$(TEAM_ROLE=lead teamctl prune --all-teams --dry-run 2>&1)"; rc=$?; [ "$rc" -eq 77 ] && printf "%s" "$out" | grep -q "machine owner.s alone to run" && printf "%s" "$out" | grep -q "no standing outside its own team" && printf "%s" "$out" | grep -q "no --all-teams"'
+check "a lead is refused the deleting sweep with 77, told why, and told what it may run instead" \
+  'out="$(TEAM_ROLE=lead teamctl prune --all-teams 2>&1)"; rc=$?; [ "$rc" -eq 77 ] && printf "%s" "$out" | grep -q "machine owner.s alone to run" && printf "%s" "$out" | grep -q "no standing outside its own team" && printf "%s" "$out" | grep -q "no --all-teams"'
+check "t80 #7: the dry sweep by a process that claims a lead but is not in its pane: 77 (the pane proof)" \
+  'TEAM_ROLE=lead "$REPO/bin/teamctl" prune --all-teams --dry-run >/dev/null 2>&1; [ $? -eq 77 ]' # not through in-pane: no pane
+check "t80 #7: the lead in its own pane gets a dry sweep of its own project: exit 0, DRY RUN, scoped" \
+  'out="$(TEAM_ROLE=lead teamctl prune --all-teams --dry-run 2>&1)"; [ $? -eq 0 ] && printf "%s" "$out" | grep -q "the projects you may see" && printf "%s" "$out" | grep -q "DRY RUN"'
 check "the refusal sends nobody to a lead who could not grant it anyway" \
   'out="$(TEAM_ROLE=lead teamctl prune --all-teams 2>&1)"; printf "%s" "$out" | grep -q "nobody to ask" && ! printf "%s" "$out" | grep -q "bd create"'
 check "the refusal holds for the destructive form as well, and nothing is touched by it" \
   'out="$(TEAM_ROLE=lead teamctl prune --all-teams 2>&1)"; rc=$?; [ "$rc" -eq 77 ] && [ -d "$SECOND/node_modules/pkg" ]'
 check "a worker is refused too" \
   'TEAM_ROLE=far-away teamctl prune --all-teams --dry-run >/dev/null 2>&1; [ $? -eq 77 ]'
-check "the empty-role rule is the whole rule: a lead of the OTHER team is refused as well" \
-  'WOLFMUX_TEAM=second TEAM_ROLE=lead teamctl prune --all-teams --dry-run >/dev/null 2>&1; [ $? -eq 77 ]'
+check "a lead of the OTHER team gets the same scoped dry sweep (exit 0), and is refused the deleting one (77)" \
+  'WOLFMUX_TEAM=second TEAM_ROLE=lead teamctl prune --all-teams --dry-run >/dev/null 2>&1 && { WOLFMUX_TEAM=second TEAM_ROLE=lead teamctl prune --all-teams >/dev/null 2>&1; [ $? -eq 77 ]; }'
 check "one team's --dry-run is still open to anyone, because looking is not changing" \
   'TEAM_ROLE=far-away teamctl prune --dry-run --team second >/dev/null 2>&1'
 ALLRUN="$(teamctl prune --all-teams 2>&1)"
