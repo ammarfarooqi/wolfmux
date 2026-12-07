@@ -298,7 +298,7 @@ check "another stage sends again" 'clock_remote_notice c7 overdue up "late" "b" 
 # t103: a caller outside the CTO team cannot reach another project: 3 (the clock falls back), no
 # stamp, nothing sent. The checks below it are the CTO team's tick, which can (STUB_IN_CTO=1).
 : >"$WORK/remote.log"
-check "a qualified destination from a caller outside the CTO team: 3, no stamp, nothing sent (t103)" 'clock_remote_notice c8 due p9:fe.lead "s" "b" t4; [ $? -eq 3 ] && [ ! -e "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-c8-due" ] && [ ! -s "$WORK/remote.log" ]'
+check "a qualified destination from a caller outside the CTO team: 3, no stamp, nothing sent (t103)" 'clock_remote_notice c8x due p9:fe.lead "s" "b" t4; [ $? -eq 3 ] && [ ! -e "$WOLFMUX_DATA/cto/relay/$(project_key "$P1")-c8x-due" ] && [ ! -s "$WORK/remote.log" ]'
 # an unproven caller (a claimed role whose pane is not proven, or no claim at all) is not "proven
 # outside the CTO team": it stays pending (not 3), whatever the pane read says
 check "t103 a claimed role whose pane is unproven: not 3" 'STUB_NOT_HERE="no pane" CALLER_RESOLVED="" clock_remote_notice c8u due p9:fe.lead "s" "b" t4 >/dev/null 2>&1; [ $? -ne 3 ]'

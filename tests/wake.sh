@@ -436,6 +436,14 @@ t103_p2="$(recipients_of "$P2" | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
 ( clock_dispatch "$t103_cid" 2 handoff "$t103_tid" fe.w1 p2:x.lead 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
 check "t103 a qualified up from a non-CTO caller: fe.lead gets one mail that says why (FAILS-TODAY: nothing, pending)" '[ "$(recipients_of "$P1" | tail -1)" = "fe.lead" ] && [ "$(recipients_of "$P1" | /usr/bin/grep -c "^fe.lead$")" -ge 1 ] && "$SQLITE_BIN" "$p1_db" "SELECT body FROM msg ORDER BY id DESC LIMIT 1;" | /usr/bin/grep -q "could not cross projects"'
 check "t103 ... the stage is fired once, and nothing reached the CTO home or project p2" '! store_clocks_due_json | "$JQ_BIN" -e --arg r "$t103_tid" "any(.[]; .ref == \$r)" >/dev/null && [ "$(t102_home_n)" = "$t103_h" ] && [ "$(recipients_of "$P2" | /usr/bin/wc -l | /usr/bin/tr -d " ")" = "$t103_p2" ] && [ "$("$SQLITE_BIN" "$p1_db" "SELECT count(*) FROM msg WHERE body LIKE \"%could not cross projects%\";")" = 1 ]'
+# the owner IS the fallback lead (fe.lead): stage 2 is still delivered once, with the note
+t103b_tid="$(store_task_create cto fe.lead 2 "t103 owner is lead" "x")"
+t103b_cid="$(store_clock_set handoff "$t103b_tid" fe.lead 1 2 p2:x.lead 2026-12-01T10:00:00Z)"
+store_clock_fire "$t103b_cid" 1 >/dev/null 2>&1
+t103b_n="$("$SQLITE_BIN" "$p1_db" "SELECT count(*) FROM msg WHERE body LIKE '%could not cross projects%';")"
+( clock_dispatch "$t103b_cid" 2 handoff "$t103b_tid" fe.lead p2:x.lead 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+( clock_dispatch "$t103b_cid" 2 handoff "$t103b_tid" fe.lead p2:x.lead 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+check "t103 ... owner is the fallback lead itself: delivered to fe.lead once, with the note" '[ "$(recipients_of "$P1" | tail -1)" = "fe.lead" ] && [ "$("$SQLITE_BIN" "$p1_db" "SELECT count(*) FROM msg WHERE body LIKE \"%could not cross projects%\";")" = "$((t103b_n + 1))" ] && ! store_clocks_due_json | "$JQ_BIN" -e --arg r "$t103b_tid" "any(.[]; .ref == \$r)" >/dev/null'
 : >"$WOLFMUX_DATA/cto/team.json"
 # a question's stage 2 for a lead whose front door was down when it was asked goes to the front door
 # now (a real ask and its real clock). A cross-project ask to cto cannot be made: teamctl ask dies
