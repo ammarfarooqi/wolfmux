@@ -200,6 +200,8 @@ _checks_sweep() {
 _checks_notfound() {
   local name
   name="$(/usr/bin/sed -n 's/.*[: ]\([^: ]*\): command not found.*/\1/p' "$1" 2>/dev/null | /usr/bin/head -n 1)"
+  # The name comes from the check'"'"'s own output: keep it only if it is plain (no control bytes, no quotes).
+  case "$name" in *[!A-Za-z0-9._+@/-]*) name="" ;; esac
   [ -n "$name" ] || name="a command"
   printf '\nnote: %s was not found. Checks run with PATH %s by design. Name its folder in the check, for example: PATH=/opt/homebrew/bin:$PATH %s ...\n' \
     "$name" "$CHECKS_PATH" "$([ "$name" = "a command" ] && echo "<command>" || echo "$name")"
