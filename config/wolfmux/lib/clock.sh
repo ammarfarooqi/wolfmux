@@ -275,7 +275,15 @@ Blocked by: $blockers"
 
   # Never a question: a relay only fires the stage, and a propose question's default is applied by
   # store_clock_dispatch below.
-  if [ "$kind" != question ] && { [ "$route" = up ] || _clock_qualified "$to"; }; then
+  # A stage for the CTO team, as a task the CTO wrote names it ("cto", "cto.<role>"), is relayed too:
+  # written here it would sit in this project's store, where the CTO reads nothing (t102). That one
+  # has a local fallback when there is no CTO route (rc 2); a qualified address has none.
+  local cto_dest=""
+  if [ "$kind" != question ] && [ "$route" != up ] && ! _clock_qualified "$to" &&
+    declare -F cto_route_target >/dev/null 2>&1 && cto_route_target "$to" >/dev/null 2>&1; then
+    cto_dest=1
+  fi
+  if [ "$kind" != question ] && { [ "$route" = up ] || [ -n "$cto_dest" ] || _clock_qualified "$to"; }; then
     rc=2
     if declare -F clock_remote_notice >/dev/null 2>&1; then
       rc=0
@@ -289,15 +297,16 @@ Key: clock $cid stage $stage" "$ref" >/dev/null 2>&1 || rc=$?
         store_clock_fire "$cid" "$stage" >/dev/null 2>&1 || true
         return 0
         ;;
-      2) [ "$route" = up ] || return 0 ;; # no CTO: only the `up` route has a local fallback
+      2) [ "$route" = up ] || [ -n "$cto_dest" ] || return 0 ;; # no CTO: `up` and a CTO name fall back locally
       *) return 0 ;;                      # pending: the next look tries again
     esac
   fi
 
   # The clock's mail is outside mail (ADR-0043): for a team's lead it goes to that team's front
-  # door (review round 2 point 2). Not a question's: it is about the asker's own message, and its
-  # asked side was already given the front door when the question was asked.
-  if [ "$kind" != question ] && declare -F mail_front_identity >/dev/null 2>&1; then
+  # door (review round 2 point 2). A question's too (t102): when the asked side was given the front
+  # door at ask time the recipient is that role already and nothing changes; a lead asked while the
+  # door was off or down gets the door now, as the owner's rule wants.
+  if declare -F mail_front_identity >/dev/null 2>&1; then
     to="$(mail_front_identity "$to" wolfmux)"
   fi
   # 3 = stale or already fired; any other failure leaves the stage for the next look.

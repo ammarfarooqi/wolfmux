@@ -346,6 +346,35 @@ PANES_DOWN="%desk"
 check "#61 a stopped front door: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.lead" ] )'
 check "#61 ... and the fallback is logged in the recipient team" '/usr/bin/grep -q "\"type\":\"mail-front-fallback\".*not running" "$(state_of "$P1" ops)/events.jsonl"'
 PANES_DOWN=""
+# t102: a clock's stage 2 to the CTO team, from a project granted to it, reaches the CTO team's
+# front door (cto.comms), whichever way the task names the CTO: "cto", "cto.lead", or the up route.
+# Stage 2 of a handoff goes to the task's creator, which is "cto" for a task the CTO wrote.
+t102_stage2() { # <up> <outfile-var-ignored> — fire stage 2 of a handoff clock whose up is <up>
+  local tid cid
+  load_at "$P1" fe
+  as_agent fe lead
+  printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
+  tid="$(store_task_create cto fe.w1 2 "t102 $1" "x")"
+  cid="$(store_clock_set handoff "$tid" fe.w1 1 2 "$1" 2026-12-01T10:00:00Z)"
+  store_clock_fire "$cid" 1 >/dev/null 2>&1
+  ( cto_lead_running() { return 0; }; clock_dispatch "$cid" 2 handoff "$tid" fe.w1 "$1" 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+  : >"$WOLFMUX_DATA/cto/team.json"
+}
+for t102_up in cto cto.lead; do
+  t102_stage2 "$t102_up"
+  check "t102 stage 2 up '$t102_up': the CTO home's last mail goes to the front door cto.comms (FAILS-TODAY: nothing)" '[ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
+  check "t102 stage 2 up '$t102_up': nothing is left in the project's own store addressed to the CTO (FAILS-TODAY)" '! recipients_of "$P1" | /usr/bin/grep -q "^cto"'
+done
+# mail-front off in the CTO team: the lead gets it. Front door not running: the lead gets it.
+# (each in a subshell: the policy and the stopped pane are not left behind)
+t102_off="$( load_at "$HOME_DIR" cto; meta_put policy_mail_front off; t102_stage2 cto.lead; recipients_of "$HOME_DIR" | tail -1 )"
+load_at "$HOME_DIR" cto
+meta_put policy_mail_front comms # the policy is on disk: put it back
+check "t102 stage 2 with mail-front off: cto.lead" '[ "$t102_off" = "cto.lead" ]'
+t102_down="$( PANES_DOWN="%comms"; t102_stage2 cto; recipients_of "$HOME_DIR" | tail -1 )"
+check "t102 stage 2 with the front door not running: cto.lead" '[ "$t102_down" = "cto.lead" ]'
+load_at "$P1" fe
+as_agent fe lead
 load_at "$P1" ops
 meta_put policy_mail_front ghost
 load_at "$P1" fe
