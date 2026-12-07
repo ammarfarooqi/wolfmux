@@ -274,12 +274,15 @@ Blocked by: $blockers"
   fi
 
   # Never a question: a relay only fires the stage, and a propose question's default is applied by
-  # store_clock_dispatch below.
-  # A stage for the CTO team, as a task the CTO wrote names it ("cto", "cto.<role>"), is relayed too:
-  # written here it would sit in this project's store, where the CTO reads nothing (t102). That one
-  # has a local fallback when there is no CTO route (rc 2); a qualified address has none.
+  # store_clock_dispatch below. (A question is asked of a member of this project's own teams: `teamctl
+  # ask cto.lead` from a project dies with "no such agent", so its stage 2 never names the CTO.)
+  # Stage 2 for the CTO team, as a task the CTO wrote names it ("cto", "cto.<role>"), is relayed too:
+  # written here it would sit in this project's store, where the CTO reads nothing (t102). Stage 1 is
+  # not: it goes to the owner, and a CTO name there is not an escalation. That one has a local
+  # fallback when there is no CTO route (rc 2) or the relay can never work (rc 3: no such agent);
+  # a qualified address has none.
   local cto_dest=""
-  if [ "$kind" != question ] && [ "$route" != up ] && ! _clock_qualified "$to" &&
+  if [ "$kind" != question ] && [ "$stage" = 2 ] && [ "$route" != up ] && ! _clock_qualified "$to" &&
     declare -F cto_route_target >/dev/null 2>&1 && cto_route_target "$to" >/dev/null 2>&1; then
     cto_dest=1
   fi
@@ -298,7 +301,13 @@ Key: clock $cid stage $stage" "$ref" >/dev/null 2>&1 || rc=$?
         return 0
         ;;
       2) [ "$route" = up ] || [ -n "$cto_dest" ] || return 0 ;; # no CTO: `up` and a CTO name fall back locally
-      *) return 0 ;;                      # pending: the next look tries again
+      3)
+        # A failure that cannot heal (no such agent): the old local delivery, once, and it says so.
+        [ -n "$cto_dest" ] || return 0
+        body="$body
+Note: this could not be relayed to $to (no such agent or team there), so it is delivered here."
+        ;;
+      *) return 0 ;; # pending (a lock, a team starting): the next look tries again
     esac
   fi
 

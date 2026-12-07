@@ -470,6 +470,27 @@ fresh
 cand tasks handoff t1 lead.x cto.lead 20 40
 at 12:20:00; scan; at 12:40:00; scan
 eq "t102 relay says no CTO (2): the local mail is the fallback, the stage fires" "$(tos) $(grep -c . "$DB/fires")" "lead.x,cto.lead 2"
+RELAY_RC=3
+fresh
+cand tasks handoff t1 lead.x cto.nobody 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 relay says it can never work (3): local mail, stage fires, and the mail says so" "$(tos) $(grep -c . "$DB/fires") $(_db_get -r '.msgs[-1].description' | grep -c 'could not be relayed to cto.nobody')" "lead.x,cto.nobody 2 1"
+RELAY_RC=1
+fresh
+cand tasks handoff t1 lead.x cto.lead 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 relay fails but may heal (1): pending, no local mail" "$(msgs) $(grep -c . "$DB/fires")" "1 1"
+RELAY_RC=3
+fresh
+cand tasks handoff t1 lead.x p:cto.nobody 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 a qualified address with relay 3: still pending, no fallback" "$(msgs) $(grep -c . "$DB/fires")" "1 1"
+RELAY_RC=0
+# stage 1 is never relayed: it goes to the owner
+fresh
+cand tasks handoff t1 cto.lead lead.x 20 40
+at 12:20:00; scan
+eq "t102 stage 1 to an owner named cto.lead: not relayed" "$(cat "$DB/relay" 2>/dev/null)" ""
 RELAY_RC=0
 unset -f clock_remote_notice
 

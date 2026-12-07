@@ -425,6 +425,9 @@ clock_remote_notice() {
 
 }about: $ref"
   fi
+  # The CTO lead by name ("cto", "cto.<lead>") is the same escalation as `up`: it asks whether the CTO
+  # lead runs, and tells the human when not (t102 round 1). Another CTO role is written to directly.
+  case "$dest" in cto | "cto.${WOLFMUX_LEAD_ROLE:-lead}") dest=up ;; esac
   if [ "$dest" = up ]; then
     out="$(cto_escalate "$from" "$subject" "$body" "$task")"
     rc=$?
@@ -434,6 +437,12 @@ clock_remote_notice() {
 }about: $task"
     out="$(cto_send_remote "$dest" "$from" "$subject" "$body" "" 2>/dev/null)"
     rc=$?
+    # A name without a project ("cto.checker") that is refused for good (64: no such agent or team;
+    # 77: not allowed) is 3: a retry would never work, the caller falls back.
+    case "$dest" in
+      *:*) ;;
+      *) case "$rc" in 64 | 77) rc=3 ;; esac ;;
+    esac
   fi
   if [ "$rc" -ne 0 ]; then
     /bin/rm -f "$stamp" 2>/dev/null || true
