@@ -488,6 +488,9 @@ at 12:20:00; scan; at 12:40:00; scan
 # loaded team's lead gets it once, with a line saying it could not cross projects. (t102 pinned
 # "still pending" here; that is what t103 changes.)
 eq "t103 a qualified address with relay 3: the team's lead gets it once, stage fired, and it says why" "$(tos) $(grep -c . "$DB/fires") $(_db_get -r '.msgs[-1].description' | grep -c 'could not cross projects')" "lead.x,desk 2 1" # the stand-in front door maps lead to desk
+# the lead is also the clock's owner: it still gets the stage-2 mail, once, with the note (later scans add nothing)
+at 12:50:00; scan; at 13:10:00; scan
+eq "t103 ... the lead is the owner: later scans add no mail, the one stage-2 mail carries the note" "$(tos) $(_db_get -r '[.msgs[] | select(.description | test("could not cross projects"))] | length')" "lead.x,desk 1"
 RELAY_RC=0
 # stage 1 is never relayed: it goes to the owner
 fresh
