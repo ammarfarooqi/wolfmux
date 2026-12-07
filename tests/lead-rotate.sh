@@ -69,6 +69,7 @@ done
 mode="\$(/bin/cat "$WORK/stub-mode" 2>/dev/null || echo ok)"
 [ -z "\$resumed" ] || mode=resumed
 echo "LEADSTUB pid=\$\$ sid=\${sid:-none} resumed=\${resumed:-none} mode=\$mode" >>"$WORK/stub.log"
+echo "LEADSCREEN chat of \${sid:-\$resumed}"
 case "\$mode" in
   exit) exit 3 ;;
   silent | resumed) . "$REPO/tests/in-pane-server"; exec /bin/cat ;;
@@ -299,6 +300,9 @@ approval A3 pending
 approval A2 approved
 approval A3 approved
 printf 'delay\n' >"$WORK/stub-mode"
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"please plan the release"}}' \
+  '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"the plan is three steps"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}' \
+  '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"SECRETTOOLOUTPUT"}]}}' >>"$(tr_of "$S0")"
 OLDSUM="$(sum "$(tr_of "$S0")")"
 BEFORE="$(started)"
 printf 'idle\n' >"$RL/state"
@@ -328,6 +332,49 @@ check "one lead_rotated event, ok, from the old id to the new one" \
 check "the status line says when the conversation was swapped" \
   '(for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"; STATE_DIR="$STATE"; rotate_lead_status_line) | grep -q "conversation swapped at"'
 approval A4 approved
+
+echo "== t100: the earlier conversation stays readable =="
+snap() { { find "$STATE" -type f -not -path '*/rotate.log' -exec cksum {} + 2>/dev/null; } | sort | cksum; }
+M5="$(send_lead "unread for the history check" "still unread after history")"
+SNAP0="$(snap)"
+check "a saved copy of the old conversation: its pane and its transcript path, by the old id" \
+  '[ -s "$RL/history/$S0.pane" ] && [ -s "$RL/history/$S0.meta" ] && grep -q "$(tr_of "$S0")" "$RL/history/$S0.meta"'
+check "teamctl history lead prints what was typed and answered, and one line per tool call, no tool output" \
+  'O="$(teamctl history lead)"; printf "%s" "$O" | grep -q "please plan the release" && printf "%s" "$O" | grep -q "the plan is three steps" && printf "%s" "$O" | grep -q "\[tool: Bash\]" && ! printf "%s" "$O" | grep -q SECRETTOOLOUTPUT'
+check "... the human's question comes before the answer" \
+  'O="$(teamctl history lead)"; a="$(printf "%s\n" "$O" | grep -n "please plan" | cut -d: -f1)"; b="$(printf "%s\n" "$O" | grep -n "the plan is three" | cut -d: -f1)"; [ "$a" -lt "$b" ]'
+check "teamctl history lead --list names the conversation, its time and its size" \
+  'O="$(teamctl history lead --list)"; printf "%s" "$O" | grep -q "$S0" && printf "%s" "$O" | grep -q "transcript"'
+check "teamctl history lead <session-id> and <n> pick that swap" \
+  'teamctl history lead "$S0" | grep -q "the plan is three steps" && teamctl history lead 1 | grep -q "the plan is three steps"'
+check "history changes nothing: no file under the state changed, the unread message is still unread" \
+  '[ "$(snap)" = "$SNAP0" ] && TEAM_ROLE=lead BEADS_ACTOR=lead "$REPO/tests/in-pane" mail --peek 2>/dev/null | grep -q "$M5"'
+check "an unknown conversation or number is refused" '! teamctl history lead 99 >/dev/null 2>&1 && ! teamctl history lead 00000000-0000-4000-8000-000000000000 >/dev/null 2>&1'
+check "--pager at a script (no terminal) prints the same text" \
+  'teamctl history lead --pager | grep -q "the plan is three steps"'
+mv "$(tr_of "$S0")" "$WORK/tr-S0.moved"
+check "the transcript gone: the saved screen is printed instead, and says so" \
+  'O="$(teamctl history lead)"; printf "%s" "$O" | grep -q "saved screen" && printf "%s" "$O" | grep -q "LEADSCREEN chat of $S0"'
+mv "$WORK/tr-S0.moved" "$(tr_of "$S0")"
+pane_all() { "$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" capture-pane -p -J -t "$LPANE" -S - -E -; }
+check "the pane keeps the old chat above the new one: old screen line, divider, then the new start, in that order" \
+  'A="$(pane_all | grep -n "LEADSCREEN chat of $S0" | head -1 | cut -d: -f1)"; D="$(pane_all | grep -n "Earlier chat: scroll up, or press prefix H" | head -1 | cut -d: -f1)"; N="$(pane_all | grep -n "LEADSCREEN chat of $S1" | head -1 | cut -d: -f1)"; [ -n "$A" ] && [ -n "$D" ] && [ -n "$N" ] && [ "$A" -lt "$D" ] && [ "$D" -lt "$N" ]'
+check "the divider says it was a swap and over which budget; the screen file is used up" \
+  'pane_all | grep "scroll up" | head -1 | grep -q "swapped" && [ ! -e "$RL/swap-screen" ]'
+check "prefix H is bound in tmux.conf, to history of the pane's role, through the human-only popup, and is no tmux default" \
+  'grep -q "^bind H run-shell.*_popup.*history.*@ai_role.*--pager" "$WOLFMUX_HOME/tmux.conf" && [ "$(grep -c "^bind H\b" "$WOLFMUX_HOME/tmux.conf")" = 1 ]'
+retention_case() { # <keep> <days>: six saved swaps, ages 1..6 days; the ids that remain, newest first
+  /bin/rm -rf "$WORK/ret" && /bin/mkdir -p "$WORK/ret/run/lead/history" "$WORK/ret"
+  local i now; now="$(date +%s)"
+  for i in 1 2 3 4 5 6; do
+    printf '%s\t1\t\n' "$((now - i * 86400))" >"$WORK/ret/run/lead/history/id$i.meta"; : >"$WORK/ret/run/lead/history/id$i.pane"
+  done
+  (for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    WOLFMUX_HISTORY_KEEP="$1" WOLFMUX_HISTORY_DAYS="$2" _history_prune "$WORK/ret/run/lead/history"; _history_ids "$WORK/ret/run/lead/history" | tr '\n' ' ')
+}
+check "retention: the newest 30 swaps and 30 days; nothing is dropped from six recent ones" '[ "$(retention_case 30 30)" = "id1 id2 id3 id4 id5 id6 " ]'
+check "retention: over the count, the oldest go but the newest three stay" '[ "$(retention_case 1 30)" = "id1 id2 id3 " ]'
+check "retention: older than the age limit goes, the newest three never do" '[ "$(retention_case 30 0)" = "id1 id2 id3 " ] && [ "$(retention_case 30 3)" = "id1 id2 id3 " ]'
 
 echo "== the loop guard =="
 tokens "$S1" 300000

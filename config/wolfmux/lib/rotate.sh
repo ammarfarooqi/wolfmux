@@ -938,9 +938,14 @@ _rotate_lead_undo() {
   _rotate_unrotated "$dir/memory/rotated" "$old"
   reg_set "$WOLFMUX_LEAD_ROLE" session_id "$old" 2>/dev/null || true
   meta_put lead_session "$kept" 2>/dev/null || true
+  # t100: no saved copy that says a swap happened, and no divider that lies about one: when the old
+  # conversation is started again over a new one, the pane says so in the same place.
+  rotate_history_undo "$dir" "$old"
   if [ "$(tm_pane_state "$pane")" != "running" ] || [ "$(_rotate_pane_pid "$pane")" != "$pid0" ]; then
     if [ -n "$old" ]; then
-      if ! err="$( (ROTATE_ACTING=1; cmd_restart "$WOLFMUX_LEAD_ROLE" --resume "$old" >/dev/null) 2>&1)"; then
+      printf '%s\n' "── wolfmux $(now_iso): the swap of the lead's conversation did not go through ($8). The earlier conversation is resumed below ──" >"$dir/swap-screen" 2>/dev/null || true
+      if ! err="$( (ROTATE_ACTING=1 ROTATE_LEAD_SCREEN="$dir/swap-screen"; cmd_restart "$WOLFMUX_LEAD_ROLE" --resume "$old" >/dev/null) 2>&1)"; then
+        /bin/rm -f "$dir/swap-screen" 2>/dev/null || true
         err="the restart on the old conversation failed too: $(printf '%s\n' "$err" | /usr/bin/tail -n 1)"
         down=1
       else
@@ -1006,7 +1011,9 @@ _rotate_lead_body() {
   fi
   # ROTATE_LEAD_EXPECT / ROTATE_LEAD_TOKEN: what cmd_restart checks under the project lock right before
   # the respawn (rotate_lead_restart_guard) and binds the new id to (rotate_lead_pending_bind).
-  if ! err="$( (ROTATE_ACTING=1 ROTATE_LEAD_EXPECT="$session" ROTATE_LEAD_TOKEN="$token"; cmd_restart "$WOLFMUX_LEAD_ROLE" >/dev/null) 2>&1)"; then
+  # t100: the earlier chat is saved, and what the respawn prints above the new start is written, first.
+  rotate_history_save "$dir" "$session" "$pane" "$tokens"
+  if ! err="$( (ROTATE_ACTING=1 ROTATE_LEAD_EXPECT="$session" ROTATE_LEAD_TOKEN="$token" ROTATE_LEAD_SCREEN="$dir/swap-screen"; cmd_restart "$WOLFMUX_LEAD_ROLE" >/dev/null) 2>&1)"; then
     err="$(printf '%s\n' "$err" | /usr/bin/sed -e 's/^teamctl: //' -e '/^[[:space:]]*$/d' | /usr/bin/tail -n 1)"
     _rotate_lead_undo "$dir" "$session" "$kept" "$pane" "$pid0" "$tokens" "" "the restart failed (${err:-no message})" "$token"
     return 0
@@ -1118,4 +1125,186 @@ rotate_lead_status_line() {
   [ -r "$file" ] || return 0
   line="$("$JQ_BIN" -r 'select((.rotated_at // "") != "") | "lead: conversation swapped at \(.rotated_at) (the old one: teamctl restart lead --resume \(.rotated_from // "?"))"' "$file" 2>/dev/null)" || line=""
   [ -z "$line" ] || printf '%s\n' "$line"
+}
+
+# --- t100: the earlier conversations of the lead stay readable ----------------------------------------
+# A lead rotation gives the model a fresh conversation (that is the point: tokens). The human keeps the
+# old one: at the swap, before the respawn, two things are saved under the lead's run dir, by old id:
+#   history/<old-id>.meta   "<epoch> TAB <tokens> TAB <transcript path>"
+#   history/<old-id>.pane   the pane as it was, with its whole scrollback (capture-pane)
+# `teamctl history` (and prefix H) renders them. The pane itself keeps the old chat above the new one:
+# measured with Claude Code 2.1.337, tmux scrollback survives a respawn and a fresh start, but the VISIBLE
+# screen is dropped by respawn-pane -k and cleared by the start. So the respawn command first prints the
+# last screenful of the old chat, the divider, then a screenful of blank lines: all of it scrolls into history.
+# Retention: the newest WOLFMUX_HISTORY_KEEP swaps (30), and none older than WOLFMUX_HISTORY_DAYS (30);
+# the newest WOLFMUX_HISTORY_MIN (3) are never deleted.
+WOLFMUX_HISTORY_KEEP="${WOLFMUX_HISTORY_KEEP:-30}"
+WOLFMUX_HISTORY_DAYS="${WOLFMUX_HISTORY_DAYS:-30}"
+WOLFMUX_HISTORY_MIN=3
+_ROTATE_CAP_HISTORY=6000
+
+# _history_ids <history-dir> - the saved swaps' ids, newest first
+_history_ids() {
+  local f at id
+  [ -d "$1" ] || return 0
+  for f in "$1"/*.meta; do
+    [ -f "$f" ] || continue
+    id="${f##*/}"
+    id="${id%.meta}"
+    at=""
+    IFS="$(printf '\t')" read -r at _ <"$f" || true
+    _rotate_num "$at" || at=0
+    printf '%s %s\n' "$at" "$id"
+  done | /usr/bin/sort -rn | /usr/bin/awk '{ print $2 }'
+}
+
+# _history_drop <history-dir> <id>
+_history_drop() { /bin/rm -f "$1/$2.meta" "$1/$2.pane" 2>/dev/null || true; }
+
+# _history_prune <history-dir> - the retention rule above
+_history_prune() {
+  local hdir="$1" n=0 id at now old
+  now="$(now_epoch)"
+  old=$((WOLFMUX_HISTORY_DAYS * 86400))
+  for id in $(_history_ids "$hdir"); do
+    n=$((n + 1))
+    [ "$n" -gt "$WOLFMUX_HISTORY_MIN" ] || continue
+    at=""
+    IFS="$(printf '\t')" read -r at _ <"$hdir/$id.meta" || true
+    _rotate_num "$at" || at=0
+    if [ "$n" -gt "$WOLFMUX_HISTORY_KEEP" ] || [ $((now - at)) -gt "$old" ]; then _history_drop "$hdir" "$id"; fi
+  done
+}
+
+# rotate_history_save <run-dir> <old-id> <pane> <tokens> - before the respawn; never fails the rotation.
+# Also writes <run-dir>/swap-screen, what the respawn command prints into the pane before the new start.
+rotate_history_save() {
+  local dir="$1" old="$2" pane="$3" tokens="$4" hdir="$1/history" tr h cap budget at tab
+  tab="$(printf '\t')"
+  /bin/mkdir -p "$hdir" 2>/dev/null || return 0
+  tr="$(session_transcript "$old" "$(reg_field "$WOLFMUX_LEAD_ROLE" workdir)" 2>/dev/null || true)"
+  at="$(now_epoch)"
+  cap="$hdir/$old.pane"
+  tmx capture-pane -p -t "$pane" -S - -E - >"$cap" 2>/dev/null || : >"$cap"
+  printf '%s\t%s\t%s\n' "$at" "$tokens" "$tr" >"$hdir/$old.meta"
+  h="$(tmx display-message -p -t "$pane" '#{pane_height}' 2>/dev/null || true)"
+  _rotate_num "$h" || h=40
+  budget="$(policy_get context-budget 2>/dev/null || true)"
+  {
+    # the last screenful of the old chat, without its blank tail
+    /usr/bin/awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$cap" | /usr/bin/tail -n "$h"
+    printf '%s\n' "── wolfmux $(now_iso): the lead's conversation was swapped (${tokens} tokens, over the budget ${budget:-?}). The new one starts below with the store state. Earlier chat: scroll up, or press prefix H ──"
+    /usr/bin/awk -v n="$h" 'BEGIN { for (i = 0; i < n; i++) print "" }'
+  } >"$dir/swap-screen" 2>/dev/null || /bin/rm -f "$dir/swap-screen"
+  _history_prune "$hdir"
+  return 0
+}
+
+# rotate_history_undo <run-dir> <old-id> - the swap did not happen: no saved copy that says it did
+rotate_history_undo() {
+  _history_drop "$1/history" "$2"
+  /bin/rm -f "$1/swap-screen" 2>/dev/null || true
+}
+
+# _history_render <transcript> - the conversation as plain text: what the human typed and what the model
+# answered, in order; a tool call is one line, tool results and thinking are left out
+_history_render() {
+  "$JQ_BIN" -R -r --argjson cap "$_ROTATE_CAP_HISTORY" '
+    def cut: if length > $cap then .[0:$cap] + " [cut]" else . end;
+    fromjson? | objects | select(.isSidechain != true and (.isMeta // false) != true)
+    | if .type == "user" then
+        ((.message.content // "") | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join("\n")) end) as $t
+        | select(($t | length) > 0) | "You:\n" + ($t | cut) + "\n"
+      elif .type == "assistant" then
+        ([(.message.content // [])[]? | if .type == "text" then .text elif .type == "tool_use" then "  [tool: \(.name)]" else empty end] | join("\n")) as $t
+        | select(($t | length) > 0) | "Claude:\n" + ($t | cut) + "\n"
+      else empty end' "$1" 2>/dev/null
+}
+
+# _history_one <history-dir> <id> - one earlier conversation, as text
+_history_one() {
+  local hdir="$1" id="$2" at="" tokens="" tr="" when
+  IFS="$(printf '\t')" read -r at tokens tr <"$hdir/$id.meta" || true
+  when="$(/bin/date -r "${at:-0}" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '?')"
+  printf '== earlier conversation %s, swapped at %s (%s tokens) ==\n' "$id" "$when" "${tokens:-?}"
+  if [ -n "$tr" ] && [ -r "$tr" ]; then
+    _history_render "$tr"
+  elif [ -r "$hdir/$id.pane" ]; then
+    printf '(its transcript is gone: this is the saved screen, as the pane showed it)\n\n'
+    /bin/cat "$hdir/$id.pane"
+  else
+    printf '(nothing kept for it)\n'
+  fi
+}
+
+# cmd_history [<role>] [--list] [--pager] [<n>|<session-id>]
+# Read only: it marks no mail read and writes nothing. <n> is the n-th newest swap (1 = the last one).
+cmd_history() {
+  local role="" which="" list=0 pager=0 hdir ids id n=0 i out rc=0 w
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --list) list=1 ;;
+      --pager) pager=1 ;;
+      -*) die_usage "usage: teamctl history [<role>] [--list] [<n>|<session-id>]" ;;
+      [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-*-*-*-*) which="$1" ;; # a conversation id
+      *[!0-9]* | "")
+        [ -z "$role" ] || die_usage "usage: teamctl history [<role>] [--list] [<n>|<session-id>]"
+        role="$1"
+        ;;
+      *) which="$1" ;;
+    esac
+    shift
+  done
+  [ -n "$role" ] || role="${TEAM_ROLE:-lead}"
+  require_role_arg "$role"
+  role="$ROLE_ARG"
+  load_project
+  if { memory_lead_dir "$role" >/dev/null || memory_lead_started_with "$role"; } && ! is_operator; then
+    die "the pane of '$role' shows that lead's private team memory, so only the human reads its earlier chat"
+  fi
+  hdir="$(run_dir "$role")/history"
+  ids="$(_history_ids "$hdir")"
+  if [ -z "$ids" ]; then
+    printf 'no earlier conversation of %s is kept (none was swapped out yet)\n' "$role"
+    return 0
+  fi
+  if [ "$list" -eq 1 ]; then
+    printf '%-3s %-36s %-16s %9s  %s\n' "n" "conversation" "swapped at" "tokens" "source"
+    for id in $ids; do
+      n=$((n + 1))
+      local at="" tokens="" tr="" src size
+      IFS="$(printf '\t')" read -r at tokens tr <"$hdir/$id.meta" || true
+      if [ -n "$tr" ] && [ -r "$tr" ]; then
+        src="transcript"
+        size="$(/usr/bin/wc -c <"$tr" | /usr/bin/tr -d ' ')"
+      else
+        src="saved screen"
+        size="$(/usr/bin/wc -c <"$hdir/$id.pane" 2>/dev/null | /usr/bin/tr -d ' ')"
+      fi
+      printf '%-3s %-36s %-16s %9s  %s, %s bytes\n' "$n" "$id" "$(/bin/date -r "${at:-0}" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '?')" "${tokens:-?}" "$src" "${size:-0}"
+    done
+    return 0
+  fi
+  id=""
+  if [ -z "$which" ]; then which=1; fi
+  case "$which" in
+    *[!0-9]*) [ -f "$hdir/$which.meta" ] && id="$which" ;;
+    *)
+      i=0
+      for w in $ids; do
+        i=$((i + 1))
+        [ "$i" -eq "$which" ] && id="$w"
+      done
+      ;;
+  esac
+  [ -n "$id" ] || die "no earlier conversation '$which' of $role (teamctl history $role --list)"
+  if [ "$pager" -eq 1 ]; then
+    out="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/wolfmux-history.XXXXXX")" || die "cannot make a temporary file"
+    _history_one "$hdir" "$id" >"$out"
+    # +G: at the END, where the chat stopped; q closes
+    if [ -t 1 ] && command -v less >/dev/null 2>&1; then less -R +G "$out" || rc=$?; else /bin/cat "$out"; fi
+    /bin/rm -f "$out"
+    return "$rc"
+  fi
+  _history_one "$hdir" "$id"
 }

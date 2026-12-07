@@ -172,6 +172,7 @@ complete_first_word() {
   complete_emit "$prefix" panes "what tmux reports per pane"
   complete_emit "$prefix" capture "<role>: recent terminal output"
   complete_emit "$prefix" log "<role>: full scrollback (capture --all under another name)"
+  complete_emit "$prefix" history "[<role>]: the earlier conversations of a rotated lead (prefix H)"
   complete_emit "$prefix" focus "<role>: focus a pane"
   complete_emit "$prefix" attach "attach your terminal to the team (alias: open)"
   complete_emit "$prefix" open "alias of attach"
@@ -238,6 +239,7 @@ complete_options() {
     nudge) options="--quiet --all --id" ;;
     inbox | notices) options="--all --json --keep" ;;
     capture) options="--lines --all" ;;
+    history) options="--list --pager" ;;
     diff) options="--stat --names --commits --working" ;;
     status | teams) options="--json" ;;
     dashboard) options="--json --once --interval --full --socket" ;;
@@ -459,7 +461,7 @@ cmd_complete() {
             1) complete_models "$cur" ;;
           esac
           ;;
-        stop | restart | rotate | capture | log | focus | diff | nudge | inbox | notices)
+        stop | restart | rotate | capture | log | history | focus | diff | nudge | inbox | notices)
           [ "$position" -eq 0 ] && complete_roles "$cur"
           ;;
         model)

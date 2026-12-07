@@ -360,6 +360,7 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl panes                                     what tmux reports per pane
     teamctl capture <role> [-n|--lines <count>] [--all]    recent terminal output
     teamctl log <role>                                full scrollback
+    teamctl history [<role>] [--list] [<n>|<session-id>]    the earlier conversations of a lead that was rotated (prefix H opens the last one)
     teamctl attach                 (alias: open)      teamctl focus <role>
     teamctl layout [lead-left|lead-top|tiled]         how the panes are arranged (default: lead-left)
   Git
@@ -636,6 +637,7 @@ main() {
     panes) cmd_panes "$@" ;;
     capture) cmd_capture "$@" ;;
     log) cmd_capture "$@" --all ;;
+    history) cmd_history "$@" ;;
     focus) cmd_focus "$@" ;;
     attach | open) cmd_attach "$@" ;;
     worktrees) cmd_worktrees "$@" ;;
