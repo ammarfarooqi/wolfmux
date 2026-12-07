@@ -441,6 +441,74 @@ eq "question: not relayed" "$(cat "$DB/relay" 2>/dev/null)" ""
 eq "question: dispatched with its default" "$(tos)" proj:cto.lead,backend
 unset -f clock_remote_notice
 
+# t102: stage 2 to the CTO team (up "cto" or "cto.lead", the name a task the CTO wrote carries) is
+# relayed through the CTO route, which gives it the CTO team's front door; it is not written into
+# this project's own store, where nobody reads it.
+mail_front_identity() { case "$1" in lead) echo desk ;; *) echo "$1" ;; esac; }
+cto_route_target() { [ "${CTO_ROUTE:-1}" = 1 ] && case "$1" in cto | cto.*) return 0 ;; *) return 1 ;; esac; }
+clock_remote_notice() { echo "$1 $2 $3" >>"$DB/relay"; return "$RELAY_RC"; }
+RELAY_RC=0
+for upv in cto cto.lead; do
+  fresh
+  cand tasks handoff t1 lead.x "$upv" 20 40
+  at 12:20:00; scan; at 12:40:00; scan
+  eq "t102 up $upv: relayed along the CTO route" "$(cat "$DB/relay" 2>/dev/null)" "c1 2 $upv"
+  eq "t102 up $upv: not written into this project's own store" "$(msgs) $(grep -c . "$DB/fires")" "1 2"
+done
+fresh
+cand tasks blocked t1 lead "cto.lead" 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 a blocked task: stage 2 relayed to cto.lead too" "$(cat "$DB/relay" 2>/dev/null)" "c1 2 cto.lead"
+CTO_ROUTE=0
+fresh
+cand tasks handoff t1 lead.x cto.lead 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 no CTO route (the CTO home, not granted): the local mail stays" "$(cat "$DB/relay" 2>/dev/null) $(tos)" " lead.x,cto.lead"
+CTO_ROUTE=1
+RELAY_RC=2
+fresh
+cand tasks handoff t1 lead.x cto.lead 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 relay says no CTO (2): the local mail is the fallback, the stage fires" "$(tos) $(grep -c . "$DB/fires")" "lead.x,cto.lead 2"
+RELAY_RC=3
+fresh
+cand tasks handoff t1 lead.x cto.nobody 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 relay says it can never work (3): local mail, stage fires, and the mail says so" "$(tos) $(grep -c . "$DB/fires") $(_db_get -r '.msgs[-1].description' | grep -c 'could not be relayed to cto.nobody')" "lead.x,cto.nobody 2 1"
+RELAY_RC=1
+fresh
+cand tasks handoff t1 lead.x cto.lead 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 relay fails but may heal (1): pending, no local mail" "$(msgs) $(grep -c . "$DB/fires")" "1 1"
+RELAY_RC=3
+fresh
+cand tasks handoff t1 lead.x p:cto.nobody 20 40
+at 12:20:00; scan; at 12:40:00; scan
+eq "t102 a qualified address with relay 3: still pending, no fallback" "$(msgs) $(grep -c . "$DB/fires")" "1 1"
+RELAY_RC=0
+# stage 1 is never relayed: it goes to the owner
+fresh
+cand tasks handoff t1 cto.lead lead.x 20 40
+at 12:20:00; scan
+eq "t102 stage 1 to an owner named cto.lead: not relayed" "$(cat "$DB/relay" 2>/dev/null)" ""
+RELAY_RC=0
+unset -f clock_remote_notice
+
+# t102: a question's stage 2 for a team's lead goes to that team's front door as well (it was
+# skipped on the ground that the asked side already had the front door when the question was asked;
+# a lead asked while the front door was off or down has no such door recorded).
+fresh
+_db_edit '.items += [{id:"m8",issue_type:"message",title:"Which?",assignee:"lead",created_by:"backend",ask:{tier:"propose",default:"Run it"}}]'
+cand asks question m8 lead "" 15 null
+at 12:15:00; scan
+eq "t102 question: the default-applied mail to a lead goes to its front door" "$(tos)" desk,backend
+fresh
+_db_edit '.items += [{id:"m9",issue_type:"message",title:"Which?",assignee:"w1",created_by:"backend",ask:{tier:"propose",default:"Run it"}}]'
+cand asks question m9 w1 "" 15 null
+at 12:15:00; scan
+eq "t102 question: a worker asked is untouched" "$(tos)" w1,backend
+unset -f mail_front_identity cto_route_target
+
 # quiet is re-read once per scan, and only when a quiet row is due
 fresh
 printf '[%s,%s]\n' \

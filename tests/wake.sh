@@ -346,6 +346,94 @@ PANES_DOWN="%desk"
 check "#61 a stopped front door: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.lead" ] )'
 check "#61 ... and the fallback is logged in the recipient team" '/usr/bin/grep -q "\"type\":\"mail-front-fallback\".*not running" "$(state_of "$P1" ops)/events.jsonl"'
 PANES_DOWN=""
+# t102: a clock's stage 2 to the CTO team, from a project granted to it, reaches the CTO team's
+# front door (cto.comms), whichever way the task names the CTO: "cto", "cto.lead", or the up route.
+# Stage 2 of a handoff goes to the task's creator, which is "cto" for a task the CTO wrote.
+# T102_RUN=1 (default) says the CTO lead runs, as the suite's other relay checks do; T102_RUN=0 leaves
+# the suite's own cto_lead_running (not running), which decides the answer itself.
+T102_RUN=1
+t102_home_n() { recipients_of "$HOME_DIR" | /usr/bin/wc -l | /usr/bin/tr -d ' '; }
+t102_stage2() { # <up> — fire stage 2 of a handoff clock whose up is <up> (tid and cid stay set)
+  local tid cid
+  T102_N="$(t102_home_n)"
+  load_at "$P1" fe
+  as_agent fe lead
+  printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
+  tid="$(store_task_create cto fe.w1 2 "t102 $1" "x")"; T102_TID="$tid"
+  cid="$(store_clock_set handoff "$tid" fe.w1 1 2 "$1" 2026-12-01T10:00:00Z)"
+  store_clock_fire "$cid" 1 >/dev/null 2>&1
+  ( [ "$T102_RUN" != 1 ] || cto_lead_running() { return 0; }
+    clock_dispatch "$cid" 2 handoff "$tid" fe.w1 "$1" 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+  : >"$WOLFMUX_DATA/cto/team.json"
+}
+t102_new() { echo "$(( $(t102_home_n) - T102_N )) $(recipients_of "$HOME_DIR" | tail -1)"; } # new home mails, last recipient
+load_at "$HOME_DIR" cto
+t102_front="$(meta_get policy_mail_front)" # the policy is on disk: restored after the cases that change it
+t102_comms_pane="$(reg_field comms pane)"
+check "t102 setup: the front door is comms, with a pane on record" '[ "$t102_front" = comms ] && [ -n "$t102_comms_pane" ]'
+for t102_up in cto cto.lead; do
+  t102_stage2 "$t102_up"
+  check "t102 stage 2 up '$t102_up': one new mail in the CTO home, to the front door cto.comms (FAILS-TODAY: none)" '[ "$(t102_new)" = "1 cto.comms" ]'
+  check "t102 stage 2 up '$t102_up': nothing is left in the project's own store addressed to the CTO (FAILS-TODAY)" '! recipients_of "$P1" | /usr/bin/grep -q "^cto"'
+done
+# the CTO role that is not the lead is written to as it is
+t102_stage2 cto.checker
+check "t102 stage 2 up cto.checker: goes to cto.checker, not the front door" '[ "$(t102_new)" = "1 cto.checker" ]'
+# mail-front off in the CTO team: the lead gets it. Front door not running: the lead gets it.
+t102_off="$( load_at "$HOME_DIR" cto; meta_put policy_mail_front off; t102_stage2 cto.lead; t102_new )"
+load_at "$HOME_DIR" cto
+meta_put policy_mail_front "$t102_front"
+check "t102 stage 2 with mail-front off: cto.lead" '[ "$t102_off" = "1 cto.lead" ]'
+t102_down="$( PANES_DOWN="$t102_comms_pane"; t102_stage2 cto; t102_new )"
+check "t102 stage 2 with the front door not running: cto.lead" '[ "$t102_down" = "1 cto.lead" ]'
+# the CTO lead is not running (the suite's own answer, not stubbed): the human gets it, as cto_escalate does
+T102_RUN=0
+t102_stage2 cto.lead
+check "t102 stage 2, the CTO lead not running: to the human, as cto_escalate does (FAILS-TODAY: cto.lead)" '[ "$(t102_new)" = "1 human" ]'
+T102_RUN=1
+# a CTO name that does not exist cannot be relayed ever: the old local mail, once, and it says so
+T102_N="$(t102_home_n)"
+t102_stage2 cto.nobody
+check "t102 stage 2 up cto.nobody: nothing in the CTO home" '[ "$(t102_new)" = "0 $(recipients_of "$HOME_DIR" | tail -1)" ]'
+check "t102 ... the project's own store holds it for cto.nobody and says why (FAILS-TODAY: stage stranded)" '[ "$(recipients_of "$P1" | tail -1)" = "cto.nobody" ] && "$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT body FROM msg ORDER BY id DESC LIMIT 1;" | /usr/bin/grep -q "could not be relayed to cto.nobody"'
+# once: the fallback fired the stage with its mail in one step. cto.nobody appears; a later look
+# finds nothing due for that clock and the project's store holds exactly one mail for the task.
+t102_task="$T102_TID"
+check "t102 after the fallback the clock has no stage due (the fire and the mail were one write)" '! store_clocks_due_json | "$JQ_BIN" -e --arg r "$t102_task" "any(.[]; .ref == \$r)" >/dev/null'
+load_at "$HOME_DIR" cto
+add_agent cto nobody worker
+t102_n1="$(recipients_of "$P1" | /usr/bin/grep -c "^cto.nobody$")"
+load_at "$P1" fe
+as_agent fe lead
+check "t102 ... exactly one mail for it in the project's store, none in the CTO home, though cto.nobody now exists" '[ "$t102_n1" = 1 ] && [ "$(recipients_of "$HOME_DIR" | /usr/bin/grep -c "^cto.nobody$")" = 0 ]'
+# an unproven caller (77) can heal: nothing local, the stage stays due; a proven caller relays it, once
+T102_N="$(t102_home_n)"
+load_at "$P1" fe
+as_agent fe lead
+t102_n2="$(recipients_of "$P1" | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
+printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
+t102_tid="$(store_task_create cto fe.w1 2 "t102 unproven" "x")"
+t102_cid="$(store_clock_set handoff "$t102_tid" fe.w1 1 2 cto.checker 2026-12-01T10:00:00Z)"
+store_clock_fire "$t102_cid" 1 >/dev/null 2>&1
+( CALLER_NOT_HERE="not its pane"; clock_dispatch "$t102_cid" 2 handoff "$t102_tid" fe.w1 cto.checker 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+check "t102 an unproven caller (77): nothing in the CTO home, nothing local, the stage still due (FAILS-TODAY: delivered locally)" '[ "$(t102_home_n)" = "$T102_N" ] && [ "$(recipients_of "$P1" | /usr/bin/wc -l | /usr/bin/tr -d " ")" = "$t102_n2" ] && store_clocks_due_json | "$JQ_BIN" -e --arg r "$t102_tid" "any(.[]; .ref == \$r)" >/dev/null'
+( clock_dispatch "$t102_cid" 2 handoff "$t102_tid" fe.w1 cto.checker 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+( clock_dispatch "$t102_cid" 2 handoff "$t102_tid" fe.w1 cto.checker 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+check "t102 a later look by a proven caller relays it to cto.checker, and once" '[ "$(t102_home_n)" = "$((T102_N + 1))" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.checker" ]'
+: >"$WOLFMUX_DATA/cto/team.json"
+# a question's stage 2 for a lead whose front door was down when it was asked goes to the front door
+# now (a real ask and its real clock). A cross-project ask to cto cannot be made: teamctl ask dies
+# with "no such agent" for a team the project does not have, so no question names the CTO.
+load_at "$P1" fe
+as_agent fe lead
+p1_db="$WOLFMUX_DATA/state/$(project_key "$P1")/store.db"
+t102_q="$( PANES_DOWN="%desk"; _ask_enabled() { return 0; }; WOLFMUX_TEAM_ARG=fe cmd_ask ops.lead "t102 which branch?" --default main --within 5 2>/dev/null | tail -1 )"
+check "t102 setup: a question asked of ops.lead while its door was down is held by the lead" '[ -n "$t102_q" ] && [ "$("$SQLITE_BIN" "$p1_db" "SELECT recipient FROM msg WHERE id=${t102_q#m};")" = "ops.lead" ]'
+t102_qc="$(store_clock_set question "$t102_q" ops.lead 5 "" "" 2026-12-06T10:00:00Z 2>/dev/null)"
+( clock_dispatch "$t102_qc" 1 question "$t102_q" ops.lead "" 2026-12-06T10:00:00Z 2026-12-06T10:05:00Z ) >/dev/null 2>&1
+check "t102 question's default-applied mail goes to the front door ops.desk now it is up, a copy to the asker (FAILS-TODAY: ops.lead)" '[ -n "$t102_qc" ] && [ "$("$SQLITE_BIN" "$p1_db" "SELECT group_concat(recipient, \",\") FROM (SELECT recipient FROM msg ORDER BY id DESC LIMIT 2);")" = "fe.lead,ops.desk" -o "$("$SQLITE_BIN" "$p1_db" "SELECT group_concat(recipient, \",\") FROM (SELECT recipient FROM msg ORDER BY id DESC LIMIT 2);")" = "ops.desk,fe.lead" ]'
+load_at "$P1" fe
+as_agent fe lead
 load_at "$P1" ops
 meta_put policy_mail_front ghost
 load_at "$P1" fe
