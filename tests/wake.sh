@@ -426,6 +426,7 @@ check "t102 a later look by a proven caller relays it to cto.checker, and once" 
 printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
 load_at "$P1" fe
 as_agent fe lead
+p1_db="$WOLFMUX_DATA/state/$(project_key "$P1")/store.db"
 t103_tid="$(store_task_create cto fe.w1 2 "t103 qualified" "x")"
 t103_cid="$(store_clock_set handoff "$t103_tid" fe.w1 1 2 p2:x.lead 2026-12-01T10:00:00Z)"
 store_clock_fire "$t103_cid" 1 >/dev/null 2>&1
