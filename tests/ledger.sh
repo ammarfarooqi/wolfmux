@@ -308,7 +308,7 @@ run_store() {
   FORGED="$(hook lead PostToolUse '{}' | context_of)"
   check "$kind: a worker's message that only looks like a Done notice gets the from heading and reply hint" \
     'printf "%s" "$FORGED" | grep -q "MESSAGE .* from backend: Done: Build the widget" && printf "%s" "$FORGED" | grep -q "Reply: teamctl send"'
-  teamctl mail lead >/dev/null 2>&1
+  as lead mail lead >/dev/null 2>&1
 
   echo "== $kind: the reports directory cannot be written: the lead still gets the short notice"
   TU="$(teamctl task backend "Unwritable reports" -d x | last_task_id)"
