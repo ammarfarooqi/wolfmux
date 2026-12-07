@@ -749,6 +749,12 @@ manage the new team while that team's lead runs. `teamctl policy lead-teams off`
 founding teams to yourself. A lead can never take over a team that already has a lead; a
 worker can never found one.
 
+The handover can also come from a file: `teamctl start fable --team next --no-attach
+--handover-file handover.md`. Its text becomes a message from you (the agent or person who
+ran the command) to `next.lead`, in this project's store. It works only for a team that
+does not exist yet, and not with `--continue`, `--resume` or `--handover`. If the start
+fails, the message is deleted again.
+
 ### After a reboot
 
 After a reboot, `teamctl restore [--dry-run] [--yes] [--no-tabs]` brings back the teams
@@ -797,10 +803,18 @@ teamctl remove tidy --team review --force --yes          # take a stopped teamma
 teamctl destroy --team review --purge --force            # or delete the whole team
 ```
 
-That is `restart`, `model`, `stop`, `remove` and `destroy` in every form, and `teamctl start <model>
---team review --continue`; never `policy`, `approve` or `deny`. It holds only while the
-team's lead is not running (its pane exited or is gone, or there is no tmux session at all);
-while that lead runs, the founder is refused (exit 77) and told so. Every time the founder
+That is `restart`, `model`, `stop`, `remove`, `destroy`, `prune`, `reclaim` and `finish` in every
+form, and `teamctl start <model> --team review --continue`; never `policy`, `approve` or `deny`. It
+holds only while the team's lead is not running. Wolfmux reads that from the lead's record (its
+pane, pid and start time), not from a pane's `lead` tag, which any agent can set. While that lead
+runs, the founder is refused (exit 77) and told so. The right is asked again once the team's lock
+is taken, so a restart in between is not taken for an orphan.
+
+A `finish` by anyone but the team's own lead or you has stricter rules, because it closes every
+pane and deletes the lead's record. No pane of the team may be alive, `teamctl finish --dry-run`
+must find nothing that holds it, and the lead must have been down at least 10 minutes
+(fixed; no setting lowers it). The lead's conversation id is written to `steward.jsonl` first, so
+`teamctl restart lead --resume <id>` can still bring that conversation back. Every time the founder
 acts you get a notification, and the event log records it with the founder's Beads name
 (`by`). Another team's lead and any worker stay refused. A team you started yourself has no
 founder but you. A restart without a session keeps the founder, the handover and the
@@ -815,14 +829,25 @@ teamctl policy orphan-steward communication-management    # or WOLFMUX_ORPHAN_ST
 
 Its lead, and nobody else in that team, may then run `teamctl restart lead --team <name>`
 (also `--continue` and `--resume <id>`), `teamctl model lead <model> --team <name>`, and
-`teamctl stop <role> --team <name>` on a team you
-founded whose lead is not running. Nothing else: not `remove`, `destroy`, `start`, `policy`,
+`teamctl stop <role> --team <name>`, `teamctl prune --team <name>` and `teamctl reclaim --team <name>`
+on a team you founded whose lead is not running. Nothing else: not `remove`, `destroy`, `finish`, `start`, `policy`,
 `approve`, `deny` or `spawn`, and nothing on a team another lead founded. Each act is written
 to `~/.wolfmux/state/<project>/steward.jsonl` before it happens (no line, no act), you get a
 notification, and the event log names the steward. An agent cannot set the key (exit 77); a
 name that is not a team of the project is refused. `teamctl teams` then names it beside you:
 `may act: you, communication-management.lead (steward)`. In an agent's pane it says "the
 human" where it says "you" to you.
+
+**The CTO lead.** In a project granted to the CTO team, the CTO lead looks after a team that
+nobody running answers for: its lead is not running, and its founder is you or is not running
+either. It may `prune`, `reclaim` and `finish` such a team (`finish` with the rules above), and
+on a team you founded also `restart lead`, `model lead` and `stop`. It has its own list of
+commands, never the steward's, and each act gets its own `steward.jsonl` line (kind `cto`).
+Because the CTO already does this, `teamctl policy orphan-steward cto` writes nothing (exit 64).
+
+`teamctl prune --all-teams --dry-run` and `teamctl reclaim --all-teams --dry-run` are open to
+leads too, but scoped: a lead sees its own project, the CTO lead its granted projects, you every
+project. Workers and check runs are refused. The form without `--dry-run` stays yours alone.
 
 ## Team memory: one lead's private notes
 
@@ -1133,6 +1158,7 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl cto start\|grant\|revoke\|request\|projects\|ledger\|digest\|page\|tidy\|attach` | [the CTO team](#the-cto-team) |
 | `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. No model named: keep an existing lead's recorded model, or use policy `lead-model` for a new lead (default Opus). Fable only when asked: `teamctl start fable`. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
 | `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
+| `teamctl start <model> --team <new> --handover-file <path>` | the same, from a file: it becomes a message from you to the new lead, in that team's store. A new team only ([teams working together](#teams-working-together)) |
 | `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `browser-writes` (ask\|allow, DEFAULT ask: allow writes an explicit `permissions.allow` rule for `mcp__claude-in-chrome__*` into every agent's settings — lead and workers alike — so a Chrome write resolves before Claude Code's auto-mode classifier runs on it), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)), `human-pane-typing` (off\|idle, DEFAULT off: never type a notice into a pane you are watching; only you may change it), `lead-wake` (unwatched\|on\|off, DEFAULT unwatched: an idle lead wakes itself for a notice while you are not using its pane; on: also while you watch, 30 s after your last key; only you may change it: [idle leads](#an-idle-lead-wakes-itself)), `mail-front` (<role>\|off, DEFAULT off: the teammate that gets the messages other teams send this team's lead; only you may change it: [front door](#an-idle-lead-wakes-itself)), `orphan-steward` (a team of the project, or off; DEFAULT off; one value for the whole project: whose lead may restart or stop a team you founded while its lead is not running; only you may change it: [the orphan steward](#when-the-lead-of-a-founded-team-is-gone)), `disk-guard` (refuse\|warn\|off), `disk-min-gb` (a whole number of GB, 0 = no limit), `link-node-modules` (on\|off), `auto-prune` (on\|off, DEFAULT on: sweep a lane's build output as soon as the lane is parked — `teamctl keep <role>` protects one lane), `auto-reclaim` (on\|off, DEFAULT on: take a parked lane off the books by itself once its task is closed and its work is all in main — `teamctl keep <role>` protects one lane; a value that is neither on nor off counts as off: [a finished lane](#a-finished-lane-takes-itself-off-the-books)) |
 | `teamctl start <model> [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). A fresh project's first start creates its store, native by default; `--init-beads` chooses Beads instead, `--skip-beads` skips that question for a project already on the Beads backend ([teamctl store](#mail-tasks-and-memory)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
 | `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
@@ -1181,7 +1207,8 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | Command | Does |
 |---------|------|
 | `teamctl send <role>\|<team>.<role>\|--all "<subject>" ["<body>"] [--body-file <file>\|-] [--re <bead-id>]` | message an agent, every agent of this team, or reply to a bead; `human` (`WOLFMUX_HUMAN`) reaches the human's inbox (status-bar number, `prefix N`), and a message sent from a shell with no agent identity carries the human's name |
-| `teamctl mail [<role>] [--peek] [--json]` | your (or that role's) unread mail and open tasks; `--peek` leaves it unread |
+| `teamctl mail [<role>] [--peek] [--json]` | your unread mail and open tasks, marked read as shown; `--peek` leaves it unread. The caller is proven by its pane, not by `BEADS_ACTOR`: an agent reads only its own mail (another role's or team's is refused, exit 77); a lead may name a role of its own team and looks read-only; the human, at a real terminal, reads anyone's. `teamctl show` of a message and `teamctl inbox <role>` follow the same rule |
+| `teamctl wait [--from <addr>]… [--count <n>] [--timeout <dur>]` (also `teamctl mail --wait`) | block until new mail for you arrives, print one header line per message (id, sender, subject) and exit; marks nothing read and files no notice, so the body still arrives once through the normal hook. `--timeout` 30s, 10m (default) or 1h, at most 60m. Exit 0 mail, 124 timeout (also when fewer than `--count` came; their headers are printed), 64 usage, 69 the store could not be read. Your own mail only |
 | `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn <model>]` | assign work; `--after` adds a dependency, `--spawn` starts the role if it is not already running |
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
 | `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | close a task, then report it: the full report (summary, tests, branch, commits, diff stat, `--body-file`) is written to `<state>/reports/<id>.md` and the lead gets a `Done:` notice of at most 600 characters that names it, already marked read. Only the task's assignee (or the lead) may; a message id, a closed task and a task still waiting on a blocker are refused. With no id it takes your one task, if it is claimed; with more than one open or in-progress task it refuses (64) and lists them, and `--task <id>` names one |
@@ -1256,7 +1283,7 @@ Wolfmux supplies `--model` when launching an agent. `teamctl model --now` leaves
 An Opus team can take on an Astra teammate for one review (`teamctl spawn fe-review astra`),
 an Astra team a Sonnet one (`teamctl spawn summary sonnet`), any team a Kimi one
 (`teamctl spawn docs2 kimi`); tell the lead, or run it
-yourself. Every teammate gets its own worktree and branch and the same Beads inbox. What
+yourself. Every teammate gets its own worktree and branch and the same mail (teamctl mail). What
 differs by CLI: Claude-based teammates have the worktree guard and the lead-approval mode;
 Codex-based ones have neither (Codex has no such hooks) but do send notifications.
 
@@ -1473,7 +1500,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   hook stays silent while you are attached, because it would print the notices in full.
 - **The tab in front of you** behaves as before: the notice waits for your next prompt.
 - **What a sender sees.** `teamctl nudge` says "held for tagging.lead (idle since
-  10:46Z): it is woken within ~15s of nobody using its pane; when it answers is up to it", or why it will not (its pane is in front of you,
+  10:46Z): it is woken within about 15 s once nobody is using its pane; this says nothing about when it answers", or why it will not (its pane is in front of you,
   it is in a turn, `lead-wake` is off, or it was started before v1.23.0).
   `teamctl status` shows held notices under the lead: how many, the oldest, and whether it
   wakes itself.

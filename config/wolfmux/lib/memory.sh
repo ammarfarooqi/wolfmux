@@ -87,7 +87,7 @@ memory_bytes() {
 
 # memory_boot_text <dir> — the first prompt of the memory team's lead, at every launch
 memory_boot_text() {
-  printf 'Team memory is on. Run %s/bin/mem boot, read what it prints, re-create the crons it lists, then read your Beads inboxes.' "$1"
+  printf 'Team memory is on. Run %s/bin/mem boot, read what it prints, re-create the crons it lists, then read your mail (teamctl mail).' "$1"
 }
 
 # memory_prompt_block <dir> — the "## Team memory" block at the end of that lead's system prompt: where the

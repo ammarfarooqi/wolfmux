@@ -186,6 +186,7 @@ complete_first_word() {
   complete_emit "$prefix" ask '<to> "<question>" with an optional timed default'
   complete_emit "$prefix" cto "start, grant, revoke, request, projects, ledger, digest, page, tidy, attach: the CTO team"
   complete_emit "$prefix" mail "[<role>]: unread mail and open tasks, with their bodies"
+  complete_emit "$prefix" wait "wait for new mail; print its headers and exit"
   complete_emit "$prefix" task "<role> \"<title>\": assign work"
   complete_emit "$prefix" claim "[<id>]: claim your only open task, or the one you name"
   complete_emit "$prefix" done "[<id>] \"<summary>\": close a task and report it"
@@ -222,7 +223,7 @@ complete_first_word() {
 complete_options() {
   local cmd="$1" prefix="$2" options="" option
   case "$cmd" in
-    start) options="--no-attach --continue --handover --ticket --init-beads --skip-beads --lead-permissions --worker-permissions --worker-spawn --resume" ;;
+    start) options="--no-attach --continue --handover --handover-file --ticket --init-beads --skip-beads --lead-permissions --worker-permissions --worker-spawn --resume" ;;
     spawn) options="--base --from-worktree --branch --ticket --repo --no-kickoff --resume --link-node-modules" ;;
     restart) options="--continue --resume --adopt --auth-failed --model" ;;
     model) options="--now" ;;
@@ -245,7 +246,8 @@ complete_options() {
     metrics) options="--since" ;;
     models) options="--json --refresh" ;;
     send) options="--all --body-file --re" ;;
-    mail) options="--peek --json" ;;
+    mail) options="--peek --json --wait" ;;
+    wait) options="--from --count --timeout" ;;
     checkpoint) options="--body-file --show" ;;
     rotate) options="--reason --now" ;;
     task) options="--after --body-file --spawn --done --check --evidence --authority --review-within --rounds --budget-tokens --parent" ;;
@@ -275,6 +277,7 @@ complete_options() {
       --ticket) complete_emit "$prefix" "$option" "<KEY>: the ticket key for the branch name" ;;
       --since) complete_emit "$prefix" "$option" "<YYYY-MM-DD>: count from that day" ;;
       --handover) complete_emit "$prefix" "$option" "<bead-id>: the new lead starts by reading it" ;;
+      --handover-file) complete_emit "$prefix" "$option" "<path>: a new team's lead starts by reading this file" ;;
       --id) complete_emit "$prefix" "$option" "<bead-id>: the bead this is about" ;;
       --lines) complete_emit "$prefix" "$option" "<count>: how many lines" ;;
       --resume) complete_emit "$prefix" "$option" "<session-id>: reopen the conversation you name" ;;
@@ -383,7 +386,7 @@ cmd_complete() {
         fi
         ;;
       --team=*) COMPLETE_TEAM="${w#--team=}" ;;
-      --base | --branch | --repo | --from-worktree | --handover | --ticket | --id | --lines | -n | --lead-permissions | --worker-permissions | --worker-spawn | --resume | --timeout | --model)
+      --base | --branch | --repo | --from-worktree | --handover | --handover-file | --ticket | --id | --lines | -n | --lead-permissions | --worker-permissions | --worker-spawn | --resume | --timeout | --model)
         # The option's value may stand after it, or be the word under the cursor.
         [ $((i + 1)) -lt $((count - 1)) ] && i=$((i + 1))
         ;;

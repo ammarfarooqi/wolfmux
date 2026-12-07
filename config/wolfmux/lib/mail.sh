@@ -846,7 +846,7 @@ cmd_send() {
   [ -z "$re" ] || valid_bead_id "$re" || { type cto_exists >/dev/null 2>&1 && cto_exists && valid_bead_id "${re#*:}"; } ||
     die_usage "invalid --re bead id '$re'"
   require_tools
-  load_project
+  load_project_for "$target"
   store_backend_ready
   local me_role="${TEAM_ROLE:-}" _o
   # A shell with no agent identity is the human's own terminal: its messages carry the human's
@@ -865,6 +865,24 @@ cmd_send() {
     operator_send_guard
     self="$OPERATOR_SENDER" me_role="${CALLER_ROLE:-}"
   fi
+  # t83 review #1: a reply to a message is only for someone who may read it (the rule of
+  # teamctl show), checked before anything is written. Without it, `send x y --re m3` made the
+  # caller a party to m3's thread, and show m3 printed its body. A <store>:<id> reply goes to
+  # another project and is checked there (cto_send_remote); a task id stays open to the team.
+  case "$re" in
+    '' | *:*) ;;
+    *)
+      local _re_item _re_thread
+      if _re_item="$(store_item_json "$re" 2>/dev/null)" && [ -n "$_re_item" ] &&
+        [ "$(printf '%s' "$_re_item" | "$JQ_BIN" -r '.issue_type // "task"')" = "message" ]; then
+        declare -F mail_thread_gate >/dev/null ||
+          die "lib/mailwait.sh is not loaded, so who may reply to $re cannot be checked; nothing was sent" 77
+        _re_thread="$(store_thread_json "$re" 2>/dev/null)"
+        [ -n "$_re_thread" ] || _re_thread="$(printf '%s' "$_re_item" | "$JQ_BIN" -c '[.]')"
+        mail_thread_gate "send --re" "$(printf '%s' "$_re_item" | "$JQ_BIN" -r '.id // empty')" "$_re_thread"
+      fi
+      ;;
+  esac
   if [ -n "$re" ] && declare -F ask_reply_guard >/dev/null; then ask_reply_guard "$re" "$self" "$all"; fi
   if [ "$all" -eq 1 ]; then
     for r in $(reg_list); do
@@ -895,9 +913,20 @@ cmd_send() {
   fi
 }
 
-# teamctl mail [<role>] [--peek] [--json]
+# teamctl mail [<role>] [--peek] [--json]   |   teamctl mail --wait [<wait options>] (= teamctl wait)
+# Who may read whose mail: mail_read_gate (lib/mailwait.sh). The caller is the PROVEN one, never
+# BEADS_ACTOR, which anybody can set (t83).
 cmd_mail() {
-  local role="" peek=0 asjson=0 identity="" caller="" simple="" own=0 rows count line block
+  local role="" peek=0 asjson=0 identity="" caller="" simple="" own=0 rows count line block a rest=()
+  for a in "$@"; do
+    if [ "$a" = "--wait" ]; then
+      for a in "$@"; do
+        case "$a" in --wait | --peek) ;; *) rest+=("$a") ;; esac
+      done
+      cmd_wait ${rest[@]+"${rest[@]}"}
+      return
+    fi
+  done
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --peek) peek=1 ;;
@@ -909,7 +938,8 @@ cmd_mail() {
   done
   require_tools
   load_project
-  caller="${BEADS_ACTOR:-}"
+  caller_require_proven
+  caller="$(mail_caller_identity)"
   if [ -n "$role" ]; then
     case "$role" in
       *.*)
@@ -931,7 +961,8 @@ cmd_mail() {
     identity_split "$identity"
     simple="$ID_ROLE"
   fi
-  [ -z "$caller" ] || [ "$identity" != "$caller" ] || own=1
+  mail_read_gate mail "$identity"
+  own="$MAIL_GATE_OWN"
   rows="$(inbox_read "$identity")" || die "could not read the store for '$identity'"
   count="$(printf '%s' "$rows" | "$JQ_BIN" -r 'length' 2>/dev/null)"
   case "$count" in '' | *[!0-9]*) count=0 ;; esac
