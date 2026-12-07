@@ -259,7 +259,9 @@ A finding is not an error. Such a rule may be what you want.
 
 - **A fresh lead conversation.** With `lead-rotation auto`, a Claude lead whose context is over
   `context-budget` tokens (default 150000, at least 60000) gets a new conversation at its turn
-  end. The new one reads the team's state from the store. Claude only.
+  end. The new one reads the team's state from the store. Claude only. The earlier chat is not
+  lost: it stays above the new one in the same pane (scroll up), and `teamctl history lead` or
+  prefix `H` shows it as plain text, ending where it stopped.
   `teamctl policy lead-rotation auto`
 - **A cheaper model for reading.** `teamctl policy reader-model haiku` runs an agent's reading
   helpers on that model. For Claude: the model named. For Codex: any value but `off` means
@@ -428,6 +430,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `teamctl worktrees` | branch, commits ahead and uncommitted files per teammate |
 | `teamctl capture <role> [-n\|--lines <count>] [--all]` | recent terminal output of a pane, for diagnosing a stuck agent |
 | `teamctl log <role>` | its full scrollback |
+| `teamctl history [<role>] [--list] [<n>\|<session-id>]` | the earlier conversations of a lead that was rotated, as text (read only; prefix `H` opens the last one in a pager). The newest 30 are kept, none older than 30 days, the newest 3 always |
 | `teamctl panes` | what tmux reports per pane: command, pid, directory |
 
 **Policy and approvals**
