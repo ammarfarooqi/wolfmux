@@ -351,6 +351,7 @@ PANES_DOWN=""
 # Stage 2 of a handoff goes to the task's creator, which is "cto" for a task the CTO wrote.
 t102_stage2() { # <up> <outfile-var-ignored> — fire stage 2 of a handoff clock whose up is <up>
   local tid cid
+  T102_N="$(recipients_of "$HOME_DIR" | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
   load_at "$P1" fe
   as_agent fe lead
   printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
@@ -362,17 +363,17 @@ t102_stage2() { # <up> <outfile-var-ignored> — fire stage 2 of a handoff clock
 }
 for t102_up in cto cto.lead; do
   t102_stage2 "$t102_up"
-  check "t102 stage 2 up '$t102_up': the CTO home's last mail goes to the front door cto.comms (FAILS-TODAY: nothing)" '[ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
+  check "t102 stage 2 up '$t102_up': one new mail in the CTO home, to the front door cto.comms (FAILS-TODAY: none)" '[ "$(recipients_of "$HOME_DIR" | /usr/bin/wc -l | /usr/bin/tr -d " ")" = "$((T102_N + 1))" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
   check "t102 stage 2 up '$t102_up': nothing is left in the project's own store addressed to the CTO (FAILS-TODAY)" '! recipients_of "$P1" | /usr/bin/grep -q "^cto"'
 done
 # mail-front off in the CTO team: the lead gets it. Front door not running: the lead gets it.
 # (each in a subshell: the policy and the stopped pane are not left behind)
-t102_off="$( load_at "$HOME_DIR" cto; meta_put policy_mail_front off; t102_stage2 cto.lead; recipients_of "$HOME_DIR" | tail -1 )"
+t102_off="$( load_at "$HOME_DIR" cto; meta_put policy_mail_front off; t102_stage2 cto.lead; echo "$(( $(recipients_of "$HOME_DIR" | /usr/bin/wc -l | /usr/bin/tr -d " ") - T102_N )) $(recipients_of "$HOME_DIR" | tail -1)" )"
 load_at "$HOME_DIR" cto
 meta_put policy_mail_front comms # the policy is on disk: put it back
-check "t102 stage 2 with mail-front off: cto.lead" '[ "$t102_off" = "cto.lead" ]'
-t102_down="$( PANES_DOWN="%comms"; t102_stage2 cto; recipients_of "$HOME_DIR" | tail -1 )"
-check "t102 stage 2 with the front door not running: cto.lead" '[ "$t102_down" = "cto.lead" ]'
+check "t102 stage 2 with mail-front off: cto.lead" '[ "$t102_off" = "1 cto.lead" ]'
+t102_down="$( PANES_DOWN="%comms"; t102_stage2 cto; echo "$(( $(recipients_of "$HOME_DIR" | /usr/bin/wc -l | /usr/bin/tr -d " ") - T102_N )) $(recipients_of "$HOME_DIR" | tail -1)" )"
+check "t102 stage 2 with the front door not running: cto.lead" '[ "$t102_down" = "1 cto.lead" ]'
 load_at "$P1" fe
 as_agent fe lead
 load_at "$P1" ops
