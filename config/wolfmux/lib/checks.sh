@@ -195,6 +195,18 @@ _checks_sweep() {
   done
 }
 
+# _checks_notfound <output-file> — for a check that ended with exit 127: one plain line saying
+# which command was not found and how to name its folder. Message only: CHECKS_PATH is not changed.
+_checks_notfound() {
+  local name
+  name="$(/usr/bin/sed -n 's/.*[: ]\([^: ]*\): command not found.*/\1/p' "$1" 2>/dev/null | /usr/bin/head -n 1)"
+  # The name comes from the check'"'"'s own output: keep it only if it is plain (no control bytes, no quotes).
+  case "$name" in *[!A-Za-z0-9._+@/-]*) name="" ;; esac
+  [ -n "$name" ] || name="a command"
+  printf '\nnote: %s was not found. Checks run with PATH %s by design. Name its folder in the check, for example: PATH=/opt/homebrew/bin:$PATH %s ...\n' \
+    "$name" "$CHECKS_PATH" "$([ "$name" = "a command" ] && echo "<command>" || echo "$name")"
+}
+
 checks_run() ( _checks_run_body "$@" ) # <dir> <checks-json> <results-file>
 
 # _checks_run_body — checks_run without the subshell of its own: run it only in a subshell (as
@@ -249,6 +261,7 @@ _checks_run_body() {
     hp=""
     secs=$((SECONDS - start))
     /usr/bin/tail -n "$CHECKS_TAIL_LINES" "$scratch/out" 2>/dev/null | /usr/bin/tail -c 16384 >"$scratch/tail"
+    if [ "$code" = 127 ]; then _checks_notfound "$scratch/out" >>"$scratch/tail"; fi
     "$JQ_BIN" -c --argjson i "$i" --argjson exit "$code" --argjson secs "$secs" \
       --rawfile tail "$scratch/tail" \
       '{cmd: .[$i], exit: $exit, secs: $secs, tail: ($tail | rtrimstr("\n"))}' \

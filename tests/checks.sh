@@ -253,6 +253,19 @@ check "a timeout is named in the report" 'checks_report "$R" | grep -q "timed ou
 checks_run "$G" "$(js true 'exit 1' true true true)" "$R"
 check "11. the report counts the checks that did not run" 'checks_report "$R" 5 | grep -q "1 of 5 passed, 3 not run"'
 check "11. without a total it counts what ran" 'checks_report "$R" | grep -q "1 of 2 passed"'
+checks_run "$G" "$(js 'wm_no_such_tool_104 --x')" "$R"
+OUT="$(checks_report "$R")"
+check "t104. exit 127 names the tool that was not found" 'printf "%s\n" "$OUT" | grep -q "note: wm_no_such_tool_104 was not found"'
+check "t104. exit 127 says the PATH is fixed by design" 'printf "%s\n" "$OUT" | grep -q "PATH /usr/bin:/bin:/usr/sbin:/sbin by design"'
+check "t104. exit 127 gives the fix" 'printf "%s\n" "$OUT" | grep -qF "PATH=/opt/homebrew/bin:\$PATH wm_no_such_tool_104"'
+checks_run "$G" "$(js 'VAR=x wm_no_such_tool_104b')" "$R"
+check "t104. a VAR=x prefix still names the tool" 'checks_report "$R" | grep -q "note: wm_no_such_tool_104b was not found"'
+checks_run "$G" "$(js 'printf "x: \033[31mevil: command not found\n"; exit 127')" "$R"
+OUT="$(checks_report "$R")"
+check "t104. an odd name in the output prints the fallback" 'printf "%s\n" "$OUT" | grep -q "note: a command was not found"'
+check "t104. no ESC byte in the note" '! printf "%s\n" "$OUT" | grep "note:" | LC_ALL=C grep -q "$(printf "\033")"'
+checks_run "$G" "$(js 'exit 2')" "$R"
+check "t104. other failures get no such line" '! checks_report "$R" | grep -q "was not found"'
 check "an empty results file reports nothing" 'echo "[]" >"$R" && [ -z "$(checks_report "$R")" ]'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
