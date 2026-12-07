@@ -52,6 +52,8 @@ cleanup() {
 trap cleanup EXIT
 poll() { local i; for i in $(seq 1 60); do eval "$1" >/dev/null 2>&1 && return 0; sleep 0.25; done; return 1; }
 
+lead_mail_has() { poll "TEAM_ROLE=lead BEADS_ACTOR=lead \"\$REPO/tests/in-pane\" mail --peek 2>/dev/null | grep -q \"$1\""; } # the lead reads its own unread mail, from its pane, until the line shows
+
 # The lead's stand-in. Mode file: ok (a start that reports itself), delay (the same, 3 s later),
 # exit (dies at start), silent (runs, never reports a start).
 /bin/mkdir -p "$WORK/claude-projects/stub" "$WORK/fault"
@@ -364,7 +366,7 @@ failure_case() { # <description> <setup>
   check "$1: no mail marked read, the old transcript unchanged, no marker left" \
     "[ \"\$(unread $m)\" != read ] && [ \"\$(sum \"$(tr_of "$cur")\")\" = \"$sum0\" ] && [ ! -e \"$RL/memory/lead-swap.pending\" ] && ! grep -qx \"$cur\" \"$RL/memory/rotated\""
   check "$1: a lead_rotated failed event, and the lead is told" \
-    "grep 'lead-rotated' \"$STATE/events.jsonl\" | tail -1 | grep -q failed && BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead teamctl mail --peek 2>/dev/null | grep -q 'rotation failed'"
+    "grep 'lead-rotated' \"$STATE/events.jsonl\" | tail -1 | grep -q failed && TEAM_ROLE=lead BEADS_ACTOR=lead \"$REPO/tests/in-pane\" mail --peek 2>/dev/null | grep -q 'rotation failed'"
   /bin/rm -f "$WORK"/fault/*
   printf 'ok\n' >"$WORK/stub-mode"
 }
@@ -392,7 +394,7 @@ stop >/dev/null
 check "no start reported within SWAP_WAIT, but it runs: the record stays on it, the old one is not resumed" \
   'long_settled && [ "$(sid)" != "$CUR" ] && [ "$(resumed_count)" = "$RES0" ] && [ "$("$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" display -p -t "$LPANE" "#{pane_dead}")" = 0 ]'
 check "... the event says slow, the pending marker is gone, and the lead is told how to go back" \
-  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "slow from $CUR" && [ ! -e "$RL/memory/lead-swap.pending" ] && BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead teamctl mail --peek 2>/dev/null | grep -q "rotation slow"'
+  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "slow from $CUR" && [ ! -e "$RL/memory/lead-swap.pending" ] && lead_mail_has "rotation slow"'
 poll '[ -e "$WORK/start-$(sid).json" ]' # its late start
 printf 'ok\n' >"$WORK/stub-mode"
 
@@ -409,7 +411,7 @@ HUMAN="$(sid)"
 check "the human's restart stands: the rotation gives up, puts nothing back and resumes nothing" \
   'long_settled && sleep 1 && [ "$HUMAN" != "$ROT" ] && [ "$(sid)" = "$HUMAN" ] && [ "$(resumed_count)" = "$RES0" ] && [ "$("$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" display -p -t "$LPANE" "#{pane_dead}")" = 0 ]'
 check "... a failed event that names the other restart, the lead told, no marker left" \
-  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "somebody else" && [ ! -e "$RL/memory/lead-swap.pending" ] && BEADS_ACTOR=lead WOLFMUX_IDENTITY=lead teamctl mail --peek 2>/dev/null | grep -q "rotation given up"'
+  'grep "lead-rotated" "$STATE/events.jsonl" | tail -1 | grep -q "somebody else" && [ ! -e "$RL/memory/lead-swap.pending" ] && TEAM_ROLE=lead BEADS_ACTOR=lead "$REPO/tests/in-pane" mail --peek 2>/dev/null | grep -q "rotation given up"'
 lib_run() { # <commands>: in a shell with the libraries a hook has
   (for m in provider-env common registry ledger; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
     STATE_DIR="$STATE" WOLFMUX_LEAD_ROLE=lead HOOK_RUN="$RL"
