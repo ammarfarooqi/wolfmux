@@ -303,7 +303,7 @@ $body}"
       if ! reg_exists "$role"; then
         recipient="$(reg_list | tr '\n' ' ')"
         cto_leave
-        die_usage "no such agent '$word'; roles of the CTO team: ${recipient:-none}"
+        die "no such agent '$word'; roles of the CTO team: ${recipient:-none}" 79 # 79: a clock tells this from a failure that heals (t102)
       fi
       MAIL_ADDR_ROLE="$role" # the front door (#61):
       # A reply to a message the CTO team wrote into this project: its lead signs there as "cto".

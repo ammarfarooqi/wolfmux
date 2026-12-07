@@ -353,13 +353,13 @@ PANES_DOWN=""
 # the suite's own cto_lead_running (not running), which decides the answer itself.
 T102_RUN=1
 t102_home_n() { recipients_of "$HOME_DIR" | /usr/bin/wc -l | /usr/bin/tr -d ' '; }
-t102_stage2() { # <up> — fire stage 2 of a handoff clock whose up is <up>
+t102_stage2() { # <up> — fire stage 2 of a handoff clock whose up is <up> (tid and cid stay set)
   local tid cid
   T102_N="$(t102_home_n)"
   load_at "$P1" fe
   as_agent fe lead
   printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
-  tid="$(store_task_create cto fe.w1 2 "t102 $1" "x")"
+  tid="$(store_task_create cto fe.w1 2 "t102 $1" "x")"; T102_TID="$tid"
   cid="$(store_clock_set handoff "$tid" fe.w1 1 2 "$1" 2026-12-01T10:00:00Z)"
   store_clock_fire "$cid" 1 >/dev/null 2>&1
   ( [ "$T102_RUN" != 1 ] || cto_lead_running() { return 0; }
@@ -396,6 +396,31 @@ T102_N="$(t102_home_n)"
 t102_stage2 cto.nobody
 check "t102 stage 2 up cto.nobody: nothing in the CTO home" '[ "$(t102_new)" = "0 $(recipients_of "$HOME_DIR" | tail -1)" ]'
 check "t102 ... the project's own store holds it for cto.nobody and says why (FAILS-TODAY: stage stranded)" '[ "$(recipients_of "$P1" | tail -1)" = "cto.nobody" ] && "$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT body FROM msg ORDER BY id DESC LIMIT 1;" | /usr/bin/grep -q "could not be relayed to cto.nobody"'
+# once: the fallback fired the stage with its mail in one step. cto.nobody appears; a later look
+# finds nothing due for that clock and the project's store holds exactly one mail for the task.
+t102_task="$T102_TID"
+check "t102 after the fallback the clock has no stage due (the fire and the mail were one write)" '! store_clocks_due_json | "$JQ_BIN" -e --arg r "$t102_task" "any(.[]; .ref == \$r)" >/dev/null'
+load_at "$HOME_DIR" cto
+add_agent cto nobody worker
+t102_n1="$(recipients_of "$P1" | /usr/bin/grep -c "^cto.nobody$")"
+load_at "$P1" fe
+as_agent fe lead
+check "t102 ... exactly one mail for it in the project's store, none in the CTO home, though cto.nobody now exists" '[ "$t102_n1" = 1 ] && [ "$(recipients_of "$HOME_DIR" | /usr/bin/grep -c "^cto.nobody$")" = 0 ]'
+# an unproven caller (77) can heal: nothing local, the stage stays due; a proven caller relays it, once
+T102_N="$(t102_home_n)"
+load_at "$P1" fe
+as_agent fe lead
+t102_n2="$(recipients_of "$P1" | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
+printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
+t102_tid="$(store_task_create cto fe.w1 2 "t102 unproven" "x")"
+t102_cid="$(store_clock_set handoff "$t102_tid" fe.w1 1 2 cto.checker 2026-12-01T10:00:00Z)"
+store_clock_fire "$t102_cid" 1 >/dev/null 2>&1
+( CALLER_NOT_HERE="not its pane"; clock_dispatch "$t102_cid" 2 handoff "$t102_tid" fe.w1 cto.checker 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+check "t102 an unproven caller (77): nothing in the CTO home, nothing local, the stage still due (FAILS-TODAY: delivered locally)" '[ "$(t102_home_n)" = "$T102_N" ] && [ "$(recipients_of "$P1" | /usr/bin/wc -l | /usr/bin/tr -d " ")" = "$t102_n2" ] && store_clocks_due_json | "$JQ_BIN" -e --arg r "$t102_tid" "any(.[]; .ref == \$r)" >/dev/null'
+( clock_dispatch "$t102_cid" 2 handoff "$t102_tid" fe.w1 cto.checker 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+( clock_dispatch "$t102_cid" 2 handoff "$t102_tid" fe.w1 cto.checker 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+check "t102 a later look by a proven caller relays it to cto.checker, and once" '[ "$(t102_home_n)" = "$((T102_N + 1))" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.checker" ]'
+: >"$WOLFMUX_DATA/cto/team.json"
 # a question's stage 2 for a lead whose front door was down when it was asked goes to the front door
 # now (a real ask and its real clock). A cross-project ask to cto cannot be made: teamctl ask dies
 # with "no such agent" for a team the project does not have, so no question names the CTO.

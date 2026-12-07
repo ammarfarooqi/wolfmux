@@ -437,11 +437,11 @@ clock_remote_notice() {
 }about: $task"
     out="$(cto_send_remote "$dest" "$from" "$subject" "$body" "" 2>/dev/null)"
     rc=$?
-    # A name without a project ("cto.checker") that is refused for good (64: no such agent or team;
-    # 77: not allowed) is 3: a retry would never work, the caller falls back.
+    # A name without a project ("cto.checker") with no such agent in the CTO team (79, from cto_send_remote) is 3:
+    # a retry would never work, the caller falls back. 64 and 77 can heal (an odd context, an unproven pane).
     case "$dest" in
       *:*) ;;
-      *) case "$rc" in 64 | 77) rc=3 ;; esac ;;
+      *) [ "$rc" -ne 79 ] || rc=3 ;;
     esac
   fi
   if [ "$rc" -ne 0 ]; then
