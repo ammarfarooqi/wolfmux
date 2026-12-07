@@ -116,17 +116,17 @@ echo "== an ask with a default"
 out="$(as lead ask backend "Which port?" --default "8080" --within 1)"; rc=$?
 printf '%s\n' "$out" | sed 's/^/    /'
 check "the ask is sent" '[ $rc -eq 0 ]'
-before="$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")"
+before="$(as backend mail --peek | grep -c "from wolfmux: m[0-9]*: default applied")"
 tc status >/dev/null # a look at the real time: the question's clock is running, nothing is due
-check "no default before its time" '[ "$before" = 0 ] && [ "$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 0 ]'
+check "no default before its time (backend reads its mail, and the question is in it)" '[ "$before" = 0 ] && as backend mail --peek | grep -q "Which port?" && [ "$(as backend mail --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 0 ]'
 DATE_AHEAD=180 tc status >/dev/null
 [ -z "${ION_DEBUG:-}" ] || {
-  tc mail backend --peek | sed 's/^/    mail: /'
+  as backend mail --peek | sed 's/^/    mail: /'
   for db in $(find "$WORK/data" -name '*.db' 2>/dev/null); do sqlite3 "$db" 'SELECT * FROM clock' 2>&1 | sed 's/^/    clock: /'; done
 }
-check "the clock fires: the default applies" '[ "$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 1 ]'
+check "the clock fires: the default applies" '[ "$(as backend mail --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 1 ]'
 DATE_AHEAD=400 tc status >/dev/null
-check "it fires once" '[ "$(tc mail backend --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 1 ]'
+check "it fires once" '[ "$(as backend mail --peek | grep -c "from wolfmux: m[0-9]*: default applied")" = 1 ]'
 
 printf '\nintegration-on: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
