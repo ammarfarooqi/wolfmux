@@ -414,6 +414,8 @@ failure_case() { # <description> <setup>
     "[ \"\$(unread $m)\" != read ] && [ \"\$(sum \"$(tr_of "$cur")\")\" = \"$sum0\" ] && [ ! -e \"$RL/memory/lead-swap.pending\" ] && ! grep -qx \"$cur\" \"$RL/memory/rotated\""
   check "$1: a lead_rotated failed event, and the lead is told" \
     "grep 'lead-rotated' \"$STATE/events.jsonl\" | tail -1 | grep -q failed && TEAM_ROLE=lead BEADS_ACTOR=lead \"$REPO/tests/in-pane\" mail --peek 2>/dev/null | grep -q 'rotation failed'"
+  check "$1: no saved earlier chat for a swap that did not happen, and no screen file left (t100)" \
+    "[ ! -e \"$RL/history/$cur.meta\" ] && [ ! -e \"$RL/history/$cur.pane\" ] && [ ! -e \"$RL/swap-screen\" ] && ! teamctl history lead --list | grep -q \"$cur\""
   /bin/rm -f "$WORK"/fault/*
   printf 'ok\n' >"$WORK/stub-mode"
 }
@@ -422,6 +424,8 @@ check "respawn fails: the old process was never replaced" '! grep -q "resumed=" 
 failure_case "a step after the respawn fails (the pane still runs the old process)" ': >"$WORK/fault/noop"'
 failure_case "the new conversation exits at start" 'printf "exit\n" >"$WORK/stub-mode"'
 check "... and the lead is started again on its old conversation (--resume)" 'grep -q "mode=resumed" "$WORK/stub.log"'
+check "... and the pane says the swap did not go through, so the divider above it does not lie (t100)" \
+  'poll "pane_all | grep -q \"did not go through\""'
 
 long_settled() { local i; for i in $(seq 1 120); do [ ! -e "$RL/rotate.lock" ] && return 0; sleep 0.25; done; return 1; }
 resumed_count() { grep -c "mode=resumed" "$WORK/stub.log" 2>/dev/null || echo 0; }
