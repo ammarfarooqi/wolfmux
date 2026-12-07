@@ -421,6 +421,21 @@ check "t102 an unproven caller (77): nothing in the CTO home, nothing local, the
 ( clock_dispatch "$t102_cid" 2 handoff "$t102_tid" fe.w1 cto.checker 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
 check "t102 a later look by a proven caller relays it to cto.checker, and once" '[ "$(t102_home_n)" = "$((T102_N + 1))" ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.checker" ]'
 : >"$WOLFMUX_DATA/cto/team.json"
+# t103: a qualified up from a caller outside the CTO team (here the fe lead) cannot cross projects:
+# it is not pending for ever; the loaded team's lead gets it once, and the mail says so.
+printf '{"key":"%s"}\n' "$(project_key "$(cd -P "$HOME_DIR" && pwd -P)")" >"$WOLFMUX_DATA/cto/team.json"
+load_at "$P1" fe
+as_agent fe lead
+t103_tid="$(store_task_create cto fe.w1 2 "t103 qualified" "x")"
+t103_cid="$(store_clock_set handoff "$t103_tid" fe.w1 1 2 p2:x.lead 2026-12-01T10:00:00Z)"
+store_clock_fire "$t103_cid" 1 >/dev/null 2>&1
+t103_h="$(t102_home_n)"
+t103_p2="$(recipients_of "$P2" | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
+( clock_dispatch "$t103_cid" 2 handoff "$t103_tid" fe.w1 p2:x.lead 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+( clock_dispatch "$t103_cid" 2 handoff "$t103_tid" fe.w1 p2:x.lead 2026-12-01T10:00:00Z 2026-12-01T10:02:00Z ) >/dev/null 2>&1
+check "t103 a qualified up from a non-CTO caller: fe.lead gets one mail that says why (FAILS-TODAY: nothing, pending)" '[ "$(recipients_of "$P1" | tail -1)" = "fe.lead" ] && [ "$(recipients_of "$P1" | /usr/bin/grep -c "^fe.lead$")" -ge 1 ] && "$SQLITE_BIN" "$p1_db" "SELECT body FROM msg ORDER BY id DESC LIMIT 1;" | /usr/bin/grep -q "could not cross projects"'
+check "t103 ... the stage is fired once, and nothing reached the CTO home or project p2" '! store_clocks_due_json | "$JQ_BIN" -e --arg r "$t103_tid" "any(.[]; .ref == \$r)" >/dev/null && [ "$(t102_home_n)" = "$t103_h" ] && [ "$(recipients_of "$P2" | /usr/bin/wc -l | /usr/bin/tr -d " ")" = "$t103_p2" ] && [ "$("$SQLITE_BIN" "$p1_db" "SELECT count(*) FROM msg WHERE body LIKE \"%could not cross projects%\";")" = 1 ]'
+: >"$WOLFMUX_DATA/cto/team.json"
 # a question's stage 2 for a lead whose front door was down when it was asked goes to the front door
 # now (a real ask and its real clock). A cross-project ask to cto cannot be made: teamctl ask dies
 # with "no such agent" for a team the project does not have, so no question names the CTO.

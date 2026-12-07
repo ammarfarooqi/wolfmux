@@ -419,6 +419,17 @@ clock_remote_notice() {
       esac
     fi
   fi
+  # A caller outside the CTO team never reaches another project (cto_send_remote refuses it with 77,
+  # as it does an unproven pane, which can heal): 3, so the clock falls back (t103). An unproven
+  # pane is left to the send.
+  case "$dest" in
+    *:*)
+      if [ -z "${CALLER_NOT_HERE:-}" ] && _cto_h_have cto_caller_in_cto_team && ! cto_caller_in_cto_team >/dev/null 2>&1; then
+        /bin/rm -f "$stamp" 2>/dev/null || true
+        return 3
+      fi
+      ;;
+  esac
   case "$ref" in t[0-9]*) case "${ref#t}" in *[!0-9]*) ;; *) task="$ref" ;; esac ;; esac
   if [ -n "$ref" ] && [ -z "$task" ]; then
     body="${body:+$body
