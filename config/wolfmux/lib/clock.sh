@@ -303,9 +303,19 @@ Key: clock $cid stage $stage" "$ref" >/dev/null 2>&1 || rc=$?
       2) [ "$route" = up ] || [ -n "$cto_dest" ] || return 0 ;; # no CTO: `up` and a CTO name fall back locally
       3)
         # A failure that cannot heal (no such agent): the old local delivery, once, and it says so.
-        [ -n "$cto_dest" ] || return 0
-        body="$body
+        if [ -n "$cto_dest" ]; then
+          body="$body
 Note: this could not be relayed to $to (no such agent or team there), so it is delivered here."
+        elif _clock_qualified "$to"; then
+          # t103: only the CTO team reaches another project, so this caller never can: this team's
+          # lead gets it, once, and the mail says so.
+          body="$body
+Note: this was meant for $to, but it could not cross projects from here (only the CTO team does), so the lead of this team gets it."
+          to="$(team_identity "$TEAM" "${WOLFMUX_LEAD_ROLE:-lead}" 2>/dev/null)" || to=""
+          [ -n "$to" ] || to="${WOLFMUX_LEAD_ROLE:-lead}"
+        else
+          return 0
+        fi
         ;;
       *) return 0 ;; # pending (a lock, a team starting): the next look tries again
     esac

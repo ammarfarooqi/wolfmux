@@ -484,7 +484,18 @@ RELAY_RC=3
 fresh
 cand tasks handoff t1 lead.x p:cto.nobody 20 40
 at 12:20:00; scan; at 12:40:00; scan
-eq "t102 a qualified address with relay 3: still pending, no fallback" "$(msgs) $(grep -c . "$DB/fires")" "1 1"
+# t103: a qualified address a non-CTO caller cannot write to (relay 3) is not pending for ever: the
+# loaded team's lead gets it once, with a line saying it could not cross projects. (t102 pinned
+# "still pending" here; that is what t103 changes.)
+eq "t103 a qualified address with relay 3: the team's lead gets it once, stage fired, and it says why" "$(tos) $(grep -c . "$DB/fires") $(_db_get -r '.msgs[-1].description' | grep -c 'could not cross projects')" "lead.x,desk 2 1" # the stand-in front door maps lead to desk
+# the owner is a lead-role (lead.x) that shares the team: later scans add nothing, the one stage-2 mail carries the note
+at 12:50:00; scan; at 13:10:00; scan
+eq "t103 ... the lead is the owner: later scans add no mail, the one stage-2 mail carries the note" "$(tos) $(_db_get -r '[.msgs[] | select(.description | test("could not cross projects"))] | length')" "lead.x,desk 1"
+# the owner IS the fallback lead (owner `lead`): it still gets the one stage-2 mail, with the note, once
+fresh
+cand tasks handoff t1 lead p:cto.nobody 20 40
+at 12:20:00; scan; at 12:40:00; scan; at 12:50:00; scan
+eq "t103 ... owner is the fallback lead itself: stage 2 delivered once, with the note" "$(tos) $(grep -c . "$DB/fires") $(_db_get -r '[.msgs[] | select(.description | test("could not cross projects"))] | length')" "desk,desk 2 1" # the stand-in front door maps lead to desk: stage 1 and stage 2 both land there, only stage 2 has the note
 RELAY_RC=0
 # stage 1 is never relayed: it goes to the owner
 fresh
