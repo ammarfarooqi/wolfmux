@@ -137,9 +137,11 @@ check "[#62] wait never marks read: the message is still unread mail afterwards"
   'as qa mail --peek | grep -q "Wake up"'
 check "[#62] wait --from: a message from someone else does not end it" \
   'as qa mail >/dev/null 2>&1; ( sleep 1; as docs send qa "Noise" "x" >/dev/null 2>&1 ) & out="$(as qa wait --from lead --timeout 4s 2>/dev/null)"; [ $? -eq 124 ] && ! printf "%s" "$out" | grep -q Noise'
+# ADR-0047 as built (t83): the <message-id> argument of the first draft is dropped, not built.
+# So wait given a message id is a usage error (exit 64), and waits for nothing.
 MID="$(as qa send lead "Question" "need an answer" 2>/dev/null | grep -Eo "m[0-9]+" | head -1)"
-check "[#62] wait <message-id>: ends on the reply to that message" \
-  '[ -n "$MID" ] && ( sleep 1; as lead send qa "Answer" "yes" --re "$MID" >/dev/null 2>&1 ) & out="$(as qa wait "$MID" --timeout 30s 2>/dev/null)"; [ $? -eq 0 ] && printf "%s" "$out" | grep -q "Answer"'
+check "[#62] wait <message-id>: not built (ADR-0047, t83): refused as a usage error, exit 64" \
+  '[ -n "$MID" ]; out="$(as qa wait "$MID" --timeout 3s 2>&1)"; [ $? -eq 64 ]'
 check "[#62] wait: a timeout above the cap (60m) is refused (exit 64)" \
   'out="$(as qa wait --timeout 2h 2>&1)"; [ $? -eq 64 ] && printf "%s" "$out" | grep -q "60m"'
 
