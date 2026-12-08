@@ -26,6 +26,7 @@ cd "$here" || exit 1
 # TERM=dumb (an agent's shell) kills a fake tmux client: "terminal does not support clear" (t111)
 term="${TERM:-xterm-256color}"
 case "$term" in dumb | unknown | "") term=xterm-256color ;; esac
+export term
 cur_pid=""
 trap '[ -z "$cur_pid" ] || kill -TERM -- "-$cur_pid" 2>/dev/null; exit 130' INT TERM
 
