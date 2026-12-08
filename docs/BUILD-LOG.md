@@ -2827,6 +2827,12 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - **Tests (t89).** `offload.sh` ignores the caller's `WOLFMUX_OFFLOAD_SAFETY`; `smoke.sh`
   expects the GPT-6.2 Astra label.
 
+## 58. License (v1.29.6)
+
+- **Apache-2.0 (t109).** `LICENSE` is the Apache-2.0 text, byte for byte from apache.org.
+  `NOTICE` names the holder, Ammar Farooqi, and the credit line. The README ends with a
+  License section. No per-file headers.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

@@ -982,3 +982,9 @@ the code for what exists and fails, naming what is missing where, until `teamctl
 this page and [docs/USAGE.md](docs/USAGE.md) show every command, alias and option, those
 three and the user manual name every policy key and model, and every setting is in the
 config template and explained.
+
+## License
+
+Wolfmux is licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Wolfmux by Ammar Farooqi.
