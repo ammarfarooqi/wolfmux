@@ -163,6 +163,8 @@ echo "== the popup in a pty: drain, replies, CSI-u q, a lone Esc, the log"
 cat >"$WORK/pty.py" <<'EOF'
 # pty.py <screen file> <step>... -- <command>...  : run a command on a pty of its own
 #   pre:<bytes>   written before the command has started (they wait in the tty's queue)
+#   until:<max s>:<file>:<text>  pump until the file holds the text (a wait for the state, not a fixed
+#                 sleep: a cold first run starts slower than any fixed second), then 0.3 s more (t111)
 #   sleep:<s>  send:<bytes>  alive (prints ALIVE yes|no)  wait:<s> (prints EXIT <rc> | TIMEOUT)
 import os, sys, time, select, pty, signal
 args = sys.argv[1:]
@@ -201,6 +203,17 @@ for s in steps:
     kind, _, arg = s.partition(":")
     if kind == "sleep":
         pump(float(arg))
+    elif kind == "until":
+        mx, f, txt = arg.split(":", 2)
+        t0 = time.time()
+        while time.time() - t0 < float(mx):
+            pump(0.1)
+            try:
+                if txt.encode() in open(f, "rb").read():
+                    break
+            except OSError:
+                pass
+        pump(0.3)
     elif kind == "send":
         os.write(fd, raw(arg)); pump(0.02)
     elif kind == "alive":
@@ -220,7 +233,7 @@ TEAMCTL="$REPO/bin/teamctl"
 #    old popup would have closed on; then the real q closes it
 : >"$LOG"
 : >"$WORK/screen-a"
-out="$(popup "$WORK/screen-a" 'pre:\x1b[Iq' sleep:2.5 alive send:q wait:4 -- "$TEAMCTL" _human-inbox)"
+out="$(popup "$WORK/screen-a" 'pre:\x1b[Iq' "until:30:$LOG:] start: " sleep:2.5 alive send:q wait:4 -- "$TEAMCTL" _human-inbox)"
 check "drain: a q already waiting when it starts does not close it" 'printf "%s\n" "$out" | grep -qx "ALIVE yes"'
 check "drain: the real q afterwards closes it, exit 0" 'printf "%s\n" "$out" | grep -qx "EXIT 0"'
 check "drain: the log says what was dropped, whole" 'grep -q "in 1b 5b 49 71 = focus in, q -> dropped at start" "$LOG"'
@@ -231,7 +244,7 @@ check "screen: the list was drawn (both messages)" 'grep -aq "One" "$WORK/screen
 # b. replies and reports typed at it, each its own group, do nothing; a CSI-u q closes it
 : >"$LOG"
 : >"$BD_LOG"
-out="$(popup "$WORK/screen-b" sleep:2 'send:\x1b[I' sleep:0.3 'send:\x1b[O' sleep:0.3 'send:\x1b[?62;22c' sleep:0.3 \
+out="$(popup "$WORK/screen-b" "until:30:$LOG:] start: " sleep:1.5 'send:\x1b[I' sleep:0.3 'send:\x1b[O' sleep:0.3 'send:\x1b[?62;22c' sleep:0.3 \
   'send:\x1b]11;rgb:1515/1515/1515\x1b\\' sleep:0.3 'send:\x1bP>|iTerm2 3.7.4\x1b\\' sleep:0.3 'send:\x1b[78;2u' sleep:0.3 \
   'send:\x1b[110;1:3u' sleep:0.3 'send:\x1b[I\x72' sleep:0.5 alive 'send:\x1b[113u' wait:4 -- "$TEAMCTL" _human-inbox)"
 check "replies: focus, DA, OSC, DCS, a CSI-u N, a release, r glued to a report: still open" 'printf "%s\n" "$out" | grep -qx "ALIVE yes"'
@@ -243,7 +256,7 @@ check "replies: r glued to a focus report is not a mark-read" 'grep -q "in 1b 5b
 # c. a lone Esc closes it, at once and without a word; an arrow does not
 : >"$LOG"
 : >"$WORK/screen-c"
-out="$(popup "$WORK/screen-c" sleep:2 'send:\x1b[B' sleep:0.5 'send:\x1bOA' sleep:0.5 alive 'send:\x1b' wait:3 -- "$TEAMCTL" _human-inbox)"
+out="$(popup "$WORK/screen-c" "until:30:$LOG:] start: " sleep:1.5 'send:\x1b[B' sleep:0.5 'send:\x1bOA' sleep:0.5 alive 'send:\x1b' wait:3 -- "$TEAMCTL" _human-inbox)"
 check "Esc: arrows (CSI and SS3) move and keep it open" 'printf "%s\n" "$out" | grep -qx "ALIVE yes" && grep -q "= down -> select 2" "$LOG" && grep -q "= SS3 up -> select 1" "$LOG"'
 check "Esc: a lone Esc closes it within 3 s, as a key" 'printf "%s\n" "$out" | grep -qx "EXIT 0" && grep -q "exit: key Esc" "$LOG"'
 check "Esc: and says nothing about it (a deliberate close is not held)" '! grep -aq "closed:" "$WORK/screen-c"'
@@ -252,7 +265,7 @@ check "Esc: and says nothing about it (a deliberate close is not held)" '! grep 
 #    is no answer
 : >"$LOG"
 : >"$BD_LOG"
-out="$(popup "$WORK/screen-d" sleep:2 send:a sleep:0.4 'send:\x1b[I' sleep:0.4 send:y sleep:0.6 send:q wait:3 -- "$TEAMCTL" _human-inbox)"
+out="$(popup "$WORK/screen-d" "until:30:$LOG:] start: " sleep:1.5 send:a sleep:0.4 'send:\x1b[I' sleep:0.4 send:y sleep:0.6 send:q wait:3 -- "$TEAMCTL" _human-inbox)"
 check "a, focus report, y: marks all read in ONE call, as the human" '[ "$(grep -c "|close" "$BD_LOG")" = "1" ] && grep -qx "human|close m-2 m-1 -r read" "$BD_LOG"'
 check "a, focus report, y: the log shows the question, the ignored report, the answer" 'grep -q "= a -> asks y/n" "$LOG" && grep -q "= focus in -> ignored (still asking y/n)" "$LOG" && grep -q "= y -> marked all read" "$LOG"'
 
@@ -287,7 +300,7 @@ tmx set-option -t hk @wolfmux_team default >/dev/null 2>&1
 check "setup: the throwaway server runs, with the session options teamctl start sets" '[ "$(tmx display-message -p -t hk "#{@wolfmux_team}")" = default ]'
 : >"$LOG"
 : >"$WORK/screen-t"
-popup "$WORK/screen-t" sleep:2 'send:\x02N' sleep:3 send:q sleep:1.5 'send:\x02O' sleep:3.5 send:q sleep:1 'send:\x02d' wait:3 -- \
+popup "$WORK/screen-t" sleep:2 'send:\x02N' "until:30:$LOG:] start: " sleep:2.5 send:q sleep:1.5 'send:\x02O' "until:30:$WORK/screen-t:WOLFMUX DASHBOARD" sleep:0.5 send:q sleep:1 'send:\x02d' wait:3 -- \
   env TERM=xterm-256color tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t hk >/dev/null 2>&1
 check "prefix N: teamctl _human-inbox ran in the popup, on its terminal, in the project" 'grep -Eq "\] start: v[0-9.]+ team=default .* stdin-tty=yes stdout-tty=yes$" "$LOG"'
 check "prefix N: the popup stayed open until q, which closed it" 'grep -Eq "\] exit: key q \(after [2-9]s\)$" "$LOG"'
