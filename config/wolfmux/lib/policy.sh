@@ -1368,7 +1368,8 @@ Undo: teamctl policy check-path $([ "$old" = none ] && echo none || printf '%s' 
 # Every comparison ignores letter case, and is made with the folder as given and resolved.
 check_path_error() {
   local v="$1" rest part real root roots temps seam h why
-  if ! check_path_ascii_ok "$v"; then
+  # a control byte (newline, tab) gets the syntax message below; other non-ASCII bytes this one
+  if ! check_path_ascii_ok "${v//[[:cntrl:]]/}"; then
     printf "may hold plain ASCII characters only (letters a-z and A-Z, digits, punctuation): an accented or other non-ASCII letter can name one folder in two spellings\n"
     return 0
   fi
