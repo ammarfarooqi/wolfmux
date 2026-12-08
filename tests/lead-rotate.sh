@@ -322,6 +322,8 @@ check "the new conversation reported its start (lead-swap.started holds its id),
   '[ "$(cat "$RL/memory/lead-swap.started")" = "$S1" ] && [ ! -e "$RL/memory/lead-swap.pending" ]'
 check "every open task, every unread message, the pending approval come back in its first answer" \
   'C="$(ctx_of "$START")"; for i in $TA $TB $TC $M1 $M2 $M3 A4 $M4; do printf "%s" "$C" | grep -q "$i" || { echo "missing $i"; exit 1; }; done'
+check "t113: the new lead's first words say that session crons do not survive the swap" \
+  'ctx_of "$START" | head -1 | grep -q "Session crons (CronCreate jobs) do not survive a rotation"'
 check "an approval and a message created between the checks and the start are in the new state" \
   'ctx_of "$START" | grep -q "A4" && ctx_of "$START" | grep -q "$M4"'
 check "the rotation wrote its own live pid into the lock (t47 #8)" '_rotate_num() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; }; _rotate_num "$LOCKPID" && [ "$LOCKPID_ALIVE" = yes ]'
