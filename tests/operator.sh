@@ -161,6 +161,12 @@ check "over ssh while ssh to this machine itself is open: not human, and says wh
 STUB_TABLE="1 0 0 ?? launchd launchd
 $ME 1 501 ?? bash bash teamctl"
 check "detached: not human, and says so" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "detached"'
+BIGTABLE="1 0 0 ?? launchd launchd
+$ME 1 501 ?? bash bash teamctl
+$(/usr/bin/awk 'BEGIN { for (i = 2000; i < 6000; i++) printf "%d 1 501 ?? bash bash filler-%d\n", i, i }')"
+STUB_TABLE="$BIGTABLE"
+check "operator_is_human_reader on a big table: says 'no terminal', and nothing on stderr (no Broken pipe, t111)" \
+  'err="$(operator_is_human_reader 2>&1 >/dev/null)"; [ -z "$err" ] && ! operator_is_human_reader >/dev/null 2>&1 && printf "%s\n" "$OPERATOR_WHY" | grep -q "no terminal of its own"'
 STUB_TABLE=""
 check "ps fails: not human" '! operator_is_human && printf "%s\n" "$OPERATOR_WHY" | grep -q "could not be read"'
 

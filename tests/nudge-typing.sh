@@ -33,6 +33,9 @@
 #   tests/nudge-typing.sh
 # No pipefail: checks end in `grep -q`, which closes the pipe early by design.
 set -u
+# from an agent's pane this suite fails on the process tree alone: skip with one line (exit 78) (t111)
+# shellcheck source=/dev/null
+. "$(dirname "$0")/needs-detached.sh" nudge-typing
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-nudge.XXXXXX")"

@@ -303,7 +303,9 @@ operator_is_human_reader() {
   printf '%s\n' "$table" | _op_walk "$$" || rc=$?
   case "$rc" in
     4 | 6)
-      me="$(printf '%s\n' "$table" | /usr/bin/awk -v self="$$" '$1 == self { print $4; exit }')"
+      # a here-string, not a pipe: awk exits at the first match and a pipe would make printf say
+      # 'write error: Broken pipe' on stderr (t111)
+      me="$(/usr/bin/awk -v self="$$" '$1 == self { print $4; exit }' <<<"$table")"
       case "$me" in
         '' | '??' | '?' | -*) OPERATOR_WHY="it has no terminal of its own (a detached or background process)" ;;
         *)
