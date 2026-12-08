@@ -139,13 +139,13 @@ for suite in "$@"; do
   [ -r "$log" ] || : >"$log"
   secs=$(($(/bin/date +%s) - start))
   nfail="$(/usr/bin/grep -c '^  FAIL' "$log")"
-  npass="$(/usr/bin/grep -c '^  pass' "$log")"
+  npass="$(/usr/bin/grep -ci '^  pass' "$log")"
   nx="$(/usr/bin/grep -c '^  XFAIL' "$log")"
   nu="$(/usr/bin/grep -c '^  UNEXPECTED PASS' "$log")"
   nskip="$(/usr/bin/grep -c '^SKIPPED' "$log")"
   # a suite that skips single checks prints '  SKIP  <name>' for each (dashboard, smoke, disk, providers,
   # beads-hotpath) and still exits 0: those are counted, named in the last line, and end the run with 2
-  ncheckskip="$(/usr/bin/grep -c '^  SKIP  ' "$log")"
+  ncheckskip="$(/usr/bin/grep -ci '^  skip  ' "$log")"
   unexp=$((unexp + nu))
   if [ -n "$timed_out" ]; then
     res="TIMEOUT"

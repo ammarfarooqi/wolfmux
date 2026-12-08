@@ -48,6 +48,8 @@ printf '#!/bin/bash\necho "  pass  one"\necho "  UNEXPECTED PASS  tagged"\nexit 
 TOKEN=$((100000 + $$))
 printf '#!/bin/bash\necho "  pass  one"\n/bin/sleep %s &\n/bin/sleep %s\n' "$TOKEN" "$TOKEN" >"$T/tests/sleeper.sh"
 printf '#!/bin/bash\necho "  pass  one"\necho "  SKIP  some check"\n' >"$T/tests/partial.sh"
+printf '#!/bin/bash\necho "  pass  a"\necho "  skip  b"\n' >"$T/tests/lower.sh"
+printf '#!/bin/bash\necho "  PASS  a"\n' >"$T/tests/upperpass.sh"
 run() { # <log-dir> <suite>... ; sets RUN_OUT and RUN_RC
   local d="$1"
   shift
@@ -72,6 +74,10 @@ run g needsterm bad
 check "a real failure outranks a skip: exit 1" '[ "$RUN_RC" -eq 1 ]'
 run p ok partial
 check "a suite that passes but prints SKIP lines is partial, exit 2, the last line names suite(number)" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | grep -q "^partial: partial" && printf "%s" "$RUN_OUT" | tail -1 | grep -q "partial(1)"'
+run q lower
+check "a lowercase '  skip  ' line counts too: partial, exit 2, last line names lower(1)" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | tail -1 | grep -q "lower(1)"'
+run r upperpass
+check "an upper-case '  PASS  ' line counts as a pass (not SKIPPED)" 'printf "%s" "$RUN_OUT" | grep -q "^upperpass: pass"'
 
 echo "== a time limit"
 start=$(date +%s)
