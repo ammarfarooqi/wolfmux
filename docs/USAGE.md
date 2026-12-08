@@ -1013,11 +1013,15 @@ teamctl policy preset classic     # back to the defaults
   folder in the check (`--check 'PATH=/opt/homebrew/bin:$PATH make test'`), or once for the whole
   project with `teamctl policy check-path <folder>[:<folder>...]` (the lead sets it; `none` goes back
   to the fixed PATH; setting or clearing it tells you). The folders are searched after the fixed PATH,
-  so they can add a tool the system lacks (`node`, `npm`) but never replace one it has (`git`, `sh`,
-  `make`). `teamctl done` and `verify` print them, and `verify` prints the whole PATH once. Each folder
-  must be absolute and exist. `~` and `$HOME` are not expanded. Letter case does not matter. Always
-  refused: the project and every worktree, `~/.wolfmux` (and Wolfmux's data folder), your home folder
-  itself, `~/.claude`, and anything inside `/tmp`, `/var/folders` or `$TMPDIR`: a worker can write there.
+  so they can add a tool the system lacks (`node`, `npm`) but not replace one it has (`git`, `sh`,
+  `make`). A name the system lacks can still come from them when a system tool calls it by name: `git`
+  running `git-lfs` or a `git-credential-*` helper finds it there. `teamctl done` and `verify` print
+  them, and `verify` prints the whole PATH once. Each folder must be absolute, exist, and be written in
+  plain ASCII. `~` and `$HOME` are not expanded. Letter case and repeated `/` do not matter (`//tmp` is
+  `/tmp`). Always refused: the project and every worktree, `~/.wolfmux` (and Wolfmux's data folder),
+  your home folder itself, `~/.claude`, and anything inside `/tmp`, `/var/folders` or `$TMPDIR`: a
+  worker can write there. Also refused, by what the folder is: one owned by anyone but you or root, one
+  others can write (`/var/tmp`, `/Users/Shared`), and one its group can write unless it is yours.
   Examples: `teamctl policy check-path /Users/you/.nvm/versions/node/v22.11.0/bin` (nvm:
   `dirname $(nvm which 22)`), `teamctl policy check-path /opt/homebrew/bin`.
   Be honest about what this trusts. Only the folder is checked: a link inside it is not followed or

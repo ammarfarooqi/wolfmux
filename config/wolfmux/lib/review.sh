@@ -223,7 +223,7 @@ review_check_path_load() {
     say "check-path is NOT used for these checks: $why. Change it: teamctl policy check-path <folder>:...|none"
     return 0
   fi
-  CHECKS_PATH_EXTRA="$v"
+  CHECKS_PATH_EXTRA="$(_check_path_squeeze "$v")"
   say "check-path: $v is searched after the fixed PATH of these checks (teamctl policy check-path)"
 }
 

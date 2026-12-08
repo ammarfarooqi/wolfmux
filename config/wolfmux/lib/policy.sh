@@ -432,7 +432,8 @@ a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXC
     fi
     why="$(check_path_error "$2")"
     [ -z "$why" ] || die_usage "check-path '$2': $why"
-    project_policy_put policy_check_path "$2"
+    # stored with every run of / squeezed to one (t106 round 2: //tmp is /tmp)
+    project_policy_put policy_check_path "$(_check_path_squeeze "$2")"
     return 0
   fi
   # lead-model default: back to the config file's value, or opus. Stored as nothing at all, as branch-template is.
@@ -1196,6 +1197,7 @@ check_path_syntax_ok() {
   local v="$1" part count=0 rest
   [ -n "$v" ] && [ "${#v}" -le 4096 ] || return 1
   case "$v" in *[[:cntrl:]]*) return 1 ;; :* | *: | *::*) return 1 ;; esac
+  check_path_ascii_ok "$v" || return 1
   rest="$v:"
   while [ -n "$rest" ]; do
     part="${rest%%:*}"
@@ -1210,10 +1212,40 @@ check_path_syntax_ok() {
   [ "$count" -ge 1 ] && [ "$count" -le "$CHECK_PATH_MAX" ]
 }
 
+# check_path_ascii_ok <text>: 0 when every byte is printable ASCII (space to ~). t106 round 2: macOS
+# treats two spellings of an accented letter as one folder and pwd -P does not, so a compare could
+# miss; such a path is refused instead.
+check_path_ascii_ok() {
+  local LC_ALL=C bad='*[! -~]*'
+  # shellcheck disable=SC2254
+  case "$1" in $bad) return 1 ;; esac
+  return 0
+}
+
+# _check_path_sq <path>: sets _CP_SQ to <path> with every run of / squeezed to one (bash keeps a
+# leading // in pwd -P: cd -P //tmp; pwd -P prints //private/tmp). No subshell: called per compare.
+_check_path_sq() {
+  local d='//' s='/'
+  _CP_SQ="$1"
+  while :; do
+    case "$_CP_SQ" in *//*) _CP_SQ="${_CP_SQ//$d/$s}" ;; *) break ;; esac
+  done
+}
+
+# _check_path_squeeze <path-or-list>: prints it with every run of / squeezed to one
+_check_path_squeeze() {
+  _check_path_sq "$1"
+  printf '%s\n' "$_CP_SQ"
+}
+
 # _check_path_inside <path> <root>: 0 when <path> is <root> or below it, without regard to letter
 # case, as the disk is (macOS folder names ignore case; lib/guard.sh compares the same way)
 _check_path_inside() {
-  local p="${1%/}" r="${2%/}" rc=1 had=0
+  local p r rc=1 had=0
+  _check_path_sq "$1"
+  p="${_CP_SQ%/}"
+  _check_path_sq "$2"
+  r="${_CP_SQ%/}"
   [ -n "$r" ] || return 1
   shopt -q nocasematch && had=1
   shopt -s nocasematch
@@ -1224,11 +1256,15 @@ _check_path_inside() {
 
 # _check_path_same <a> <b>: the same path, without regard to letter case
 _check_path_same() {
-  local rc=1 had=0
+  local rc=1 had=0 a b
   [ -n "$2" ] || return 1
+  _check_path_sq "$1"
+  a="${_CP_SQ%/}"
+  _check_path_sq "$2"
+  b="${_CP_SQ%/}"
   shopt -q nocasematch && had=1
   shopt -s nocasematch
-  case "${1%/}" in "${2%/}") rc=0 ;; esac
+  case "$a" in "$b") rc=0 ;; esac
   [ "$had" = 1 ] || shopt -u nocasematch
   return "$rc"
 }
@@ -1331,7 +1367,11 @@ Undo: teamctl policy check-path $([ "$old" = none ] && echo none || printf '%s' 
 # check_path_error <list>: empty when <list> may be set as check-path; otherwise why not, in one line.
 # Every comparison ignores letter case, and is made with the folder as given and resolved.
 check_path_error() {
-  local v="$1" rest part real root roots temps seam h
+  local v="$1" rest part real root roots temps seam h why
+  if ! check_path_ascii_ok "$v"; then
+    printf "may hold plain ASCII characters only (letters a-z and A-Z, digits, punctuation): an accented or other non-ASCII letter can name one folder in two spellings\n"
+    return 0
+  fi
   if ! check_path_syntax_ok "$v"; then
     printf "must be absolute folders separated by ':' (at most %s), with no empty part, no '.' or '..', no newline; ~ and \$HOME are not expanded\n" "$CHECK_PATH_MAX"
     return 0
@@ -1348,6 +1388,10 @@ check_path_error() {
       return 0
     fi
     real="$(cd -P -- "$part" 2>/dev/null && pwd -P)" || real="$part"
+    _check_path_sq "$part"
+    part="$_CP_SQ"
+    _check_path_sq "$real"
+    real="$_CP_SQ"
     while IFS= read -r h; do
       if _check_path_same "$part" "$h" || _check_path_same "$real" "$h"; then
         printf "'%s' is your home folder, where every agent can write: name the folder the tool is in\n" "$part"
@@ -1361,15 +1405,42 @@ check_path_error() {
         return 0
       fi
     done <<<"$roots"
-    if [ -n "$seam" ] && _check_path_inside "$real" "$seam"; then continue; fi
-    while IFS= read -r root; do
-      [ -n "$root" ] || continue
-      if _check_path_inside "$part" "$root" || _check_path_inside "$real" "$root"; then
-        printf "'%s' is inside the temporary folder %s, where any agent can write\n" "$part" "$root"
-        return 0
-      fi
-    done <<<"$temps"
+    if [ -z "$seam" ] || ! _check_path_inside "$real" "$seam"; then
+      while IFS= read -r root; do
+        [ -n "$root" ] || continue
+        if _check_path_inside "$part" "$root" || _check_path_inside "$real" "$root"; then
+          printf "'%s' is inside the temporary folder %s, where any agent can write\n" "$part" "$root"
+          return 0
+        fi
+      done <<<"$temps"
+    fi
+    # t106 round 2: what the folder IS, not a list of names. The resolved folder must be owned by
+    # you or root, never writable by others, and writable by its group only when it is yours
+    # (Homebrew's bin is yours, mode 775, group admin). /var/tmp, /Users/Shared: root, 777.
+    why="$(_check_path_owner_error "$real")"
+    if [ -n "$why" ]; then
+      printf "'%s' %s\n" "$part" "$why"
+      return 0
+    fi
   done
+  return 0
+}
+
+# _check_path_owner_error <resolved folder>: empty when its owner and mode may be trusted (BSD stat);
+# otherwise which rule refused it, in words that follow the folder's name
+_check_path_owner_error() {
+  local st own mode me
+  me="$(/usr/bin/id -u)"
+  st="$(/usr/bin/stat -f '%u %Lp' -- "$1" 2>/dev/null)" || { printf 'cannot be read (stat failed), so who may write to it is unknown\n'; return 0; }
+  own="${st%% *}" mode="${st#* }"
+  case "$own:$mode" in *[!0-9:]* | :* | *:) printf 'cannot be read (stat gave %s)\n' "$st"; return 0 ;; esac
+  if [ "$own" != "$me" ] && [ "$own" != 0 ]; then
+    printf 'is owned by user id %s, not by you or root: that user could plant a tool there\n' "$own"
+  elif [ $((8#$mode & 8#002)) -ne 0 ]; then
+    printf 'is writable by others (mode %s): anybody on this Mac could plant a tool there\n' "$mode"
+  elif [ $((8#$mode & 8#020)) -ne 0 ] && [ "$own" != "$me" ]; then
+    printf 'is writable by its group and not owned by you (mode %s): a member of that group could plant a tool there\n' "$mode"
+  fi
   return 0
 }
 
