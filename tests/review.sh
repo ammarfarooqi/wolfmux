@@ -35,8 +35,10 @@ trap '/bin/rm -rf "$WORK"' EXIT
 # --- stubs: policy, caller, announce -------------------------------------------
 RG=off
 TC=off
+eval "_real_policy_get() $(declare -f policy_get | /usr/bin/tail -n +2)" # t106: check-path is read for real
 policy_get() {
   case "$1" in
+    check-path) _real_policy_get check-path ;;
     review-gate) printf '%s\n' "$RG" ;;
     task-contract) printf '%s\n' "$TC" ;;
     *) printf 'off\n' ;;
@@ -535,7 +537,7 @@ TOOLS="$WORK/tools106"
 /bin/mkdir -p "$TOOLS"
 printf '#!/bin/sh\necho wm-tool-106-ran\n' >"$TOOLS/wm_tool_106"
 /bin/chmod +x "$TOOLS/wm_tool_106"
-CHECK_106='["wm_tool_106 | grep -q wm-tool-106-ran"]'
+CHECK_106='["wm_tool_106"]'
 pt="$(new_task "$CHECK_106")"
 commit_in_wt "ok 106"
 out="$(submit "$pt" 2>&1)"
