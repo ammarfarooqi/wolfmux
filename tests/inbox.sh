@@ -184,7 +184,7 @@ stop_continues() {
 # stop_body — what the agent is given, read from that answer on stdin
 stop_body() { jq -r '.hookSpecificOutput.additionalContext'; }
 attach_client() {
-  script -q /dev/null tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
+  TERM=xterm-256color script -q /dev/null tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
   ATTACH_PID=$!
   disown "$ATTACH_PID" 2>/dev/null || true
   sleep 1
@@ -1140,7 +1140,7 @@ tmx set-option -t "$SESSION" status-interval 1 >/dev/null 2>&1
 # told apart from anything else tmux draws.
 tmx set-option -g status-left 'WOLFBADGE[#("#{?@wolfmux_teamctl,#{@wolfmux_teamctl},teamctl}" _inbox-badge "#{session_name}" "#{@wolfmux_root}" "#{@wolfmux_team}")]' >/dev/null 2>&1
 tmx set-option -g status-left-length 120 >/dev/null 2>&1
-script -q "$RENDER_TTY" tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
+TERM=xterm-256color script -q "$RENDER_TTY" tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
 RENDER_PID=$!
 disown "$RENDER_PID" 2>/dev/null || true
 sleep 5
@@ -1169,7 +1169,7 @@ RENDER_TTY2="$WORK/render-typescript-spaced"
 tmx set-option -t "$SESSION" status-interval 1 >/dev/null 2>&1
 tmx set-option -g status-left 'WOLFSPACED[#("#{?@wolfmux_teamctl,#{@wolfmux_teamctl},teamctl}" _inbox-badge "#{session_name}" "#{@wolfmux_root}" "#{@wolfmux_team}")]' >/dev/null 2>&1
 tmx set-option -g status-left-length 120 >/dev/null 2>&1
-script -q "$RENDER_TTY2" tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
+TERM=xterm-256color script -q "$RENDER_TTY2" tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
 RENDER_PID2=$!
 disown "$RENDER_PID2" 2>/dev/null || true
 sleep 5

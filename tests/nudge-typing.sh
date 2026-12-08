@@ -112,7 +112,7 @@ cursor_row() { tmx capture-pane -p -J -t "$1" -S "$(tmx display-message -p -t "$
 notices() { teamctl capture "$1" --all 2>/dev/null | grep -c "$2"; }
 clients() { tmx list-clients -t "$SESSION" -F x 2>/dev/null | wc -l | tr -d ' '; }
 attach_client() {
-  script -q /dev/null tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
+  TERM=xterm-256color script -q /dev/null tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
   ATTACH_PID=$!
   disown "$ATTACH_PID" 2>/dev/null || true # killing it later must not print a job notice
   # wait for the client to show up in tmux (up to 15 s), not a fixed second: on a loaded machine or

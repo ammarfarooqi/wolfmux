@@ -23,6 +23,9 @@ shift
 logs="$(cd "$logs" && pwd -P)"
 cd "$here" || exit 1
 
+# TERM=dumb (an agent's shell) kills a fake tmux client: "terminal does not support clear" (t111)
+term="${TERM:-xterm-256color}"
+case "$term" in dumb | unknown | "") term=xterm-256color ;; esac
 cur_pid=""
 trap '[ -z "$cur_pid" ] || kill -TERM -- "-$cur_pid" 2>/dev/null; exit 130' INT TERM
 
@@ -39,7 +42,7 @@ for suite in "$@"; do
   log="$logs/$suite.log"
   /bin/rm -f "$log" "$logs/$suite.rc" "$logs/$suite.pid"
   if [ -n "${WOLFMUX_SUITE_ATTACHED:-}" ]; then
-    /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="${TERM:-xterm-256color}" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
+    /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="$term" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
       WOLFMUX_HOME="$here/config/wolfmux" bash "tests/$suite.sh" >"$log" 2>&1
     code=$?
   else
@@ -48,7 +51,7 @@ for suite in "$@"; do
     /usr/bin/perl -e 'use POSIX; fork and exit; POSIX::setsid(); fork and exit; exec @ARGV' \
       /bin/bash -c '
         echo $$ >"$1/$2.pid"
-        /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="${TERM:-xterm-256color}" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
+        /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="$term" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
           WOLFMUX_HOME="$3/config/wolfmux" bash "tests/$2.sh" >"$1/$2.log" 2>&1 </dev/null
         echo $? >"$1/$2.rc.tmp"
         /bin/mv "$1/$2.rc.tmp" "$1/$2.rc"

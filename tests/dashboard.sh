@@ -217,6 +217,9 @@ check "a garbled cache file falls back to not-measured instead of failing" \
 check "a missing cache file is the normal case and is not an error" \
   'lib_eval "team_paths default; rm -f \"\$(disk_cache_file)\""; teamctl dashboard --json --once | jq -e ".projects[0].teams[0].lanes_disk | test(\"not measured\")"'
 
+check "dash_load answers with no /usr/sbin on PATH (sysctl by its full path, t111)" \
+  '[ -e /proc/loadavg ] || [ -n "$(lib_eval "PATH=/usr/bin:/bin dash_load")" ]'
+
 echo "== the status bar: labelled fields, and held (v1.17.0)"
 # v1.16.1 printed "21t 18run 92stop ld3.56 mem7G dsk66G", which is what Ammar called
 # unreadable: four units as suffixes, two abbreviated labels, "92stop" as one token. It also
@@ -536,9 +539,11 @@ probe_run() { # <socket> — start a server with a real client and the condition
   PATH="$PROBE/pathdir:$PATH" tmux -L "$PROBE_SOCKET" -f /dev/null new-session -d -s p 'sleep 60'
   tmux -L "$PROBE_SOCKET" set-option -g status-interval 1
   tmux -L "$PROBE_SOCKET" set-option -g status-right '#(#{?@wolfmux_teamctl,#{@wolfmux_teamctl},teamctl} badge)'
-  script -q /dev/null tmux -L "$PROBE_SOCKET" attach -t p >/dev/null 2>&1 &
+  TERM=xterm-256color script -q /dev/null tmux -L "$PROBE_SOCKET" attach -t p >/dev/null 2>&1 &
   PROBE_CLIENT=$!
   sleep 4
+  # a client that did not attach is a setup error, not a finding about tmux.conf (t111)
+  check "setup: the fake tmux client attached (list-clients is not empty)" '[ -n "$(tmux -L "$PROBE_SOCKET" list-clients 2>/dev/null)" ]'
 }
 probe_stop() {
   # The braces keep the shell's own "Terminated" job notice off the report.
