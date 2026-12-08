@@ -11,7 +11,10 @@
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/wm-runner.XXXXXX")"
+# never go on with an empty or missing folder: cleanup removes $WORK
+[ -n "$WORK" ] && [ -d "$WORK" ] || { echo "runner.sh: cannot make a temp folder under ${TMPDIR:-/tmp}" >&2; exit 1; }
 WORK="$(cd "$WORK" && pwd -P)"
+case "$WORK" in "$REPO"|"$REPO"/*|/) echo "runner.sh: temp folder is inside the repo" >&2; exit 1 ;; esac
 passed=0
 failed=0
 check() {
@@ -24,7 +27,10 @@ check() {
   fi
 }
 cleanup() {
-  pkill -f "sleep 31337" 2>/dev/null
+  # by process GROUP only (the saved ids), never by name
+  for f in "$WORK"/*/sleeper.pid; do
+    [ -s "$f" ] && kill -KILL -- "-$(cat "$f")" 2>/dev/null
+  done
   /bin/rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -39,7 +45,9 @@ printf '#!/bin/bash\necho "SKIPPED: nothing to compare with"\nexit 0\n' >"$T/tes
 printf '#!/bin/bash\necho "ran nothing"\nexit 0\n' >"$T/tests/empty.sh"
 printf '#!/bin/bash\necho "needs a terminal"\nexit 78\n' >"$T/tests/needsterm.sh"
 printf '#!/bin/bash\necho "  pass  one"\necho "  UNEXPECTED PASS  tagged"\nexit 0\n' >"$T/tests/unexp.sh"
-printf '#!/bin/bash\necho "  pass  one"\n/bin/sleep 31337 &\n/bin/sleep 31337\n' >"$T/tests/sleeper.sh"
+TOKEN=$((100000 + $$))
+printf '#!/bin/bash\necho "  pass  one"\n/bin/sleep %s &\n/bin/sleep %s\n' "$TOKEN" "$TOKEN" >"$T/tests/sleeper.sh"
+printf '#!/bin/bash\necho "  pass  one"\necho "  SKIP  some check"\n' >"$T/tests/partial.sh"
 run() { # <log-dir> <suite>... ; sets RUN_OUT and RUN_RC
   local d="$1"
   shift
@@ -62,6 +70,8 @@ run f unexp
 check "an expected-fail check that passes: exit 2, the last line says to remove the mark" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | tail -1 | grep -q "now PASS"'
 run g needsterm bad
 check "a real failure outranks a skip: exit 1" '[ "$RUN_RC" -eq 1 ]'
+run p ok partial
+check "a suite that passes but prints SKIP lines is partial, exit 2, the last line names suite(number)" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | grep -q "^partial: partial" && printf "%s" "$RUN_OUT" | tail -1 | grep -q "partial(1)"'
 
 echo "== a time limit"
 start=$(date +%s)
@@ -70,21 +80,20 @@ secs=$(($(date +%s) - start))
 check "a suite past its limit shows TIMEOUT, exit 1, and the next suite still runs" '[ "$RUN_RC" -eq 1 ] && printf "%s" "$RUN_OUT" | grep -q "^sleeper: TIMEOUT" && printf "%s" "$RUN_OUT" | grep -q "^ok: pass"'
 check "...and it ended soon after the limit, not at the sleep's end" '[ "$secs" -lt 40 ]'
 sleep 2
-check "...and nothing of the suite is left running (the sleeps are gone)" '! pgrep -f "sleep 31337" >/dev/null'
+check "...and nothing of the suite is left running (the sleeps are gone)" '! pgrep -f "[s]leep $TOKEN" >/dev/null'
 
 echo "== the runner killed"
-pkill -f "sleep 31337" 2>/dev/null
 WOLFMUX_SUITE_TIMEOUT=300 bash "$T/tests/research/run-suite.sh" "$WORK/i" sleeper >"$WORK/i.out" 2>&1 &
 RPID=$!
 for _w in $(seq 1 30); do
-  pgrep -f "sleep 31337" >/dev/null && break
+  pgrep -f "[s]leep $TOKEN" >/dev/null && break
   sleep 0.5
 done
-check "setup: the suite is running" 'pgrep -f "sleep 31337" >/dev/null'
+check "setup: the suite is running" 'pgrep -f "[s]leep $TOKEN" >/dev/null'
 kill -TERM "$RPID" 2>/dev/null
 wait "$RPID" 2>/dev/null
 sleep 5
-check "killed runner: nothing of its suite is running 5 s later" '! pgrep -f "sleep 31337" >/dev/null'
+check "killed runner: nothing of its suite is running 5 s later" '! pgrep -f "[s]leep $TOKEN" >/dev/null'
 
 printf '\nrunner: %d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

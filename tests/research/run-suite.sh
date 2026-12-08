@@ -8,8 +8,10 @@
 # in this shell instead: a suite that needs a terminal of its own then SKIPs, exit 78.)
 #
 # Each suite's full output goes to <log-dir>/<suite>.log. Stdout gets one line per suite and a table:
-#   suite  result  exit  seconds  pass  FAIL  XFAIL  UNEXPECTED
-# result is pass | FAIL | TIMEOUT | SKIPPED.
+#   suite  result  exit  seconds  pass  FAIL  XFAIL  UNEXPECTED  SKIP
+# result is pass | partial | FAIL | TIMEOUT | SKIPPED.
+#   partial  it ran and passed, but printed "  SKIP  <name>" for some single checks (SKIP column).
+#            Not a pass: the last line names the suite and the number.
 #   FAIL     its exit is neither 0 nor 78, or its log holds a '  FAIL' line.
 #   TIMEOUT  it ran longer than WOLFMUX_SUITE_TIMEOUT seconds (default 1800; the slowest suite takes
 #            about 10 minutes). Its process group is killed. A timeout is a real failure.
@@ -21,7 +23,8 @@
 #
 # Exit: 0 every suite ran and passed (expected-fail checks allowed);
 #       1 a real failure or a timeout;
-#       2 no real failure, but a suite was skipped or an expected-fail check passed unexpectedly.
+#       2 no real failure, but a suite was skipped or an expected-fail check passed unexpectedly,
+#       or a suite passed with single checks skipped (result partial).
 # The LAST line says which.
 #
 # Killed (INT, TERM, HUP, ALRM): the suite that is running is killed with its whole process group.
@@ -71,6 +74,8 @@ real=0
 real_list=""
 skipped=0
 skipped_list=""
+partial=0
+partial_list=""
 unexp=0
 rows=""
 for suite in "$@"; do
@@ -149,19 +154,25 @@ for suite in "$@"; do
     res="SKIPPED"
     skipped=$((skipped + 1))
     skipped_list="$skipped_list $suite"
+  elif [ "$ncheckskip" -ne 0 ]; then
+    # ran and passed, but some checks were skipped: not "everything proved"
+    res="partial"
+    partial=$((partial + 1))
+    partial_list="$partial_list $suite($ncheckskip)"
   else
     res="pass"
   fi
   printf '%s: %s, exit %s, %ss, last: %s\n' "$suite" "$res" "$code" "$secs" "$(/usr/bin/tail -n 1 "$log")"
-  rows="$rows$(printf '%-24s %-8s %5s %6s %6s %5s %6s %10s' "$suite" "$res" "$code" "$secs" "$npass" "$nfail" "$nx" "$nu")
+  rows="$rows$(printf '%-24s %-8s %5s %6s %6s %5s %6s %10s %5s' "$suite" "$res" "$code" "$secs" "$npass" "$nfail" "$nx" "$nu" "$ncheckskip")
 "
 done
 
-printf '\n%-24s %-8s %5s %6s %6s %5s %6s %10s\n' suite result exit secs pass FAIL XFAIL UNEXPECTED
+printf '\n%-24s %-8s %5s %6s %6s %5s %6s %10s %5s\n' suite result exit secs pass FAIL XFAIL UNEXPECTED SKIP
 printf '%s' "$rows"
 echo
 note=""
 [ "$skipped" -eq 0 ] || note="$note; $skipped skipped (not run, or nothing compared:$skipped_list)"
+[ "$partial" -eq 0 ] || note="$note; $partial suite(s) passed with checks skipped (suite(number of checks):$partial_list)"
 [ "$unexp" -eq 0 ] || note="$note; $unexp expected-fail check(s) now PASS: remove their mark"
 if [ "$real" -ne 0 ]; then
   printf 'RESULT: REAL FAILURE in %d of %d suite(s):%s%s (exit 1)\n' "$real" "$total" "$real_list" "$note"
