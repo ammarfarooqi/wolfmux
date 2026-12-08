@@ -306,7 +306,7 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"please plan th
 OLDSUM="$(sum "$(tr_of "$S0")")"
 BEFORE="$(started)"
 printf 'idle\n' >"$RL/state"
-stop >/dev/null
+stop_json "$(printf '{"session_id":"%s","transcript_path":"%s","session_crons":[{"id":"c1","schedule":"0 9 * * 1-5","recurring":true,"prompt":"check the build"}]}' "$S0" "$(tr_of "$S0")")" >/dev/null
 sleep 3 # past the checks, while the new conversation is starting
 LOCKPID="$(cat "$RL/rotate.lock/pid" 2>/dev/null)"
 LOCKPID_ALIVE=no; kill -0 "${LOCKPID:-0}" 2>/dev/null && LOCKPID_ALIVE=yes
@@ -322,6 +322,10 @@ check "the new conversation reported its start (lead-swap.started holds its id),
   '[ "$(cat "$RL/memory/lead-swap.started")" = "$S1" ] && [ ! -e "$RL/memory/lead-swap.pending" ]'
 check "every open task, every unread message, the pending approval come back in its first answer" \
   'C="$(ctx_of "$START")"; for i in $TA $TB $TC $M1 $M2 $M3 A4 $M4; do printf "%s" "$C" | grep -q "$i" || { echo "missing $i"; exit 1; }; done'
+check "t113: the new lead's first words say that session crons do not survive the swap" \
+  'ctx_of "$START" | head -1 | grep -q "Session crons (CronCreate jobs) do not survive a rotation"'
+check "t114: the new lead is told the cron it had (schedule and prompt) and the stale note is gone after the start" \
+  'ctx_of "$START" | grep -q "1 session cron(s) were running at the last turn end" && ctx_of "$START" | grep -q -- "- \"0 9 \* \* 1-5\" | \"check the build\"" && [ ! -e "$RL/memory/session-crons" ]'
 check "an approval and a message created between the checks and the start are in the new state" \
   'ctx_of "$START" | grep -q "A4" && ctx_of "$START" | grep -q "$M4"'
 check "the rotation wrote its own live pid into the lock (t47 #8)" '_rotate_num() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; }; _rotate_num "$LOCKPID" && [ "$LOCKPID_ALIVE" = yes ]'
@@ -393,6 +397,8 @@ save_case() { # <history path state: file|ro>: rotate_history_save with a histor
     hardlink) /bin/mkdir -m 755 "$WORK/sv/history"; printf KEEP >"$WORK/sv/victim"; chmod 644 "$WORK/sv/victim"; ln "$WORK/sv/victim" "$WORK/sv/history/x.pane" ;;
     racefifo) /bin/mkdir -m 755 "$WORK/sv/history"; mkfifo "$WORK/sv/fifo" ;;
     isdir) /bin/mkdir -m 755 "$WORK/sv/history" "$WORK/sv/history/newid.pane" ;;
+    swapdir) /bin/mkdir -m 755 "$WORK/sv/history" "$WORK/sv/swap-screen" ;;
+    metafail) /bin/mkdir -m 755 "$WORK/sv/history" "$WORK/sv/history/newid.meta" ;;
     tmxfail) ;; esac
   (set -euo pipefail; TMXFAIL=""; [ "$1" = tmxfail ] && TMXFAIL=capture-pane; RACE="$1"; for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
     tmx() { [ "$1" = "$TMXFAIL" ] && return 1
@@ -430,6 +436,7 @@ check "a hard link in history/ keeps its content and mode (the re-chmod skips it
 # The FIFO case must end by itself on old and new code: a reader is started first, the save runs in the
 # background for at most 10 s and is killed after that; "blocked" or "the chat reached the reader" is the
 # failure expected on the old lib.
+killtree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do killtree "$c"; done; kill "$1" 2>/dev/null; }
 fifo_case() {
   /bin/rm -f "$WORK/leak"; : >"$WORK/leak"
   ( i=0; while [ ! -p "$WORK/sv/fifo" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; [ -p "$WORK/sv/fifo" ] && exec /bin/cat "$WORK/sv/fifo" >"$WORK/leak" ) >/dev/null 2>&1 &
@@ -438,7 +445,7 @@ fifo_case() {
   FSV=$!
   i=0; while kill -0 "$FSV" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   FIFO_BLOCKED=0; kill -0 "$FSV" 2>/dev/null && FIFO_BLOCKED=1
-  pkill -P "$FSV" 2>/dev/null; kill "$FSV" 2>/dev/null; pkill -P "$FRD" 2>/dev/null; kill "$FRD" 2>/dev/null
+  killtree "$FSV"; killtree "$FRD" # the whole tree: one level left three blocked bash behind once
   wait "$FSV" "$FRD" 2>/dev/null
   return 0
 }
@@ -446,8 +453,32 @@ check "a link to a FIFO planted at swap-screen while the capture runs is replace
   'fifo_case; [ "$FIFO_BLOCKED" = 0 ] && [ ! -s "$WORK/leak" ] && [ -f "$WORK/sv/swap-screen" ] && [ ! -L "$WORK/sv/swap-screen" ] && grep -q "Earlier chat: scroll up" "$WORK/sv/swap-screen"'
 check "a .pane that is a folder: the save is refused and says so" \
   'O="$(save_case isdir)"; printf "%s" "$O" | grep -q "could not be saved"'
-check "a memory-lead pane's history is refused with exit 77 (the code is 77 in the lib)" \
-  'grep -q "only the human reads its earlier chat\" 77" "$WOLFMUX_HOME/lib/rotate.sh"'
+check "a real folder at swap-screen is refused: nothing lands in it, no temp file is left" \
+  'save_case swapdir >/dev/null 2>&1; [ -z "$(ls -A "$WORK/sv/swap-screen")" ] && [ -z "$(ls -A "$WORK/sv" | grep "^.swap")" ]'
+check "a .meta that cannot be written (a folder there): the saved .pane is removed again, no orphan" \
+  'O="$(save_case metafail)"; [ ! -e "$WORK/sv/history/newid.pane" ] && printf "%s" "$O" | grep -q "could not be saved"'
+# the older undo path: a FIFO planted at swap-screen must not block it (run bounded, whole tree killed)
+undo_fifo() {
+  /bin/rm -rf "$WORK/uf" && /bin/mkdir -p "$WORK/uf/memory" && mkfifo "$WORK/uf/swap-screen"
+  ( for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    TEAM=default; STATE_DIR="$WORK/uf"; WOLFMUX_LEAD_SWAP_STARTED=lead-swap.started; WOLFMUX_LEAD_SWAP_PENDING=lead-swap.pending; reg_field() { echo oldid; }; _rotate_lead_pending_drop() { :; }; _rotate_unrotated() { :; }; reg_set() { :; }; meta_put() { :; }
+    rotate_history_undo() { :; }; tm_pane_state() { echo dead; }; _rotate_pane_pid() { echo 1; }; _rotate_lead_event() { :; }
+    memory_store_lead_message() { :; }; say() { :; }; event_log() { :; }; team_identity() { :; }
+    cmd_restart() { [ -f "$ROTATE_LEAD_SCREEN" ] && [ ! -L "$ROTATE_LEAD_SCREEN" ] && echo regular >"$WORK/uf/seen"; }
+    _rotate_lead_undo "$WORK/uf" oldid kept %0 1 1000 newid "the restart failed" tok ) >"$WORK/uf.out" 2>&1 &
+  UFP=$!
+  i=0; while kill -0 "$UFP" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  UF_BLOCKED=0; kill -0 "$UFP" 2>/dev/null && UF_BLOCKED=1
+  killtree "$UFP"; wait "$UFP" 2>/dev/null
+  return 0
+}
+check "the undo path with a FIFO planted at swap-screen: it does not block, the pane gets a regular file" \
+  'undo_fifo; [ "$UF_BLOCKED" = 0 ] && [ "$(cat "$WORK/uf/seen" 2>/dev/null)" = regular ]'
+check "a memory-lead pane's history is refused with exit 77 (cmd_history run with a lead memory)" \
+  '(for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    die() { echo "$1" >/dev/null; exit "${2:-1}"; }; require_role_arg() { ROLE_ARG="$1"; }; load_project() { :; }; mail_read_gate() { MAIL_GATE_OWN=1; }
+    team_identity() { echo "$2"; }; memory_lead_dir() { return 0; }; is_operator() { return 1; }
+    cmd_history lead) >/dev/null 2>&1; [ $? -eq 77 ]'
 check "a worker (w1) may not read the lead's earlier chat: refused with 77" \
   'TEAM_ROLE=w1 BEADS_ACTOR=w1 "$REPO/tests/in-pane" history lead >/dev/null 2>&1; [ $? -eq 77 ]'
 check "a process with no role and no human terminal (detached) may not read it: 77" \
