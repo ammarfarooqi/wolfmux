@@ -199,7 +199,6 @@ so each figure names its commit. Passed / failed.
 | `preset.sh` | 32/0 | 32/0 | |
 | `tasks.sh` | 48/0 | 48/0 | |
 | `mail.sh` | 55/7 | 62/0 | |
-| `install-guard.sh` | 25 | 0 | 0 |
 | `inbox.sh` | 220/0 | 220/0 | |
 | `restore.sh` | 41/0 | 41/0 | |
 | `commands.sh` | 20/2 | 22/0 | 22/0 |
