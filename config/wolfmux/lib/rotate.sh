@@ -962,7 +962,7 @@ log: $1/rotate.log" >/dev/null 2>&1 || true
 # the old ids on record again; when the pane no longer runs the old process, the lead is started again
 # on its old conversation (--resume). The markers go, the event says failed, the lead is told.
 _rotate_lead_undo() {
-  local dir="$1" old="$2" kept="$3" pane="$4" pid0="$5" err="" cur down=""
+  local dir="$1" old="$2" kept="$3" pane="$4" pid0="$5" err="" cur down="" scr
   # The record names neither conversation: somebody else restarted the lead (t47 #2). Theirs stays.
   cur="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id)"
   if [ -n "$cur" ] && [ "$cur" != "$old" ] && [ "$cur" != "${7:-}" ]; then
@@ -979,7 +979,12 @@ _rotate_lead_undo() {
   rotate_history_undo "$dir" "$old"
   if [ "$(tm_pane_state "$pane")" != "running" ] || [ "$(_rotate_pane_pid "$pane")" != "$pid0" ]; then
     if [ -n "$old" ]; then
-      printf '%s\n' "── wolfmux $(now_iso): the swap of the lead's conversation did not go through ($8). The earlier conversation is resumed below ──" >"$dir/swap-screen" 2>/dev/null || true
+      # a fresh file moved over swap-screen (-h): a link or FIFO planted there cannot block this or be followed
+      scr="$(/usr/bin/mktemp "$dir/.swap.XXXXXX" 2>/dev/null)" || scr=""
+      if [ -n "$scr" ]; then
+        printf '%s\n' "── wolfmux $(now_iso): the swap of the lead's conversation did not go through ($8). The earlier conversation is resumed below ──" >"$scr" 2>/dev/null &&
+          { [ ! -d "$dir/swap-screen" ] || [ -L "$dir/swap-screen" ]; } && /bin/mv -fh "$scr" "$dir/swap-screen" 2>/dev/null || /bin/rm -f "$scr" 2>/dev/null || true
+      fi
       if ! err="$( (ROTATE_ACTING=1 ROTATE_LEAD_SCREEN="$dir/swap-screen"; cmd_restart "$WOLFMUX_LEAD_ROLE" --resume "$old" >/dev/null) 2>&1)"; then
         /bin/rm -f "$dir/swap-screen" 2>/dev/null || true
         err="the restart on the old conversation failed too: $(printf '%s\n' "$err" | /usr/bin/tail -n 1)"
