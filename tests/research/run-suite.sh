@@ -8,11 +8,23 @@
 # in this shell instead: a suite that needs a terminal of its own then SKIPs, exit 78.)
 #
 # Each suite's full output goes to <log-dir>/<suite>.log. Stdout gets one line per suite and a table:
-#   suite  result  exit  seconds  pass  FAIL  XFAIL  UNEXPECTED  skipped
-# result is pass | FAIL | SKIPPED. A suite is a REAL FAILURE when its exit is neither 0 nor 78, or
-# when its log holds a '  FAIL' line. XFAIL = a check marked expected-fail (not built yet);
-# UNEXPECTED = a marked check that now passes (remove its mark). The LAST line says plainly whether
-# anything is a real failure. Exit: 0 no real failure, 1 a real failure.
+#   suite  result  exit  seconds  pass  FAIL  XFAIL  UNEXPECTED
+# result is pass | FAIL | TIMEOUT | SKIPPED.
+#   FAIL     its exit is neither 0 nor 78, or its log holds a '  FAIL' line.
+#   TIMEOUT  it ran longer than WOLFMUX_SUITE_TIMEOUT seconds (default 1800; the slowest suite takes
+#            about 10 minutes). Its process group is killed. A timeout is a real failure.
+#   SKIPPED  it exited 78 (needs a terminal of its own), or its log holds a 'SKIPPED' line, or it ran
+#            no check at all (no '  pass' and no '  FAIL' line): a suite that compared nothing is
+#            never a pass.
+# XFAIL = a check marked expected-fail (not built yet); UNEXPECTED = a marked check that now passes
+# (remove its mark).
+#
+# Exit: 0 every suite ran and passed (expected-fail checks allowed);
+#       1 a real failure or a timeout;
+#       2 no real failure, but a suite was skipped or an expected-fail check passed unexpectedly.
+# The LAST line says which.
+#
+# Killed (INT, TERM, HUP, ALRM): the suite that is running is killed with its whole process group.
 #
 #   tests/research/run-suite.sh /tmp/gate jobs human-inbox-keys inbox nudge-typing dashboard
 set -u
@@ -27,8 +39,32 @@ cd "$here" || exit 1
 term="${TERM:-xterm-256color}"
 case "$term" in dumb | unknown | "") term=xterm-256color ;; esac
 export term
-cur_pid=""
-trap '[ -z "$cur_pid" ] || kill -TERM -- "-$cur_pid" 2>/dev/null; exit 130' INT TERM
+limit="${WOLFMUX_SUITE_TIMEOUT:-1800}"
+case "$limit" in '' | *[!0-9]*) limit=1800 ;; esac
+
+cur_suite=""
+# kill_suite <suite>: the process group of the suite, TERM first, KILL when it is still there. The
+# group id is written by the suite's own shell (the pid file); a pid that is not a group leader has
+# no group of that number, so the group id, not the pid, is what is saved.
+kill_suite() {
+  local g
+  g="$(cat "$logs/$1.pid" 2>/dev/null)"
+  case "$g" in '' | *[!0-9]*) return 0 ;; esac
+  kill -TERM -- "-$g" 2>/dev/null
+  local i=0
+  while [ "$i" -lt 6 ] && kill -0 -- "-$g" 2>/dev/null; do
+    /bin/sleep 1
+    i=$((i + 1))
+  done
+  kill -KILL -- "-$g" 2>/dev/null
+  return 0
+}
+on_signal() {
+  trap '' INT TERM HUP ALRM
+  [ -z "$cur_suite" ] || kill_suite "$cur_suite"
+  exit 130
+}
+trap on_signal INT TERM HUP ALRM
 
 total=0
 real=0
@@ -42,16 +78,21 @@ for suite in "$@"; do
   start="$(/bin/date +%s)"
   log="$logs/$suite.log"
   /bin/rm -f "$log" "$logs/$suite.rc" "$logs/$suite.pid"
+  timed_out=""
   if [ -n "${WOLFMUX_SUITE_ATTACHED:-}" ]; then
+    # no timeout(1) on this Mac: perl's alarm ends the suite (SIGALRM), exit 142
     /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="$term" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
-      WOLFMUX_HOME="$here/config/wolfmux" bash "tests/$suite.sh" >"$log" 2>&1
+      WOLFMUX_HOME="$here/config/wolfmux" /usr/bin/perl -e 'alarm shift; exec @ARGV' "$limit" bash "tests/$suite.sh" >"$log" 2>&1
     code=$?
+    [ "$code" -ne 142 ] || timed_out=1
   else
+    cur_suite="$suite"
     # perl: fork, setsid, fork, exec. The grandchild has no parent that is an agent and no terminal.
-    # It writes its own pid (its process group) and, when the suite ends, its exit code.
+    # It writes its process GROUP id (the first child, which called setsid, leads the group) and, when
+    # the suite ends, its exit code.
     /usr/bin/perl -e 'use POSIX; fork and exit; POSIX::setsid(); fork and exit; exec @ARGV' \
       /bin/bash -c '
-        echo $$ >"$1/$2.pid"
+        /bin/ps -o pgid= -p $$ | /usr/bin/tr -d " " >"$1/$2.pid"
         /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="$term" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
           WOLFMUX_HOME="$3/config/wolfmux" bash "tests/$2.sh" >"$1/$2.log" 2>&1 </dev/null
         echo $? >"$1/$2.rc.tmp"
@@ -59,7 +100,6 @@ for suite in "$@"; do
       ' _ "$logs" "$suite" "$here"
     n=0
     while [ ! -s "$logs/$suite.rc" ]; do
-      [ -n "$cur_pid" ] || cur_pid="$(cat "$logs/$suite.pid" 2>/dev/null)"
       /bin/sleep 2
       n=$((n + 1))
       # a suite that has not started in 60 s, or whose process is gone without a code: say so
@@ -67,12 +107,18 @@ for suite in "$@"; do
         echo 99 >"$logs/$suite.rc"
         break
       fi
-      if [ -s "$logs/$suite.pid" ] && ! kill -0 "$(cat "$logs/$suite.pid")" 2>/dev/null && [ ! -s "$logs/$suite.rc" ]; then
+      if [ "$(($(/bin/date +%s) - start))" -gt "$limit" ]; then
+        kill_suite "$suite"
+        timed_out=1
+        echo 124 >"$logs/$suite.rc"
+        break
+      fi
+      if [ -s "$logs/$suite.pid" ] && ! kill -0 -- "-$(cat "$logs/$suite.pid")" 2>/dev/null && [ ! -s "$logs/$suite.rc" ]; then
         /bin/sleep 1
         [ -s "$logs/$suite.rc" ] || echo 98 >"$logs/$suite.rc"
       fi
     done
-    cur_pid=""
+    cur_suite=""
     code="$(cat "$logs/$suite.rc")"
   fi
   [ -r "$log" ] || : >"$log"
@@ -81,8 +127,13 @@ for suite in "$@"; do
   npass="$(/usr/bin/grep -c '^  pass' "$log")"
   nx="$(/usr/bin/grep -c '^  XFAIL' "$log")"
   nu="$(/usr/bin/grep -c '^  UNEXPECTED PASS' "$log")"
+  nskip="$(/usr/bin/grep -c '^SKIPPED' "$log")"
   unexp=$((unexp + nu))
-  if [ "$code" -eq 78 ]; then
+  if [ -n "$timed_out" ]; then
+    res="TIMEOUT"
+    real=$((real + 1))
+    real_list="$real_list $suite(TIMEOUT)"
+  elif [ "$code" -eq 78 ]; then
     res="SKIPPED"
     skipped=$((skipped + 1))
     skipped_list="$skipped_list $suite"
@@ -90,6 +141,11 @@ for suite in "$@"; do
     res="FAIL"
     real=$((real + 1))
     real_list="$real_list $suite"
+  elif [ "$nskip" -ne 0 ] || [ "$npass" -eq 0 ]; then
+    # exit 0 with a SKIPPED line, or with no check run at all: nothing was proved
+    res="SKIPPED"
+    skipped=$((skipped + 1))
+    skipped_list="$skipped_list $suite"
   else
     res="pass"
   fi
@@ -102,11 +158,15 @@ printf '\n%-24s %-8s %5s %6s %6s %5s %6s %10s\n' suite result exit secs pass FAI
 printf '%s' "$rows"
 echo
 note=""
-[ "$skipped" -eq 0 ] || note="$note; $skipped skipped (not run, need a terminal of their own:$skipped_list)"
+[ "$skipped" -eq 0 ] || note="$note; $skipped skipped (not run, or nothing compared:$skipped_list)"
 [ "$unexp" -eq 0 ] || note="$note; $unexp expected-fail check(s) now PASS: remove their mark"
-if [ "$real" -eq 0 ]; then
-  printf 'RESULT: no real failure in %d suite(s)%s\n' "$total" "$note"
-  exit 0
+if [ "$real" -ne 0 ]; then
+  printf 'RESULT: REAL FAILURE in %d of %d suite(s):%s%s (exit 1)\n' "$real" "$total" "$real_list" "$note"
+  exit 1
 fi
-printf 'RESULT: REAL FAILURE in %d of %d suite(s):%s%s\n' "$real" "$total" "$real_list" "$note"
-exit 1
+if [ -n "$note" ]; then
+  printf 'RESULT: no real failure in %d suite(s), but NOT all ran and passed%s (exit 2)\n' "$total" "$note"
+  exit 2
+fi
+printf 'RESULT: every suite ran and passed: %d suite(s), no failure, nothing skipped (exit 0)\n' "$total"
+exit 0
