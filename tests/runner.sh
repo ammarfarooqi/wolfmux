@@ -50,6 +50,17 @@ printf '#!/bin/bash\necho "  pass  one"\n/bin/sleep %s &\n/bin/sleep %s\n' "$TOK
 printf '#!/bin/bash\necho "  pass  one"\necho "  SKIP  some check"\n' >"$T/tests/partial.sh"
 printf '#!/bin/bash\necho "  pass  a"\necho "  skip  b"\n' >"$T/tests/lower.sh"
 printf '#!/bin/bash\necho "  PASS  a"\n' >"$T/tests/upperpass.sh"
+printf '#!/bin/bash\necho "passed 5, failed 0"\n' >"$T/tests/sumonly.sh"
+printf '#!/bin/bash\necho "  ok    a"\necho "x.sh: 1 passed, 0 failed"\n' >"$T/tests/okform.sh"
+printf '#!/bin/bash\necho "  ok    a"\necho "x.sh: 3 passed, 2 failed"\n' >"$T/tests/hidden.sh"
+printf '#!/bin/bash\necho "FAIL: one (got 1, want 2)"\necho "passed 4, failed 1"\n' >"$T/tests/failcolon.sh"
+printf '#!/bin/bash\necho "3 passed, 1 failed"\necho "10 passed, 0 failed"\n' >"$T/tests/twosums.sh"
+printf '#!/bin/bash\necho "5 passed, 1 failed"\necho "  pass  note: all passed 9"\n' >"$T/tests/latepass.sh"
+printf '#!/bin/bash\necho "passed 5, failed 0, skipped 2"\n' >"$T/tests/skipsumA.sh"
+printf '#!/bin/bash\necho "result: 5 passed, 0 failed, 2 skipped"\n' >"$T/tests/skipsumB.sh"
+printf '#!/bin/bash\necho "7 passed, 0 failed"\n' >"$T/tests/sumcount.sh"
+printf '#!/bin/bash\necho "passed 0, failed 0"\n' >"$T/tests/zero.sh"
+printf '#!/bin/bash\necho "  skip  a"\necho "  skip  b"\necho "  pass  c"\necho "result: 1 passed, 0 failed, 2 skipped"\n' >"$T/tests/bothskip.sh"
 run() { # <log-dir> <suite>... ; sets RUN_OUT and RUN_RC
   local d="$1"
   shift
@@ -78,6 +89,28 @@ run q lower
 check "a lowercase '  skip  ' line counts too: partial, exit 2, last line names lower(1)" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | tail -1 | grep -q "lower(1)"'
 run r upperpass
 check "an upper-case '  PASS  ' line counts as a pass (not SKIPPED)" 'printf "%s" "$RUN_OUT" | grep -q "^upperpass: pass"'
+run s sumonly
+check "no per-check lines, summary 'passed 5, failed 0', exit 0: pass, pass count 5 (clock form)" 'printf "%s" "$RUN_OUT" | grep -q "^sumonly: pass" && [ "$RUN_RC" -eq 0 ] && printf "%s" "$RUN_OUT" | grep -E "^sumonly +pass" | grep -q " 5 "'
+run t okform
+check "'  ok  ' lines and an 'N passed, M failed' summary: pass" 'printf "%s" "$RUN_OUT" | grep -q "^okform: pass" && [ "$RUN_RC" -eq 0 ]'
+run u hidden
+check "a summary with failed > 0 and exit 0 is FAIL, exit 1" '[ "$RUN_RC" -eq 1 ] && printf "%s" "$RUN_OUT" | grep -q "^hidden: FAIL"'
+run v failcolon
+check "a 'FAIL: x' line with exit 0 is FAIL, exit 1" '[ "$RUN_RC" -eq 1 ] && printf "%s" "$RUN_OUT" | grep -q "^failcolon: FAIL"'
+run w twosums
+check "two summaries, the first with failed > 0: FAIL, exit 1" '[ "$RUN_RC" -eq 1 ] && printf "%s" "$RUN_OUT" | grep -q "^twosums: FAIL"'
+run x latepass
+check "a later per-check line that holds 'passed 9' does not replace the summary: FAIL" '[ "$RUN_RC" -eq 1 ] && printf "%s" "$RUN_OUT" | grep -q "^latepass: FAIL"'
+run y skipsumA
+check "'passed 5, failed 0, skipped 2' is partial, exit 2, last line names skipsumA(2)" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | tail -1 | grep -q "skipsumA(2)"'
+run z skipsumB
+check "'5 passed, 0 failed, 2 skipped' is partial, exit 2, last line names skipsumB(2)" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | tail -1 | grep -q "skipsumB(2)"'
+run aa sumcount
+check "'N passed, M failed' with no per-check lines: pass, exit 0" '[ "$RUN_RC" -eq 0 ] && printf "%s" "$RUN_OUT" | grep -q "^sumcount: pass"'
+run bb zero
+check "'passed 0, failed 0' is SKIPPED, exit 2" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | grep -q "^zero: SKIPPED"'
+run cc bothskip
+check "skip lines and a summary that states the same skips are not counted twice: bothskip(2)" '[ "$RUN_RC" -eq 2 ] && printf "%s" "$RUN_OUT" | tail -1 | grep -q "bothskip(2)"'
 
 echo "== a time limit"
 start=$(date +%s)

@@ -138,14 +138,37 @@ for suite in "$@"; do
   fi
   [ -r "$log" ] || : >"$log"
   secs=$(($(/bin/date +%s) - start))
-  nfail="$(/usr/bin/grep -c '^  FAIL' "$log")"
-  npass="$(/usr/bin/grep -ci '^  pass' "$log")"
+  # a failing check prints '  FAIL  x' (most suites) or 'FAIL: x' (clock); a passing one '  pass  x', '  ok    x'
+  # (policy-1b, reader) or nothing (clock). Then the SUMMARY lines are read: a line that does NOT start with
+  # two spaces (those are checks) and holds both numbers, in either word order: 'N passed, M failed' or
+  # 'passed N, failed M' (any fixed prefix; 'passed: N  failed: M' too), with an optional skipped count.
+  # Every summary counts: failed is the SUM of all, skipped the LARGEST, passed the LAST summary's.
+  nfail="$(/usr/bin/grep -cE '^  FAIL|^FAIL:' "$log")"
+  npass="$(/usr/bin/grep -ciE '^  (pass|ok)' "$log")"
+  sums="$(/usr/bin/perl -ne '
+    next if /^  /;
+    my ($p, $f);
+    if (/(\d+) passed\W+(\d+) failed/i) { ($p, $f) = ($1, $2) }
+    elsif (/passed[: ]+(\d+)\W+failed[: ]+(\d+)/i) { ($p, $f) = ($1, $2) }
+    else { next }
+    my $s = /(\d+) skipped/i ? $1 : /skipped[: ]+(\d+)/i ? $1 : 0;
+    $pass = $p; $fail += $f; $skip = $s if $s > $skip;
+    END { print(($pass + 0) . " " . ($fail + 0) . " " . ($skip + 0)) }
+  ' "$log")"
+  spass=0; sfail=0; sskip=0
+  [ -z "$sums" ] || read -r spass sfail sskip <<<"$sums"
+  # no per-check pass line: take the pass count from the summary; a stated failure is a failure whatever
+  # the exit code
+  [ "$npass" -ne 0 ] || npass="$spass"
+  [ "$sfail" -le "$nfail" ] || nfail="$sfail"
   nx="$(/usr/bin/grep -c '^  XFAIL' "$log")"
   nu="$(/usr/bin/grep -c '^  UNEXPECTED PASS' "$log")"
   nskip="$(/usr/bin/grep -c '^SKIPPED' "$log")"
   # a suite that skips single checks prints '  SKIP  <name>' for each (dashboard, smoke, disk, providers,
   # beads-hotpath) and still exits 0: those are counted, named in the last line, and end the run with 2
   ncheckskip="$(/usr/bin/grep -ci '^  skip  ' "$log")"
+  # a skip count stated in a summary counts too; where both forms are there, the larger (never twice)
+  [ "$sskip" -le "$ncheckskip" ] || ncheckskip="$sskip"
   unexp=$((unexp + nu))
   if [ -n "$timed_out" ]; then
     res="TIMEOUT"
