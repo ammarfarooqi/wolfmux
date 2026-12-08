@@ -115,6 +115,13 @@ attach_client() {
   script -q /dev/null tmux -L "$WOLFMUX_TMUX_SOCKET" attach -t "$SESSION" >/dev/null 2>&1 &
   ATTACH_PID=$!
   disown "$ATTACH_PID" 2>/dev/null || true # killing it later must not print a job notice
+  # wait for the client to show up in tmux (up to 15 s), not a fixed second: on a loaded machine or
+  # from a pane the attach is slower than that (t111). Then the old second, for it to settle.
+  local i=0
+  while [ "$i" -lt 75 ] && [ "$(clients)" -lt 1 ]; do
+    sleep 0.2
+    i=$((i + 1))
+  done
   sleep 1
 }
 detach_client() {

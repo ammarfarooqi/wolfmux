@@ -36,8 +36,11 @@ OLD="$WORK/old-tree"
 /bin/mkdir -p "$OLD"
 if [ -n "${INTEGRATION_OLD_TREE:-}" ] && [ -x "$INTEGRATION_OLD_TREE/bin/teamctl" ]; then
   (cd "$INTEGRATION_OLD_TREE" && tar -cf - .) | tar -xf - -C "$OLD" || exit 1
-elif git -C "$REPO" rev-parse --verify -q "$OLD_REF^{commit}" >/dev/null 2>&1; then
-  git -C "$REPO" archive "$OLD_REF" | tar -xf - -C "$OLD" || exit 1
+elif OLD_RESOLVED="$(for r in "$OLD_REF" "origin/$OLD_REF" "${OLD_REF#release/}" "refs/tags/${OLD_REF#release/}"; do
+  git -C "$REPO" rev-parse --verify -q "$r^{commit}" 2>/dev/null && break
+done)" && [ -n "$OLD_RESOLVED" ]; then
+  # a fresh clone has no local release/v1.28.0 branch: origin/<ref> or the tag is the same release (t111)
+  git -C "$REPO" archive "$OLD_RESOLVED" | tar -xf - -C "$OLD" || exit 1
 else
   echo "tests/integration-off.sh: no $OLD_REF here; nothing compared."
   echo "SKIPPED: set INTEGRATION_OLD_TREE to a checkout of release/v1.28.0"
@@ -58,7 +61,15 @@ scenario() {
     export WOLFMUX_CLAUDE_PROJECTS="$w/claude-projects" WOLFMUX_CODEX_SESSIONS="$w/codex-sessions"
     unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_NOTIFY WOLFMUX_SPLASH WOLFMUX_METERED TMUX TMUX_PANE
     unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL WOLFMUX_EXTRA_SETTINGS
-    tc() { "$tree/bin/teamctl" "$@" 2>&1; echo "[exit $?]"; }
+    # tc: the human at their own terminal. A COPY of the tree whose operator.sh says yes (the seam of
+    # tests/jobs.sh and tests/mailgate.sh), for BOTH trees, so the new read gate (v1.29.x: 'mail lead
+    # --peek' from a process with no terminal answers 77) does not make a detached run differ from
+    # the old release, which has no gate. What is compared is what each tree answers the human (t111).
+    htree="$w/htree"
+    /bin/mkdir -p "$htree"
+    /bin/cp -R "$tree/bin" "$tree/config" "$htree/"
+    printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\noperator_confirm() { return 0; }\n' >>"$htree/config/wolfmux/lib/operator.sh"
+    tc() { WOLFMUX_HOME="$htree/config/wolfmux" WOLFMUX_BIN_DIR="$htree/bin" "$htree/bin/teamctl" "$@" 2>&1 </dev/null; echo "[exit $?]"; }
     as() { local r="$1"; shift; TEAM_ROLE="$r" "$tree/tests/in-pane" "$@" 2>&1; echo "[exit $?]"; }
     cd "$w/project" || exit 1
     git init -q -b main && echo hello >README.md && git add -A &&
