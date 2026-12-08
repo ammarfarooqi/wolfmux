@@ -138,6 +138,46 @@ done
 check "the lead's values are the team's" \
   '[ "$(value lead-rotation) $(value context-budget) $(value reader-model)" = "auto 90000 haiku" ]'
 
+echo "== t106: check-path (for the whole project; the lead or you)"
+PPOL="$(dirname "$META")/policy.json"
+cp_stored() { [ -f "$PPOL" ] && "$JQ" -r '.policy_check_path // "unset"' "$PPOL" || echo unset; }
+TOOLS="$WORK/tools106"
+/bin/mkdir -p "$TOOLS" "$WORK/project/bin106" "$WOLFMUX_DATA/bin106"
+W1DIR="$(find "$WOLFMUX_DATA/worktrees" -maxdepth 3 -type d -name 'w1-*' | head -1)"
+/bin/mkdir -p "$W1DIR/bin106"
+/bin/ln -s "$W1DIR/bin106" "$WORK/link106"
+check "check-path reads none by default" '[ "$(value check-path)" = none ]'
+check "nothing is stored until somebody sets it" '[ "$(cp_stored)" = unset ]'
+check "the listing names the fixed PATH and the lead" 'teamctl policy | grep -A2 -E "^  check-path " | tr "\n" " " | grep -q "/usr/bin:/bin:/usr/sbin:/sbin.*The lead sets it"'
+check "teamctl help policy names check-path" 'teamctl help policy | grep -q "check-path <folder>"'
+check "a worker is refused (77), nothing stored" 'as_agent w1 policy check-path "$TOOLS"; [ $? -eq 77 ] && [ "$(cp_stored)" = unset ]'
+check "the lead may set it" 'as_agent lead policy check-path "$TOOLS" && [ "$(value check-path)" = "$TOOLS" ]'
+check "it is stored in the project's policy.json, not the team's meta.json" '[ "$(cp_stored)" = "$TOOLS" ] && [ "$(stored check_path)" = unset ]'
+check "two folders, joined by :" 'teamctl policy check-path "$TOOLS:/usr/local" >/dev/null && [ "$(value check-path)" = "$TOOLS:/usr/local" ]'
+# cp_refused <value> <word in the message>: refused (64), the message says why, nothing changes
+cp_refused() {
+  local before rc=0
+  before="$(cp_stored)"
+  teamctl policy check-path "$1" >"$WORK/refused.out" 2>&1 || rc=$?
+  [ "$rc" -eq 64 ] || { echo "rc=$rc: $1"; cat "$WORK/refused.out"; return 1; }
+  grep -q "$2" "$WORK/refused.out" || { cat "$WORK/refused.out"; return 1; }
+  [ "$(cp_stored)" = "$before" ]
+}
+for v in "relative/bin" "~/bin" "\$HOME/bin" "." ".." "$TOOLS::/usr/bin" ":$TOOLS" "$TOOLS:" "$TOOLS/." "$TOOLS/../tools106" "/usr/bin/./x"; do
+  check "refused: '$v'" "cp_refused '$v' 'must be absolute folders'"
+done
+check "refused: a newline in the value" "cp_refused '$TOOLS
+/usr/bin' 'must be absolute folders'"
+check "refused: a folder that does not exist" "cp_refused '$WORK/no-such-106' 'is not a folder that exists'"
+check "refused: a folder inside a worker's worktree" "cp_refused '$W1DIR/bin106' 'where a worker can write'"
+check "refused: a link that leads into a worktree" "cp_refused '$WORK/link106' 'where a worker can write'"
+check "refused: a folder inside the project's tree" "cp_refused '$WORK/project/bin106' 'where a worker can write'"
+check "refused: a folder inside Wolfmux's data folder" "cp_refused '$WOLFMUX_DATA/bin106' 'where a worker can write'"
+check "refused: a good folder after a bad one" "cp_refused '$TOOLS:$W1DIR/bin106' 'where a worker can write'"
+check "none goes back to the fixed PATH alone" 'teamctl policy check-path none >/dev/null && [ "$(value check-path)" = none ] && [ "$(cp_stored)" = "" ]'
+check "a broken stored value reads none" '"$JQ" ".policy_check_path = \"rel/bin\"" "$PPOL" >"$WORK/p.new" && /bin/cp "$WORK/p.new" "$PPOL" && [ "$(value check-path)" = none ]'
+check "the environment does not set it" '"$JQ" ".policy_check_path = \"\"" "$PPOL" >"$WORK/p.new" && /bin/cp "$WORK/p.new" "$PPOL" && [ "$(WOLFMUX_CHECK_PATH="$TOOLS" value check-path)" = none ]'
+
 echo
 echo "policy-1b.sh: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

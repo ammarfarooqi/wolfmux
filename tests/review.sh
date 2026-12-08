@@ -530,6 +530,35 @@ out="$(review_submit "$s64" api "$(printf 'ab%.0s' $(seq 32))" 2>&1)"
 rc=$?
 check "13. a 64-character sha is refused with a plain message" '[ $rc -ne 0 ] && printf %s "$out" | grep -q "SHA-256" && [ "$(st "$s64")" = in_progress ]'
 
+echo "== t106: check-path, the project's folders in front of the fixed check PATH"
+TOOLS="$WORK/tools106"
+/bin/mkdir -p "$TOOLS"
+printf '#!/bin/sh\necho wm-tool-106-ran\n' >"$TOOLS/wm_tool_106"
+/bin/chmod +x "$TOOLS/wm_tool_106"
+CHECK_106='["wm_tool_106 | grep -q wm-tool-106-ran"]'
+pt="$(new_task "$CHECK_106")"
+commit_in_wt "ok 106"
+out="$(submit "$pt" 2>&1)"
+rc=$?
+check "t106. no check-path: the tool is not found and done prints no check-path line" '[ $rc -ne 0 ] && ! printf %s "$out" | grep -q "check-path:" && [ "$(st "$pt")" = in_progress ]'
+check "t106. no check-path: the 127 note names the policy" 'printf %s "$out" | grep -qF "teamctl policy check-path <folder>"'
+project_policy_put policy_check_path "$TOOLS"
+out="$(submit "$pt" 2>&1)"
+rc=$?
+check "t106. with check-path: done finds the tool and goes to review" '[ $rc -eq 0 ] && [ "$(st "$pt")" = review ]'
+check "t106. done prints one line naming the folders" '[ "$(printf %s "$out" | grep -c "check-path: $TOOLS is in front of the fixed PATH")" = 1 ]'
+out="$(as lead cmd_verify "$pt" 2>&1)"
+rc=$?
+check "t106. verify finds the tool on the clean copy and passes" '[ $rc -eq 0 ]'
+check "t106. verify prints one line naming the folders" '[ "$(printf %s "$out" | grep -c "check-path: $TOOLS is in front of the fixed PATH")" = 1 ]'
+project_policy_put policy_check_path "$wt"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. a stored folder inside a worktree is not used, and that is said" 'printf %s "$out" | grep -q "check-path is NOT used" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "relative/bin"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. a broken stored value is the fixed PATH alone" '[ "$out" = "extra=" ]'
+project_policy_put policy_check_path ""
+
 echo
 [ "$STUB" = 0 ] || echo "  (schema 3 store functions stubbed: rerun after the schema 3 merge)"
 [ "$CSTUB" = 0 ] || echo "  (lib/checks.sh stubbed: rerun after task B merges)"

@@ -1226,7 +1226,7 @@ _check_path_writable_roots() {
   for f in "${PROJECT_STATE:-/nonexistent}"/agents/*.json "${PROJECT_STATE:-/nonexistent}"/teams/*/agents/*.json; do
     [ -f "$f" ] || continue
     repos="$repos
-$("$JQ_BIN" -r '(.repo // empty), (.worktree // empty)' "$f" 2>/dev/null)"
+$("$JQ_BIN" -r '(.repo // empty), (.workdir // empty), (.worktree // empty)' "$f" 2>/dev/null)"
   done
   {
     printf '%s\n' "$repos" "${WOLFMUX_DATA:-}" "${HOME:+$HOME/.wolfmux}"
