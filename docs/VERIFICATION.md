@@ -57,7 +57,12 @@ tests/research/run-suite.sh /tmp/gate jobs human-inbox-keys inbox nudge-typing d
 It starts every suite detached (a double fork and `setsid`), so no agent CLI or agent pane is above it,
 which is what a suite that plays the human needs. It prints one line per suite, then a table with the
 columns `pass`, `FAIL`, `XFAIL` and `UNEXPECTED`, and its last line says whether anything is a real
-failure (`RESULT: no real failure ...` or `RESULT: REAL FAILURE in ...`; exit 0 or 1).
+failure. Its exit code: **0** every suite ran and passed (expected-fail checks allowed); **1** a real
+failure or a timeout; **2** no real failure, but a suite was skipped or an expected-fail check passed.
+Each suite has a time limit (`WOLFMUX_SUITE_TIMEOUT`, default 1800 s); past it the suite's process group
+is killed and it shows `TIMEOUT`. If you kill the runner, the running suite is killed with it.
+A suite that exits 0 but printed a `SKIPPED` line, or ran no check, counts as skipped, never as a pass.
+`tests/runner.sh` tests the runner.
 
 - `XFAIL`: a check marked as expected to fail because its feature is not built (`jobs.sh`: the 16
   checks tagged `[#110]` and `[#108]`). It is not a failure. If one starts to pass the suite prints
