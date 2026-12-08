@@ -1303,6 +1303,31 @@ _check_path_seam() {
   return 1
 }
 
+# check_path_tell_human <old> <new>: a lead set or cleared check-path, so the human gets one message
+# (old value, new value, who, which team), by the normal route: through the CTO when this project
+# is granted to it (cto_escalate), else into this project's store, addressed to the human. Nothing
+# when the value did not change, or when the human set it from their own terminal.
+check_path_tell_human() {
+  local old="${1:-none}" new="${2:-none}" who subject body rc=2
+  [ "$old" != "$new" ] || return 0
+  who="$(caller_identity 2>/dev/null)" || return 0
+  [ -n "$who" ] || return 0
+  subject="check-path changed by $who (team ${TEAM:-$WOLFMUX_DEFAULT_TEAM})"
+  body="$who of team ${TEAM:-$WOLFMUX_DEFAULT_TEAM} changed the project policy check-path.
+old: $old
+new: $new
+These folders are searched after the fixed PATH of every contract check of the project.
+Undo: teamctl policy check-path $([ "$old" = none ] && echo none || printf '%s' "$old")"
+  if declare -F cto_escalate >/dev/null 2>&1; then
+    cto_escalate "$who" "$subject" "$body" >/dev/null 2>&1 && rc=0 || rc=$?
+  fi
+  [ "$rc" = 0 ] && return 0
+  if store_msg_create "$who" "${WOLFMUX_HUMAN:-human}" "$subject" "$body" >/dev/null 2>&1; then
+    return 0
+  fi
+  warn "check-path was changed, but the message to the human could not be written: tell them (old: $old, new: $new)"
+}
+
 # check_path_error <list>: empty when <list> may be set as check-path; otherwise why not, in one line.
 # Every comparison ignores letter case, and is made with the folder as given and resolved.
 check_path_error() {
@@ -1742,8 +1767,11 @@ cmd_policy() {
   fi
   if [ "$key" = "stop-gate" ] && declare -F stopgate_policy_check >/dev/null; then stopgate_policy_check "$value"; fi
   ensure_state_dirs
+  local cp_old=""
+  [ "$key" != "check-path" ] || cp_old="$(policy_get check-path)"
   policy_set "$key" "$value"
   event_log policy "" "$key=$value"
+  [ "$key" != "check-path" ] || check_path_tell_human "$cp_old" "$(policy_get check-path)"
   if [ "$key" = "branch-template" ] && [ "$value" = "default" ]; then
     say "policy: branch-template = $(wt_default_template)   (the built-in shape)"
   elif [ "$key" = "context-exclude" ]; then
