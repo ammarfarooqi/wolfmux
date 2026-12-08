@@ -178,6 +178,18 @@ check "[#108] a task that names a connector, for a trimmed worker, warns the sen
 check "[keep] the same task for a full-context role gives no warning" \
   'out="$(teamctl task comms "Slack sweep 2" -d "Read the #eng channel with the Slack connector." 2>&1)"; ! printf "%s" "$out" | grep -Eiq "warn.*connector"'
 
+# The number of expected-fail checks is written down (t111 round 2): a new real check that is given the
+# tag by mistake, or a tag that is dropped, changes the count and fails here. When a feature lands and
+# its tag comes off, lower this number in the same commit.
+EXPECTED_XFAIL=16
+if [ "$((expected + unexpected))" -ne "$EXPECTED_XFAIL" ]; then
+  failed=$((failed + 1))
+  printf '  FAIL  the suite holds %d tagged checks (%d expected-fail + %d unexpected pass); it says %d. Check the [#nn] tags.\n' "$((expected + unexpected))" "$expected" "$unexpected" "$EXPECTED_XFAIL"
+fi
 printf '\n%d passed, %d failed, %d expected-fail (not built: #110 #108), %d unexpected-pass\n' "$passed" "$failed" "$expected" "$unexpected"
-[ "$unexpected" -eq 0 ] || printf 'UNEXPECTED PASS: %d check(s) tagged [#nn] now pass. Remove their tag.\n' "$unexpected"
+if [ "$unexpected" -ne 0 ]; then
+  # a stale tag must not survive a green gate: the suite itself ends non-zero
+  printf '  FAIL  UNEXPECTED PASS: %d check(s) tagged [#nn] now pass. Remove their tag.\n' "$unexpected"
+  failed=$((failed + 1))
+fi
 [ "$failed" -eq 0 ]

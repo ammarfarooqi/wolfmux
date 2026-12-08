@@ -8,7 +8,8 @@
 # hook, a worker's SessionStart hook, tasks --all, show, mail.
 #
 # The old tree: $INTEGRATION_OLD_TREE (a folder with release/v1.28.0's files), else a git archive of
-# release/v1.28.0 from this repository. Neither available (a copy without .git): it prints SKIPPED, counts 1 skipped, exits 0.
+# release/v1.28.0 from this repository. Neither available (a copy without .git): it prints one SKIPPED line and exits 78
+# (tests/research/run-suite.sh counts that as SKIPPED, never as a pass).
 #
 #   tests/integration-off.sh
 set -u
@@ -45,7 +46,7 @@ else
   echo "tests/integration-off.sh: no $OLD_REF here; nothing compared."
   echo "SKIPPED: set INTEGRATION_OLD_TREE to a checkout of release/v1.28.0"
   printf '\nintegration-off: 0 passed, 0 failed, 1 skipped\n'
-  exit 0
+  exit 78
 fi
 # the shims of this tree drive both versions the same way
 /bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$REPO/tests/in-pane-server" "$OLD/tests/" 2>/dev/null
