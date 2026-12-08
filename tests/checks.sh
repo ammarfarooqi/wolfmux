@@ -275,7 +275,7 @@ printf '#!/bin/sh\necho wm-tool-106-ran\n' >"$TOOLS/wm_tool_106"
 /bin/chmod +x "$TOOLS/wm_tool_106"
 checks_run "$G" "$(js 'echo "$PATH"')" "$R"
 check "t106. default: the PATH is the fixed one, byte for byte" '[ "$(get ".[0].tail")" = "/usr/bin:/bin:/usr/sbin:/sbin" ]'
-check "t106. default: CHECKS_PATH_EXTRA is empty after loading" '[ -z "$CHECKS_PATH_EXTRA" ]'
+check "t106. default: CHECKS_PATH_EXTRA is empty after loading" '[ "${CHECKS_PATH_EXTRA-unset}" = "" ]'
 check "t106. an exported CHECKS_PATH_EXTRA does not survive loading checks.sh" '[ -z "$(CHECKS_PATH_EXTRA="$TOOLS" /bin/bash -c ". \"$WOLFMUX_HOME/lib/checks.sh\"; printf %s \"\$CHECKS_PATH_EXTRA\"")" ]'
 CHECKS_PATH_EXTRA="$TOOLS:/opt/wm-none-106"
 checks_run "$G" "$(js 'echo "$PATH"' 'wm_tool_106')" "$R"
