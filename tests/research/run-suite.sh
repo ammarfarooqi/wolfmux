@@ -29,6 +29,8 @@
 #
 # Killed (INT, TERM, HUP, ALRM): the suite that is running is killed with its whole process group.
 #
+# CTO_OFF_OLD_TREE, CTO_OFF_OLD_REF and INTEGRATION_OLD_TREE, when set, are passed through to the suites (env -i drops all else).
+#
 #   tests/research/run-suite.sh /tmp/gate jobs human-inbox-keys inbox nudge-typing dashboard
 set -u
 here="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -87,6 +89,7 @@ for suite in "$@"; do
   if [ -n "${WOLFMUX_SUITE_ATTACHED:-}" ]; then
     # no timeout(1) on this Mac: perl's alarm ends the suite (SIGALRM), exit 142
     /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="$term" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
+      ${CTO_OFF_OLD_TREE:+"CTO_OFF_OLD_TREE=$CTO_OFF_OLD_TREE"} ${CTO_OFF_OLD_REF:+"CTO_OFF_OLD_REF=$CTO_OFF_OLD_REF"} ${INTEGRATION_OLD_TREE:+"INTEGRATION_OLD_TREE=$INTEGRATION_OLD_TREE"} \
       WOLFMUX_HOME="$here/config/wolfmux" /usr/bin/perl -e 'alarm shift; exec @ARGV' "$limit" bash "tests/$suite.sh" >"$log" 2>&1
     code=$?
     [ "$code" -ne 142 ] || timed_out=1
@@ -99,6 +102,7 @@ for suite in "$@"; do
       /bin/bash -c '
         /bin/ps -o pgid= -p $$ | /usr/bin/tr -d " " >"$1/$2.pid"
         /usr/bin/env -i HOME="$HOME" PATH="$PATH" TERM="$term" USER="${USER:-$(/usr/bin/id -un)}" LANG=en_US.UTF-8 \
+      ${CTO_OFF_OLD_TREE:+"CTO_OFF_OLD_TREE=$CTO_OFF_OLD_TREE"} ${CTO_OFF_OLD_REF:+"CTO_OFF_OLD_REF=$CTO_OFF_OLD_REF"} ${INTEGRATION_OLD_TREE:+"INTEGRATION_OLD_TREE=$INTEGRATION_OLD_TREE"} \
           WOLFMUX_HOME="$3/config/wolfmux" bash "tests/$2.sh" >"$1/$2.log" 2>&1 </dev/null
         echo $? >"$1/$2.rc.tmp"
         /bin/mv "$1/$2.rc.tmp" "$1/$2.rc"
@@ -109,6 +113,12 @@ for suite in "$@"; do
       n=$((n + 1))
       # a suite that has not started in 60 s, or whose process is gone without a code: say so
       if [ "$n" -gt 30 ] && [ ! -s "$logs/$suite.pid" ]; then
+        # it never started: that is a FAILURE (code 99), and whatever did start is killed, best effort
+        p="$(/usr/bin/pgrep -f "_ $logs $suite $here" | /usr/bin/head -1)"
+        if [ -n "$p" ]; then
+          g="$(/bin/ps -o pgid= -p "$p" | /usr/bin/tr -d " ")"
+          case "$g" in '' | *[!0-9]*) ;; *) kill -KILL -- "-$g" 2>/dev/null ;; esac
+        fi
         echo 99 >"$logs/$suite.rc"
         break
       fi

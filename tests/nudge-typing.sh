@@ -234,13 +234,19 @@ submit "$PANE"
 SUBMIT_AT="$(date +%s)"
 # wait for the state (the one notice typed, the marker gone), not a fixed 4 s: on a loaded machine the
 # waiter takes longer than that (t111). Up to 40 s; the checks below still judge what arrived.
+FIRST_AT=""
 for _w in $(seq 1 80); do
+  [ -n "$FIRST_AT" ] || { [ "$(( $(notices qa "Beads update for qa") - BEFORE ))" -ge "$PER_LINE" ] && FIRST_AT="$(date +%s)"; }
   [ ! -d "$(pending_dir qa)" ] && [ "$(( $(notices qa "Beads update for qa") - BEFORE ))" -ge "$PER_LINE" ] && break
   sleep 0.5
 done
 # ...and then at least 4 s since the submit, as before (t111 round 2): a duplicate notice that arrives
 # 2 s after the first must still be there to be counted by "exactly ONE" below.
 while [ "$(( $(date +%s) - SUBMIT_AT ))" -lt 4 ]; do sleep 0.5; done
+# ...and at least 3 s after the FIRST notice was seen, so a late duplicate is there to be counted
+if [ -n "$FIRST_AT" ]; then
+  while [ "$(( $(date +%s) - FIRST_AT ))" -lt 3 ]; do sleep 0.5; done
+fi
 sleep 1
 check "collapse: the human's own line was submitted whole, with no notice glued to it" 'teamctl capture qa --all | grep -qF "$HALF2" && ! teamctl capture qa --all | grep -q "${HALF2}.wolfmux"'
 AFTER="$(notices qa "Beads update for qa")"

@@ -186,10 +186,10 @@ if [ "$((expected + unexpected))" -ne "$EXPECTED_XFAIL" ]; then
   failed=$((failed + 1))
   printf '  FAIL  the suite holds %d tagged checks (%d expected-fail + %d unexpected pass); it says %d. Check the [#nn] tags.\n' "$((expected + unexpected))" "$expected" "$unexpected" "$EXPECTED_XFAIL"
 fi
-printf '\n%d passed, %d failed, %d expected-fail (not built: #110 #108), %d unexpected-pass\n' "$passed" "$failed" "$expected" "$unexpected"
 if [ "$unexpected" -ne 0 ]; then
   # a stale tag must not survive a green gate: the suite itself ends non-zero
   printf '  FAIL  UNEXPECTED PASS: %d check(s) tagged [#nn] now pass. Remove their tag.\n' "$unexpected"
   failed=$((failed + 1))
 fi
+printf '\n%d passed, %d failed, %d expected-fail (not built: #110 #108), %d unexpected-pass\n' "$passed" "$failed" "$expected" "$unexpected"
 [ "$failed" -eq 0 ]
