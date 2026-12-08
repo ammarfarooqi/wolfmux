@@ -198,6 +198,29 @@ check "refused: the home folder itself" "cp_refused '$HOME' 'your home folder'"
 check "refused: the home folder in upper case" "cp_refused '$(printf '%s' "$HOME" | tr '[:lower:]' '[:upper:]')' 'your home folder'"
 [ ! -d "$HOME/.claude" ] || check "refused: ~/.claude" "cp_refused '$HOME/.claude' 'where a worker can write'"
 [ ! -d "$HOME/.wolfmux" ] || check "refused: ~/.wolfmux (all of it)" "cp_refused '$HOME/.wolfmux' 'where a worker can write'"
+# round 2, point 1: a repeated / (bash keeps a leading // in pwd -P) gets past nothing
+check "refused: //<worktree folder>" "cp_refused '/$W1DIR/bin106' 'where a worker can write'"
+check "refused: a worktree folder with // inside" "cp_refused '$(dirname "$W1DIR")//$(basename "$W1DIR")/bin106' 'where a worker can write'"
+check "refused: //tmp" "cp_refused //tmp 'temporary folder'"
+check "refused: ///tmp" "cp_refused ///tmp 'temporary folder'"
+check "refused: //<home>" "cp_refused '/$HOME' 'your home folder'"
+check "a // folder that passes is stored squeezed" \
+  'teamctl policy check-path "/$TOOLS" >/dev/null && [ "$(cp_stored)" = "$TOOLS" ] && teamctl policy check-path none >/dev/null'
+# round 2, point 2: refused by what the folder is (owner and mode), not by name
+/bin/mkdir -p "$WORK/open106" "$WORK/grp106"
+/bin/chmod 777 "$WORK/open106"
+/bin/chmod 775 "$WORK/grp106"
+check "refused: /var/tmp (root, writable by others)" "cp_refused /var/tmp 'writable by others'"
+check "refused: /Users/Shared (writable by others)" "cp_refused /Users/Shared 'writable by others'"
+check "refused: a folder of yours that others can write" "cp_refused '$WORK/open106' 'writable by others'"
+check "accepted: a folder of yours that its group can write (Homebrew's bin is 775)" \
+  'teamctl policy check-path "$WORK/grp106" >/dev/null && [ "$(cp_stored)" = "$WORK/grp106" ] && teamctl policy check-path none >/dev/null'
+check "accepted: a root folder nobody else can write (/usr/bin)" \
+  'teamctl policy check-path /usr/bin >/dev/null && [ "$(cp_stored)" = /usr/bin ] && teamctl policy check-path none >/dev/null'
+# round 2, point 3: non-ASCII bytes are refused with a plain error
+NA106="$WORK/t$(printf '\303\266')ols106"
+/bin/mkdir -p "$NA106"
+check "refused: a folder name with a non-ASCII letter" "cp_refused '$NA106' 'plain ASCII'"
 check "without the seam, this suite's own folder is refused as temporary" \
   "WOLFMUX_CHECK_PATH_TEST_ROOT= cp_refused '$TOOLS' 'temporary folder'"
 check "the seam does not lift it when WOLFMUX_DATA is not below it" \

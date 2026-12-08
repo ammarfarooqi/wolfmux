@@ -569,6 +569,20 @@ check "t106. run time: a stored temporary folder is not used" 'printf %s "$out" 
 project_policy_put policy_check_path "$HOME"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. run time: the stored home folder is not used" 'printf %s "$out" | grep -q "home folder" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "/$wt"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored //<worktree> is not used" 'printf %s "$out" | grep -q "where a worker can write" && printf %s "$out" | grep -qx "extra="'
+for t106v in //tmp ///tmp; do
+  project_policy_put policy_check_path "$t106v"
+  out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+  check "t106. run time: a stored $t106v is not used" 'printf %s "$out" | grep -q "temporary folder" && printf %s "$out" | grep -qx "extra="'
+done
+project_policy_put policy_check_path "/var/tmp"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored folder others can write is not used" 'printf %s "$out" | grep -q "writable by others" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "/$TOOLS"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored //<good folder> is used, squeezed" 'printf %s "$out" | grep -qx "extra=$TOOLS"'
 project_policy_put policy_check_path "relative/bin"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. a broken stored value is the fixed PATH alone" '[ "$out" = "extra=" ]'
