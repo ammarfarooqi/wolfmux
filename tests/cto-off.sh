@@ -38,14 +38,22 @@ OLD="$WORK/old-tree"
 /bin/mkdir -p "$OLD"
 if [ -n "${CTO_OFF_OLD_TREE:-}" ] && [ -x "$CTO_OFF_OLD_TREE/bin/teamctl" ]; then
   (cd "$CTO_OFF_OLD_TREE" && tar -cf - .) | tar -xf - -C "$OLD" || exit 1
-elif git -C "$REPO" rev-parse --verify -q "$OLD_REF^{commit}" >/dev/null 2>&1; then
-  git -C "$REPO" archive "$OLD_REF" | tar -xf - -C "$OLD" || exit 1
+elif OLD_RESOLVED="$(for r in "$OLD_REF" "origin/$OLD_REF" "${OLD_REF#release/}" "refs/tags/${OLD_REF#release/}"; do
+  git -C "$REPO" rev-parse --verify -q "$r^{commit}" 2>/dev/null && break
+done)" && [ -n "$OLD_RESOLVED" ]; then
+  # a fresh clone has no local release/v1.28.0 branch: origin/<ref> or the tag v1.28.0 is the same release (t111)
+  git -C "$REPO" archive "$OLD_RESOLVED" | tar -xf - -C "$OLD" || exit 1
 else
   echo "tests/cto-off.sh: no $OLD_REF here; nothing compared."
   echo "SKIPPED: set CTO_OFF_OLD_TREE to a checkout of release/v1.28.0"
   printf '\ncto-off: 0 passed, 0 failed, 1 skipped\n'
   exit 0
 fi
+# The protocol FILE has changed on purpose since v1.28.0 (t83 4d2d138, t96, t105, v1.29.2 9d03bbf), and
+# will again, so the byte comparison below must not compare the file itself. It compares what must stay
+# equal with no CTO on the machine: how each agent's prompt is ASSEMBLED (which parts, in which order,
+# with which substitutions). So the old tree gets this tree's protocol file; an assembly change shows.
+/bin/cp "$REPO/config/wolfmux/TEAM_PROTOCOL.md" "$OLD/config/wolfmux/TEAM_PROTOCOL.md" || exit 1
 # the shims of this tree drive both versions the same way
 /bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$REPO/tests/in-pane-server" "$OLD/tests/" || exit 1
 
@@ -121,7 +129,7 @@ check "this tree ran (task, review team)" 'grep -q "^task t[0-9]" "$WORK/new.txt
 check "the human got a message in the scenario (badge shows a number)" 'sed -n "/^== badge/,/^\[exit/p" "$WORK/new.txt" | grep -q "[1-9]"'
 check "every output and exit code is the same" 'diff "$WORK/old.txt" "$WORK/new.txt"'
 check "lead and worker protocol text was found" '[ "$(grep -c "Wolfmux protocol" "$WORK/new.proto")" -ge 3 ]'
-check "protocol text is byte-identical" 'cmp "$WORK/old.proto" "$WORK/new.proto"'
+check "protocol text is byte-identical (same protocol file in both trees: the assembly must not change)" 'cmp "$WORK/old.proto" "$WORK/new.proto"'
 check "no CTO directory was created" '[ ! -e "$WORK/new/data/cto" ]'
 check "no CTO policy or state was stored" '! grep -rqE "policy_memory_tidy|policy_autonomy" "$WORK/new/data/state"'
 if [ "$failed" -gt 0 ]; then

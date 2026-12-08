@@ -24,7 +24,14 @@ unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRA
 unset WOLFMUX_RUN_DIR WOLFMUX_MAIL_BODY_MAX WOLFMUX_INBOX_CLIENTS WOLFMUX_STORE BEADS_DIR WOLFMUX_STOP_GATE
 unset WOLFMUX_INBOX_WATCHED
 JQ="$(command -v jq)"
-teamctl() { "$REPO/bin/teamctl" "$@"; }
+# teamctl: the human at their own terminal. A COPY of the tree whose operator.sh says yes (the same
+# seam as tests/jobs.sh and tests/mailgate.sh): started detached or from a pane, the real one says
+# no and 'teamctl task' is refused (t111). The agents below still run the real tree through in-pane.
+HTREE="$TOP/tree"
+/bin/mkdir -p "$HTREE"
+/bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
+printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\noperator_confirm() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
+teamctl() { WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@"; }
 # as an agent, from inside its own pane (tests/in-pane): <role> <teamctl args...>
 as() {
   local role="$1"
