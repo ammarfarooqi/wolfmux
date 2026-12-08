@@ -382,15 +382,15 @@ check "history/ is 700 and the saved files are 600" \
 chmod 755 "$RL/history"; chmod 644 "$RL/history/$S0.pane" "$RL/history/$S0.meta"
 save_case() { # <history path state: file|ro>: rotate_history_save with a history/ that cannot be written; prints rc and stderr
   /bin/rm -rf "$WORK/sv" && /bin/mkdir -p "$WORK/sv"
-  case "$1" in file) : >"$WORK/sv/history" ;; ro) /bin/mkdir -m 500 "$WORK/sv/history" ;; fix) /bin/mkdir -m 755 "$WORK/sv/history"; : >"$WORK/sv/history/old.pane"; chmod 644 "$WORK/sv/history/old.pane" ;; esac
+  case "$1" in file) : >"$WORK/sv/history" ;; ro) chmod 500 "$WORK/sv" ;; fix) /bin/mkdir -m 755 "$WORK/sv/history"; : >"$WORK/sv/history/old.pane"; chmod 644 "$WORK/sv/history/old.pane" ;; esac
   (set -euo pipefail; for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
     tmx() { :; }; session_transcript() { :; }; reg_field() { :; }; policy_get() { :; }
     rotate_history_save "$WORK/sv" "newid" "%0" "1000"; echo "rc=$?") 2>&1
 }
 check "history/ is a file: the save is skipped, one line says so, the rotation goes on (rc 0)" \
   'O="$(save_case file)"; printf "%s" "$O" | grep -q "rc=0" && [ "$(printf "%s\n" "$O" | grep -c "could not be saved")" = 1 ]'
-check "history/ is read-only: the same" \
-  'O="$(save_case ro)"; chmod 700 "$WORK/sv/history"; printf "%s" "$O" | grep -q "rc=0" && printf "%s" "$O" | grep -q "could not be saved"'
+check "its folder is read-only (no history/ can be made): the same" \
+  'O="$(save_case ro)"; chmod 700 "$WORK/sv"; printf "%s" "$O" | grep -q "rc=0" && printf "%s" "$O" | grep -q "could not be saved"'
 check "a save fixes the modes of folders and files saved before" \
   'save_case fix >/dev/null; [ "$(modeof "$WORK/sv/history")" = 700 ] && [ "$(modeof "$WORK/sv/history/old.pane")" = 600 ] && [ "$(modeof "$WORK/sv/history/newid.meta")" = 600 ]'
 check "a worker (w1) may not read the lead's earlier chat: refused with 77" \
