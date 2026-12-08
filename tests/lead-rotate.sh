@@ -427,8 +427,23 @@ check "a link to a folder planted while the capture runs is replaced, not follow
   'save_case racedir >/dev/null 2>&1; [ -z "$(ls -A "$WORK/sv/other")" ] && [ -f "$WORK/sv/history/newid.pane" ] && [ ! -L "$WORK/sv/history/newid.pane" ] && [ -f "$WORK/sv/history/newid.meta" ] && [ ! -L "$WORK/sv/history/newid.meta" ]'
 check "a hard link in history/ keeps its content and mode (the re-chmod skips it)" \
   'save_case hardlink >/dev/null 2>&1; [ "$(cat "$WORK/sv/victim")" = KEEP ] && [ "$(modeof "$WORK/sv/victim")" = 644 ]'
-check "a link to a FIFO planted at swap-screen while the capture runs is replaced by a regular file" \
-  'save_case racefifo >/dev/null 2>&1; [ -f "$WORK/sv/swap-screen" ] && [ ! -L "$WORK/sv/swap-screen" ] && grep -q "Earlier chat: scroll up" "$WORK/sv/swap-screen"'
+# The FIFO case must end by itself on old and new code: a reader is started first, the save runs in the
+# background for at most 10 s and is killed after that; "blocked" or "the chat reached the reader" is the
+# failure expected on the old lib.
+fifo_case() {
+  /bin/rm -f "$WORK/leak"; : >"$WORK/leak"
+  ( i=0; while [ ! -p "$WORK/sv/fifo" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; [ -p "$WORK/sv/fifo" ] && exec /bin/cat "$WORK/sv/fifo" >"$WORK/leak" ) >/dev/null 2>&1 &
+  FRD=$!
+  save_case racefifo >/dev/null 2>&1 &
+  FSV=$!
+  i=0; while kill -0 "$FSV" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  FIFO_BLOCKED=0; kill -0 "$FSV" 2>/dev/null && FIFO_BLOCKED=1
+  pkill -P "$FSV" 2>/dev/null; kill "$FSV" 2>/dev/null; pkill -P "$FRD" 2>/dev/null; kill "$FRD" 2>/dev/null
+  wait "$FSV" "$FRD" 2>/dev/null
+  return 0
+}
+check "a link to a FIFO planted at swap-screen while the capture runs is replaced by a regular file; nothing reaches a reader, nothing blocks" \
+  'fifo_case; [ "$FIFO_BLOCKED" = 0 ] && [ ! -s "$WORK/leak" ] && [ -f "$WORK/sv/swap-screen" ] && [ ! -L "$WORK/sv/swap-screen" ] && grep -q "Earlier chat: scroll up" "$WORK/sv/swap-screen"'
 check "a .pane that is a folder: the save is refused and says so" \
   'O="$(save_case isdir)"; printf "%s" "$O" | grep -q "could not be saved"'
 check "a memory-lead pane's history is refused with exit 77 (the code is 77 in the lib)" \
