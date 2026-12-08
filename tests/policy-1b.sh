@@ -213,8 +213,24 @@ check "a // folder that passes is stored squeezed" \
 check "refused: /var/tmp (root, writable by others)" "cp_refused /var/tmp 'writable by others'"
 check "refused: /Users/Shared (writable by others)" "cp_refused /Users/Shared 'writable by others'"
 check "refused: a folder of yours that others can write" "cp_refused '$WORK/open106' 'writable by others'"
-check "accepted: a folder of yours that its group can write (Homebrew's bin is 775)" \
-  'teamctl policy check-path "$WORK/grp106" >/dev/null && [ "$(cp_stored)" = "$WORK/grp106" ] && teamctl policy check-path none >/dev/null'
+check "accepted: a folder of yours its group can write, group wheel (as Homebrew's bin, group admin, 775)" \
+  '[ "$(/usr/bin/stat -f %g "$WORK/grp106")" = 0 ] && teamctl policy check-path "$WORK/grp106" >/dev/null && [ "$(cp_stored)" = "$WORK/grp106" ] && teamctl policy check-path none >/dev/null'
+# round 3: group write only for wheel or admin; staff (every user of the Mac) is refused
+/bin/mkdir -p "$WORK/staff106"
+/usr/bin/chgrp staff "$WORK/staff106"
+/bin/chmod 775 "$WORK/staff106"
+check "refused: a folder of yours, group staff, mode 775" \
+  '[ "$(/usr/bin/stat -f %g "$WORK/staff106")" = 20 ] && cp_refused "$WORK/staff106" "writable by its group"'
+# round 3: every folder above is held to the same rules (a 777 one only with the sticky bit)
+/bin/mkdir -p "$WORK/openp106/bin"
+/bin/chmod 777 "$WORK/openp106"
+/bin/mkdir -p "$WORK/stickyp106/bin"
+/bin/chmod 1777 "$WORK/stickyp106"
+check "refused: a folder below one others can write" "cp_refused '$WORK/openp106/bin' 'is below $WORK/openp106'"
+check "refused: a folder below a group-staff 775 folder" \
+  '/bin/mkdir -p "$WORK/staff106/bin" && cp_refused "$WORK/staff106/bin" "is below $WORK/staff106"'
+check "accepted: a folder below a sticky folder others can write (as /private/tmp)" \
+  'teamctl policy check-path "$WORK/stickyp106/bin" >/dev/null && [ "$(cp_stored)" = "$WORK/stickyp106/bin" ] && teamctl policy check-path none >/dev/null'
 check "accepted: a root folder nobody else can write (/usr/bin)" \
   'teamctl policy check-path /usr/bin >/dev/null && [ "$(cp_stored)" = /usr/bin ] && teamctl policy check-path none >/dev/null'
 # round 2, point 3: non-ASCII bytes are refused with a plain error

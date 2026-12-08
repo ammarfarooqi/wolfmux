@@ -1415,9 +1415,9 @@ check_path_error() {
         fi
       done <<<"$temps"
     fi
-    # t106 round 2: what the folder IS, not a list of names. The resolved folder must be owned by
-    # you or root, never writable by others, and writable by its group only when it is yours
-    # (Homebrew's bin is yours, mode 775, group admin). /var/tmp, /Users/Shared: root, 777.
+    # t106 rounds 2-3: what the folder IS, not a list of names: the resolved folder and every folder
+    # above it (_check_path_owner_error). /var/tmp, /Users/Shared: root, 777. Homebrew's bin: you,
+    # group admin, 775, which passes.
     why="$(_check_path_owner_error "$real")"
     if [ -n "$why" ]; then
       printf "'%s' %s\n" "$part" "$why"
@@ -1427,21 +1427,46 @@ check_path_error() {
   return 0
 }
 
-# _check_path_owner_error <resolved folder>: empty when its owner and mode may be trusted (BSD stat);
-# otherwise which rule refused it, in words that follow the folder's name
-_check_path_owner_error() {
-  local st own mode me
+# _check_path_mode_error <folder> <parent?>: empty when its owner, group and mode may be trusted (BSD
+# stat); otherwise which rule refused it. Owned by you or root. Not writable by others (a folder
+# above may be, with the sticky bit, as /private/tmp is: nobody can then rename what is yours).
+# Writable by its group only when that group is wheel (0) or admin (80): every normal user of a
+# Mac is in staff (20), so a group-writable staff folder lets another local user plant a tool.
+_check_path_mode_error() {
+  local st own grp mode me
   me="$(/usr/bin/id -u)"
-  st="$(/usr/bin/stat -f '%u %Lp' -- "$1" 2>/dev/null)" || { printf 'cannot be read (stat failed), so who may write to it is unknown\n'; return 0; }
-  own="${st%% *}" mode="${st#* }"
-  case "$own:$mode" in *[!0-9:]* | :* | *:) printf 'cannot be read (stat gave %s)\n' "$st"; return 0 ;; esac
+  st="$(/usr/bin/stat -f '%u %g %p' -- "$1" 2>/dev/null)" || { printf 'cannot be read (stat failed), so who may write to it is unknown\n'; return 0; }
+  read -r own grp mode <<<"$st"
+  case "$own:$grp:$mode" in *[!0-9:]* | :* | *: | *::*) printf 'cannot be read (stat gave %s)\n' "$st"; return 0 ;; esac
+  mode=$((8#$mode & 8#7777))
   if [ "$own" != "$me" ] && [ "$own" != 0 ]; then
     printf 'is owned by user id %s, not by you or root: that user could plant a tool there\n' "$own"
-  elif [ $((8#$mode & 8#002)) -ne 0 ]; then
-    printf 'is writable by others (mode %s): anybody on this Mac could plant a tool there\n' "$mode"
-  elif [ $((8#$mode & 8#020)) -ne 0 ] && [ "$own" != "$me" ]; then
-    printf 'is writable by its group and not owned by you (mode %s): a member of that group could plant a tool there\n' "$mode"
+  elif [ $((mode & 8#002)) -ne 0 ] && { [ "$2" != parent ] || [ $((mode & 8#1000)) -eq 0 ]; }; then
+    printf 'is writable by others (mode %o): anybody on this Mac could plant a tool there\n' "$mode"
+  elif [ $((mode & 8#020)) -ne 0 ] && [ "$grp" != 0 ] && [ "$grp" != 80 ]; then
+    printf 'is writable by its group (group id %s, mode %o), and only wheel or admin may be: a member of that group could plant a tool there\n' "$grp" "$mode"
   fi
+  return 0
+}
+
+# _check_path_owner_error <resolved folder>: empty when the folder and every folder above it pass
+# _check_path_mode_error; otherwise which rule refused which folder, in words that follow its name
+_check_path_owner_error() {
+  local d="$1" why
+  why="$(_check_path_mode_error "$d")"
+  if [ -n "$why" ]; then
+    printf '%s\n' "$why"
+    return 0
+  fi
+  while [ "$d" != / ] && [ -n "$d" ]; do
+    d="${d%/*}"
+    [ -n "$d" ] || d=/
+    why="$(_check_path_mode_error "$d" parent)"
+    if [ -n "$why" ]; then
+      printf 'is below %s, which %s\n' "$d" "$why"
+      return 0
+    fi
+  done
   return 0
 }
 

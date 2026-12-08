@@ -223,7 +223,27 @@ review_check_path_load() {
     say "check-path is NOT used for these checks: $why. Change it: teamctl policy check-path <folder>:...|none"
     return 0
   fi
-  CHECKS_PATH_EXTRA="$(_check_path_squeeze "$v")"
+  # t106 round 3: PATH gets each folder as resolved (links followed), the folder that was checked,
+  # not the typed one, whose link could be changed between this check and the run
+  local rest part real out=""
+  rest="$v:"
+  while [ -n "$rest" ]; do
+    part="${rest%%:*}"
+    rest="${rest#*:}"
+    real="$(cd -P -- "$part" 2>/dev/null && pwd -P)" || real=""
+    real="$(_check_path_squeeze "$real")"
+    case "$real" in
+      /*:* | *[[:cntrl:]]*) real="" ;;
+      /*) ;;
+      *) real="" ;;
+    esac
+    if [ -z "$real" ] || ! check_path_ascii_ok "$real"; then
+      say "check-path is NOT used for these checks: '$part' cannot be resolved to a plain folder. Change it: teamctl policy check-path <folder>:...|none"
+      return 0
+    fi
+    out="${out:+$out:}$real"
+  done
+  CHECKS_PATH_EXTRA="$out"
   say "check-path: $v is searched after the fixed PATH of these checks (teamctl policy check-path)"
 }
 

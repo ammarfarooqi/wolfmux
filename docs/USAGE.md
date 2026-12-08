@@ -1021,7 +1021,11 @@ teamctl policy preset classic     # back to the defaults
   `/tmp`). Always refused: the project and every worktree, `~/.wolfmux` (and Wolfmux's data folder),
   your home folder itself, `~/.claude`, and anything inside `/tmp`, `/var/folders` or `$TMPDIR`: a
   worker can write there. Also refused, by what the folder is: one owned by anyone but you or root, one
-  others can write (`/var/tmp`, `/Users/Shared`), and one its group can write unless it is yours.
+  others can write (`/var/tmp`, `/Users/Shared`), and one its group can write unless that group is
+  `wheel` or `admin` (Homebrew's bin is group `admin`, mode 775, and passes; group `staff` does not:
+  every user of the Mac is in it). Every folder above it is held to the same rules, except that one
+  others can write is allowed with the sticky bit (`/private/tmp`). PATH gets the folder with its
+  links followed, as it was checked.
   Examples: `teamctl policy check-path /Users/you/.nvm/versions/node/v22.11.0/bin` (nvm:
   `dirname $(nvm which 22)`), `teamctl policy check-path /opt/homebrew/bin`.
   Be honest about what this trusts. Only the folder is checked: a link inside it is not followed or

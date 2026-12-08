@@ -583,6 +583,10 @@ check "t106. run time: a stored folder others can write is not used" 'printf %s 
 project_policy_put policy_check_path "/$TOOLS"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. run time: a stored //<good folder> is used, squeezed" 'printf %s "$out" | grep -qx "extra=$TOOLS"'
+/bin/ln -s "$TOOLS" "$WORK/toolslink106"
+project_policy_put policy_check_path "$WORK/toolslink106"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: PATH gets the resolved folder, not the link that was typed" 'printf %s "$out" | grep -qx "extra=$TOOLS"'
 project_policy_put policy_check_path "relative/bin"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. a broken stored value is the fixed PATH alone" '[ "$out" = "extra=" ]'
