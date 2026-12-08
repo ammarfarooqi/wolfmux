@@ -139,6 +139,10 @@ check "the lead's values are the team's" \
   '[ "$(value lead-rotation) $(value context-budget) $(value reader-model)" = "auto 90000 haiku" ]'
 
 echo "== t106: check-path (for the whole project; the lead or you)"
+# The test seam (lib/policy.sh _check_path_seam): this suite's folders are under TMPDIR, which
+# check-path refuses. WORK is a temporary folder and holds WOLFMUX_DATA, so below it the
+# temporary-folder refusal (and only that one) is lifted. Checks below show it is the seam that does.
+export WOLFMUX_CHECK_PATH_TEST_ROOT="$WORK"
 PPOL="$(dirname "$META")/policy.json"
 cp_stored() { [ -f "$PPOL" ] && "$JQ" -r '.policy_check_path // "unset"' "$PPOL" || echo unset; }
 TOOLS="$WORK/tools106"
@@ -174,6 +178,52 @@ check "refused: a link that leads into a worktree" "cp_refused '$WORK/link106' '
 check "refused: a folder inside the project's tree" "cp_refused '$WORK/project/bin106' 'where a worker can write'"
 check "refused: a folder inside Wolfmux's data folder" "cp_refused '$WOLFMUX_DATA/bin106' 'where a worker can write'"
 check "refused: a good folder after a bad one" "cp_refused '$TOOLS:$W1DIR/bin106' 'where a worker can write'"
+# round 1, point 1: letter case does not get past a refusal (macOS folder names ignore it)
+UPW1="$(printf '%s' "$W1DIR/bin106" | tr '[:lower:]' '[:upper:]')"
+MIXPROJ="$(printf '%s' "$WORK" | tr '[:lower:]' '[:upper:]')/project/BIN106"
+MIXDATA="$(printf '%s' "$WOLFMUX_DATA" | sed 's/data$/DaTa/')/bin106"
+check "the upper-case worktree folder exists (the disk ignores case)" '[ -d "$UPW1" ]'
+check "refused: a worktree folder in upper case" "cp_refused '$UPW1' 'where a worker can write'"
+check "refused: the project's folder in mixed case" "cp_refused '$MIXPROJ' 'where a worker can write'"
+check "refused: Wolfmux's data folder in mixed case" "cp_refused '$MIXDATA' 'where a worker can write'"
+# round 1, point 2: every folder a worker may write, from the guard's own list (WORKER_WRITE_ROOTS)
+OUT106="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-p1b-out.XXXXXX")"
+OUT106="$(cd "$OUT106" && pwd -P)"
+check "refused: /tmp" "cp_refused /tmp 'temporary folder'"
+check "refused: /private/tmp" "cp_refused /private/tmp 'temporary folder'"
+check "refused: /var/folders" "cp_refused /var/folders 'temporary folder'"
+check "refused: a folder in TMPDIR outside the seam" "cp_refused '$OUT106' 'temporary folder'"
+check "refused: TMPDIR itself" "cp_refused '${TMPDIR:-/tmp}' 'temporary folder'"
+check "refused: the home folder itself" "cp_refused '$HOME' 'your home folder'"
+check "refused: the home folder in upper case" "cp_refused '$(printf '%s' "$HOME" | tr '[:lower:]' '[:upper:]')' 'your home folder'"
+[ ! -d "$HOME/.claude" ] || check "refused: ~/.claude" "cp_refused '$HOME/.claude' 'where a worker can write'"
+[ ! -d "$HOME/.wolfmux" ] || check "refused: ~/.wolfmux (all of it)" "cp_refused '$HOME/.wolfmux' 'where a worker can write'"
+check "without the seam, this suite's own folder is refused as temporary" \
+  "WOLFMUX_CHECK_PATH_TEST_ROOT= cp_refused '$TOOLS' 'temporary folder'"
+check "the seam does not lift it when WOLFMUX_DATA is not below it" \
+  "WOLFMUX_CHECK_PATH_TEST_ROOT='$WORK/tools106' cp_refused '$TOOLS' 'temporary folder'"
+check "guard and check-path read one list (WORKER_WRITE_ROOTS)" \
+  'grep -q "WORKER_WRITE_ROOTS\[@\]" "$REPO/config/wolfmux/lib/guard.sh" && grep -q "WORKER_WRITE_ROOTS\[@\]" "$REPO/config/wolfmux/lib/policy.sh"'
+/bin/rm -rf "$OUT106"
+# round 1, point 4: setting or clearing it tells the human; a lead of another team may set it
+DB106="$(find "$WOLFMUX_DATA" -name store.db | head -1)"
+told() { "$SQLITE" -cmd '.timeout 5000' "$DB106" "SELECT COUNT(*) FROM msg WHERE recipient='human' AND subject LIKE 'check-path changed by $1%' AND body LIKE '%$2%';"; }
+SQLITE="$(command -v sqlite3)"
+teamctl policy check-path none >/dev/null 2>&1; "$SQLITE" "$DB106" "DELETE FROM msg WHERE recipient='human';"
+check "the human setting it from a terminal writes no message to the human" \
+  'teamctl policy check-path "$TOOLS" >/dev/null && [ "$(told "" "")" = 0 ] && teamctl policy check-path none >/dev/null'
+check "the lead setting it tells the human (old none, new, who, team)" \
+  'as_agent lead policy check-path "$TOOLS" >/dev/null && [ "$(told "lead (team default)" "new: $TOOLS")" = 1 ] && [ "$(told "lead (team default)" "old: none")" = 1 ]'
+check "the same value again tells nobody" \
+  'as_agent lead policy check-path "$TOOLS" >/dev/null && [ "$(told "lead (team default)" "")" = 1 ]'
+check "the lead clearing it tells the human" \
+  'as_agent lead policy check-path none >/dev/null && [ "$(told "lead (team default)" "new: none")" = 1 ]'
+teamctl start astra --team cp106 --no-attach --skip-beads >/dev/null 2>&1
+check "a lead of another team of the project may set it, and the human is told which team" \
+  'WOLFMUX_TEAM=cp106 as_agent lead policy check-path "$TOOLS" >/dev/null && [ "$(value check-path)" = "$TOOLS" ] && [ "$(told cp106.lead "of team cp106")" = 1 ]'
+check "a worker is still refused (77), nothing changes, nobody is told" \
+  'as_agent w1 policy check-path none; [ $? -eq 77 ] && [ "$(value check-path)" = "$TOOLS" ] && [ "$(told w1 "")" = 0 ]'
+teamctl policy check-path none >/dev/null 2>&1; "$SQLITE" "$DB106" "DELETE FROM msg WHERE recipient='human';"
 check "none goes back to the fixed PATH alone" 'teamctl policy check-path none >/dev/null && [ "$(value check-path)" = none ] && [ "$(cp_stored)" = "" ]'
 check "a broken stored value reads none" '"$JQ" ".policy_check_path = \"rel/bin\"" "$PPOL" >"$WORK/p.new" && /bin/cp "$WORK/p.new" "$PPOL" && [ "$(value check-path)" = none ]'
 check "the environment does not set it" '"$JQ" ".policy_check_path = \"\"" "$PPOL" >"$WORK/p.new" && /bin/cp "$WORK/p.new" "$PPOL" && [ "$(WOLFMUX_CHECK_PATH="$TOOLS" value check-path)" = none ]'
