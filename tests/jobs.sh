@@ -43,10 +43,25 @@ as() { local who="$1"; shift; BEADS_ACTOR="$who" WOLFMUX_IDENTITY="$who" TEAM_RO
 
 passed=0
 failed=0
+expected=0
+unexpected=0
+# A check tagged [#66] or [#64] tests a feature that is not built yet (t82). It is EXPECTED to fail:
+# it prints XFAIL and does not count as a failure. If one starts to PASS the feature has landed:
+# it prints UNEXPECTED PASS (loudly) so the tag is removed and the check becomes a [keep].
 check() { # <description> <command string>
+  local xf=0
+  case "$1" in "[#66]"* | "[#64]"*) xf=1 ;; esac
   if eval "$2" >/dev/null 2>&1; then
-    passed=$((passed + 1))
-    printf '  pass  %s\n' "$1"
+    if [ "$xf" -eq 1 ]; then
+      unexpected=$((unexpected + 1))
+      printf '  UNEXPECTED PASS  %s   <-- the feature landed: remove the [#nn] tag\n' "$1"
+    else
+      passed=$((passed + 1))
+      printf '  pass  %s\n' "$1"
+    fi
+  elif [ "$xf" -eq 1 ]; then
+    expected=$((expected + 1))
+    printf '  XFAIL (expected, not built)  %s\n' "$1"
   else
     failed=$((failed + 1))
     printf '  FAIL  %s\n' "$1"
@@ -163,5 +178,6 @@ check "[#64] a task that names a connector, for a trimmed worker, warns the send
 check "[keep] the same task for a full-context role gives no warning" \
   'out="$(teamctl task comms "Slack sweep 2" -d "Read the #eng channel with the Slack connector." 2>&1)"; ! printf "%s" "$out" | grep -Eiq "warn.*connector"'
 
-printf '\n%d passed, %d failed\n' "$passed" "$failed"
+printf '\n%d passed, %d failed, %d expected-fail (not built: #66 #64), %d unexpected-pass\n' "$passed" "$failed" "$expected" "$unexpected"
+[ "$unexpected" -eq 0 ] || printf 'UNEXPECTED PASS: %d check(s) tagged [#nn] now pass. Remove their tag.\n' "$unexpected"
 [ "$failed" -eq 0 ]
