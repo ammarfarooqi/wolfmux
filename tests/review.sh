@@ -583,7 +583,7 @@ out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)
 check "t106. run time: a stored folder others can write is not used" 'printf %s "$out" | grep -q "writable by others" && printf %s "$out" | grep -qx "extra="'
 project_policy_put policy_check_path "/$TOOLS"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
-check "t106. run time: a stored //<good folder> is used, squeezed" 'printf %s "$out" | grep -qx "extra=$TOOLS"'
+check "t106. run time: a stored //<good folder> is used, squeezed" 'printf %s "$out" | grep -qx "extra=$TOOLS_REAL"'
 /bin/ln -s "$TOOLS" "$WORK/toolslink106"
 project_policy_put policy_check_path "$WORK/toolslink106"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
