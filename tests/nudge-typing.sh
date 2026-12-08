@@ -48,7 +48,7 @@ export WOLFMUX_LAUNCHER_FLASH="$REPO/tests/stub-agent"
 export WOLFMUX_LAUNCHER_GLM53="$REPO/tests/stub-agent"
 # Short waits so the suite stays quick; the defaults are 3 / 5 / 600 / 60.
 export WOLFMUX_NUDGE_RETRY=1
-export WOLFMUX_NUDGE_HUMAN_IDLE=3
+export WOLFMUX_NUDGE_HUMAN_IDLE=8 # wide on purpose: on a loaded machine (load 9 to 18) teamctl nudge starts seconds after the attach, and a 3 s window had already closed (t111)
 export WOLFMUX_NUDGE_LEAD_IDLE=3 # 300 in real use; the lead's pane asks for more quiet
 export WOLFMUX_NUDGE_DEFER_MAX=60
 export WOLFMUX_NUDGE_DEBOUNCE=0 # the debounce has its own check in smoke.sh
@@ -202,7 +202,7 @@ echo "== a human attached: one delivered notice, measured, as the baseline for c
 attach_client
 tmx select-window -t "$WINDOW" >/dev/null 2>&1
 tmx select-pane -t "$LEAD_PANE" >/dev/null 2>&1 # the human is looking at the LEAD pane
-sleep 4                                         # longer than WOLFMUX_NUDGE_HUMAN_IDLE: no keystroke is recent
+sleep 11                                        # longer than WOLFMUX_NUDGE_HUMAN_IDLE: no keystroke is recent
 check "setup: a client is attached now" '[ "$(clients)" = "1" ]'
 BEFORE="$(notices qa "Beads update for qa")"
 teamctl nudge qa --id base-1 >"$WORK/base-1.log" 2>&1
@@ -252,7 +252,7 @@ tmx select-pane -t "$PANE" >/dev/null 2>&1 # now the human is looking at qa
 BEFORE="$(notices qa "Beads update for qa")"
 teamctl nudge qa --id watched-qa-1 >"$WORK/watched-qa-1.log" 2>&1
 WATCHED_QA_STATUS=$?
-sleep 6 # longer than WOLFMUX_NUDGE_HUMAN_IDLE: quiet makes no difference to this rule
+sleep 11 # longer than WOLFMUX_NUDGE_HUMAN_IDLE: quiet makes no difference to this rule
 check "human-pane-typing off: the pane on the human's screen is filed for, not typed into (exit 4)" '[ "$WATCHED_QA_STATUS" -eq 4 ] && grep -q "^filed: a human is watching qa" "$WORK/watched-qa-1.log" && [ "$(notices qa "Beads update for qa")" = "$BEFORE" ] && [ ! -d "$(pending_dir qa)" ]'
 
 # From here to the "giving up" block the v1.16.1 rule is asserted as it was: it is still
@@ -267,7 +267,7 @@ BEFORE="$(notices qa "Beads update for qa")"
 teamctl nudge qa --id human-1 >"$WORK/human-1.log" 2>&1
 HUMAN_STATUS=$?
 check "human at the keyboard: an empty input line is still not typed into (exit 3)" '[ "$HUMAN_STATUS" -eq 3 ] && grep -q "keystroke" "$WORK/human-1.log" && ! teamctl capture qa --all | grep -q "human-1"'
-sleep 6 # no keystroke for longer than WOLFMUX_NUDGE_HUMAN_IDLE
+sleep 11 # no keystroke for longer than WOLFMUX_NUDGE_HUMAN_IDLE
 check "human at the keyboard: once they stop touching the keyboard, the notice arrives" 'teamctl capture qa --all | grep -q "Beads update for qa (human-1)"'
 check "human at the keyboard: one notice, not one per look" '[ $(($(notices qa "Beads update for qa") - BEFORE)) -eq "$PER_LINE" ]'
 tmx select-pane -t "$LEAD_PANE" >/dev/null 2>&1
