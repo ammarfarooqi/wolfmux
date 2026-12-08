@@ -325,7 +325,7 @@ check "every open task, every unread message, the pending approval come back in 
 check "t113: the new lead's first words say that session crons do not survive the swap" \
   'ctx_of "$START" | head -1 | grep -q "Session crons (CronCreate jobs) do not survive a rotation"'
 check "t114: the new lead is told the cron it had (schedule and prompt) and the stale note is gone after the start" \
-  'ctx_of "$START" | grep -q "1 session cron(s) were running at the last turn end" && ctx_of "$START" | grep -q -- "- 0 9 \* \* 1-5 | check the build" && [ ! -e "$RL/memory/session-crons" ]'
+  'ctx_of "$START" | grep -q "1 session cron(s) were running at the last turn end" && ctx_of "$START" | grep -q -- "- 0 9 \* \* 1-5 | \"check the build\"" && [ ! -e "$RL/memory/session-crons" ]'
 check "an approval and a message created between the checks and the start are in the new state" \
   'ctx_of "$START" | grep -q "A4" && ctx_of "$START" | grep -q "$M4"'
 check "the rotation wrote its own live pid into the lock (t47 #8)" '_rotate_num() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; }; _rotate_num "$LOCKPID" && [ "$LOCKPID_ALIVE" = yes ]'
