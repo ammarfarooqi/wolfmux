@@ -987,6 +987,7 @@ teamctl policy preset classic     # back to the defaults
 | `context-budget` | `150000` (at least 60000) | the team's lead or you | the size in tokens that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, `haiku`, `sonnet`, `opus`, `fable`, `claude:<id>` | the team's lead or you | cheaper model for reading helpers; for Codex any value but `off` means `gpt-6-luna` |
 | `memory-tidy` | `off`, `daily` | the team's lead or you | the daily memory tidy pass (the CTO team sets `daily`) |
+| `check-path` | none, or absolute folders joined by `:` | a team's lead or you | for the whole project: folders put in front of the fixed PATH of every contract check |
 
 `teamctl policy preset <delivery|classic>` is the one command that sets the preset group.
 
@@ -1007,6 +1008,16 @@ teamctl policy preset classic     # back to the defaults
 - With `review-gate on`, `teamctl done` refuses a dirty tree and runs the checks. A failed check keeps
   the task in progress. All green: the task goes to review, not closed.
 - Each check has a time limit: `WOLFMUX_CHECK_TIMEOUT`, default 600 seconds (a timeout records exit 124).
+- A check runs with a fixed PATH, `/usr/bin:/bin:/usr/sbin:/sbin`, and none of your shell's setup. So
+  `npm`, `node` or a Homebrew tool is not found (exit 127, and the report says which tool). Name the
+  folder in the check (`--check 'PATH=/opt/homebrew/bin:$PATH make test'`), or once for the whole
+  project with `teamctl policy check-path <folder>[:<folder>...]` (the lead sets it; `none` goes back
+  to the fixed PATH). The folders go in front of the fixed PATH, and `teamctl done` and `verify` print
+  them. Each folder must be absolute and exist, and must not be inside the project or any worktree,
+  where a worker could plant a tool. `~` and `$HOME` are not expanded. Examples:
+  `teamctl policy check-path /Users/you/.nvm/versions/node/v22.11.0/bin` (nvm: `dirname $(nvm which 22)`),
+  `teamctl policy check-path /opt/homebrew/bin`. Your user can write to these folders, and so can any
+  agent; that is why the fixed PATH leaves them out. Name only the folders the checks need.
 - Nobody verifies or accepts their own task (exit 77). A task with checks needs the newest verify on
   that commit to have passed, unless `--override` gives a reason.
 - `--budget-tokens`: over it, the worker and its lead are told once. Nothing is stopped.

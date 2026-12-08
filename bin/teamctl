@@ -274,6 +274,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       lead-context full|trim (the same reductions for the lead; default full) ·
                                                       context-exclude '<glob>'...|none (instruction files a trimmed agent
                                                       does not load; teamctl doctor suggests one) ·
+                                                      check-path <folder>:...|none (for the whole project: folders put in front of
+                                                      the fixed PATH of every contract check, e.g. nvm's node; the lead sets it) ·
                                                       lead-teams (may the lead found teams) ·
                                                       disk-guard refuse|warn|off · disk-min-gb <number> · link-node-modules on|off
                                                       auto-prune on|off (sweep a lane's build output as soon as it is parked)

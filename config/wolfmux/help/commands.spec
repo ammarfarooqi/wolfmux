@@ -204,6 +204,8 @@ text: (what of ~/.claude a worker's conversation starts with; default trim) ·
 text: lead-context full|trim (the same reductions for the lead; default full) ·
 text: context-exclude '<glob>'...|none (instruction files a trimmed agent
 text: does not load; teamctl doctor suggests one) ·
+text: check-path <folder>:...|none (for the whole project: folders put in front of
+text: the fixed PATH of every contract check, e.g. nvm's node; the lead sets it) ·
 text: lead-teams (may the lead found teams) ·
 text: disk-guard refuse|warn|off · disk-min-gb <number> · link-node-modules on|off
 text: auto-prune on|off (sweep a lane's build output as soon as it is parked)
@@ -668,6 +670,10 @@ summary: the same reductions for the lead (default full)
 command: policy context-exclude
 usage: teamctl policy context-exclude ['<glob>'...|none]
 summary: instruction files a trimmed agent does not load; teamctl doctor suggests one
+
+command: policy check-path
+usage: teamctl policy check-path [<folder>:...|none]
+summary: folders put in front of the fixed PATH of every contract check of the project
 
 command: policy lead-teams
 usage: teamctl policy lead-teams [on|off]
