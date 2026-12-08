@@ -95,6 +95,7 @@ teamctl send <role>|<team>.<role>|--all "<subject>" ["<body>"] [--re <id>]    me
 teamctl task <role> "<title>" -d "<text>" [-p <0-4>] [--after <id>] [--spawn <model>]    lead only: assign work
 teamctl done "<summary>" --tests "<cmd: result>"      worker: report to the lead + close, one command
 teamctl blocked "<why>"                                worker: say why, tell the lead
+teamctl unblock [--task <id>|<id>] ["<why>"]           assignee or lead: blocked -> in_progress
 teamctl reopen <id> "<why>"    teamctl close <id> -r "<reason>" [--failed]    lead only
 teamctl remember "<fact>" [--key <slug>]    teamctl memories [<word>]    teamctl forget <key>    shared team notes
 teamctl checkpoint "<done so far / next / watch out>"    where you left off, for your next conversation
