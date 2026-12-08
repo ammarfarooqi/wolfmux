@@ -463,9 +463,9 @@ inbox_held_line() {
   case "$wake" in
     waiting)
       if [ "$(policy_get lead-wake 2>/dev/null || true)" = on ]; then
-        wake="it wakes itself once no key was pressed for ${WOLFMUX_WAKE_KEY_QUIET:-30}s (lead-wake on; idle since $(inbox_hhmmz "${since:-0}"))"
+        wake="it is woken within about 15 s once no key was pressed for ${WOLFMUX_WAKE_KEY_QUIET:-30}s (lead-wake on; idle since $(inbox_hhmmz "${since:-0}"))"
       else
-        wake="it wakes itself when nobody is using its pane (idle since $(inbox_hhmmz "${since:-0}"))"
+        wake="it is woken within about 15 s once nobody is using its pane (idle since $(inbox_hhmmz "${since:-0}"))"
       fi
       ;;
     codex) wake="no Codex hook can start a turn while the lead is idle (Wolfmux installs none for Codex), so nothing wakes it: they wait for a typed notice or its next prompt" ;;

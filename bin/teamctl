@@ -254,8 +254,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
          attached. A notice for an agent is filed and its own hooks hand it over: in a pane you
          are using, with its next prompt; a worker's elsewhere at its turn end. A lead you are
          attached to is not told at its turn end (that text would print in full in your pane):
-         its waiter wakes it within ~15 s once you are not using its pane (policy lead-wake),
-         and the pane shows one line, "wolfmux: team notice".
+         its waiter wakes it within about 15 s once you are not using its pane (policy lead-wake;
+         with lead-wake on, once you pressed no key for 30 s), and the pane shows one line,
+         "wolfmux: team notice". This says nothing about when it answers.
          This is NOT an agent's mail: the work itself is teamctl tasks <role> and teamctl mail <role>
          (on a Beads project also bd list --assignee <role>).
     teamctl inbox [<role>] [--all] [--json] [--keep]       (alias: notices)

@@ -2058,7 +2058,7 @@ printf '%s\tbeads\tnu\t[wolfmux] status-1\n%s\tbeads\tnu\t[wolfmux] status-2\n%s
 printf 'tok-status %s %s\n' "$(($(date +%s) - 1200))" "$$" >"$INBOX/.wake.lead"
 STATUS_TEXT="$(teamctl status 2>&1)"
 STATUS_JSON="$(teamctl status --json 2>/dev/null)"
-check "status: under the lead, one line with the held count, the oldest age and the waiter" 'printf "%s\n" "$STATUS_TEXT" | grep -q "held: 2 notices not yet given to the agent, oldest 15 min · it wakes itself when nobody is using its pane (idle since "'
+check "status: under the lead, one line with the held count, the oldest age and the waiter" 'printf "%s\n" "$STATUS_TEXT" | grep -q "held: 2 notices not yet given to the agent, oldest 15 min · it is woken within about 15 s once nobody is using its pane (idle since "'
 check "status --json: held {count, oldest_epoch, wake} on the lead's row, and a worker with none has count 0" 'printf "%s" "$STATUS_JSON" | jq -e "(.agents[] | select(.role == \"lead\") | .held | .count == 2 and .wake == \"waiting\" and (.oldest_epoch | type) == \"number\") and (.agents[] | select(.role == \"aux\") | .held.count == 0)"'
 /bin/rm -f "$INBOX/.wake.lead"
 /bin/cp "$WORK/lead-inbox.saved" "$(inbox_file lead)"
