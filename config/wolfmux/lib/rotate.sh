@@ -1261,7 +1261,7 @@ _rotate_history_save_body() {
     /usr/bin/awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$hdir/$old.pane" | /usr/bin/tail -n "$h"
     printf '%s\n' "── wolfmux $(now_iso): the lead's conversation was swapped ($(_history_text "$tokens") tokens, over the budget ${budget:-?}). The new one starts below with the store state. Earlier chat: scroll up, or press prefix H ──"
     /usr/bin/awk -v n="$h" 'BEGIN { for (i = 0; i < n; i++) print "" }'
-  } >"$t1" 2>/dev/null && /bin/mv -fh "$t1" "$dir/swap-screen" 2>/dev/null; then :; else /bin/rm -f "$t1" "$dir/swap-screen" 2>/dev/null; fi
+  } >"$t1" 2>/dev/null && { [ ! -d "$dir/swap-screen" ] || [ -L "$dir/swap-screen" ]; } && /bin/mv -fh "$t1" "$dir/swap-screen" 2>/dev/null; then :; else /bin/rm -f "$t1" "$dir/swap-screen" 2>/dev/null; fi
   _history_prune "$hdir"
   return 0
 }
