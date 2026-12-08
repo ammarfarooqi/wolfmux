@@ -146,7 +146,7 @@ _doc_astra() {
       *) _risk "codex login status: ${status:-unknown} — sign in with ChatGPT: codex login" ;;
     esac
     if [ "$DOC_PROBE" = 1 ]; then
-      # The backstop for #45: an agent that failed to sign in at its start, or at the resume dialog, wrote no
+      # The backstop for #96: an agent that failed to sign in at its start, or at the resume dialog, wrote no
       # rollout line, so teamctl status cannot show auth-failed for it. Doctor does not read panes either.
       _note "probe: 'codex login status' reads the local login file only. A login the server has since revoked still shows as signed in here; a running agent that hit it shows as auth-failed in 'teamctl status', one that failed before its first turn does not. After 'codex login': teamctl restart --auth-failed"
     fi
@@ -188,7 +188,7 @@ _doc_overlay() {
 # --- teamctl doctor --probe ----------------------------------------------------------------------
 # For every provider whose key is in the Keychain: ONE request to that provider's endpoint, and
 # the HTTP status is all that is reported. Plain doctor stays offline and never reads a key value;
-# this is the only code in doctor that does (issue #1: a key of the wrong kind was reported ok).
+# this is the only code in doctor that does (issue #81: a key of the wrong kind was reported ok).
 #
 # The request is an incomplete one on purpose: POST <endpoint>/v1/messages with the body {}.
 # It asks for no completion, so nothing is generated and nothing is billed, not even by a metered

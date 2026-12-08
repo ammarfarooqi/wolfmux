@@ -285,7 +285,7 @@ report "docs/SETUP.md says what the installer builds and links" "$(missing_words
 echo "== provider keys and auth modes"
 TROUBLE="$(/bin/cat "$REPO/docs/TROUBLESHOOTING.md")"
 # What the provider table says about a key: how it starts, and the consoles it names. The README and
-# docs/SETUP.md must say the same, or a Kimi Code key and a platform.kimi.ai key look alike again (issue #1).
+# docs/SETUP.md must say the same, or a Kimi Code key and a platform.kimi.ai key look alike again (issue #81).
 KEY_FACTS="$( . "$LIB/provider-env.sh"
   for provider in $WOLFMUX_PROVIDERS; do
     wolfmux_provider_info "$provider" || continue

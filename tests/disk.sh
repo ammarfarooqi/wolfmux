@@ -1,6 +1,6 @@
 #!/bin/bash
 # disk.sh — the lane-worktree cleanup, the spawn guard, and every safety rule that keeps
-# them away from your work (issue #11).
+# them away from your work (issue #89).
 #
 # Fully isolated from any team you have running: its own tmux server (socket
 # wolfmux-disk-test-<pid>), its own state directory, a throwaway git repository, stub
@@ -482,7 +482,7 @@ check "and the lane that holds real work is still kept, with its work" \
   '[ -d "$MESSY" ] && git -C "$MESSY" status --porcelain | grep -q "README.md"'
 
 echo "== after a reboot: no session, records still claiming running"
-# The case issue #11 is actually about. The machine filled its disk and restarted three
+# The case issue #89 is actually about. The machine filled its disk and restarted three
 # times; every record still said "running" and there was no tmux server left. prune has to
 # clean there — with no session nothing of that team can be alive — and it must NOT read the
 # stale records as a disagreement and refuse. destroy above already ended the session.

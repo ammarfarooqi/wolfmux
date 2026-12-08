@@ -2,14 +2,17 @@
 # cto-off.sh — release 5, the "feature off" proof. With no $WOLFMUX_DATA/cto, an ordinary team
 # behaves as on release/v1.28.0: the same scenario runs on a copy of that release and on this tree,
 # each on a throwaway native store with its own tmux server, HOME and stub agents, and the outputs
-# (exit codes included) and the protocol text every agent was given must be equal.
+# (exit codes included) must be equal, and so must how every agent's prompt is ASSEMBLED. The protocol
+# FILE is not compared with v1.28.0 (it changed on purpose): this tree's file is given to both trees,
+# and the file itself is pinned by its sha256 (see PROTOCOL_SHA256 below).
 #
 # Scenario: start a team, spawn, task, tasks, send to the human from the lead, a worker and your
 # own terminal, status, the inbox badge, start of a second team named "review", --team review.
 #
 # The old tree: $CTO_OFF_OLD_TREE (a folder with that release's files), else a git archive of
 # $CTO_OFF_OLD_REF (default release/v1.28.0; release/v1.29.0 already holds release 5, so comparing
-# with it would prove nothing). Neither available: it prints SKIPPED, counts 1 skipped and exits 0.
+# with it would prove nothing). Neither available: it prints one SKIPPED line and exits 78, which
+# tests/research/run-suite.sh counts as SKIPPED (never as a pass).
 #
 #   tests/cto-off.sh
 set -u
@@ -38,14 +41,22 @@ OLD="$WORK/old-tree"
 /bin/mkdir -p "$OLD"
 if [ -n "${CTO_OFF_OLD_TREE:-}" ] && [ -x "$CTO_OFF_OLD_TREE/bin/teamctl" ]; then
   (cd "$CTO_OFF_OLD_TREE" && tar -cf - .) | tar -xf - -C "$OLD" || exit 1
-elif git -C "$REPO" rev-parse --verify -q "$OLD_REF^{commit}" >/dev/null 2>&1; then
-  git -C "$REPO" archive "$OLD_REF" | tar -xf - -C "$OLD" || exit 1
+elif OLD_RESOLVED="$(for r in "$OLD_REF" "origin/$OLD_REF" "${OLD_REF#release/}" "refs/tags/${OLD_REF#release/}"; do
+  git -C "$REPO" rev-parse --verify -q "$r^{commit}" 2>/dev/null && break
+done)" && [ -n "$OLD_RESOLVED" ]; then
+  # a fresh clone has no local release/v1.28.0 branch: origin/<ref> or the tag v1.28.0 is the same release (t111)
+  git -C "$REPO" archive "$OLD_RESOLVED" | tar -xf - -C "$OLD" || exit 1
 else
   echo "tests/cto-off.sh: no $OLD_REF here; nothing compared."
   echo "SKIPPED: set CTO_OFF_OLD_TREE to a checkout of release/v1.28.0"
   printf '\ncto-off: 0 passed, 0 failed, 1 skipped\n'
-  exit 0
+  exit 78
 fi
+# The protocol FILE has changed on purpose since v1.28.0 (t83 4d2d138, t96, t105, v1.29.2 9d03bbf), and
+# will again, so the byte comparison below must not compare the file itself. It compares what must stay
+# equal with no CTO on the machine: how each agent's prompt is ASSEMBLED (which parts, in which order,
+# with which substitutions). So the old tree gets this tree's protocol file; an assembly change shows.
+/bin/cp "$REPO/config/wolfmux/TEAM_PROTOCOL.md" "$OLD/config/wolfmux/TEAM_PROTOCOL.md" || exit 1
 # the shims of this tree drive both versions the same way
 /bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$REPO/tests/in-pane-server" "$OLD/tests/" || exit 1
 
@@ -121,7 +132,16 @@ check "this tree ran (task, review team)" 'grep -q "^task t[0-9]" "$WORK/new.txt
 check "the human got a message in the scenario (badge shows a number)" 'sed -n "/^== badge/,/^\[exit/p" "$WORK/new.txt" | grep -q "[1-9]"'
 check "every output and exit code is the same" 'diff "$WORK/old.txt" "$WORK/new.txt"'
 check "lead and worker protocol text was found" '[ "$(grep -c "Wolfmux protocol" "$WORK/new.proto")" -ge 3 ]'
-check "protocol text is byte-identical" 'cmp "$WORK/old.proto" "$WORK/new.proto"'
+check "prompt assembly is byte-identical (the old tree was given this tree's protocol file, so this compares how the prompt is put together, not the file)" 'cmp "$WORK/old.proto" "$WORK/new.proto"'
+# The file itself is pinned (t111 round 2): the line above cannot see a change of TEAM_PROTOCOL.md. A
+# CTO-only sentence added to it without a condition would reach every agent of a team that has no CTO,
+# and the comparison above would still pass. So the file's sha256 is held here.
+# It differs from v1.28.0 on purpose, by these changes (named by subject, shas moved on 2026-12-08):
+# the mail read gate and `teamctl wait` text (t83), "team message" for "Beads message" (t96),
+# `teamctl unblock` (t105), and "the CTO team is the one voice to the human" with `teamctl cto attach`
+# (v1.29.2).
+PROTOCOL_SHA256=4b3cd423997a440ef1863991c4040f4532ad6c021174445b8e2b6954d7ef451a
+check "TEAM_PROTOCOL.md is the pinned one (changed? check that it holds no CTO-only wording outside a condition, then update PROTOCOL_SHA256 in tests/cto-off.sh)" '[ "$(/usr/bin/shasum -a 256 "$REPO/config/wolfmux/TEAM_PROTOCOL.md" | cut -d" " -f1)" = "$PROTOCOL_SHA256" ]'
 check "no CTO directory was created" '[ ! -e "$WORK/new/data/cto" ]'
 check "no CTO policy or state was stored" '! grep -rqE "policy_memory_tidy|policy_autonomy" "$WORK/new/data/state"'
 if [ "$failed" -gt 0 ]; then

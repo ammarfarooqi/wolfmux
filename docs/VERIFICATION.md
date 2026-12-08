@@ -47,6 +47,34 @@ number.)
 
 ## Re-run it
 
+**The clean-clone gate, one command (t111).** In a full `git clone` of the release (`migration.sh` and
+`cto-off.sh` need its history), with a short `TMPDIR` and `BEADS_DIR` unset:
+
+```
+tests/research/run-suite.sh /tmp/gate jobs human-inbox-keys inbox nudge-typing dashboard cto-e2e stopgate-hook cto-off integration-off
+```
+
+It starts every suite detached (a double fork and `setsid`), so no agent CLI or agent pane is above it,
+which is what a suite that plays the human needs. It prints one line per suite, then a table with the
+columns `pass`, `FAIL`, `XFAIL`, `UNEXPECTED` and `SKIP`, and its last line says whether anything is a real
+failure. Its exit code: **0** every suite ran and passed (expected-fail checks allowed); **1** a real
+failure or a timeout; **2** no real failure, but a suite was skipped or an expected-fail check passed, or a suite passed with single checks skipped (result `partial`: the
+last line names each such suite and the number of skipped checks). A suite that never starts within 60 s
+is a failure (code 99).
+The variables `CTO_OFF_OLD_TREE`, `CTO_OFF_OLD_REF` and `INTEGRATION_OLD_TREE` are passed on to the suites.
+Each suite has a time limit (`WOLFMUX_SUITE_TIMEOUT`, default 1800 s); past it the suite's process group
+is killed and it shows `TIMEOUT`. If you kill the runner, the running suite is killed with it.
+A suite that exits 0 but printed a `SKIPPED` line, or ran no check, counts as skipped, never as a pass.
+`tests/runner.sh` tests the runner.
+
+- `XFAIL`: a check marked as expected to fail because its feature is not built (`jobs.sh`: the 16
+  checks tagged `[#110]` and `[#108]`). It is not a failure. If one starts to pass the suite prints
+  `UNEXPECTED PASS` and the runner says so: remove the tag.
+- `SKIPPED` (exit 78): a suite run from an agent's pane or under an agent CLI that needs a terminal of
+  its own prints one line saying why and how to run it detached, and stops. It uses the same test as the
+  read gate (`operator_is_human_reader` in `lib/operator.sh`). `WOLFMUX_SUITE_FORCE=1` runs it anyway;
+  `WOLFMUX_SUITE_ATTACHED=1` makes the runner skip the detaching.
+
 **v1.29.0 (the delivery loop and the CTO team).** Every suite in `tests/` except the opt-in
 `credential-routing.sh` ran from a clean clone of commit `99fcab0`, one at a time, with `/bin/bash`,
 a short `TMPDIR` and `BEADS_DIR` unset, in a worker's Wolfmux pane on 2026-12-05.
@@ -403,7 +431,7 @@ can reset the dispositions in a parent that then `exec`s the suite; this release
 wrapper resets HUP and INT both. Every figure here names the shape it was measured in, so a
 different skip count means a different launch rather than a different tree.
 
-tests/smoke.sh's check "a crash is never silent ... (issue #6)" does not fail under nohup
+tests/smoke.sh's check "a crash is never silent ... (issue #86)" does not fail under nohup
 since v1.14.2: it SKIPS, with the reason printed ("SIGHUP arrives ignored — launched under
 nohup?"), because nohup leaves SIGHUP set to ignore and an inherited SIG_IGN cannot be
 undone from inside the process. Four launch shapes were measured, and the rule held in each:
@@ -416,7 +444,7 @@ under, rather than restated here — and nothing is wrong in any of the four.
 contains a space, and `tests/stub-agent` in place of every CLI. It was run while a
 real team was live on the same machine; the real team was unaffected.
 
-## smoke.sh: 388 checks (v1.24.0) — how many pass depends on the launch (issue #17)
+## smoke.sh: 388 checks (v1.24.0) — how many pass depends on the launch (issue #92)
 
 Measured at the release commit, launched through a parent that resets both
 `SIGHUP` and `SIGINT` to `DEFAULT` (HUP default, INT default), where all
@@ -791,7 +819,7 @@ RUNNING agents, 2.54 → 1.5 s.
 ### The signal-skip rule: a rule, not a number
 
 An earlier draft of this document described the check "a crash is never silent … (issue
-#6)" as a **failure** of unknown cause, and recorded a pass count that assumed it. That
+#86)" as a **failure** of unknown cause, and recorded a pass count that assumed it. That
 description was correct when it was written and is no longer true: the cause was found and
 fixed upstream, so this section now records the rule that replaced it.
 

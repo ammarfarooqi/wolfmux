@@ -1,9 +1,9 @@
 # ADR-0047: Work that belongs to a role: jobs, wait, per-role context
 
 **Date**: 2026-12-06
-**Status**: #62 (`wait`, `mail --peek`, the mail read gate) built in t83. #66 and #64 revised
+**Status**: #106 (`wait`, `mail --peek`, the mail read gate) built in t83. #110 and #108 revised
 after the design review of t83, still design only (tests/jobs.sh holds the failing checks).
-**Deciders**: lead (t82, t83), from GitHub issues #66, #62, #64
+**Deciders**: lead (t82, t83), from GitHub issues #110, #106, #108
 
 Line numbers are for tag v1.29.3. `LIB` is `config/wolfmux/lib`.
 
@@ -45,7 +45,7 @@ you resume, rerun your earlier `/loop` command to restart a self-paced loop or a
 lost." The 30 days hold from Claude Code v2.1.330; crons made before that keep 7 days. A restored
 recurring cron does not fire for the runs it missed.
 
-This matches issue #66 exactly: after `--continue` the crons came back and the shell watcher did not;
+This matches issue #110 exactly: after `--continue` the crons came back and the shell watcher did not;
 after a rotation everything was gone.
 
 Codex CLI 0.174.0: `codex resume` continues a conversation ("Continue an interactive session by ID or
@@ -73,7 +73,7 @@ so it reaches a Codex role whether or not Codex keeps anything.
   the lead's 10th tool call (`_recall_stall_look` LIB/recall.sh:117-127).
 - Mail: `teamctl mail --peek` exists already (LIB/mail.sh:729-782): it never marks read. It is
   missing from the protocol's command list, so agents do not know it. `teamctl inbox` marks the
-  notices seen unless `--keep` (LIB/inbox.sh:1398-1399): the worker in #62 that polled `inbox`
+  notices seen unless `--keep` (LIB/inbox.sh:1398-1399): the worker in #106 that polled `inbox`
   every 15 s was eating its own notices. There is no `teamctl wait`. The guard refuses agents the
   store file (LIB/guard.sh:1418, 1555, 1601), correctly.
 - Mail read gap (found in the t83 review, v1.29.3): `cmd_mail` (mail.sh:740-765) had no permission
@@ -92,7 +92,7 @@ so it reaches a Codex role whether or not Codex keeps anything.
 
 ## Decision
 
-### 1. Role-owned jobs (#66): a wolfmux timer that files one message
+### 1. Role-owned jobs (#110): a wolfmux timer that files one message
 
 `teamctl job add <role> --every <interval> --name <n> (--prompt <text> | --prompt-file <f>)`,
 `teamctl job list [<role>] [--json]`, `teamctl job remove <role> <name>`.
@@ -201,7 +201,7 @@ a human attached (held, not typed), for a stopped role (filed, skipped after), a
 fire, then counted from now); the message shows the author; a job for `human` and for another team
 refused; remove by a worker who is not the author refused; a Beads project refused.
 
-### 2. `teamctl wait` (#62), read-only, on top of ADR-0043
+### 2. `teamctl wait` (#106), read-only, on top of ADR-0043
 
 BUILT in t83 (LIB/mailwait.sh, tests/mailgate.sh). As built, after the review:
 
@@ -285,7 +285,7 @@ alias. The `<message-id>|<task-id>` argument of the first draft is dropped: not 
 - The protocol command list gains `mail --peek` and `wait`; it says `mail` marks read and `inbox`
   marks notices seen.
 
-### 3. Context per role (#64)
+### 3. Context per role (#108)
 
 - A `context` field in the role's registry record (LIB/registry.sh:22), set by
   `teamctl spawn <role> <model> --context full|trim|lean` and
@@ -341,7 +341,7 @@ designed here and built after it.
 - **Pros**: no wolfmux timer; the prompt fires inside the session like today.
 - **Cons**: costs a turn after every start; Claude only (Codex has no crons); the cron fires into the
   pane whether a human uses it or not; 30-day expiry; nothing checks that the agent obeyed.
-- **Why not**: it is the hand-written JSON file of #66 with extra steps.
+- **Why not**: it is the hand-written JSON file of #110 with extra steps.
 
 ### Jobs B (chosen): wolfmux timer files one message
 
@@ -363,12 +363,12 @@ designed here and built after it.
 - **Why not**: installs global state outside the project; survives a destroyed team.
 
 ### Wait A: agents poll `mail --peek` in a loop
-- **Why not**: every poll is a tool call; this is what #62 reports.
+- **Why not**: every poll is a tool call; this is what #106 reports.
 
 ### Wait B (chosen): one blocking, read-only `teamctl wait`, run in the background
 
 ### Context A: per-team only, as today
-- **Why not**: the whole team gets the human's connectors for one role's need (#64).
+- **Why not**: the whole team gets the human's connectors for one role's need (#108).
 
 ### Context B (chosen): per-role field and a declared need (who may set `full`: open question 1)
 
@@ -404,7 +404,7 @@ designed here and built after it.
 
 ## Open questions
 
-1. For the owner (#64 step a): who may set `full`: the human only, or the lead too (with a typed
+1. For the owner (#108 step a): who may set `full`: the human only, or the lead too (with a typed
    word)? And may the CTO's `comms` keep `full` after one ask?
 2. For the human, through the lead: may we spend one real metered Claude session (and one Codex) to
    measure whether a background `teamctl wait` that exits wakes an idle agent, and what that turn

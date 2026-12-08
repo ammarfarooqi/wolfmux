@@ -1512,7 +1512,7 @@ agent gets exit 77, because its own pane is the one it would be asking to type i
 
 ### An idle lead wakes itself
 
-Since v1.23.0 (issue #34). Before, an idle lead you were attached to was not woken by a
+Since v1.23.0 (issue #93). Before, an idle lead you were attached to was not woken by a
 notice at all: tagging.lead sat 16 hours on 4 messages. Now:
 
 - **What "using a pane" means.** Your client shows it, and its terminal has focus (tmux
@@ -1536,7 +1536,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   nothing to do". That turn's end arms a fresh one.
 - **Off switch.** `teamctl policy lead-wake off`, yours alone (an agent gets exit 77). A
   lead started before v1.23.0 gets the waiter at its next start or restart.
-- **Also while you watch: `teamctl policy lead-wake on`** (issue #60; yours alone; the
+- **Also while you watch: `teamctl policy lead-wake on`** (issue #104; yours alone; the
   default stays `unwatched`). The lead also wakes itself while its tab is in front of you,
   once no key has been pressed for 30 s (`WOLFMUX_WAKE_KEY_QUIET`). Focus alone holds
   nothing. Still nothing is typed: you see the one line, then the lead's turn, and a
@@ -1544,7 +1544,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   not woken for 30 s. **Not for a Codex lead:** Codex CLI (0.174.0) has hooks, but none
   starts a turn while it is idle, so a Codex lead still waits for a typed notice or your
   next prompt. `teamctl status` says so under it.
-- **A front door for outside mail: `teamctl policy mail-front <role>`** (issue #61; yours
+- **A front door for outside mail: `teamctl policy mail-front <role>`** (issue #105; yours
   alone; default `off`). Messages from other teams (and the clock) to this team's lead go to
   that teammate instead. Not tasks, not your own messages, not mail from inside the team,
   and not a reply to a message the lead itself sent to that sender (or to the sender's

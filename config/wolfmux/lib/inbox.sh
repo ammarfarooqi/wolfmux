@@ -2,7 +2,7 @@
 # inbox.sh — a notice for an agent, kept in a file instead of typed into a human's
 # conversation.
 #
-# Issue #11. The lead's pane IS the human's conversation: every `[wolfmux] Beads update
+# Issue #89. The lead's pane IS the human's conversation: every `[wolfmux] Beads update
 # for …` line that teamctl typed into it appeared in the middle of whatever he was
 # saying. A notice has two readers with opposite needs, and that is the whole design:
 #
@@ -691,7 +691,7 @@ inbox_type_allowed() {
 # no copy mode. The caller does that part (tm_pane_human_busy); this only says the
 # suppression is about a watching human rather than about the knob.
 #
-# Why it exists (issue #12): v1.15.0 answered "a client is attached" with filing only,
+# Why it exists (issue #90): v1.15.0 answered "a client is attached" with filing only,
 # and filing reaches the agent through its Stop hook, which fires on a TURN BOUNDARY. An
 # agent that is already idle has no further boundary, so a notice filed for an idle lead
 # with a client attached was never handed over at all — measured in production on
@@ -714,7 +714,7 @@ inbox_type_when_idle() {
 # The read fails CLOSED (tm_pane_in_use): when tmux cannot tell us, the answer is "a human
 # is there". INBOX_HUMAN_REASON says why.
 #
-# v1.23.0 (issue #34) dropped two older answers. "The lead's pane while any client is
+# v1.23.0 (issue #93) dropped two older answers. "The lead's pane while any client is
 # attached to the team" and "a client shows this pane" both read a lead in a BACKGROUND tab
 # as watched: the client attached to a team always shows its active pane. The Stop hook
 # then kept quiet, the next prompt was the only way in, and an idle lead has no next
@@ -751,7 +751,7 @@ inbox_human_pane() {
   return 1
 }
 
-# inbox_keys_recent <role> <pane> — lead-wake on (issue #60): 0 while an attached client that
+# inbox_keys_recent <role> <pane> — lead-wake on (issue #104): 0 while an attached client that
 # shows this pane saw a key in the last WOLFMUX_WAKE_KEY_QUIET seconds (default 30), focused or
 # not. An unreadable client list counts as a key, as in inbox_human_pane.
 inbox_keys_recent() {
@@ -765,7 +765,7 @@ inbox_keys_recent() {
 inbox_human_typing_off() { [ "$(policy_get human-pane-typing 2>/dev/null || true)" != "idle" ]; }
 
 # inbox_wake_role <role> — 0 for a role that runs the wake waiter and gets the lead's delivery
-# treatment: the lead, and the team's front door (policy mail-front, issue #61, ADR-0043) once its
+# treatment: the lead, and the team's front door (policy mail-front, issue #105, ADR-0043) once its
 # settings carry the waiter (write_agent_settings, at its spawn or restart). A front door named
 # while it ran keeps the worker's path until then: silencing its Stop hook without a waiter
 # would leave it deaf.
@@ -1156,7 +1156,7 @@ cmd_inbox_prompt() {
   # v1.23.0: a turn starts here, so the wake waiter armed at the last Stop must not fire into
   # it. Replacing its token ends it at its next look (cmd_inbox_wake). Only where a waiter has
   # ever written a record: a lead started before v1.23.0 has none, and keeps none.
-  # t79 step 2 (#35): an agent whose settings arm a waiter at the prompt writes no `busy`: that
+  # t79 step 2 (#94): an agent whose settings arm a waiter at the prompt writes no `busy`: that
   # waiter's own token ends the Stop waiter, and hooks of one event run in parallel, so a `busy`
   # written just after it would end the prompt waiter at its first look (review change 1).
   if [ -f "$(inbox_wake_file "$INBOX_ROLE")" ] &&
@@ -1183,11 +1183,11 @@ cmd_inbox_prompt() {
   return 0
 }
 
-# --- the wake waiter (v1.23.0, issue #34) ---------------------------------------
+# --- the wake waiter (v1.23.0, issue #93) ---------------------------------------
 # cmd_inbox_wake — internal (`teamctl _inbox-wake`): a Claude Code hook with asyncRewake, on
 # Stop and on SessionStart, for Claude-family LEADS only (write_agent_settings). It runs in
 # the background while the lead is idle and wakes it when a notice arrives and nobody is
-# using its pane. Nothing is typed, so a half-typed line cannot be glued to anything (#9).
+# using its pane. Nothing is typed, so a half-typed line cannot be glued to anything (#88).
 #
 # Why it exists: under human-pane-typing off, a client attached to a team made the lead's
 # pane read as watched, so its notices were filed for the next prompt, and an idle lead has
@@ -1227,8 +1227,8 @@ cmd_inbox_wake() {
   owner="$PPID" # the hook command execs teamctl, so this is Claude itself
   input="$(/bin/cat 2>/dev/null)" || input=""
   _inbox_hook_ready || return 0
-  inbox_wake_role "$INBOX_ROLE" || return 0 # the lead, or the team's front door (#61)
-  # t79 step 2 (#35): armed at the prompt, for a turn the human may stop with Esc (no Stop runs
+  inbox_wake_role "$INBOX_ROLE" || return 0 # the lead, or the team's front door (#105)
+  # t79 step 2 (#94): armed at the prompt, for a turn the human may stop with Esc (no Stop runs
   # then). Where the transcript stood when the turn began: only the turn-end markers written
   # after that point count (inbox_turn_mark).
   if [ "$mode" = prompt ]; then
@@ -1346,7 +1346,7 @@ cmd_inbox_wake() {
       return 0
     fi
     # A human using the pane gets the notices with his own next prompt, as before. Under `on`
-    # (issue #60) only a recent key holds them: focus alone does not, and nothing is typed.
+    # (issue #104) only a recent key holds them: focus alone does not, and nothing is typed.
     if [ "$wake_pol" = "on" ]; then
       inbox_keys_recent "$INBOX_ROLE" "$INBOX_PANE" && continue
     else
