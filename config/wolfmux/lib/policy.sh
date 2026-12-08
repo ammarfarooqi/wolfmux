@@ -120,7 +120,7 @@
 # Precedence: `teamctl start` flags / `teamctl policy` (stored in this project's
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
-POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy"
+POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy check-path"
 
 policy_default() {
   case "$1" in
@@ -149,6 +149,7 @@ policy_default() {
     stop-gate) printf '%s\n' "${WOLFMUX_STOP_GATE:-off}" ;;
     memory-tidy) printf '%s\n' "${WOLFMUX_MEMORY_TIDY:-off}" ;;
     context-exclude) printf '%s\n' "${WOLFMUX_CONTEXT_EXCLUDE:-}" ;;
+    check-path) printf '\n' ;; # t106: no setting, only teamctl policy (never the environment)
     branch-template) printf '%s\n' "${WOLFMUX_BRANCH_TEMPLATE:-}" ;;
     human-pane-typing) printf '%s\n' "${WOLFMUX_HUMAN_PANE_TYPING:-off}" ;;
     lead-wake) printf '%s\n' "${WOLFMUX_LEAD_WAKE:-unwatched}" ;;
@@ -208,6 +209,10 @@ policy_valid() { # <key> <value>
   fi
   if [ "$1" = "context-exclude" ]; then
     context_exclude_valid "$2"
+    return
+  fi
+  if [ "$1" = "check-path" ]; then
+    check_path_syntax_ok "$2"
     return
   fi
   # off, or a Claude model of your own plan: the third-party keys and Codex are not offered.
@@ -278,6 +283,7 @@ policy_choices() {
     memory-tidy) printf 'off|daily\n' ;;
     context-budget) printf 'a whole number of tokens, at least 60000, no leading zero\n' ;;
     reader-model) printf 'off, or a Claude model (haiku, sonnet, opus, fable, claude:<model-id>)\n' ;;
+    check-path) printf "absolute folders separated by ':' ('/opt/homebrew/bin'), or the word none\n" ;;
     context-exclude) printf "one or more globs of instruction files ('**/rules/pack/zh/**'), or the word none\n" ;;
     disk-guard) printf 'refuse|warn|off\n' ;;
     human-pane-typing) printf 'off|idle\n' ;;
@@ -312,7 +318,7 @@ project_policy_put() { # <field> <value>
 # to the safe side (ask / off) instead of silently widening what agents may do.
 policy_get() {
   local key="$1" value
-  if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ]; then
+  if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ] || [ "$key" = "check-path" ]; then
     value="$(project_policy_get "policy_${key//-/_}" 2>/dev/null || true)"
   else
     value="$(meta_get "policy_${key//-/_}" 2>/dev/null || true)"
@@ -322,6 +328,12 @@ policy_get() {
     # Empty, or anything unusable, means the built-in shape: a stored template that can no
     # longer be expanded must never stop a spawn.
     if [ -n "$value" ] && branch_template_valid "$value"; then printf '%s\n' "$value"; fi
+    return 0
+  fi
+  if [ "$key" = "check-path" ]; then
+    # Empty, or anything that is not a list of absolute folders, means the fixed PATH alone: an
+    # unreadable value must never add a folder to what every check runs with.
+    if [ -n "$value" ] && check_path_syntax_ok "$value"; then printf '%s\n' "$value"; fi
     return 0
   fi
   if [ "$key" = "context-exclude" ]; then
@@ -410,6 +422,17 @@ policy_set() { # <key> <value>
     context_exclude_valid "$2" || die_usage "context-exclude must be $(policy_choices context-exclude)
 a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXCLUDE_MAX of them"
     meta_put policy_context_exclude "$2"
+    return 0
+  fi
+  # check-path none: back to the fixed PATH alone. Stored as nothing at all, in the project's policy.json.
+  if [ "$1" = "check-path" ]; then
+    if [ "$2" = "none" ]; then
+      project_policy_put policy_check_path ""
+      return 0
+    fi
+    why="$(check_path_error "$2")"
+    [ -z "$why" ] || die_usage "check-path '$2': $why"
+    project_policy_put policy_check_path "$2"
     return 0
   fi
   # lead-model default: back to the config file's value, or opus. Stored as nothing at all, as branch-template is.
@@ -1158,6 +1181,94 @@ context_exclude_valid() {
   [ "$count" -ge 1 ] && [ "$count" -le "$CONTEXT_EXCLUDE_MAX" ]
 }
 
+# t106: check-path — folders put in front of the fixed PATH of every contract check of the project
+# (lib/checks.sh, CHECKS_PATH). Stored in the project's policy.json; the lead sets it, the default
+# is none (the fixed PATH alone). Never read from the environment or a config file: a variable an
+# agent can set must not decide what runs in a verify.
+CHECK_PATH_MAX=16 # folders in one check-path list
+
+# check_path_syntax_ok <list>: 1 to CHECK_PATH_MAX absolute folders separated by ':', none empty,
+# none '.' or '..' (as a whole or as a part), no control byte (newline, tab...), no '~' at the
+# start of a part. Whether the folders exist and who may write to them: check_path_error.
+check_path_syntax_ok() {
+  local v="$1" part count=0 rest
+  [ -n "$v" ] && [ "${#v}" -le 4096 ] || return 1
+  case "$v" in *[[:cntrl:]]*) return 1 ;; :* | *: | *::*) return 1 ;; esac
+  rest="$v:"
+  while [ -n "$rest" ]; do
+    part="${rest%%:*}"
+    rest="${rest#*:}"
+    count=$((count + 1))
+    case "$part" in
+      /*) ;;
+      *) return 1 ;;
+    esac
+    case "/$part/" in */./* | */../*) return 1 ;; esac
+  done
+  [ "$count" -ge 1 ] && [ "$count" -le "$CHECK_PATH_MAX" ]
+}
+
+# _check_path_inside <path> <root>: 0 when <path> is <root> or below it
+_check_path_inside() {
+  local p="${1%/}" r="${2%/}"
+  [ -n "$r" ] || return 1
+  case "$p" in "$r" | "$r"/*) return 0 ;; esac
+  return 1
+}
+
+# _check_path_writable_roots: one folder per line that a worker could write to (so a planted tool
+# there would run in every check): the project's tree, every git worktree of it, Wolfmux's data
+# folder (all worktrees of all projects live there), and the repository and worktree of every
+# agent on record in this project. Each as given and with its symlinks resolved.
+_check_path_writable_roots() {
+  local r f repos
+  repos="${ROOT:-}"
+  for f in "${PROJECT_STATE:-/nonexistent}"/agents/*.json "${PROJECT_STATE:-/nonexistent}"/teams/*/agents/*.json; do
+    [ -f "$f" ] || continue
+    repos="$repos
+$("$JQ_BIN" -r '(.repo // empty), (.worktree // empty)' "$f" 2>/dev/null)"
+  done
+  {
+    printf '%s\n' "$repos" "${WOLFMUX_DATA:-}" "${HOME:+$HOME/.wolfmux}"
+    while IFS= read -r r; do
+      [ -n "$r" ] && [ -d "$r" ] || continue
+      "$GIT_BIN" -C "$r" worktree list --porcelain 2>/dev/null | /usr/bin/sed -n 's/^worktree //p'
+    done <<<"$repos"
+  } | while IFS= read -r r; do
+    case "$r" in /?*) ;; *) continue ;; esac
+    printf '%s\n' "$r"
+    [ -d "$r" ] && (cd -P -- "$r" 2>/dev/null && pwd -P)
+  done
+}
+
+# check_path_error <list>: empty when <list> may be set as check-path; otherwise why not, in one line
+check_path_error() {
+  local v="$1" rest part real root roots
+  if ! check_path_syntax_ok "$v"; then
+    printf "must be absolute folders separated by ':' (at most %s), with no empty part, no '.' or '..', no newline; ~ and \$HOME are not expanded\n" "$CHECK_PATH_MAX"
+    return 0
+  fi
+  roots="$(_check_path_writable_roots)"
+  rest="$v:"
+  while [ -n "$rest" ]; do
+    part="${rest%%:*}"
+    rest="${rest#*:}"
+    if [ ! -d "$part" ]; then
+      printf "'%s' is not a folder that exists\n" "$part"
+      return 0
+    fi
+    real="$(cd -P -- "$part" 2>/dev/null && pwd -P)" || real="$part"
+    while IFS= read -r root; do
+      [ -n "$root" ] || continue
+      if _check_path_inside "$part" "$root" || _check_path_inside "$real" "$root"; then
+        printf "'%s' is inside %s, where a worker can write: a tool planted there would run in every check\n" "$part" "$root"
+        return 0
+      fi
+    done <<<"$roots"
+  done
+  return 0
+}
+
 # context_reductions <kind>: the settings fragment of the three reductions above, for a trimmed
 # worker or a trimmed lead ({} when jq fails: a reduction that cannot be written is not made)
 context_reductions() {
@@ -1432,6 +1543,10 @@ cmd_policy() {
     say "  task-context        $(policy_get task-context)      (keep|fresh)      Claude workers: a new conversation for each new task they claim"
     say "  stop-gate           $(policy_get stop-gate)       (off|workers|all) Claude only: a turn does not end while its task has no done, blocked or ask (3 times per task)"
     say "  memory-tidy         $(policy_get memory-tidy)       (off|daily)       the CTO team's daily tidy pass of its memory (teamctl cto tidy)"
+    template="$(policy_get check-path)"
+    say "  check-path          ${template:-none}    (<folder>:...|none) for the whole project: folders put in front of the fixed PATH"
+    say "                      (${CHECKS_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}) of every contract check, e.g. nvm's node: teamctl policy check-path"
+    say "                      /Users/you/.nvm/versions/node/v22.11.0/bin. Absolute, existing, outside every worktree. The lead sets it."
     say "  preset              teamctl policy preset delivery|classic   set the delivery keys at once, or back to classic"
     template="$(policy_get branch-template)"
     if [ -n "$template" ]; then
@@ -1555,6 +1670,9 @@ cmd_policy() {
   elif [ "$key" = "context-exclude" ]; then
     exclude="$(policy_get context-exclude)"
     say "policy: context-exclude = ${exclude:-none}   (workers under trim and lean; the lead under lead-context trim)"
+  elif [ "$key" = "check-path" ]; then
+    exclude="$(policy_get check-path)"
+    say "policy: check-path = ${exclude:-none}   (for the whole project: in front of ${CHECKS_PATH:-/usr/bin:/bin:/usr/sbin:/sbin} in every contract check)"
   else
     say "policy: $key = $value"
   fi
@@ -1566,6 +1684,7 @@ cmd_policy() {
     clocks) say "read at the next clock check" ;;
     stop-gate) say "read at every turn end" ;;
     memory-tidy) say "read at the next tidy check" ;;
+    check-path) say "read at the next teamctl done or verify" ;;
     *) say "applies to agents started or restarted from now on (teamctl restart <role>)" ;;
   esac
   SESSION="$(session_name_for_project)"
