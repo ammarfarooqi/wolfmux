@@ -463,6 +463,12 @@ summary: mark a task blocked
 option: --task <id> | the task to mark (same as giving the id; not both)
 text: marks it blocked, tells the lead
 
+command: unblock
+usage: teamctl unblock [--task <id> | <id>] ["<why>"]
+summary: clear a blocked task back to in_progress
+option: --task <id> | the task to clear (same as giving the id; not both)
+text: the task's assignee or the lead; anyone else is refused (77). A task that is not blocked is refused (64). One word alone is the task id when it names a task, else the why; with --task it is always the why. The other side gets one message.
+
 command: tasks
 usage: teamctl tasks [<role>|--all] [--status <list>] [--json]
 summary: a list of tasks
