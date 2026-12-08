@@ -983,7 +983,7 @@ teamctl policy preset classic     # back to the defaults
 | `clocks` | `off`, `on` | the team's lead or you | reminders, escalations, `teamctl ask`; `on` needs the native store |
 | `autonomy` | `ask`, `proceed` | **you only**, from your own terminal | may agents make reversible choices without asking |
 | `stop-gate` | `off`, `workers`, `all` | the team's lead or you | do not end a turn that still owes work |
-| `lead-rotation` | `off`, `auto` | the team's lead or you | a Claude lead over its budget gets a fresh conversation |
+| `lead-rotation` | `off`, `auto` | the team's lead or you | a Claude lead over its budget gets a fresh conversation; the earlier chat stays above it in the pane and in `teamctl history lead` (prefix `H`) |
 | `context-budget` | `150000` (at least 60000) | the team's lead or you | the size in tokens that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, `haiku`, `sonnet`, `opus`, `fable`, `claude:<id>` | the team's lead or you | cheaper model for reading helpers; for Codex any value but `off` means `gpt-6-luna` |
 | `memory-tidy` | `off`, `daily` | the team's lead or you | the daily memory tidy pass (the CTO team sets `daily`) |
@@ -1185,6 +1185,7 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl dashboard [--json] [--once] [--interval <seconds>] [--full]` | every team on this machine, across every project, read-only; `prefix O` opens it as a popup and `q` closes it. See [The dashboard](#the-dashboard-every-team-on-the-machine). `--once` prints it and exits, `--interval` sets the redraw (default 5 s), `--full` also reads context and the transcript time for agents that are not running, `--socket <path>` asks that tmux server instead of the default |
 | `teamctl panes` | tmux's view: command, pid, cwd |
 | `teamctl capture <role> [-n\|--lines N] [--all]`, `teamctl log <role>` | recent / full terminal output — for diagnosing a stuck agent, never for task state |
+| `teamctl history [<role>] [--list] [--pager] [<n>\|<session-id>]` | the earlier conversations of a rotated lead as plain text (your turns, its answers, one line per tool call); read only, marks no mail read; a role reads its own earlier chat, the human reads any, other callers are refused (77). Control characters are stripped. The folder is 700, the files 600; a save that fails does not stop the rotation (one line in rotate.log). At each swap the old pane (with its scrollback) and the old transcript's path are saved under the lead's run dir (`history/<id>.pane`, `.meta`). Falls back to the saved pane when the transcript is gone. Prefix `H` opens the pane's own role in a pager at the END, `q` closes. The newest 30 swaps are kept, none older than 30 days (`WOLFMUX_HISTORY_KEEP`, `WOLFMUX_HISTORY_DAYS`), and the newest 3 never go |
 | `teamctl focus <role>`, `teamctl attach` (alias `open`) | move your terminal |
 | `teamctl layout [lead-left\|lead-top\|tiled]` | how the panes are arranged, for this team; `lead-left` is the default |
 | `teamctl worktrees` | branch, commits ahead, dirty count per worker |
