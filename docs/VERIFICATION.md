@@ -47,6 +47,26 @@ number.)
 
 ## Re-run it
 
+**The clean-clone gate, one command (t111).** In a full `git clone` of the release (`migration.sh` and
+`cto-off.sh` need its history), with a short `TMPDIR` and `BEADS_DIR` unset:
+
+```
+tests/research/run-suite.sh /tmp/gate jobs human-inbox-keys inbox nudge-typing dashboard cto-e2e stopgate-hook cto-off integration-off
+```
+
+It starts every suite detached (a double fork and `setsid`), so no agent CLI or agent pane is above it,
+which is what a suite that plays the human needs. It prints one line per suite, then a table with the
+columns `pass`, `FAIL`, `XFAIL` and `UNEXPECTED`, and its last line says whether anything is a real
+failure (`RESULT: no real failure ...` or `RESULT: REAL FAILURE in ...`; exit 0 or 1).
+
+- `XFAIL`: a check marked as expected to fail because its feature is not built (`jobs.sh`: the 16
+  checks tagged `[#66]` and `[#64]`). It is not a failure. If one starts to pass the suite prints
+  `UNEXPECTED PASS` and the runner says so: remove the tag.
+- `SKIPPED` (exit 78): a suite run from an agent's pane or under an agent CLI that needs a terminal of
+  its own prints one line saying why and how to run it detached, and stops. It uses the same test as the
+  read gate (`operator_is_human_reader` in `lib/operator.sh`). `WOLFMUX_SUITE_FORCE=1` runs it anyway;
+  `WOLFMUX_SUITE_ATTACHED=1` makes the runner skip the detaching.
+
 **v1.29.0 (the delivery loop and the CTO team).** Every suite in `tests/` except the opt-in
 `credential-routing.sh` ran from a clean clone of commit `99fcab0`, one at a time, with `/bin/bash`,
 a short `TMPDIR` and `BEADS_DIR` unset, in a worker's Wolfmux pane on 2026-12-05.
