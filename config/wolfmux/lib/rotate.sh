@@ -91,14 +91,30 @@ _rotate_answers() {
     /usr/bin/tail -n 5 | "$JQ_BIN" -r '"---\n" + .' 2>/dev/null
 }
 
-# t113: session crons (the agent CLI's CronCreate jobs) die with the conversation. The turn end is the
-# last time the CLI tells us how many there are (session_crons in the hook input); the count is kept in
-# memory/session-crons ("?" when the CLI gave none) for the rotation, which runs detached later.
+# t113/t114: session crons (the agent CLI's CronCreate jobs) die with the conversation. The turn end is the
+# last time the CLI tells us what they are (session_crons in the Stop hook input: id, schedule, recurring,
+# prompt; the prompt is capped at 1000 characters by the CLI). memory/session-crons keeps, for the
+# rotation that runs detached later: line 1 the count ("?" when the field is missing or not an array),
+# line 2 the time of that turn end, then one line per cron, "<schedule> | <prompt>", cleaned and cut.
+_ROTATE_CRONS_LISTED=5
+_ROTATE_CRON_PROMPT=160
+_ROTATE_CRON_SCHED=40
 _rotate_note_crons() {
-  local n
-  n="$(hook_input 'if has("session_crons") then (.session_crons | length) else "?" end')"
-  [ -n "$n" ] || n="?"
-  [ -d "$HOOK_RUN/memory" ] && printf '%s\n' "$n" >"$HOOK_RUN/memory/session-crons" 2>/dev/null
+  local body f tmp
+  [ -d "$HOOK_RUN/memory" ] || return 0
+  body="$(printf '%s' "$HOOK_INPUT" | "$JQ_BIN" -r --arg at "$(now_iso)" --argjson max "$_ROTATE_CRONS_LISTED" \
+    --argjson pc "$_ROTATE_CRON_PROMPT" --argjson sc "$_ROTATE_CRON_SCHED" '
+    def clean($n): (if type == "string" then . else "" end) | gsub("[\u0001-\u001f\u007f]+"; " ") | .[0:$n];
+    (.session_crons? // null) as $c
+    | if ($c | type) == "array" then ($c | length) else "?" end,
+      $at,
+      (if ($c | type) == "array" then ($c[0:$max][] | (objects | (.schedule | clean($sc)) + " | " + (.prompt | clean($pc)))) else empty end)
+    ' 2>/dev/null)" || body=""
+  [ -n "$body" ] || body="?
+$(now_iso)"
+  f="$HOOK_RUN/memory/session-crons"
+  tmp="$(/usr/bin/mktemp "$HOOK_RUN/memory/.crons.XXXXXX" 2>/dev/null)" || return 0
+  { printf '%s\n' "$body" >"$tmp" && { [ ! -d "$f" ] || [ -L "$f" ]; } && /bin/mv -fh "$tmp" "$f"; } 2>/dev/null || /bin/rm -f "$tmp" 2>/dev/null
   return 0
 }
 
@@ -106,17 +122,30 @@ _rotate_note_crons() {
 _rotate_crons_count() {
   local n=""
   IFS= read -r n <"$1/session-crons" 2>/dev/null || true
-  _rotate_num "$n" || n="?"
+  _rotate_num "$n" && [ "${#n}" -le 6 ] || n="?"
   printf '%s' "$n"
 }
 
-# _rotate_crons_line <memory-dir> - the sentence that opens the hand-over (and the new lead's start)
+# _rotate_crons_clear <memory-dir> - a fresh conversation has no crons: the note is stale from here on
+_rotate_crons_clear() { /bin/rm -f "$1/session-crons" 2>/dev/null || true; }
+
+# _rotate_crons_line <memory-dir> - the text that opens the hand-over (and the new lead's start)
 _rotate_crons_line() {
-  local n
+  local n at cl f="$1/session-crons" shown
   n="$(_rotate_crons_count "$1")"
   printf 'Session crons (CronCreate jobs) do not survive a rotation: any you had running are gone. Re-create the ones you still need.'
-  if [ "$n" != "?" ] && [ "$n" -gt 0 ]; then
-    printf ' %s session cron(s) were running at the rotation; wolfmux cannot read their prompts or schedules, so go by your own notes.' "$n"
+  if [ "$n" = "?" ]; then
+    printf ' How many were running: not known.'
+  elif [ "$n" -gt 0 ]; then
+    at="$(/usr/bin/sed -n 2p "$f" 2>/dev/null)"
+    printf ' %s session cron(s) were running at the last turn end%s; their schedule and prompt:' "$n" "${at:+ ($at)}"
+    shown="$(/usr/bin/sed -n '3,$p' "$f" 2>/dev/null | /usr/bin/head -n "$_ROTATE_CRONS_LISTED")"
+    if [ -n "$shown" ]; then
+      while IFS= read -r cl; do printf '\n- %s' "$cl"; done <<EOF
+$shown
+EOF
+    fi
+    [ "$n" -le "$_ROTATE_CRONS_LISTED" ] || printf '\n(%s more not listed)' "$((n - _ROTATE_CRONS_LISTED))"
   fi
   printf '\n'
 }
@@ -588,7 +617,7 @@ _rotate_switch() {
 
 # rotate_run <role> <reason> <by> <now 0|1> [<task-json>] [<require-task 0|1>]
 rotate_run() {
-  local role="$1" reason="$2" by="$3" now="$4" task="${5:-}" require="${6:-0}" dir workdir old_session transcript file old_fig new_fig lead was_from err
+  local role="$1" reason="$2" by="$3" now="$4" task="${5:-}" require="${6:-0}" dir workdir old_session transcript file old_fig new_fig lead was_from err lost
   # Whoever calls it: the lead is never rotated (its restart is the lead's own, or the founder's, call).
   [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die "the lead is not rotated (restart it: teamctl restart lead)" 77
   dir="$(run_dir_ensure "$role")"
@@ -625,9 +654,14 @@ rotate_run() {
   [ -z "$err" ] || printf '%s\n' "$err" >&2
   _rotate_note_new "$dir" "$(reg_field "$role" session_id)"
   /bin/rm -f "$dir/memory/rotate-fired" 2>/dev/null || true
+  # t114: the count is read for the messages below, then the note goes: the new conversation has no crons
+  lost="$(_rotate_crons_count "$dir/memory")"
+  _rotate_crons_clear "$dir/memory"
   context_measured "$STATE_DIR" worker
   new_fig="about ${CM_FIRST:-?} at its first request (measured for this team), limit $(reg_field "$role" compact_window 2>/dev/null)"
-  say "rotated: $role   (hand-over: $(short_path "$file"); the old conversation: teamctl restart $role --resume ${old_session:-?})"
+  say "rotated: $role   (hand-over: $(short_path "$file"); the old conversation: teamctl restart $role --resume ${old_session:-?})$(
+    if [ "$lost" != "?" ] && [ "${#lost}" -le 6 ] && [ "$lost" -gt 0 ]; then printf '; %s session cron(s) were running at its last turn end and are gone' "$lost"; fi
+  )"
   if [ "$by" != "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" ]; then
     lead="$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")"
     memory_store_lead_message "$lead" "$(team_identity "$TEAM" "$role")" "$role: rotated ($reason)" \
@@ -635,8 +669,7 @@ rotate_run() {
 old conversation: $old_fig ($old_session; teamctl restart $role --resume $old_session reopens it)
 new conversation: $new_fig
 hand-over: $file$(
-      n="$(_rotate_crons_count "$dir/memory")"
-      if [ "$n" != "?" ] && [ "$n" -gt 0 ]; then printf '\nsession crons: %s were running and are gone with the old conversation; %s must re-create them' "$n" "$role"; fi
+      if [ "$lost" != "?" ] && [ "$lost" -gt 0 ]; then printf '\nsession crons: %s were running at its last turn end and are gone with the old conversation; %s must re-create them' "$lost" "$role"; fi
     )" >/dev/null 2>&1 || true
   fi
 }

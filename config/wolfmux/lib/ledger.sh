@@ -526,7 +526,7 @@ ledger_fresh_start() {
   fi
   /bin/rm -f "${HOOK_RUN:?}/${WOLFMUX_LEAD_SWAP_PENDING:?}" 2>/dev/null || true
   # t113: the first words of the new conversation say that its session crons are gone
-  if declare -F _rotate_crons_line >/dev/null 2>&1; then hook_context "[wolfmux] $(_rotate_crons_line "$HOOK_RUN/memory")"; fi
+  if declare -F _rotate_crons_line >/dev/null 2>&1; then hook_context "[wolfmux] $(_rotate_crons_line "$HOOK_RUN/memory")"; _rotate_crons_clear "$HOOK_RUN/memory"; fi
   _mail_hook_state_dir
   # the state lists what was done since the OLD conversation began, so the new start is written after
   state="$(lead_state_text "$TEAM")" || state=""

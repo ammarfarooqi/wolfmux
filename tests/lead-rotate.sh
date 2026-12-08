@@ -306,7 +306,7 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"please plan th
 OLDSUM="$(sum "$(tr_of "$S0")")"
 BEFORE="$(started)"
 printf 'idle\n' >"$RL/state"
-stop >/dev/null
+stop_json "$(printf '{"session_id":"%s","transcript_path":"%s","session_crons":[{"id":"c1","schedule":"0 9 * * 1-5","recurring":true,"prompt":"check the build"}]}' "$S0" "$(tr_of "$S0")")" >/dev/null
 sleep 3 # past the checks, while the new conversation is starting
 LOCKPID="$(cat "$RL/rotate.lock/pid" 2>/dev/null)"
 LOCKPID_ALIVE=no; kill -0 "${LOCKPID:-0}" 2>/dev/null && LOCKPID_ALIVE=yes
@@ -324,6 +324,8 @@ check "every open task, every unread message, the pending approval come back in 
   'C="$(ctx_of "$START")"; for i in $TA $TB $TC $M1 $M2 $M3 A4 $M4; do printf "%s" "$C" | grep -q "$i" || { echo "missing $i"; exit 1; }; done'
 check "t113: the new lead's first words say that session crons do not survive the swap" \
   'ctx_of "$START" | head -1 | grep -q "Session crons (CronCreate jobs) do not survive a rotation"'
+check "t114: the new lead is told the cron it had (schedule and prompt) and the stale note is gone after the start" \
+  'ctx_of "$START" | grep -q "1 session cron(s) were running at the last turn end" && ctx_of "$START" | grep -q -- "- 0 9 \* \* 1-5 | check the build" && [ ! -e "$RL/memory/session-crons" ]'
 check "an approval and a message created between the checks and the start are in the new state" \
   'ctx_of "$START" | grep -q "A4" && ctx_of "$START" | grep -q "$M4"'
 check "the rotation wrote its own live pid into the lock (t47 #8)" '_rotate_num() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; }; _rotate_num "$LOCKPID" && [ "$LOCKPID_ALIVE" = yes ]'
