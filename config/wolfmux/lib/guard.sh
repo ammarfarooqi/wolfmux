@@ -1528,7 +1528,7 @@ guard_check() {
       if [ -n "$GUARD_REPO" ] && guard_inside "$path" "$GUARD_REPO"; then
         guard_deny "'$file' is in the main checkout of $GUARD_REPO. Your worktree of that repository is where your work goes; the checkout itself is read-only for you." && return 0
       fi
-      for s in /private/tmp /tmp /private/var/folders /var/folders "$HOME/.claude"; do
+      for s in "${WORKER_WRITE_ROOTS[@]}"; do # lib/common.sh: also what check-path refuses (t106)
         if guard_inside "$path" "$s"; then return 0; fi
       done
       guard_deny "'$file' is outside your worktree, so you may not change it."

@@ -987,6 +987,7 @@ teamctl policy preset classic     # back to the defaults
 | `context-budget` | `150000` (at least 60000) | the team's lead or you | the size in tokens that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, `haiku`, `sonnet`, `opus`, `fable`, `claude:<id>` | the team's lead or you | cheaper model for reading helpers; for Codex any value but `off` means `gpt-6-luna` |
 | `memory-tidy` | `off`, `daily` | the team's lead or you | the daily memory tidy pass (the CTO team sets `daily`) |
+| `check-path` | none, or absolute folders joined by `:` | a team's lead or you | for the whole project: folders searched after the fixed PATH of every contract check |
 
 `teamctl policy preset <delivery|classic>` is the one command that sets the preset group.
 
@@ -1007,6 +1008,30 @@ teamctl policy preset classic     # back to the defaults
 - With `review-gate on`, `teamctl done` refuses a dirty tree and runs the checks. A failed check keeps
   the task in progress. All green: the task goes to review, not closed.
 - Each check has a time limit: `WOLFMUX_CHECK_TIMEOUT`, default 600 seconds (a timeout records exit 124).
+- A check runs with a fixed PATH, `/usr/bin:/bin:/usr/sbin:/sbin`, and none of your shell's setup. So
+  `npm`, `node` or a Homebrew tool is not found (exit 127, and the report says which tool). Name the
+  folder in the check (`--check 'PATH=/opt/homebrew/bin:$PATH make test'`), or once for the whole
+  project with `teamctl policy check-path <folder>[:<folder>...]` (the lead sets it; `none` goes back
+  to the fixed PATH; setting or clearing it tells you). The folders are searched after the fixed PATH,
+  so they can add a tool the system lacks (`node`, `npm`) but not replace one it has (`git`, `sh`,
+  `make`). A name the system lacks can still come from them when a system tool calls it by name: `git`
+  running `git-lfs` or a `git-credential-*` helper finds it there. `teamctl done` and `verify` print
+  them, and `verify` prints the whole PATH once. Each folder must be absolute, exist, and be written in
+  plain ASCII. `~` and `$HOME` are not expanded. Letter case and repeated `/` do not matter (`//tmp` is
+  `/tmp`). Always refused: the project and every worktree, `~/.wolfmux` (and Wolfmux's data folder),
+  your home folder itself, `~/.claude`, and anything inside `/tmp`, `/var/folders` or `$TMPDIR`: a
+  worker can write there. Also refused, by what the folder is: one owned by anyone but you or root, one
+  others can write (`/var/tmp`, `/Users/Shared`), and one its group can write unless that group is
+  `wheel` or `admin` (Homebrew's bin is group `admin`, mode 775, and passes; group `staff` does not:
+  every user of the Mac is in it). Every folder above it is held to the same rules, except that one
+  others can write is allowed with the sticky bit (`/private/tmp`). PATH gets the folder with its
+  links followed, as it was checked.
+  Examples: `teamctl policy check-path /Users/you/.nvm/versions/node/v22.11.0/bin` (nvm:
+  `dirname $(nvm which 22)`), `teamctl policy check-path /opt/homebrew/bin`.
+  Be honest about what this trusts. Only the folder is checked: a link inside it is not followed or
+  checked, so a link there can point anywhere. A folder other tools install into (Homebrew, nvm) is as
+  trustworthy as whoever can install there, and your user, so every agent, can. Name only the folders
+  the checks need.
 - Nobody verifies or accepts their own task (exit 77). A task with checks needs the newest verify on
   that commit to have passed, unless `--override` gives a reason.
 - `--budget-tokens`: over it, the worker and its lead are told once. Nothing is stopped.
@@ -1222,7 +1247,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl note <id> "<text>"` | a durable note on a task; notifies nobody |
 | `teamctl reopen <id> "<why>"` (lead) | send a closed task back: open, the reason noted, the assignee told |
 | `teamctl close <id> -r "<reason>" [--failed]` (lead) | close or reject any task of this team |
-| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](adr/0039-rotation.md)) |
+| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: it opens with a line that session crons (`/loop`, `CronCreate`) do not survive, with their count when the last turn end reported one; then the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](adr/0039-rotation.md)) |
 | `teamctl checkpoint "<text>"\|--body-file <file>\|-\|--show [<role>]` | save where you left off, or print a role's stored checkpoint; shown again at the next `SessionStart` |
 | `teamctl run -- <command> [args...]` | runs it; a long output goes to a log and you get its head, tail, failure lines and the path, with the command's own exit code (Codex agents; Claude Code agents get this by hook, policy `output-offload`, on by default) |
 | `teamctl remember "<fact>" [--key <slug>]` | add to shared team notes, shown to every agent at session start (a note is at most 1500 characters; one that does not fit the 4000-character block is skipped, the others still show; control characters are removed and a line starting `[wolfmux` is quoted) |
