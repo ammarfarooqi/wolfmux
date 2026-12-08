@@ -27,9 +27,9 @@ check() { # <description> <command string>
 
 n=0
 new_src() { # prints a fresh copy of what install.sh reads, as a git repo with one commit
-  n=$((n + 1))
-  local s="$WORK/src$n"
-  /bin/mkdir -p "$s"
+  local s
+  s="$(mktemp -d "$WORK/src.XXXXXX")" # not a counter: this runs in a subshell, a counter would reset
+  n=$RANDOM
   /bin/cp -R "$REPO/bin" "$REPO/config" "$REPO/claude" "$REPO/codex" "$REPO/install.sh" "$s/"
   ( cd "$s" && git init -q && git add -A && git commit -qm base ) >/dev/null 2>&1
   printf '%s' "$s"
@@ -123,6 +123,61 @@ check "WOLFMUX_INSTALL_FORCE=1: installs and says it skipped the checks" "[ $RC 
 S="$(new_src)"
 run_install "$S" "$WORK/l11.log" WOLFMUX_INSTALL_FORCE=1
 check "forced and clean installs copy the same number of files" "[ \"\$(home_files '$HOME_N')\" = '$CLEAN_FILES' ]"
+
+# 12. rebase in progress, cherry-pick in progress, unmerged paths without MERGE_HEAD
+S="$(new_src)"
+/bin/mkdir -p "$S/.git/rebase-merge"
+run_install "$S" "$WORK/l12.log"
+check "rebase in progress: refused, nothing copied" "[ $RC -ne 0 ] && grep -q 'merge, rebase or cherry-pick' '$WORK/l12.log' && [ \"\$(home_files '$HOME_N')\" = 0 ]"
+S="$(new_src)"
+git -C "$S" rev-parse HEAD >"$S/.git/CHERRY_PICK_HEAD"
+run_install "$S" "$WORK/l13.log"
+check "cherry-pick in progress: refused, nothing copied" "[ $RC -ne 0 ] && grep -q 'merge, rebase or cherry-pick' '$WORK/l13.log' && [ \"\$(home_files '$HOME_N')\" = 0 ]"
+S="$(new_src)"
+(
+  cd "$S" || exit 1
+  git checkout -qb side && echo a >f && git add f && git commit -qm a
+  git checkout -q - && echo b >f && git add f && git commit -qm b
+  git merge side >/dev/null 2>&1
+  /bin/rm -f .git/MERGE_HEAD .git/MERGE_MSG .git/MERGE_MODE
+  true
+) >/dev/null 2>&1
+check "setup: unmerged paths remain without MERGE_HEAD" "[ ! -e '$S/.git/MERGE_HEAD' ] && [ -n \"\$(git -C '$S' diff --name-only --diff-filter=U)\" ]"
+run_install "$S" "$WORK/l14.log"
+check "unmerged paths without MERGE_HEAD: refused" "[ $RC -ne 0 ] && grep -q 'merge, rebase or cherry-pick' '$WORK/l14.log'"
+
+# 13. a marker in claude/ and in codex/ (both are installed from)
+S="$(new_src)"
+printf '<<<<<<< x\n' >>"$S/codex/wolfmux.rules.template"
+run_install "$S" "$WORK/l15.log"
+check "conflict marker in codex/: refused" "[ $RC -ne 0 ] && grep -q 'codex/wolfmux.rules.template:' '$WORK/l15.log'"
+S="$(new_src)"
+printf '<<<<<<< x\n' >>"$S/claude/permissions.json"
+run_install "$S" "$WORK/l16.log"
+check "conflict marker in claude/: refused" "[ $RC -ne 0 ] && grep -q 'refusing.*claude/permissions.json:' '$WORK/l16.log'"
+
+# 14. a tarball unpacked INSIDE another repository that has an open merge: installs, never judged by it
+OUTER="$WORK/outer"
+/bin/mkdir -p "$OUTER"
+( cd "$OUTER" && git init -q && echo o >o && git add o && git commit -qm o ) >/dev/null 2>&1
+git -C "$OUTER" rev-parse HEAD >"$OUTER/.git/MERGE_HEAD"
+S="$OUTER/wolfmux"
+/bin/mkdir -p "$S"
+/bin/cp -R "$REPO/bin" "$REPO/config" "$REPO/claude" "$REPO/codex" "$REPO/install.sh" "$S/"
+run_install "$S" "$WORK/l17.log"
+check "tarball inside another repo with an open merge: installs" "[ $RC -eq 0 ] && ! grep -q 'refusing' '$WORK/l17.log'"
+# the same enclosed folder still gets the marker check
+printf '<<<<<<< x\n' >>"$S/bin/teamctl"
+run_install "$S" "$WORK/l18.log"
+check "tarball inside another repo: marker still refused, reset text not about this case" "[ $RC -ne 0 ] && grep -q 'bin/teamctl:' '$WORK/l18.log'"
+# a git worktree of a clean repo (.git is a file) still counts as its own top
+S="$(new_src)"
+git -C "$S" worktree add -q "$WORK/wt" -b wtb >/dev/null 2>&1
+git -C "$WORK/wt" rev-parse HEAD >/dev/null 2>&1 && git -C "$S" rev-parse HEAD >"$WORK/wt.head"
+GD="$(git -C "$WORK/wt" rev-parse --git-dir)"
+cp "$WORK/wt.head" "$GD/MERGE_HEAD"
+run_install "$WORK/wt" "$WORK/l19.log"
+check "git worktree with an open merge: refused" "[ $RC -ne 0 ] && grep -q 'merge, rebase or cherry-pick' '$WORK/l19.log'"
 
 echo
 echo "result: $passed passed, $failed failed"

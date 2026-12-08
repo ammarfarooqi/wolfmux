@@ -54,8 +54,12 @@ done
 # files. WOLFMUX_OLD_HISTORY_COMMIT is the pre-rewrite v1.29.4 commit (a test may point it elsewhere).
 # Any error inside a git check counts as "passed". WOLFMUX_INSTALL_FORCE=1 skips all of it.
 guard_tree() {
-  local why="" gd marker old
+  local why="" gd marker old top
   gd="$(git -C "$REPO" rev-parse --git-dir 2>/dev/null)" || gd=""
+  # Only a repository whose top folder IS this folder counts (a worktree too: .git is a file there).
+  # A tarball unpacked inside some other repository must not be judged by that repository.
+  top="$(cd "$REPO" && git rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" 2>/dev/null && pwd -P)" || top=""
+  [ "$top" = "$REPO" ] || gd=""
   if [ -n "$gd" ]; then
     case "$gd" in /*) ;; *) gd="$REPO/$gd" ;; esac
     if [ -e "$gd/MERGE_HEAD" ] || [ -e "$gd/CHERRY_PICK_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ] ||
@@ -64,12 +68,12 @@ guard_tree() {
     fi
   fi
   if [ -z "$why" ]; then
-    marker="$(LC_ALL=C /usr/bin/grep -rIEn '^(<<<<<<< |>>>>>>> )' "$REPO/bin" "$REPO/config" 2>/dev/null | head -1)" || marker=""
+    marker="$(LC_ALL=C /usr/bin/grep -rIEn '^(<<<<<<< |>>>>>>> )' "$REPO/bin" "$REPO/config" "$REPO/claude" "$REPO/codex" 2>/dev/null | head -1)" || marker=""
     [ -z "$marker" ] || why="a conflict marker is in ${marker#"$REPO"/} (first one found)."
   fi
   if [ -z "$why" ] && [ -n "$gd" ]; then
     old="${WOLFMUX_OLD_HISTORY_COMMIT:-129354a149cde35c7c228e548d3315a2ab316443}"
-    if git -C "$REPO" cat-file -e "$old^{commit}" 2>/dev/null && git -C "$REPO" merge-base --is-ancestor "$old" HEAD 2>/dev/null; then
+    if GIT_NO_LAZY_FETCH=1 git -C "$REPO" cat-file -e "$old^{commit}" 2>/dev/null && git -C "$REPO" merge-base --is-ancestor "$old" HEAD 2>/dev/null; then
       why="this clone is built on the history from before the rewrite (commit ${old:0:7} is below HEAD)."
     fi
   fi
