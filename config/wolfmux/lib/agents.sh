@@ -1746,6 +1746,11 @@ cmd_restart() {
 
   if [ "$resume" -eq 1 ]; then agent_command "$role" --continue; else agent_command "$role"; fi
   pane="$(tm_pane_for_role "$SESSION" "$role")"
+  # t100: a lead rotation's respawn first prints the old chat's last screen and the divider into the
+  # pane (lib/rotate.sh rotate_history_save), so they scroll into tmux history above the new start.
+  if [ -n "${ROTATE_LEAD_SCREEN:-}" ] && [ -r "$ROTATE_LEAD_SCREEN" ]; then
+    AGENT_CMD=(/bin/bash -c 'f="$1"; shift; /bin/cat "$f" 2>/dev/null; /bin/rm -f "$f"; exec "$@"' wolfmux-swap "$ROTATE_LEAD_SCREEN" "${AGENT_CMD[@]}")
+  fi
   if [ -n "$pane" ]; then
     tm_respawn "$pane" "$workdir" "${AGENT_CMD[@]}" || restart_undone "$role" "$was_session" "$was_kept" "respawn failed for pane $pane" "$pane"
   else
