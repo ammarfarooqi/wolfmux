@@ -412,7 +412,7 @@ C1="$(printf '\302\233')"; C1B="$(printf '\302\235')"
 printf 'start %s2J mid %s]0;T end \233raw caf\303\251 ok\n' "$C1" "$C1B" >"$RL/history/$FAKE.pane"
 printf '%s|1\0332|\n' "$(date +%s)" >"$RL/history/$FAKE.meta"
 check "C1 controls (U+009B, U+009D, a raw 0x9B) are stripped; other UTF-8 text stays; id and tokens are cleaned" \
-  'O="$(human history lead "$FAKE")"; H="$(printf "%s" "$O" | od -An -tx1 | tr -s " \n" "  ")"; printf "%s" "$O" | grep -q "caf\303\251 ok" && ! printf "%s" "$H" | grep -qE " (1b|9b|9d) "'
+  'O="$(human history lead "$FAKE")"; H="$(printf "%s" "$O" | od -An -tx1 | tr -s " \n" "  ")"; printf "%s" "$O" | grep -q "caf$(printf "\303\251") ok" && ! printf "%s" "$H" | grep -qE " (1b|9b|9d) "'
 /bin/rm -f "$RL/history/$FAKE.pane" "$RL/history/$FAKE.meta"
 check "a worker (w1) may not read the lead's earlier chat: refused with 77" \
   'TEAM_ROLE=w1 BEADS_ACTOR=w1 "$REPO/tests/in-pane" history lead >/dev/null 2>&1; [ $? -eq 77 ]'
