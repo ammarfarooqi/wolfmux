@@ -1418,7 +1418,7 @@ check_path_error() {
     # t106 rounds 2-3: what the folder IS, not a list of names: the resolved folder and every folder
     # above it (_check_path_owner_error). /var/tmp, /Users/Shared: root, 777. Homebrew's bin: you,
     # group admin, 775, which passes.
-    why="$(_check_path_owner_error "$real")"
+    why="$(_check_path_owner_error "$real")" || why="could not be checked for who may write to it (the check itself failed)"
     if [ -n "$why" ]; then
       printf "'%s' %s\n" "$part" "$why"
       return 0
@@ -1441,7 +1441,7 @@ _check_path_mode_error() {
   mode=$((8#$mode & 8#7777))
   if [ "$own" != "$me" ] && [ "$own" != 0 ]; then
     printf 'is owned by user id %s, not by you or root: that user could plant a tool there\n' "$own"
-  elif [ $((mode & 8#002)) -ne 0 ] && { [ "$2" != parent ] || [ $((mode & 8#1000)) -eq 0 ]; }; then
+  elif [ $((mode & 8#002)) -ne 0 ] && { [ "${2:-}" != parent ] || [ $((mode & 8#1000)) -eq 0 ]; }; then
     printf 'is writable by others (mode %o): anybody on this Mac could plant a tool there\n' "$mode"
   elif [ $((mode & 8#020)) -ne 0 ] && [ "$grp" != 0 ] && [ "$grp" != 80 ]; then
     printf 'is writable by its group (group id %s, mode %o), and only wheel or admin may be: a member of that group could plant a tool there\n' "$grp" "$mode"
@@ -1453,7 +1453,7 @@ _check_path_mode_error() {
 # _check_path_mode_error; otherwise which rule refused which folder, in words that follow its name
 _check_path_owner_error() {
   local d="$1" why
-  why="$(_check_path_mode_error "$d")"
+  why="$(_check_path_mode_error "$d")" || why="could not be checked (the check itself failed)"
   if [ -n "$why" ]; then
     printf '%s\n' "$why"
     return 0
@@ -1461,7 +1461,7 @@ _check_path_owner_error() {
   while [ "$d" != / ] && [ -n "$d" ]; do
     d="${d%/*}"
     [ -n "$d" ] || d=/
-    why="$(_check_path_mode_error "$d" parent)"
+    why="$(_check_path_mode_error "$d" parent)" || why="could not be checked (the check itself failed)"
     if [ -n "$why" ]; then
       printf 'is below %s, which %s\n' "$d" "$why"
       return 0

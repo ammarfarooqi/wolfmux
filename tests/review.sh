@@ -538,6 +538,7 @@ echo "== t106: check-path, the project's folders after the fixed check PATH"
 export WOLFMUX_CHECK_PATH_TEST_ROOT="$WORK"
 TOOLS="$WORK/tools106"
 /bin/mkdir -p "$TOOLS"
+TOOLS_REAL="$(cd -P "$TOOLS" && pwd -P)" # what PATH gets (round 3: links followed)
 printf '#!/bin/sh\necho wm-tool-106-ran\n' >"$TOOLS/wm_tool_106"
 /bin/chmod +x "$TOOLS/wm_tool_106"
 CHECK_106='["wm_tool_106"]'
@@ -556,7 +557,7 @@ out="$(as lead cmd_verify "$pt" 2>&1)"
 rc=$?
 check "t106. verify finds the tool on the clean copy and passes" '[ $rc -eq 0 ]'
 check "t106. verify prints one line naming the folders" '[ "$(printf %s "$out" | grep -c "check-path: $TOOLS is searched after the fixed PATH")" = 1 ]'
-check "t106. verify prints the effective PATH once, in one line" '[ "$(printf %s "$out" | grep -cx "checks run with PATH /usr/bin:/bin:/usr/sbin:/sbin:$TOOLS")" = 1 ]'
+check "t106. verify prints the effective PATH once, in one line" '[ "$(printf %s "$out" | grep -cx "checks run with PATH /usr/bin:/bin:/usr/sbin:/sbin:$TOOLS_REAL")" = 1 ]'
 project_policy_put policy_check_path "$wt"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. a stored folder inside a worktree is not used, and that is said" 'printf %s "$out" | grep -q "check-path is NOT used" && printf %s "$out" | grep -qx "extra="'
@@ -586,7 +587,7 @@ check "t106. run time: a stored //<good folder> is used, squeezed" 'printf %s "$
 /bin/ln -s "$TOOLS" "$WORK/toolslink106"
 project_policy_put policy_check_path "$WORK/toolslink106"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
-check "t106. run time: PATH gets the resolved folder, not the link that was typed" 'printf %s "$out" | grep -qx "extra=$TOOLS"'
+check "t106. run time: PATH gets the resolved folder, not the link that was typed" 'printf %s "$out" | grep -qx "extra=$TOOLS_REAL"'
 project_policy_put policy_check_path "relative/bin"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. a broken stored value is the fixed PATH alone" '[ "$out" = "extra=" ]'
