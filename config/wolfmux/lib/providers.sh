@@ -81,7 +81,7 @@ wolfmux_provider_info() {
       PROVIDER_PINNABLE=1
       PROVIDER_KEY_URL="https://www.kimi.com/code/docs/en/third-party-tools/claude-code"
       # Two consoles both say "Kimi" and both keys start with sk-, and only this one works
-      # here. A key from platform.kimi.ai got a 401 from this endpoint (issue #1).
+      # here. A key from platform.kimi.ai got a 401 from this endpoint (issue #81).
       PROVIDER_KEY_PREFIX="sk-kim"
       PROVIDER_KEY_SOURCE="A Kimi Code membership key comes from the Kimi Code console (https://www.kimi.com/code/console) and starts with sk-kim. A key from platform.kimi.ai is a Moonshot platform key: it belongs to the moonshot provider, and this endpoint rejects it."
       ;;

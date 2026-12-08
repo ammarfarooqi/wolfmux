@@ -1,5 +1,5 @@
 #!/bin/bash
-# helpcmd.sh — per-command help (issues #58 and #68), read from ONE spec:
+# helpcmd.sh — per-command help (issues #101 and #112), read from ONE spec:
 # config/wolfmux/help/commands.spec, read by lib/helpspec.sh.
 #
 #   teamctl <command> --help | -h      teamctl help <command> [<sub-command>]
@@ -260,12 +260,12 @@ for c in $NAMES; do
 done
 report "every public command: <command> --help exits 0" "$out"
 report "every public command: <command> --help is a text of at most 60 lines (not the full help)" "$long"
-report "no command answers --help with 'unknown option' (issue #68: mail, done)" "$unk"
+report "no command answers --help with 'unknown option' (issue #112: mail, done)" "$unk"
 report "every public command: the first line of its --help is 'usage: teamctl ...'" "$wrong"
 report "teamctl help <command> exits 0 for every public command" "$hrc"
 report "teamctl help <command> prints exactly what <command> --help prints" "$same"
 report "-h is --help for every public command" "$dash"
-report "issue #58: teamctl help start is short, and not the whole help" "$([ "$(lines "$(/bin/cat "$WORK/out/start.helpcmd")")" -le 60 ] || echo " too long")"
+report "issue #101: teamctl help start is short, and not the whole help" "$([ "$(lines "$(/bin/cat "$WORK/out/start.helpcmd")")" -le 60 ] || echo " too long")"
 for pair in "workers status" "notices inbox" "open attach"; do
   set -- $pair
   [ "$(/bin/cat "$WORK/out/$1.help")" = "$(/bin/cat "$WORK/out/$2.help")" ] || out2="${out2:-} $1!=$2"

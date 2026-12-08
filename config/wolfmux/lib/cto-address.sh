@@ -277,7 +277,7 @@ $body}"
         cto_leave
         die_usage "no such agent '$word'; roles of team '$CTO_A_TEAM' in '$name': ${role:-none}"
       fi
-      MAIL_ADDR_ROLE="$CTO_A_ROLE" # the front door (#61); the sender is in another project ("-"):
+      MAIL_ADDR_ROLE="$CTO_A_ROLE" # the front door (#105); the sender is in another project ("-"):
       # A reply to a message from this project's agent: the CTO home stored it as <project>:<id>.
       case "$CTO_RE_FROM" in "$name":*) CTO_RE_FROM="${CTO_RE_FROM#*:}" ;; *) CTO_RE_FROM="" ;; esac
       ! type mail_address >/dev/null 2>&1 || mail_address "$CTO_A_TEAM" "$CTO_A_ROLE" "$sender" "$CTO_RE" - "$CTO_RE_FROM"
@@ -305,7 +305,7 @@ $body}"
         cto_leave
         die "no such agent '$word'; roles of the CTO team: ${recipient:-none}" 79 # 79: a clock tells this from a failure that heals (t102)
       fi
-      MAIL_ADDR_ROLE="$role" # the front door (#61):
+      MAIL_ADDR_ROLE="$role" # the front door (#105):
       # A reply to a message the CTO team wrote into this project: its lead signs there as "cto".
       case "$CTO_RE_FROM" in cto) CTO_RE_FROM=cto.lead ;; cto.*) ;; *) CTO_RE_FROM="" ;; esac
       ! type mail_address >/dev/null 2>&1 || mail_address cto "$role" "$sender" "$CTO_RE" - "$CTO_RE_FROM"
@@ -453,7 +453,7 @@ cto_may_manage() {
   esac
 }
 
-# cto_orphan_command <founder> <command> [<role>] — t80 (#56, #72, review #11): what the CTO lead may do
+# cto_orphan_command <founder> <command> [<role>] — t80 (#99, #116, review #11): what the CTO lead may do
 # on a team of a granted project that it did not found, once nobody running answers for it. Its own list:
 #   founded by the human:     restart and model (of the lead), stop (any role), prune, reclaim, finish
 #   founded by another lead:  prune, reclaim, finish

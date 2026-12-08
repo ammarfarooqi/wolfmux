@@ -122,7 +122,7 @@ store_tasks_json() { "store_$(store_kind)_tasks_json" "${1:-}" "${2:-}"; }
 store_task_claim() { "store_$(store_kind)_task_claim" "$@"; }
 
 # store_unread_by_recipient — "<recipient><TAB><count>" per line, the most unread first: the
-# store holds everyone's mail, so a bare total reads as "yours" (#68).
+# store holds everyone's mail, so a bare total reads as "yours" (#112).
 store_unread_by_recipient() { "store_$(store_kind)_unread_by_recipient"; }
 
 store_task_status() {

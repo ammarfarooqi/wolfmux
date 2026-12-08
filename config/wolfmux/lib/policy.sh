@@ -79,14 +79,14 @@
 #                                           nothing in a watched pane (v1.22.1).
 #                                           Only you may change it, never an agent: it is about
 #                                           your own screen (require_operator).
-#   lead-wake           unwatched|off|on    DEFAULT unwatched (v1.23.0, issue #34). May an IDLE
+#   lead-wake           unwatched|off|on    DEFAULT unwatched (v1.23.0, issue #93). May an IDLE
 #                                           Claude-family lead wake ITSELF when a notice arrives
 #                                           and nobody is using its pane (not focused, no key for
 #                                           WOLFMUX_WATCH_QUIET seconds)? unwatched = yes: a waiter
 #                                           hook (teamctl _inbox-wake, lib/inbox.sh) hands the
 #                                           notices over and the lead takes a turn; nothing is
 #                                           typed. off = the v1.22.1 answer: it gets them at its
-#                                           next turn end or prompt. on = (t79, issue #60) also
+#                                           next turn end or prompt. on = (t79, issue #104) also
 #                                           while you are attached, focused or not: held only while
 #                                           a key was pressed in the last WOLFMUX_WAKE_KEY_QUIET
 #                                           seconds (30); nothing is ever typed (ADR-0043). A Codex
@@ -190,7 +190,7 @@ policy_valid() { # <key> <value>
     return
   fi
   # A plain role of this team (not the lead), or off. Whether it is on record is asked where it
-  # is set (cmd_policy) and again at every send (mail_address, issue #61).
+  # is set (cmd_policy) and again at every send (mail_address, issue #105).
   if [ "$1" = "mail-front" ]; then
     [ "$2" = "off" ] && return 0
     [ "$2" != "${WOLFMUX_LEAD_ROLE:-lead}" ] && known_role_name "$2"
@@ -361,7 +361,7 @@ policy_get() {
     printf 'off\n'
   elif [ "$key" = "lead-wake" ]; then
     # Unreadable means the default. The wake types nothing into any pane, and off would leave
-    # an idle lead deaf to its team again (issue #34): a typo must not bring that back.
+    # an idle lead deaf to its team again (issue #93): a typo must not bring that back.
     printf 'unwatched\n'
   elif [ "$key" = "orphan-steward" ] || [ "$key" = "team-memory" ]; then
     # Unreadable means nobody but you and a team's founder may act on a team: no steward.
@@ -932,7 +932,7 @@ steward_command() {
   case "$1" in
     restart | model) [ "${2:-}" = "$WOLFMUX_LEAD_ROLE" ] ;;
     stop) [ -n "${2:-}" ] ;;
-    prune | reclaim) [ -z "${2:-}" ] ;; # t80 #56: the team's lanes, never a lane of a running lead
+    prune | reclaim) [ -z "${2:-}" ] ;; # t80 #99: the team's lanes, never a lane of a running lead
     *) return 1 ;;
   esac
 }
@@ -1032,7 +1032,7 @@ require_manager() { # <command name> [<role>]
   fi
   local lead ask
   lead="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
-  # t80 (#56, #72): a lead that is not running reads no message, so the refusal never sends anyone to it
+  # t80 (#99, #116): a lead that is not running reads no message, so the refusal never sends anyone to it
   if team_orphaned; then
     die "'teamctl $1' is reserved for the lead of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}', and that lead is not running, so a message to it would wait unread. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")'$hint. May act on it: $(team_may_act_list "$1" "${2:-}"). $(_policy_orphan_ask)" 77
   fi
@@ -1053,7 +1053,7 @@ team_orphaned_note() {
 # team_may_act_list — who may act on the loaded team while its lead is not running, as words for a person
 # ("you, release.lead (its founder)"). PURE (t80 #4): it asks no proof, writes nothing and sets nothing,
 # so the refusal, teamctl status and teamctl teams may all call it. Wording only: the gates decide.
-# With <command> [<arg>] (#74) it names only who may run THAT command: the steward for its own
+# With <command> [<arg>] (#118) it names only who may run THAT command: the steward for its own
 # commands (steward_command), the founder for FOUNDER_COMMANDS (t96), the CTO team for its own (cto_orphan_command). Without, everyone.
 team_may_act_list() {
   local cmd="${1:-}" arg="${2:-}" founder steward note="you"
@@ -1479,7 +1479,7 @@ cmd_policy() {
     policy_valid "$key" "$value" || die_usage "$key must be one of: $(policy_choices "$key")" # t80 #10: before the word
     _policy_operator_confirm "policy lead-wake"
   fi
-  # Which teammate receives the mail other teams send to the lead is the human's call (issue #61).
+  # Which teammate receives the mail other teams send to the lead is the human's call (issue #105).
   if [ "$key" = "mail-front" ]; then
     require_operator "policy mail-front" "this team's lead (which teammate receives the mail other teams send it)" \
       "nothing to set: if another teammate should receive the mail other teams send, tell the human"

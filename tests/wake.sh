@@ -1,16 +1,16 @@
 #!/bin/bash
-# tests/wake.sh — t72: mail that never reaches a lead (issues #59, #60, #61, #35, mail half of #47).
+# tests/wake.sh — t72: mail that never reaches a lead (issues #103, #104, #105, #94, mail half of #97).
 #
 # Stage 1 of 2 (research and design): every check below names the issue it reproduces. The
 # checks marked FAILS-TODAY fail on v1.29.2 for the reason given next to them; the others are
 # guards that pass today and must keep passing after the build.
 #
-#   #59  a message across projects files its notice in the RECIPIENT's project
+#   #103  a message across projects files its notice in the RECIPIENT's project
 #        (today mail_quiet_route, lib/mail.sh, re-resolves the project from the caller's folder)
-#   #61  a team's front door (policy mail-front <role>) receives mail from outside the team
-#   #60  lead-wake on: an idle lead wakes while its pane is shown and focused, but not while
+#   #105  a team's front door (policy mail-front <role>) receives mail from outside the team
+#   #104  lead-wake on: an idle lead wakes while its pane is shown and focused, but not while
 #        the human is typing (today a focused pane holds every notice until the next prompt)
-#   #35  the wake waiter is armed at UserPromptSubmit too, and a waiter armed there hands over
+#   #94  the wake waiter is armed at UserPromptSubmit too, and a waiter armed there hands over
 #        only after an Esc marker in the transcript and the key-quiet time (an Esc ends a turn
 #        without Stop; measured); a normal end (turn_duration) leaves it to the Stop waiter
 #
@@ -139,7 +139,7 @@ write_registry() { # <name>=<root> ...
 : >"$WOLFMUX_DATA/cto/team.json"
 write_registry "p1=$P1" "p2=$P2"
 
-echo "== #59: a message across projects files its notice in the recipient's project"
+echo "== #103: a message across projects files its notice in the recipient's project"
 # at <dir> <team> <role> — what the hand-over stub records for a notice filed right:
 # that project's team state folder, the role, and that team's own tmux session.
 at() {
@@ -153,11 +153,11 @@ as_agent fe lead
 : >"$DELIVERED"
 out="$(cto_send_remote cto.lead "" "hi" "a question for the CTO" "" 2>&1)"
 rc=$?
-check "#59 guard: the message is written into the CTO home's store, for cto.lead" '[ "$rc" -eq 0 ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.lead" ]'
+check "#103 guard: the message is written into the CTO home's store, for cto.lead" '[ "$rc" -eq 0 ] && [ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.lead" ]'
 # v1.29.2: mail_quiet_route (lib/mail.sh:38) resolved the root from $PWD (p1), found no
-# teams/cto there and returned 1, so mail_announce filed nothing (issue #59).
-check "#59 a notice is filed for lead in the CTO home's team cto, in the CTO's session" '[ "$(cat "$DELIVERED")" = "$(at "$HOME_DIR" cto lead)" ]'
-check "#59 the caller's project is loaded again afterwards" '[ "$ROOT" = "$P1" ] && [ "$TEAM" = fe ]'
+# teams/cto there and returned 1, so mail_announce filed nothing (issue #103).
+check "#103 a notice is filed for lead in the CTO home's team cto, in the CTO's session" '[ "$(cat "$DELIVERED")" = "$(at "$HOME_DIR" cto lead)" ]'
+check "#103 the caller's project is loaded again afterwards" '[ "$ROOT" = "$P1" ] && [ "$TEAM" = fe ]'
 # The --project case: WOLFMUX_ROOT names a third project (p2) while the folder is p1. The notice
 # still lands in the CTO home, and nothing of the switch is left in the environment: a hack that
 # exported WOLFMUX_ROOT inside _cto_enter_root would leave it pointing at the home.
@@ -166,40 +166,40 @@ as_agent fe lead
 export WOLFMUX_ROOT="$P2"
 : >"$DELIVERED"
 out="$(cto_send_remote cto.lead "" "hi again" "" "" 2>&1)"
-check "#59 WOLFMUX_ROOT on a third project: the notice still lands in the CTO home" '[ "$(cat "$DELIVERED")" = "$(at "$HOME_DIR" cto lead)" ]'
+check "#103 WOLFMUX_ROOT on a third project: the notice still lands in the CTO home" '[ "$(cat "$DELIVERED")" = "$(at "$HOME_DIR" cto lead)" ]'
 cto_send_remote cto.lead "" "in this shell" "" "" >/dev/null 2>&1
-check "#59 WOLFMUX_ROOT is the caller's own value after a send across projects" '[ "${WOLFMUX_ROOT:-}" = "$P2" ]'
+check "#103 WOLFMUX_ROOT is the caller's own value after a send across projects" '[ "${WOLFMUX_ROOT:-}" = "$P2" ]'
 unset WOLFMUX_ROOT
 load_at "$P1" fe
 : >"$DELIVERED"
 cto_send_remote cto.lead "" "then local" "" "" >/dev/null 2>&1
 _mail_send_one fe lead "local after remote" "" "" fe.w1 >/dev/null
-check "#59 same-project mail right after a send across projects still lands in p1" '[ "$(tail -1 "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
+check "#103 same-project mail right after a send across projects still lands in p1" '[ "$(tail -1 "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
 # The other direction: the CTO lead, in its home, writes to p1:fe.lead.
 load_at "$HOME_DIR" cto
 as_agent cto lead
 : >"$DELIVERED"
 out="$(cto_send_remote p1:fe.lead "" "Fix tags" "the body" "" 2>&1)"
 rc=$?
-check "#59 guard: CTO to p1:fe.lead is written into p1's store" '[ "$rc" -eq 0 ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.lead" ]'
-check "#59 CTO to p1:fe.lead: the notice is filed in p1's team fe" '[ "$(cat "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
+check "#103 guard: CTO to p1:fe.lead is written into p1's store" '[ "$rc" -eq 0 ] && [ "$(recipients_of "$P1" | tail -1)" = "fe.lead" ]'
+check "#103 CTO to p1:fe.lead: the notice is filed in p1's team fe" '[ "$(cat "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
 # A recipient in p1's default team: its identity is the bare role "lead".
 : >"$DELIVERED"
 out="$(cto_send_remote p1:default.lead "" "to the default team" "" "" 2>&1)"
-check "#59 CTO to p1:default.lead: filed in p1's default team, not the CTO's own" '[ "$(cat "$DELIVERED")" = "$(at "$P1" default lead)" ]'
+check "#103 CTO to p1:default.lead: filed in p1's default team, not the CTO's own" '[ "$(cat "$DELIVERED")" = "$(at "$P1" default lead)" ]'
 # A bare store identity is the default team, whatever team the sender named (mail.sh:27).
 load_at "$P1" fe
 : >"$DELIVERED"
 ( WOLFMUX_TEAM_ARG=fe; _mail_send_one default lead "from fe to default" "" "" fe.w1 >/dev/null )
-check "#59 a bare identity is the default team even with --team fe" '[ "$(cat "$DELIVERED")" = "$(at "$P1" default lead)" ]'
+check "#103 a bare identity is the default team even with --team fe" '[ "$(cat "$DELIVERED")" = "$(at "$P1" default lead)" ]'
 # A task across projects takes the same path (cto_task_remote, lib/cto-address.sh).
 load_at "$HOME_DIR" cto
 as_agent cto lead
 : >"$DELIVERED"
 task_out="$(cto_task_remote p1:fe.lead "" 2 "Tag the release" "do it" "" 2>&1)"
 task_rc=$?
-check "#59 guard: the CTO task is written into p1's store, for fe.lead" '[ "$task_rc" -eq 0 ] && [ "$("$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT assignee FROM task ORDER BY id DESC LIMIT 1;")" = "fe.lead" ]'
-check "#59 a CTO task for p1:fe.lead files its notice in p1's team fe" '[ "$(cat "$DELIVERED" 2>/dev/null)" = "$(at "$P1" fe lead)" ]'
+check "#103 guard: the CTO task is written into p1's store, for fe.lead" '[ "$task_rc" -eq 0 ] && [ "$("$SQLITE_BIN" "$WOLFMUX_DATA/state/$(project_key "$P1")/store.db" "SELECT assignee FROM task ORDER BY id DESC LIMIT 1;")" = "fe.lead" ]'
+check "#103 a CTO task for p1:fe.lead files its notice in p1's team fe" '[ "$(cat "$DELIVERED" 2>/dev/null)" = "$(at "$P1" fe lead)" ]'
 # A team that is not running is normal: nothing filed, nothing said. A notice that could not be
 # filed (here: the hand-over fails) is told to the sender, with exit 0: the message is stored,
 # and a clock that saw a failure would un-mark its key and store it again (clock.sh).
@@ -207,13 +207,13 @@ check "#59 a CTO task for p1:fe.lead files its notice in p1's team fe" '[ "$(cat
 NOT_RUNNING="s-p1-fe"
 out="$(cto_send_remote p1:fe.lead "" "nobody runs" "" "" 2>&1)"
 rc=$?
-check "#59 a team that is not running: exit 0, nothing filed, no warning" '[ "$rc" -eq 0 ] && [ ! -s "$DELIVERED" ] && case "$out" in *"no notice"*) false ;; *) true ;; esac'
+check "#103 a team that is not running: exit 0, nothing filed, no warning" '[ "$rc" -eq 0 ] && [ ! -s "$DELIVERED" ] && case "$out" in *"no notice"*) false ;; *) true ;; esac'
 NOT_RUNNING=""
 FAIL_DELIVER=1
 out="$(cto_send_remote p1:fe.lead "" "hand-over fails" "" "" 2>&1)"
 rc=$?
 FAIL_DELIVER=0
-check "#59 notice not filed: exit 0, the sender is told, an event is logged" '[ "$rc" -eq 0 ] && case "$out" in *"no notice"*) true ;; *) false ;; esac && grep -q "mail-notice-failed" "$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")/teams/cto/events.jsonl"'
+check "#103 notice not filed: exit 0, the sender is told, an event is logged" '[ "$rc" -eq 0 ] && case "$out" in *"no notice"*) true ;; *) false ;; esac && grep -q "mail-notice-failed" "$WOLFMUX_DATA/state/$(project_key "$HOME_DIR")/teams/cto/events.jsonl"'
 # The clock's own hand-over (clock.sh _clock_announce): a notice it cannot file is logged, and
 # the send is still a success, so clock_remote_once keeps its key (no second escalation).
 load_at "$P1" fe
@@ -224,7 +224,7 @@ FAIL_DELIVER=1
 clock_remote_once k59 _clock_announce "$clock_id"
 rc=$?
 FAIL_DELIVER=0
-check "#59 clock: a notice it could not file keeps the key, exit 0, event logged" '[ -n "$clock_id" ] && [ "$rc" -eq 0 ] && [ -e "$STATE_DIR/clock/sent/k59" ] && grep -q "mail-notice-failed.*$clock_id" "$STATE_DIR/events.jsonl"'
+check "#103 clock: a notice it could not file keeps the key, exit 0, event logged" '[ -n "$clock_id" ] && [ "$rc" -eq 0 ] && [ -e "$STATE_DIR/clock/sent/k59" ] && grep -q "mail-notice-failed.*$clock_id" "$STATE_DIR/events.jsonl"'
 # Review m261 point 4: the clock's event belongs to the SENDER's team. A clock mail for another
 # team (here p1's default lead) switched STATE_DIR to that team before event_log ran.
 load_at "$P1" fe
@@ -307,44 +307,44 @@ CLOCK_BODY="$WORK/clock-body"
   store_clock_dispatch() { printf '%s\n' "$5" >"$CLOCK_BODY"; return 3; }
   clock_dispatch c1 1 blocked "$stuck_id" fe.w1 fe.lead 2026-12-06T10:00:00Z 2026-12-06T10:20:00Z
 )
-check "#61 clock: mail about a blocked task names its blocker by id and title" '[ -n "$blocker_id" ] && grep -q "^Blocked by: $blocker_id (Schema migration lands)" "$CLOCK_BODY"'
-check "#61 clock: ... and the reason its worker gave" 'grep -q "^Why: .*the migration is not merged yet" "$CLOCK_BODY"'
+check "#105 clock: mail about a blocked task names its blocker by id and title" '[ -n "$blocker_id" ] && grep -q "^Blocked by: $blocker_id (Schema migration lands)" "$CLOCK_BODY"'
+check "#105 clock: ... and the reason its worker gave" 'grep -q "^Why: .*the migration is not merged yet" "$CLOCK_BODY"'
 # Same-project mail is not changed by the fix (the path that works today).
 load_at "$P1" fe
 as_agent fe w1
 : >"$DELIVERED"
 _mail_send_one fe lead "Done: x" "" "" fe.w1 >/dev/null
-check "#59 guard: same-project mail still files its notice in that team" '[ "$(cat "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
+check "#103 guard: same-project mail still files its notice in that team" '[ "$(cat "$DELIVERED")" = "$(at "$P1" fe lead)" ]'
 
-echo "== #61: a team's front door receives mail from outside the team"
-check "#61 policy mail-front takes a role name (FAILS-TODAY: no such key)" 'policy_valid mail-front comms'
-check "#61 policy mail-front off is the default (FAILS-TODAY)" '[ "$(policy_default mail-front)" = "off" ]'
+echo "== #105: a team's front door receives mail from outside the team"
+check "#105 policy mail-front takes a role name (FAILS-TODAY: no such key)" 'policy_valid mail-front comms'
+check "#105 policy mail-front off is the default (FAILS-TODAY)" '[ "$(policy_default mail-front)" = "off" ]'
 load_at "$HOME_DIR" cto
 meta_put policy_mail_front comms
 load_at "$P1" fe
 as_agent fe lead
 : >"$DELIVERED"
 out="$(cto_send_remote cto "" "need a decision" "body" "" 2>&1)"
-check "#61 another project's mail to 'cto' goes to the front door cto.comms (FAILS-TODAY: cto.lead)" '[ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
+check "#105 another project's mail to 'cto' goes to the front door cto.comms (FAILS-TODAY: cto.lead)" '[ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
 out="$(cto_send_remote cto.lead "" "for the lead" "body" "" 2>&1)"
-check "#61 ... and so does mail addressed to cto.lead from outside (FAILS-TODAY: cto.lead)" '[ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
+check "#105 ... and so does mail addressed to cto.lead from outside (FAILS-TODAY: cto.lead)" '[ "$(recipients_of "$HOME_DIR" | tail -1)" = "cto.comms" ]'
 # Inside one project: team ops names desk its front door; team fe writes to ops.lead.
 load_at "$P1" ops
 meta_put policy_mail_front desk
 load_at "$P1" fe
 as_agent fe lead
-check "#61 another team's mail to ops.lead resolves to ops.desk (FAILS-TODAY: ops.lead)" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
+check "#105 another team's mail to ops.lead resolves to ops.desk (FAILS-TODAY: ops.lead)" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
 load_at "$P1" ops
 as_agent ops desk
-check "#61 guard: the front door's own mail to its lead is not redirected" '( _mail_send_target lead && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+check "#105 guard: the front door's own mail to its lead is not redirected" '( _mail_send_target lead && [ "$MAIL_SEND_ROLE" = "lead" ] )'
 as_agent ops lead
-check "#61 guard: the lead still writes to its own front door" '( _mail_send_target desk && [ "$MAIL_SEND_ROLE" = "desk" ] )'
+check "#105 guard: the lead still writes to its own front door" '( _mail_send_target desk && [ "$MAIL_SEND_ROLE" = "desk" ] )'
 # A stopped front door (its pane is not running) or one not on record: the lead gets it, logged.
 load_at "$P1" fe
 as_agent fe lead
 PANES_DOWN="%desk"
-check "#61 a stopped front door: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.lead" ] )'
-check "#61 ... and the fallback is logged in the recipient team" '/usr/bin/grep -q "\"type\":\"mail-front-fallback\".*not running" "$(state_of "$P1" ops)/events.jsonl"'
+check "#105 a stopped front door: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.lead" ] )'
+check "#105 ... and the fallback is logged in the recipient team" '/usr/bin/grep -q "\"type\":\"mail-front-fallback\".*not running" "$(state_of "$P1" ops)/events.jsonl"'
 PANES_DOWN=""
 # t102: a clock's stage 2 to the CTO team, from a project granted to it, reaches the CTO team's
 # front door (cto.comms), whichever way the task names the CTO: "cto", "cto.lead", or the up route.
@@ -462,32 +462,32 @@ load_at "$P1" ops
 meta_put policy_mail_front ghost
 load_at "$P1" fe
 as_agent fe lead
-check "#61 a front door not on record: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+check "#105 a front door not on record: the lead gets the mail" '( _mail_send_target ops.lead && [ "$MAIL_SEND_ROLE" = "lead" ] )'
 load_at "$P1" ops
 meta_put policy_mail_front desk
 load_at "$P1" fe
 as_agent fe lead
-check "#61 guard: the human's mail to ops.lead is not redirected" '( _mail_send_target ops.lead "$WOLFMUX_HUMAN" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
-check "#61 wolfmux's own clock mail for ops.lead goes to the front door" '( _mail_send_target ops.lead wolfmux && [ "$MAIL_SEND_ROLE" = "desk" ] )'
+check "#105 guard: the human's mail to ops.lead is not redirected" '( _mail_send_target ops.lead "$WOLFMUX_HUMAN" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+check "#105 wolfmux's own clock mail for ops.lead goes to the front door" '( _mail_send_target ops.lead wolfmux && [ "$MAIL_SEND_ROLE" = "desk" ] )'
 # A reply (--re) to a message the lead itself sent goes back to that lead.
 load_at "$P1" ops
 as_agent ops lead
 lead_msg="$(_mail_send_one fe lead "question from ops" "" "" "$(team_identity ops lead)" 2>/dev/null | tail -1)"
 load_at "$P1" fe
 as_agent fe lead
-check "#61 a reply to the lead's own message goes to that lead, not the front door" '[ -n "$lead_msg" ] && ( _mail_send_target ops.lead "$(team_identity fe lead)" "$lead_msg" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
-check "#61 guard: without --re the same sender reaches the front door" '( _mail_send_target ops.lead "$(team_identity fe lead)" && [ "$MAIL_SEND_ROLE" = "desk" ] )'
+check "#105 a reply to the lead's own message goes to that lead, not the front door" '[ -n "$lead_msg" ] && ( _mail_send_target ops.lead "$(team_identity fe lead)" "$lead_msg" && [ "$MAIL_SEND_ROLE" = "lead" ] )'
+check "#105 guard: without --re the same sender reaches the front door" '( _mail_send_target ops.lead "$(team_identity fe lead)" && [ "$MAIL_SEND_ROLE" = "desk" ] )'
 # Two front doors: fe names w1, ops names desk. Each hop is one step; a front door is never
 # resolved again, so nothing bounces between them.
 load_at "$P1" fe
 meta_put policy_mail_front w1
 load_at "$P1" ops
 as_agent ops desk
-check "#61 two front doors: ops.desk to fe.lead lands at fe.w1" '( _mail_send_target fe.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "fe.w1" ] )'
+check "#105 two front doors: ops.desk to fe.lead lands at fe.w1" '( _mail_send_target fe.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "fe.w1" ] )'
 load_at "$P1" fe
 as_agent fe w1
-check "#61 two front doors: fe.w1 to ops.lead lands at ops.desk" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
-check "#61 two front doors: fe.w1 to ops.desk stays at ops.desk (a front door is never re-routed)" '( _mail_send_target ops.desk && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
+check "#105 two front doors: fe.w1 to ops.lead lands at ops.desk" '( _mail_send_target ops.lead && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
+check "#105 two front doors: fe.w1 to ops.desk stays at ops.desk (a front door is never re-routed)" '( _mail_send_target ops.desk && [ "$MAIL_SEND_TEAM.$MAIL_SEND_ROLE" = "ops.desk" ] )'
 load_at "$P1" fe
 meta_put policy_mail_front off
 # Review round 2 point 1: the default team's front door, and the CTO lead as the sender. The CTO
@@ -690,22 +690,22 @@ check "round 2.3 ops.lead's own reply answers an ask its front door received in 
 ( operator_send_guard() { OPERATOR_SENDER=ops.lead; }; WOLFMUX_TEAM_ARG=ops cmd_send fe.lead "Answer" "r2" --re "$ask5" ) >/dev/null 2>&1
 check "round 2.3 guard: ops.lead does not answer an ask put to ops.desk itself" '[ -n "$ask5" ] && [ "$(store_item_json "$ask5" | "$JQ_BIN" -r ".ask.state")" = open ]'
 
-echo "== #35: the wake waiter is armed at every turn boundary Claude Code reports"
+echo "== #94: the wake waiter is armed at every turn boundary Claude Code reports"
 load_at "$HOME_DIR" cto
 write_agent_settings lead >/dev/null 2>&1
 SETTINGS="$STATE_DIR/settings/lead.json"
-check "#35 guard: the lead's waiter is on Stop and SessionStart (asyncRewake)" '"$JQ_BIN" -e "[.hooks.Stop[].hooks[], .hooks.SessionStart[].hooks[]] | map(select(.command | test(\"_inbox-wake\$\"))) | length == 2 and all(.asyncRewake == true)" "$SETTINGS"'
+check "#94 guard: the lead's waiter is on Stop and SessionStart (asyncRewake)" '"$JQ_BIN" -e "[.hooks.Stop[].hooks[], .hooks.SessionStart[].hooks[]] | map(select(.command | test(\"_inbox-wake\$\"))) | length == 2 and all(.asyncRewake == true)" "$SETTINGS"'
 # Measured on Claude Code 2.1.337: Stop does not run after Esc, a UserPromptSubmit asyncRewake
 # hook outlives the Esc and its exit 2 wakes the idle session. So the prompt arms one too.
-check "#35 the lead's waiter is also on UserPromptSubmit, asyncRewake (FAILS-TODAY: Stop and SessionStart only)" '"$JQ_BIN" -e "[.hooks.UserPromptSubmit[].hooks[] | select(.command | test(\"_inbox-wake prompt\$\"))] | length == 1 and all(.asyncRewake == true)" "$SETTINGS"'
+check "#94 the lead's waiter is also on UserPromptSubmit, asyncRewake (FAILS-TODAY: Stop and SessionStart only)" '"$JQ_BIN" -e "[.hooks.UserPromptSubmit[].hooks[] | select(.command | test(\"_inbox-wake prompt\$\"))] | length == 1 and all(.asyncRewake == true)" "$SETTINGS"'
 write_agent_settings checker >/dev/null 2>&1
-check "#35 guard: a worker gets no waiter" '! "$JQ_BIN" -e "[.. | objects | select(has(\"command\")) | .command | select(test(\"_inbox-wake\$\"))] | length > 0" "$STATE_DIR/settings/checker.json"'
-check "#61 guard: a worker that is not the front door is no wake role" '! inbox_wake_role checker'
-check "#61 a front door whose settings have no waiter yet keeps the worker path" '/bin/rm -f "$STATE_DIR/settings/comms.json"; ! inbox_wake_role comms'
+check "#94 guard: a worker gets no waiter" '! "$JQ_BIN" -e "[.. | objects | select(has(\"command\")) | .command | select(test(\"_inbox-wake\$\"))] | length > 0" "$STATE_DIR/settings/checker.json"'
+check "#105 guard: a worker that is not the front door is no wake role" '! inbox_wake_role checker'
+check "#105 a front door whose settings have no waiter yet keeps the worker path" '/bin/rm -f "$STATE_DIR/settings/comms.json"; ! inbox_wake_role comms'
 write_agent_settings comms >/dev/null 2>&1
-check "#61 the front door (cto.comms) gets the lead's waiter on Stop and SessionStart" '"$JQ_BIN" -e "[.hooks.Stop[].hooks[], .hooks.SessionStart[].hooks[]] | map(select(.command | test(\"_inbox-wake\$\"))) | length == 2 and all(.asyncRewake == true)" "$STATE_DIR/settings/comms.json"'
-check "#61 ... and is then a wake role (quiet Stop hook while attached, its own waiter)" 'inbox_wake_role comms'
-check "#61 ... and a client attached to the team keeps typed lines out of its pane" '( inbox_clients_attached() { return 0; }; inbox_claude_lead_attached comms )'
+check "#105 the front door (cto.comms) gets the lead's waiter on Stop and SessionStart" '"$JQ_BIN" -e "[.hooks.Stop[].hooks[], .hooks.SessionStart[].hooks[]] | map(select(.command | test(\"_inbox-wake\$\"))) | length == 2 and all(.asyncRewake == true)" "$STATE_DIR/settings/comms.json"'
+check "#105 ... and is then a wake role (quiet Stop hook while attached, its own waiter)" 'inbox_wake_role comms'
+check "#105 ... and a client attached to the team keeps typed lines out of its pane" '( inbox_clients_attached() { return 0; }; inbox_claude_lead_attached comms )'
 
 # The waiter itself, in a subshell, as tests/inbox.sh runs it: the pane proof, tmux, time and
 # the agent's process stubbed; sleep moves a fake clock, on_tick runs after every sleep.
@@ -738,21 +738,21 @@ WAKE_RESULTS="$WORK/wake-results"
   result() { printf '%s %s\n' "$1" "$2" >>"$WAKE_RESULTS"; }
   clear_inbox() { : >"$STATE_DIR/inbox/lead"; /bin/rm -f "$STATE_DIR/inbox/.wake.lead" "$STATE_DIR/inbox/.wake-sent.lead" "$STATE_DIR/inbox/.wake-fail.lead"; }
 
-  # #60 guard: under lead-wake unwatched (today's default), a focused pane holds the notice.
+  # #104 guard: under lead-wake unwatched (today's default), a focused pane holds the notice.
   clear_inbox
   add u-1
   export WOLFMUX_INBOX_CLIENT_LIST="$FOCUSED"
   run
   if [ "$RC" -eq 2 ] && ! grep -q "(u-1)" "$OUT"; then result guard-unwatched ok; else result guard-unwatched "rc=$RC ticks=$TICKS"; fi
 
-  # #60: lead-wake on, the pane shown and focused, no key pressed: wake at the first look.
+  # #104: lead-wake on, the pane shown and focused, no key pressed: wake at the first look.
   clear_inbox
   add o-1
   POLICY=on
   run
   if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 1 ] && grep -q "(o-1)" "$OUT"; then result on-focused ok; else result on-focused "rc=$RC ticks=$TICKS"; fi
 
-  # #60: lead-wake on, a key 5 s before the waiter started: no wake while keys are recent
+  # #104: lead-wake on, a key 5 s before the waiter started: no wake while keys are recent
   # (first look at +15 s: 20 s since the key), wake once the keyboard has been quiet 30 s (+30 s).
   clear_inbox
   add o-2
@@ -760,7 +760,7 @@ WAKE_RESULTS="$WORK/wake-results"
   run
   if [ "$RC" -eq 2 ] && [ "$TICKS" -eq 2 ] && grep -q "(o-2)" "$OUT"; then result on-typing ok; else result on-typing "rc=$RC ticks=$TICKS"; fi
 
-  # #60 guards under lead-wake on: a client list that cannot be read counts as a key (held to
+  # #104 guards under lead-wake on: a client list that cannot be read counts as a key (held to
   # the end of the waiter's life), and so does a key at every look (an Esc is a key to tmux).
   clear_inbox
   add o-3
@@ -774,7 +774,7 @@ WAKE_RESULTS="$WORK/wake-results"
   on_tick() { :; }
   if [ "$RC" -eq 2 ] && ! grep -q "(o-4)" "$OUT"; then result on-keys ok; else result on-keys "rc=$RC ticks=$TICKS"; fi
 
-  # #35 (go: markers, m256): a waiter armed by UserPromptSubmit (`_inbox-wake prompt`) reads
+  # #94 (go: markers, m256): a waiter armed by UserPromptSubmit (`_inbox-wake prompt`) reads
   # only the two turn-end markers written after it armed (cc_row, lib/common.sh). Nobody is at
   # the pane in these runs, so only the turn decides. The settings carry the prompt waiter, so
   # the prompt hook writes no `busy` (review change 1).
@@ -960,10 +960,10 @@ WAKE_RESULTS="$WORK/wake-results"
 wake_result() { awk -v k="$1" '$1 == k { print $2 }' "$WAKE_RESULTS"; }
 END_ROW='{"type":"system","subtype":"turn_duration","durationMs":1200}'
 ESC_ROW='{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}'
-check "#35 a prompt-armed waiter holds through a 20-look tool call that writes nothing, and quits with nothing taken at turn_duration (FAILS-TODAY: hands over mid-turn)" '[ "$(wake_result long-hold)" = ok ]'
-check "#35 ... then the Stop waiter hands the notice over once: nothing delivered twice" '[ "$(wake_result end-stop)" = ok ]'
-check "#35 after Esc the prompt-armed waiter wakes only once the key-quiet time has passed (the Esc is a key), and a prompt hook that ran after it armed did not end it (change 1)" '[ "$(wake_result esc)" = ok ]'
-check "#35 a lead killed mid-turn: the prompt-armed waiter took nothing, the notice is still waiting (change 9)" '[ "$(wake_result killed)" = ok ]'
+check "#94 a prompt-armed waiter holds through a 20-look tool call that writes nothing, and quits with nothing taken at turn_duration (FAILS-TODAY: hands over mid-turn)" '[ "$(wake_result long-hold)" = ok ]'
+check "#94 ... then the Stop waiter hands the notice over once: nothing delivered twice" '[ "$(wake_result end-stop)" = ok ]'
+check "#94 after Esc the prompt-armed waiter wakes only once the key-quiet time has passed (the Esc is a key), and a prompt hook that ran after it armed did not end it (change 1)" '[ "$(wake_result esc)" = ok ]'
+check "#94 a lead killed mid-turn: the prompt-armed waiter took nothing, the notice is still waiting (change 9)" '[ "$(wake_result killed)" = ok ]'
 check "round 3.2 a turn that ends on an API error: the waiter waits a 60 s back-off before it hands over, and records the failure and what it handed over" '[ "$(wake_result api-error)" = ok ]'
 check "round 3.2 a wake turn that itself fails: its notices count as undelivered again and are handed over after the back-off" '[ "$(wake_result wake-failed)" = ok ]'
 check "round 3.2 ... a second failed turn in a row doubles the back-off to 120 s" '[ "$(wake_result wake-failed-twice)" = ok ]'
@@ -973,29 +973,29 @@ check "round 3.2 a turn that ends well clears the failure count and the sent rec
 check "round 3.2 a Stop waiter's start clears them too" '[ "$(wake_result stop-clears)" = ok ]'
 check "round 3.2 a fresh conversation (SessionStart) gets the notices of a wake whose turn never ended well" '[ "$(wake_result session-requeue)" = ok ]'
 check "round 3.2 notices the prompt hook handed into a turn that then fails are handed over again after the back-off" '[ "$(wake_result prompt-failed)" = ok ]'
-check "#35 a subagent's API error or Esc row (isSidechain) does not end the main turn: the prompt-armed waiter holds until the main turn_duration (round 3 item 3)" '[ "$(wake_result sidechain)" = ok ]'
-check "#35 a transcript it cannot read: holds, logs one event, never wakes for a notice" '[ "$(wake_result format)" = ok ]'
+check "#94 a subagent's API error or Esc row (isSidechain) does not end the main turn: the prompt-armed waiter holds until the main turn_duration (round 3 item 3)" '[ "$(wake_result sidechain)" = ok ]'
+check "#94 a transcript it cannot read: holds, logs one event, never wakes for a notice" '[ "$(wake_result format)" = ok ]'
 cc_kinds() {
   printf '%s\n' "$END_ROW" "$ESC_ROW" '{"type":"user","message":{"content":"[Request interrupted by user]"}}' \
     '{"type":"user","message":{"content":"<command-name>/model</command-name>"}}' |
     "$JQ_BIN" -R -r "$CC_ROW_JQ"' fromjson? | objects | cc_row.k' | tr '\n' ' '
 }
 CC_KINDS="$(cc_kinds 2>&1)"
-check "#35 cc_row: turn_duration ended, both interrupt rows interrupt, a /model row command" '[ "$CC_KINDS" = "ended interrupt interrupt command " ]'
+check "#94 cc_row: turn_duration ended, both interrupt rows interrupt, a /model row command" '[ "$CC_KINDS" = "ended interrupt interrupt command " ]'
 
-echo "== #60 / #47: an idle lead wakes while a human only watches its pane"
-check "#60 policy lead-wake takes 'on' (FAILS-TODAY: unwatched|off only)" 'policy_valid lead-wake on'
+echo "== #104 / #97: an idle lead wakes while a human only watches its pane"
+check "#104 policy lead-wake takes 'on' (FAILS-TODAY: unwatched|off only)" 'policy_valid lead-wake on'
 # Review round 2 point 6: lead-wake's two lines stay together, mail-front follows them.
 POLICY_TEXT="$(cd "$P1" && WOLFMUX_TEAM_ARG=fe cmd_policy 2>/dev/null)"
 check "round 2.6 policy: lead-wake's second line follows it, then mail-front" 'printf "%s\n" "$POLICY_TEXT" | /usr/bin/grep -A2 "^  lead-wake " | /usr/bin/sed -n "2p;3p" | /usr/bin/awk "NR==1 && /no focus, no key/ {a=1} NR==2 && /^  mail-front / {b=1} END {exit !(a && b)}"'
-check "#60 guard: lead-wake unwatched still holds a notice while the pane is focused" '[ "$(wake_result guard-unwatched)" = ok ]'
-check "#60 lead-wake on: the waiter wakes an idle lead whose pane is focused but untouched (FAILS-TODAY: held until the next prompt)" '[ "$(wake_result on-focused)" = ok ]'
-check "#60 lead-wake on: no wake while the human typed in the last 30 s, a wake once the keyboard is quiet (FAILS-TODAY)" '[ "$(wake_result on-typing)" = ok ]'
-check "#60 guard: lead-wake on, an unreadable client list holds the notice" '[ "$(wake_result on-error)" = ok ]'
-check "#60 guard: lead-wake on, a key at every look holds the notice" '[ "$(wake_result on-keys)" = ok ]'
-check "#60 status: a held notice under lead-wake on says the key gate" '( policy_get() { printf "on\n"; }; inbox_held_line lead 1 "" waiting 0 ) | grep -q "no key was pressed for 30s"'
-check "#60 status: a Codex lead says nothing wakes it" 'inbox_held_line lead 1 "" codex "" | grep -q "no Codex hook can start a turn while the lead is idle .*nothing wakes it"'
-check "#61 status: mail a stopped front door holds is shown, nobody has taken it" 'inbox_held_line desk 2 "" front-down "" | grep -q "^held: 2 notices.*front door is not running"'
+check "#104 guard: lead-wake unwatched still holds a notice while the pane is focused" '[ "$(wake_result guard-unwatched)" = ok ]'
+check "#104 lead-wake on: the waiter wakes an idle lead whose pane is focused but untouched (FAILS-TODAY: held until the next prompt)" '[ "$(wake_result on-focused)" = ok ]'
+check "#104 lead-wake on: no wake while the human typed in the last 30 s, a wake once the keyboard is quiet (FAILS-TODAY)" '[ "$(wake_result on-typing)" = ok ]'
+check "#104 guard: lead-wake on, an unreadable client list holds the notice" '[ "$(wake_result on-error)" = ok ]'
+check "#104 guard: lead-wake on, a key at every look holds the notice" '[ "$(wake_result on-keys)" = ok ]'
+check "#104 status: a held notice under lead-wake on says the key gate" '( policy_get() { printf "on\n"; }; inbox_held_line lead 1 "" waiting 0 ) | grep -q "no key was pressed for 30s"'
+check "#104 status: a Codex lead says nothing wakes it" 'inbox_held_line lead 1 "" codex "" | grep -q "no Codex hook can start a turn while the lead is idle .*nothing wakes it"'
+check "#105 status: mail a stopped front door holds is shown, nobody has taken it" 'inbox_held_line desk 2 "" front-down "" | grep -q "^held: 2 notices.*front door is not running"'
 
 printf '\nwake: %d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

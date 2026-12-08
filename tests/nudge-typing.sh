@@ -1,7 +1,7 @@
 #!/bin/bash
 # nudge-typing.sh — a notice is never typed into a pane a human may be typing in.
 #
-# The bug this guards (issue #9): teamctl nudge typed its one-line notice into the
+# The bug this guards (issue #88): teamctl nudge typed its one-line notice into the
 # target pane and pressed Enter. A human mid-sentence had their half-typed text and
 # the notice submitted together, as one line: "i said install bun if requir[wolfmux]
 # Beads update ... include-infraed".
@@ -12,12 +12,12 @@
 # placeholder is dim, typed text carries no escape sequences at all.
 #
 # The third, which review round 2 found: the input-line check must run whether or not a
-# client is attached. Gating it on a client reopened issue #9, because a line can be
+# client is attached. Gating it on a client reopened issue #88, because a line can be
 # left half-typed in a pane and the session then detached.
 #
 # From v1.15.0 a notice is FILED before any of this is decided (lib/inbox.sh). v1.15.0
 # also stopped typing into an attached LEAD's pane altogether, and v1.16.1 narrowed that
-# to what the complaint actually asked for (issue #12): with a client attached the lead's
+# to what the complaint actually asked for (issue #90): with a client attached the lead's
 # pane is typed into only while it is QUIET — no keystroke for WOLFMUX_NUDGE_LEAD_IDLE
 # seconds, nothing on the input line, no copy mode. This suite still drives a lead pane
 # for the queued-notice and mid-delivery properties — it detaches the client around those
@@ -155,7 +155,7 @@ check "no client, dim placeholder: delivered at once, not read as a half-typed l
 check "no client, dim placeholder: nothing was parked" '[ ! -d "$(pending_dir qa)" ]'
 submit "$PANE"
 sleep 0.5
-# Round 2's new blocker: this is issue #9 verbatim, on a DETACHED session.
+# Round 2's new blocker: this is issue #88 verbatim, on a DETACHED session.
 type_half "$PANE"
 sleep 0.5
 BEFORE="$(notices qa "Beads update for qa")"
@@ -347,7 +347,7 @@ check "mid-delivery: every queued notice still arrived, none was lost on the way
 check "mid-delivery: the marker is empty at the end" '[ ! -d "$(pending_dir lead)" ]'
 
 echo "== the new rule itself: the lead pane is typed into only while it is QUIET"
-# Issue #12, and the three episodes below are the whole rule. v1.15.0 answered "a client
+# Issue #90, and the three episodes below are the whole rule. v1.15.0 answered "a client
 # is attached" with filing only, and a filed notice reaches the agent through its Stop
 # hook, which fires on a TURN BOUNDARY. An agent that is already IDLE has no further
 # boundary, so the notice was never handed over at all. So: a client attached and the

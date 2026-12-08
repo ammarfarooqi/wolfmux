@@ -6,7 +6,7 @@
 
 ## Context
 
-[GitHub issue #4](https://github.com/ammarfarooqi/wolfmux/issues/4). A feature spanned three
+[GitHub issue #84](https://github.com/ammarfarooqi/wolfmux/issues/84). A feature spanned three
 repositories; the wolfmux project was one of them. A team, even a founded one, lives inside
 one project: its lead works in that checkout and its workers get worktrees of it. With the
 worktree guard on, a worker could not touch the other repositories at all, so the only way

@@ -2,7 +2,7 @@
 # inbox.sh — nothing is ever typed into the human's conversation, and the agent still
 # learns about the bead.
 #
-# The bug this guards (issue #11): every `[wolfmux] Beads update for <role> …` line was
+# The bug this guards (issue #89): every `[wolfmux] Beads update for <role> …` line was
 # typed into the LEAD's pane, which is the pane the human talks to the lead in, so a
 # notice landed in the middle of whatever he was saying. v1.14.0 stopped notices landing
 # in a half-typed LINE; this is the complaint underneath that one — a notice typed in
@@ -16,7 +16,7 @@
 #   · under human-pane-typing idle, the v1.16.1 rule, asserted as it always was:
 #   · a client is attached and a human is WORKING in the lead pane -> nothing is typed
 #     into it; the notice waits in the marker and arrives once that pane is quiet
-#   · a client is attached and the lead pane is QUIET -> it IS typed (issue #12: a
+#   · a client is attached and the lead pane is QUIET -> it IS typed (issue #90: a
 #     filed notice reaches an agent through its Stop hook, and an agent that is already
 #     idle has no turn boundary left, so filing alone never reached it)
 #   · no client attached -> it IS typed, exactly as v1.14.0 did it, under either policy
@@ -344,7 +344,7 @@ HBEFORE="$(notices lead "Beads update for lead")"
 teamctl nudge lead --id human-lead-1 >"$WORK/human-lead-1.log" 2>&1
 HUMAN_LEAD_STATUS=$?
 sleep 2
-# v1.23.0 (issue #34): the client shows qa, so nobody is USING the lead's pane. A Claude-family
+# v1.23.0 (issue #93): the client shows qa, so nobody is USING the lead's pane. A Claude-family
 # lead is still never typed into while a client is attached; the sender is told it is held.
 check "attached + the lead pane: filed, not typed (exit 4), and the sender is told it is held" '[ "$HUMAN_LEAD_STATUS" -eq 4 ] && grep -q "^filed: held for lead" "$WORK/human-lead-1.log" && grep -q "no wake waiter runs for it" "$WORK/human-lead-1.log"'
 check "attached + the lead pane: nothing reached it, though it is quiet and not on screen" '[ "$(notices lead "Beads update for lead")" = "$HBEFORE" ] && ! teamctl capture lead --all | grep -q "human-lead-1"'
@@ -491,7 +491,7 @@ teamctl inbox --all >/dev/null 2>&1
 # it is still there, as policy human-pane-typing idle, for whoever chooses it.
 export WOLFMUX_HUMAN_PANE_TYPING=idle
 
-echo "== under policy idle: a client attached and a QUIET lead pane: the notice is typed after all (issue #12)"
+echo "== under policy idle: a client attached and a QUIET lead pane: the notice is typed after all (issue #90)"
 # Measured in production on 2026-10-12: a lead idle from 13:58Z never received P1
 # notices sent at 16:13Z or 16:53Z, because v1.15.0 filed them and filing reaches the
 # agent through its Stop hook, which needs a turn boundary an idle agent does not have.
@@ -521,7 +521,7 @@ teamctl inbox --all >/dev/null 2>&1
 : >"$WOLFMUX_NOTIFY_TTY"
 /bin/rm -f "$INBOX/.stall.lead"
 
-echo "== a client attached and a human WORKING in the lead pane: nothing is typed (issue #11)"
+echo "== a client attached and a human WORKING in the lead pane: nothing is typed (issue #89)"
 # The complaint itself: "i dont want to keep seeing these updates in the mid of my
 # convos". A half-typed line is the deterministic form of "a human is working here", and
 # it holds for the whole region below — every lead notice from here to the detach waits
@@ -834,7 +834,7 @@ check "is anybody watching: a tmux read we cannot make sense of counts as attach
   inbox_human_pane qa "%5" && exit 1
   # a shown pane whose client record carries no readable keystroke time: in use (fail closed)
   inbox_human_pane qa "%3" || exit 1
-  # v1.23.0 (issue #34): the lead's pane of an attached team is NOT watched by that alone
+  # v1.23.0 (issue #93): the lead's pane of an attached team is NOT watched by that alone
   WOLFMUX_INBOX_CLIENTS=1
   inbox_human_pane lead "%5" && exit 1
   inbox_human_pane qa "%5" && exit 1
@@ -1971,7 +1971,7 @@ check "doctor: no daemon at all is one ok line" 'doctor_daemons "$WORK/empty-ps"
 
 teamctl inbox --all >/dev/null 2>&1
 
-echo "== v1.23.0 (issue #34): what the sender is told, the lead-wake policy, and teamctl status"
+echo "== v1.23.0 (issue #93): what the sender is told, the lead-wake policy, and teamctl status"
 # What _nudge_one decides for a lead, with tmux and typing stubbed: nothing here starts a
 # process or reads the suite's tmux. The client list is the WOLFMUX_INBOX_CLIENT_LIST seam.
 (
@@ -2082,7 +2082,7 @@ check "status --json: held {count, oldest_epoch, wake} on the lead's row, and a 
 /bin/cp "$WORK/lead-inbox.saved" "$(inbox_file lead)"
 check "status: no held line when the lead has nothing undelivered" ': >"$(inbox_file lead)" && ! teamctl status 2>&1 | grep -q "held: " && /bin/cp "$WORK/lead-inbox.saved" "$(inbox_file lead)"'
 
-echo "== v1.23.0 (issue #34): the wake waiter, teamctl _inbox-wake"
+echo "== v1.23.0 (issue #93): the wake waiter, teamctl _inbox-wake"
 # Its loop with the pane proof, tmux, time and the agent's process stubbed: sleep moves a fake
 # clock, so each run takes no time and starts no process. on_tick runs after every sleep and is
 # where a check makes something happen mid-wait. One end-to-end run on the suite's team follows.

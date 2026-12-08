@@ -164,7 +164,7 @@ _clock_announce() { # <message ids, one per line>
   for id in $1; do
     # The message is already stored: announce it only (never a second store write). A notice
     # that could not be filed is logged, never returned as a failure: the caller would unmark
-    # its key and store the message again (issue #59). A stored message that cannot be read
+    # its key and store the message again (issue #103). A stored message that cannot be read
     # back is such a notice too (review m261 point 3).
     err=""
     item="$(store_item_json "$id" 2>/dev/null)" || item=""

@@ -117,7 +117,7 @@ then:     teamctl send $role \"go on with ${task/#unknown/your task}\""
 stall_scan() {
   local role
   [ -d "$STATE_DIR/agents" ] || return 0
-  auth_scan >/dev/null 2>&1 || true # the same three lookers: a Codex agent that cannot sign in (#45)
+  auth_scan >/dev/null 2>&1 || true # the same three lookers: a Codex agent that cannot sign in (#96)
   for role in $(reg_list 2>/dev/null); do
     [ "$role" = "$WOLFMUX_LEAD_ROLE" ] && continue
     stall_of "$role" || continue
@@ -139,7 +139,7 @@ stall_scan_due() {
   return 0
 }
 
-# --- a Codex agent that cannot sign in (#45) ------------------------------------------------------
+# --- a Codex agent that cannot sign in (#96) ------------------------------------------------------
 # A Codex pane whose login was revoked stays alive and answers every prompt with an error, so tmux says
 # "running" and nothing else fires: Codex's notify program does not run for a failed turn. The one place
 # that records it is the agent's own rollout: a line {"type":"event_msg","payload":{"type":"task_complete",

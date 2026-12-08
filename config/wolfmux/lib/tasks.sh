@@ -102,7 +102,7 @@ _tasks_own_item() {
 # _tasks_default_id <identity> <verb> — the one task of the caller's that `teamctl <verb>` acts on
 # when no id was given. Every open and in_progress task counts, not only the claimed ones: a
 # standing task in progress next to a new one that is still open is TWO tasks, and guessing
-# between them closed the wrong one (#63). With exactly one, it must be claimed (in_progress);
+# between them closed the wrong one (#107). With exactly one, it must be claimed (in_progress);
 # a lone open task is refused with the claim command. More than one: refused, all listed.
 _tasks_default_id() {
   local me="$1" verb="${2:-done}" json count one_status

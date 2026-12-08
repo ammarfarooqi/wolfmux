@@ -388,7 +388,7 @@ answered `no team session. Start one first: teamctl start fable`. That line drop
 `restart` of the lead without a session starts the team again, as the model that led it, and
 `--continue` goes with it; a worker's refusal names the exact two commands. `tests/smoke.sh`: 177 → 181.
 
-v1.10.2 (issue #6): `destroy --purge --force` and `remove --force` ended with exit 141, no message
+v1.10.2 (issue #86): `destroy --purge --force` and `remove --force` ended with exit 141, no message
 and nothing deleted, when a worker had more than ten unmerged commits: `git log | head -10`
 under `pipefail`. git now limits its own output, the reports say how much they left out, and a
 teamctl ended by a signal says so and names the command. `tests/smoke.sh`: 181 → 184.
@@ -398,21 +398,21 @@ teamctl ended by a signal says so and names the command. `tests/smoke.sh`: 181 �
 The issues came from a long day on another project: seven short-lived workers in one repository,
 work across three repositories, a hook that wants a ticket key in every branch name, a founded
 team whose lead died, and an hour lost to a Kimi key of the wrong kind. Four teammates took one
-issue each (#3 and #4 together); the lead merged them and settled where they met.
+issue each (#83 and #84 together); the lead merged them and settled where they met.
 
-- **#2, a founded team with no lead.** Its founder may now restart, stop, remove and destroy it,
+- **#82, a founded team with no lead.** Its founder may now restart, stop, remove and destroy it,
   but only while that team's lead is not running; you are told each time, and `teamctl teams`
   marks the team `orphaned`. A restart keeps the lead record's founder and handover, or the
   founder would lose that right after one restart ([ADR-0023](adr/0023-founder-recovers-an-orphaned-team.md)).
-- **#1, a rejected key that doctor called ok.** `teamctl doctor --probe` asks each endpoint once,
+- **#81, a rejected key that doctor called ok.** `teamctl doctor --probe` asks each endpoint once,
   with a request no vendor bills (POST `/v1/messages` with an empty body; the key is checked
   first, measured at all six), and names the console a key comes from. The key reaches curl on
   its stdin only ([ADR-0024](adr/0024-doctor-probe-and-key-sources.md)).
-- **#3, branch names.** A team template (`teamctl policy branch-template`), `--ticket` and
+- **#83, branch names.** A team template (`teamctl policy branch-template`), `--ticket` and
   `--branch`; teamctl deletes only the branches it created ([ADR-0021](adr/0021-branch-names-from-a-template.md)).
-- **#4, a sibling repository.** `teamctl spawn <role> <model> --repo <path>`: worktree and branch
+- **#84, a sibling repository.** `teamctl spawn <role> <model> --repo <path>`: worktree and branch
   there, the guard still on, that repository's own checkout read-only too ([ADR-0022](adr/0022-a-worker-in-another-repository.md)).
-- **#5, cold starts.** A CONTEXT column in `status`, and `spawn --from-worktree` for a fresh
+- **#85, cold starts.** A CONTEXT column in `status`, and `spawn --from-worktree` for a fresh
   conversation in a built worktree ([ADR-0025](adr/0025-context-use-and-worktree-handover.md)).
 
 Where two of them met, the lead decided: a worktree handed over stays in its own repository
@@ -424,7 +424,7 @@ template like any other. Left out on purpose: a warm idle worker, isolation per 
 ## 25. Four leads, one conversation (v1.12)
 
 On 2026-09-24 four teams shared one project folder, all four leads were restarted with `--continue`,
-and all four came back in the same conversation (issue #7). `--continue` meant `claude --continue`,
+and all four came back in the same conversation (issue #87). `--continue` meant `claude --continue`,
 the newest transcript **of the folder**, and every lead of a project works in the same folder, next to
 the owner's own sessions. The owner's fix (PR #8) gives every Claude-family agent its own conversation
 id at start and resumes that one; `--resume <session-id>` pins one by hand.
@@ -453,7 +453,7 @@ outside a git repository it had offered nothing at all, which is where the owner
 
 ## 26. "A notice landed in the middle of my sentence" (v1.14)
 
-GitHub issue #9, reported on 2026-10-09 from the owner's own lead pane:
+GitHub issue #88, reported on 2026-10-09 from the owner's own lead pane:
 
 ```
 i said install bun if requir[wolfmux] Beads update ... include-infraed
@@ -564,7 +564,7 @@ The day wolfmux filled the disk: wolfmux had filled the machine's disk. `~/.wolf
 copied `public` (0.5 GB), one project with 27 lanes alive, and nothing ever pruned, not on
 `stop`, not after a week parked, not on `remove`. The Mac rebooted three times, every team
 died mid-task, and the recovery was a human deleting `node_modules` by hand at 100% disk
-(issue #11). The tool makes those worktrees, so the tool now cleans them up.
+(issue #89). The tool makes those worktrees, so the tool now cleans them up.
 
 The whole of it is one new module, `lib/disk.sh`: one allowlist of regenerable directory
 names and four rules that hold for every deletion — only a name on that list, never a path
@@ -782,7 +782,7 @@ changed, and GLM's was made to read from one place instead of two). v1.14.1.
 
 ## 29. The crash check lies when the suite is launched under nohup (v1.14.2)
 
-`tests/smoke.sh`'s check for issue #6 (a crash is never silent) was five assertions
+`tests/smoke.sh`'s check for issue #86 (a crash is never silent) was five assertions
 chained behind one description, sharing one pass/fail outcome: the exit handler's trap
 line is installed, SIGPIPE gives 141 with a message naming the signal and the command, a
 plain failure is silent and exits 3, Ctrl-C is silent and exits 130, and a closed terminal
@@ -889,7 +889,7 @@ four checks catch what two cannot:
   (a compile error, "hooks/0 is not defined", empty output) — never the single `{env,
   hooks}` filter actually written. A single-key filter with no comma, such as `{allow:
   [...]}`, is unaffected. This is the second `/bin/bash` 3.2 trap this repo has hit in one
-  day, after issue #17's `trap -p HUP` not reporting a signal that arrived already ignored:
+  day, after issue #92's `trap -p HUP` not reporting a signal that arrived already ignored:
   the pattern is the same both times — a fact 3.2 cannot give up through its ordinary
   introspection (`trap -p`) or, here, through ordinary quoting rules once `eval` and nested
   command substitution are stacked deep enough. Fixed by never writing a comma-bearing
@@ -899,7 +899,7 @@ four checks catch what two cannot:
 
 `tests/smoke.sh`: 337 → 347 (defaults, the round-trip, the invalid-value refusal, the two
 allow-shape checks, and the 4-row cross-product), 346 pass + 1 skip under `nohup`
-(unrelated, issue #17). `tests/docs.sh`: 36 → 36 (no new command, option or category — one
+(unrelated, issue #92). `tests/docs.sh`: 36 → 36 (no new command, option or category — one
 new policy key named everywhere the existing ones already are). v1.14.3.
 
 ## 31. The sibling check asserted a disposition the launch had already removed (v1.14.4)
@@ -956,7 +956,7 @@ look first.
 
 
 Entry 26 stopped a notice landing *in* a half-typed line. This is the complaint
-underneath it, GitHub issue #11, in the owner's own words on 2026-10-10:
+underneath it, GitHub issue #89, in the owner's own words on 2026-10-10:
 
 > regarding wolfmux there is another issue, i dont want to keep seeing these updates in
 > the mid of my convos these messages should be hidden and there could be some idication
@@ -2193,7 +2193,7 @@ On 870a2bd's inbox.sh the 9 flipped checks fail and nothing else does. Every Sto
 reads `.hookSpecificOutput` and asserts no `decision` key (tests/beads-hotpath.sh too).
 Commits: S1 ff06966, S2 c593472, S3 this one.
 
-## 39. An idle lead wakes itself (v1.23.0, issue #34)
+## 39. An idle lead wakes itself (v1.23.0, issue #93)
 
 **What happened.** On 2026-11-03 tagging.lead sat 16 hours on 4 messages. The owner was
 attached to the team in another iTerm2 tab. Under `human-pane-typing off`, `inbox_human_pane`
@@ -2796,30 +2796,30 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 
 ## 56. One mail delivery model, help per command, Codex logins (v1.29.4)
 
-- **Help per command (#58).** `teamctl <command> --help` and `teamctl help <command>` print that
+- **Help per command (#101).** `teamctl <command> --help` and `teamctl help <command>` print that
   command's usage and options. The text lives in one spec file, `config/wolfmux/help/commands.spec`,
   that `install.sh` installs; `tests/helpcmd.sh` checks it against the handlers. A usage line lists
   every option, and a word after a command with no sub-commands is exit 64, "too many words".
-- **One mail delivery model (#59 #35 #60 #61).** A message from another project files its notice
+- **One mail delivery model (#103 #94 #104 #105).** A message from another project files its notice
   in the receiving team. An idle lead's waiter also arms at the prompt. `policy lead-wake` takes
   `unwatched`, `on` or `off`. `policy mail-front <role>|off` sends the messages other teams write
   to the lead to one teammate (the lead keeps its tasks). See ADR-0043.
-- **`done` picks the right task, counts and role names (#63 #65 #68).** `done` and `blocked`
+- **`done` picks the right task, counts and role names (#107 #109 #112).** `done` and `blocked`
   take `--task <id>`. A `<team>.<role>` name is read the same way by `checkpoint --show` and the
   prompt hook. The unread count names whose it is. `nudge` got a fix.
-- **Codex (#44 #45).** Each Codex role keeps its own conversation (`restart <role> --adopt <id>`
+- **Codex (#95 #96).** Each Codex role keeps its own conversation (`restart <role> --adopt <id>`
   records it). A Codex pane whose login failed shows `auth-failed`, and after `codex login`
   `teamctl restart --auth-failed [--team <name>]` brings those agents back on `--continue`.
 
 ## 57. Teamctl wait, mail read gate, stray words, authz (v1.29.5)
 
-- **`teamctl wait`, `mail --peek`, the mail read gate (#62 #66 #64).** `wait` blocks until a
+- **`teamctl wait`, `mail --peek`, the mail read gate (#106 #110 #108).** `wait` blocks until a
   task or message changes. `mail --peek` reads without marking read. Reading somebody else's
   mail is refused (ADR-0047).
 - **Stray words (t93 t94).** A stray word after a command with no positional word is exit 64,
   also after `--`.
-- **Authz (t80 t92).** Orphaned teams and cross-project founding (#55 #56 #57 #72).
-  `finish --dry-run` names who may run it and when (#74). The held-notice text promises no
+- **Authz (t80 t92).** Orphaned teams and cross-project founding (#98 #99 #100 #116).
+  `finish --dry-run` names who may run it and when (#118). The held-notice text promises no
   reply time.
 - **Wording (t91).** "Beads inboxes" now says mail (`teamctl mail`) in the first prompt, the
   memory skeleton and the README; other native-store texts say "the store". `mem boot` adds one

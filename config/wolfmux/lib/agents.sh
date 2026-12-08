@@ -206,7 +206,7 @@ require_session() {
 agent_auth_failed() { [ -f "$STATE_DIR/auth/$1" ]; }
 
 # agent_state <role> — running | auth-failed | exited(N) | stopped. A pane that runs but whose CLI cannot sign
-# in is not "running": it answers every prompt with an error (#45).
+# in is not "running": it answers every prompt with an error (#96).
 agent_state() {
   local pane state
   pane="$(tm_pane_for_role "$SESSION" "$1" 2>/dev/null || true)"
@@ -437,7 +437,7 @@ cmd_start() {
         shift
         ;;
       --handover-file)
-        # t80 step 8 (#57): the handover's text, read once here, is written as a message into the
+        # t80 step 8 (#100): the handover's text, read once here, is written as a message into the
         # NEW team's own store under the lock (a bead id of another project's store means nothing here).
         [ "$#" -ge 2 ] || die_usage "--handover-file needs the path of a file that holds the handover"
         [ -z "$hfile" ] || die_usage "--handover-file is given once"
@@ -792,7 +792,7 @@ cmd_spawn() {
     die "worker spawning is off, and you are '$spawner'. Only the lead spawns teammates. Ask it: teamctl send $WOLFMUX_LEAD_ROLE \"Need a helper: <for what>\" \"<why, which model>\"" 77
   fi
   # Handing a worktree over deletes another agent's record: that is the lead's call (or yours),
-  # never a worker's, even with worker-spawn on (review of issues #4/#5).
+  # never a worker's, even with worker-spawn on (review of issues #84/#85).
   if [ -n "$from_tree" ]; then require_manager "spawn --from-worktree"; fi
   # A new lane costs another node_modules and another build. Checked before the worktree is
   # made, so a refusal leaves nothing behind. A handover reuses a worktree that is already
@@ -1088,7 +1088,7 @@ _role_policy_protocol() {
 # no hooks (family = codex): its kickoff still fetches its own inbox, in the one command that
 # carries bodies (`teamctl mail`, D2) instead of bd list + bd show per item.
 # A worker on a provider of the table (not a subscription model) also learns what a 401 means and who
-# checks it (issue #1): the key in its Keychain slot is rejected by that endpoint, and doctor --probe
+# checks it (issue #81): the key in its Keychain slot is rejected by that endpoint, and doctor --probe
 # says so. Only a request that got through can carry this, so it is for a key that fails later.
 kickoff_text() {
   local hint=""
@@ -1181,7 +1181,7 @@ reader_explore_json() {
 # a resumed lead that has had no turn yet. Workers keep the typed path. The command execs
 # teamctl, so no shell sits between Claude and the waiter: its parent pid is Claude's, which is
 # how it notices its agent has gone. The timeout is WOLFMUX_WAKE_TIMEOUT (a hook killed at its
-# timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms). t79 step 2 (#35,
+# timeout wakes nobody; the waiter ends itself 300 s earlier and re-arms). t79 step 2 (#94,
 # ADR-0043): a fourth copy on UserPromptSubmit, `_inbox-wake prompt`, for a turn stopped by Esc.
 write_agent_settings() {
   local role="$1" path="$STATE_DIR/settings/$1.json" kind front="" notify_command="" guard_command="" memdir="" compact="" offload_command="" reader=""
@@ -1232,7 +1232,7 @@ write_agent_settings() {
   # auto-mode classifier ever runs on it (bypass mode does not switch that off).
   # The memory team's lead only (lib/memory.sh): Claude Code's auto memory is its private folder,
   #   so the MEMORY.md there is what it loads at start (measured on Claude Code 2.1.308).
-  # #61 (ADR-0043): the team's front door (policy mail-front) gets the lead's waiter too.
+  # #105 (ADR-0043): the team's front door (policy mail-front) gets the lead's waiter too.
   if [ "$kind" = "worker" ] && [ "$(policy_get mail-front 2>/dev/null || true)" = "$role" ]; then front=1; fi
   "$JQ_BIN" -n --arg kind "$kind" --arg front "$front" --arg mode "$(reg_field "$role" permissions)" --arg memdir "$memdir" \
     --arg permission_command "\"$TEAMCTL_SELF\" _permission-hook" --argjson timeout "$(($(approval_timeout) + 30))" \
@@ -1456,7 +1456,7 @@ $prompt
 
 # A report shows the first lines of a list and says how many it left out. It never lets `head`
 # close a pipe under git: git flushes into a pipe line by line, the next write gets SIGPIPE,
-# and with pipefail and set -e the command died silently with exit 141 (issue #6).
+# and with pipefail and set -e the command died silently with exit 141 (issue #86).
 # report_commits <role> <branch> <indent> <count> — the newest ten commits that the HEAD of
 # THAT WORKER'S repository does not have (its own, when it was spawned with --repo)
 report_commits() {
@@ -1501,7 +1501,7 @@ cmd_stop() {
   fi
   reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
   # A stopped lane keeps its worktree for as long as the role is on the books, which is where
-  # the disk went (issue #11). Until v1.17.0 only the build CACHES went here and node_modules
+  # the disk went (issue #89). Until v1.17.0 only the build CACHES went here and node_modules
   # stayed, so that `teamctl restart` would be the cheap thing it looks like — and the result
   # was 50.9 GB of node_modules in parked lanes nobody restarted (measured 2026-10-13). So the
   # whole allowlist goes now, and the trade is stated in the line the sweep prints: a restarted
@@ -1625,7 +1625,7 @@ cmd_restart() {
     shift
   done
   if [ "$all_auth" -eq 1 ]; then
-    # After `codex login`: every agent of this team whose login failed, back in its own conversation (#45).
+    # After `codex login`: every agent of this team whose login failed, back in its own conversation (#96).
     # A running pane keeps the login it started with, so only a new pane can use the new one.
     [ -z "$role$pin$adopt$new_model" ] && [ "$resume" -eq 0 ] || die_usage "--auth-failed stands alone: teamctl restart --auth-failed [--team <name>]"
     require_tools
@@ -1994,7 +1994,7 @@ cmd_remove() {
     if [ -d "$path" ]; then
       if _inside_worktrees "$path" "$(worker_trees_dir "$role")"; then
         # The whole worktree goes, node_modules and every other build directory with it,
-        # so what it took is what this frees. Measured before, reported after (issue #11).
+        # so what it took is what this frees. Measured before, reported after (issue #89).
         kb="$(disk_kb "$path")"
         git_for_role "$role" worktree remove --force "$path" >/dev/null 2>&1 || /bin/rm -rf "$path"
         if [ -d "$path" ]; then kb=0; fi
@@ -2033,7 +2033,7 @@ _destroy_worker_artifacts() {
   tip="$(lane_tip "$role")"
   # Build output first. A project whose .gitignore does not list node_modules reports it
   # as untracked, wt_remove_if_clean then calls the worktree dirty, and the gigabytes stay
-  # for ever (issue #11). Taking the allowlist first leaves a tree that is clean or really
+  # for ever (issue #89). Taking the allowlist first leaves a tree that is clean or really
   # dirty, and the answer below is about work again.
   if disk_clean_role "$role" all 1 && [ -n "$DISK_CLEANED" ]; then
     say "  $role: freed $(human_size "$DISK_FREED_KB") of build output ($DISK_CLEANED)"
@@ -2702,7 +2702,7 @@ _nudge_one() {
   #
   # The attached LEAD is NOT that case. Its pane is the human's conversation, so the
   # notice waits for that conversation to be quiet — but it does WAIT, in the marker,
-  # rather than stopping here. v1.15.0 returned at this point and that is issue #12: an
+  # rather than stopping here. v1.15.0 returned at this point and that is issue #90: an
   # idle agent has no turn boundary left, so its Stop hook never fires and a filed
   # notice was never handed over at all. The only thing that changes for the lead is the
   # width of the quiet it needs (WOLFMUX_NUDGE_LEAD_IDLE); everything below — the

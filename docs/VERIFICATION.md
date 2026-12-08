@@ -60,7 +60,7 @@ columns `pass`, `FAIL`, `XFAIL` and `UNEXPECTED`, and its last line says whether
 failure (`RESULT: no real failure ...` or `RESULT: REAL FAILURE in ...`; exit 0 or 1).
 
 - `XFAIL`: a check marked as expected to fail because its feature is not built (`jobs.sh`: the 16
-  checks tagged `[#66]` and `[#64]`). It is not a failure. If one starts to pass the suite prints
+  checks tagged `[#110]` and `[#108]`). It is not a failure. If one starts to pass the suite prints
   `UNEXPECTED PASS` and the runner says so: remove the tag.
 - `SKIPPED` (exit 78): a suite run from an agent's pane or under an agent CLI that needs a terminal of
   its own prints one line saying why and how to run it detached, and stops. It uses the same test as the
@@ -423,7 +423,7 @@ can reset the dispositions in a parent that then `exec`s the suite; this release
 wrapper resets HUP and INT both. Every figure here names the shape it was measured in, so a
 different skip count means a different launch rather than a different tree.
 
-tests/smoke.sh's check "a crash is never silent ... (issue #6)" does not fail under nohup
+tests/smoke.sh's check "a crash is never silent ... (issue #86)" does not fail under nohup
 since v1.14.2: it SKIPS, with the reason printed ("SIGHUP arrives ignored — launched under
 nohup?"), because nohup leaves SIGHUP set to ignore and an inherited SIG_IGN cannot be
 undone from inside the process. Four launch shapes were measured, and the rule held in each:
@@ -436,7 +436,7 @@ under, rather than restated here — and nothing is wrong in any of the four.
 contains a space, and `tests/stub-agent` in place of every CLI. It was run while a
 real team was live on the same machine; the real team was unaffected.
 
-## smoke.sh: 388 checks (v1.24.0) — how many pass depends on the launch (issue #17)
+## smoke.sh: 388 checks (v1.24.0) — how many pass depends on the launch (issue #92)
 
 Measured at the release commit, launched through a parent that resets both
 `SIGHUP` and `SIGINT` to `DEFAULT` (HUP default, INT default), where all
@@ -811,7 +811,7 @@ RUNNING agents, 2.54 → 1.5 s.
 ### The signal-skip rule: a rule, not a number
 
 An earlier draft of this document described the check "a crash is never silent … (issue
-#6)" as a **failure** of unknown cause, and recorded a pass count that assumed it. That
+#86)" as a **failure** of unknown cause, and recorded a pass count that assumed it. That
 description was correct when it was written and is no longer true: the cause was found and
 fixed upstream, so this section now records the rule that replaced it.
 
