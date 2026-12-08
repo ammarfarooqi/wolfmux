@@ -1181,9 +1181,11 @@ context_exclude_valid() {
   [ "$count" -ge 1 ] && [ "$count" -le "$CONTEXT_EXCLUDE_MAX" ]
 }
 
-# t106: check-path — folders put in front of the fixed PATH of every contract check of the project
-# (lib/checks.sh, CHECKS_PATH). Stored in the project's policy.json; the lead sets it, the default
-# is none (the fixed PATH alone). Never read from the environment or a config file: a variable an
+# t106: check-path — folders searched AFTER the fixed PATH of every contract check of the project
+# (lib/checks.sh, CHECKS_PATH). After, not in front: a tool a worker installs there (npm i -g, brew
+# install) can never shadow git, grep, sh or make, only add names the system does not have (node,
+# npm, pnpm). Stored in the project's policy.json; a lead sets it, the human is told, the default is
+# none (the fixed PATH alone). Never read from the environment or a config file: a variable an
 # agent can set must not decide what runs in a verify.
 CHECK_PATH_MAX=16 # folders in one check-path list
 
@@ -1208,18 +1210,45 @@ check_path_syntax_ok() {
   [ "$count" -ge 1 ] && [ "$count" -le "$CHECK_PATH_MAX" ]
 }
 
-# _check_path_inside <path> <root>: 0 when <path> is <root> or below it
+# _check_path_inside <path> <root>: 0 when <path> is <root> or below it, without regard to letter
+# case, as the disk is (macOS folder names ignore case; lib/guard.sh compares the same way)
 _check_path_inside() {
-  local p="${1%/}" r="${2%/}"
+  local p="${1%/}" r="${2%/}" rc=1 had=0
   [ -n "$r" ] || return 1
-  case "$p" in "$r" | "$r"/*) return 0 ;; esac
-  return 1
+  shopt -q nocasematch && had=1
+  shopt -s nocasematch
+  case "$p" in "$r" | "$r"/*) rc=0 ;; esac
+  [ "$had" = 1 ] || shopt -u nocasematch
+  return "$rc"
+}
+
+# _check_path_same <a> <b>: the same path, without regard to letter case
+_check_path_same() {
+  local rc=1 had=0
+  [ -n "$2" ] || return 1
+  shopt -q nocasematch && had=1
+  shopt -s nocasematch
+  case "${1%/}" in "${2%/}") rc=0 ;; esac
+  [ "$had" = 1 ] || shopt -u nocasematch
+  return "$rc"
+}
+
+# _check_path_both <path>...: each absolute path as given, and with its symlinks resolved
+_check_path_both() {
+  local r
+  for r in "$@"; do
+    case "$r" in /?*) ;; *) continue ;; esac
+    printf '%s\n' "$r"
+    [ -d "$r" ] && (cd -P -- "$r" 2>/dev/null && pwd -P)
+  done
+  return 0
 }
 
 # _check_path_writable_roots: one folder per line that a worker could write to (so a planted tool
 # there would run in every check): the project's tree, every git worktree of it, Wolfmux's data
-# folder (all worktrees of all projects live there), and the repository and worktree of every
-# agent on record in this project. Each as given and with its symlinks resolved.
+# folder (all worktrees of all projects live there), ~/.wolfmux, the repository and worktree of
+# every agent on record in this project, and the folders the worktree guard lets a worker write
+# that are not temporary (WORKER_WRITE_ROOTS in lib/common.sh: ~/.claude).
 _check_path_writable_roots() {
   local r f repos
   repos="${ROOT:-}"
@@ -1230,25 +1259,61 @@ $("$JQ_BIN" -r '(.repo // empty), (.workdir // empty), (.worktree // empty)' "$f
   done
   {
     printf '%s\n' "$repos" "${WOLFMUX_DATA:-}" "${HOME:+$HOME/.wolfmux}"
+    for r in "${WORKER_WRITE_ROOTS[@]}"; do _check_path_temp_word "$r" || printf '%s\n' "$r"; done
     while IFS= read -r r; do
       [ -n "$r" ] && [ -d "$r" ] || continue
       "$GIT_BIN" -C "$r" worktree list --porcelain 2>/dev/null | /usr/bin/sed -n 's/^worktree //p'
     done <<<"$repos"
-  } | while IFS= read -r r; do
-    case "$r" in /?*) ;; *) continue ;; esac
-    printf '%s\n' "$r"
-    [ -d "$r" ] && (cd -P -- "$r" 2>/dev/null && pwd -P)
-  done
+  } | while IFS= read -r r; do _check_path_both "$r"; done
 }
 
-# check_path_error <list>: empty when <list> may be set as check-path; otherwise why not, in one line
+# _check_path_temp_word <path>: 0 for a temporary folder of the system (/tmp, /var/folders)
+_check_path_temp_word() {
+  case "$1" in /tmp | /tmp/* | /private/tmp | /private/tmp/* | /var/folders | /var/folders/* | /private/var/folders | /private/var/folders/*) return 0 ;; esac
+  return 1
+}
+
+# _check_path_temp_roots: the temporary folders any agent may write: those of WORKER_WRITE_ROOTS
+# (lib/common.sh, what the guard lets a worker write) and TMPDIR, as given and resolved
+_check_path_temp_roots() {
+  local r
+  for r in "${WORKER_WRITE_ROOTS[@]}"; do _check_path_temp_word "$r" && _check_path_both "$r"; done
+  _check_path_both "${TMPDIR:-}"
+}
+
+# _check_path_seam — the test seam: prints WOLFMUX_CHECK_PATH_TEST_ROOT (resolved) when it may lift
+# the temporary-folder refusal, for folders below it only. That is when the root is itself inside a
+# temporary folder AND the Wolfmux data folder in use (WOLFMUX_DATA) is inside it: a suite's own
+# throwaway store. Production's store is ~/.wolfmux, never below /tmp, so it never applies there;
+# a worker that sets both variables reaches only a store of its own that no task of yours is in,
+# and a check gets neither (its environment is built from nothing). Nothing else is lifted.
+_check_path_seam() {
+  local s="${WOLFMUX_CHECK_PATH_TEST_ROOT:-}" sr d r
+  case "$s" in /?*) ;; *) return 1 ;; esac
+  [ -d "$s" ] && [ -d "${WOLFMUX_DATA:-}" ] || return 1
+  sr="$(cd -P -- "$s" 2>/dev/null && pwd -P)" || return 1
+  d="$(cd -P -- "$WOLFMUX_DATA" 2>/dev/null && pwd -P)" || return 1
+  _check_path_inside "$d" "$sr" || return 1
+  while IFS= read -r r; do
+    if _check_path_inside "$sr" "$r"; then
+      printf '%s\n' "$sr"
+      return 0
+    fi
+  done <<<"$(_check_path_temp_roots)"
+  return 1
+}
+
+# check_path_error <list>: empty when <list> may be set as check-path; otherwise why not, in one line.
+# Every comparison ignores letter case, and is made with the folder as given and resolved.
 check_path_error() {
-  local v="$1" rest part real root roots
+  local v="$1" rest part real root roots temps seam h
   if ! check_path_syntax_ok "$v"; then
     printf "must be absolute folders separated by ':' (at most %s), with no empty part, no '.' or '..', no newline; ~ and \$HOME are not expanded\n" "$CHECK_PATH_MAX"
     return 0
   fi
   roots="$(_check_path_writable_roots)"
+  temps="$(_check_path_temp_roots)"
+  seam="$(_check_path_seam)" || seam=""
   rest="$v:"
   while [ -n "$rest" ]; do
     part="${rest%%:*}"
@@ -1258,6 +1323,12 @@ check_path_error() {
       return 0
     fi
     real="$(cd -P -- "$part" 2>/dev/null && pwd -P)" || real="$part"
+    while IFS= read -r h; do
+      if _check_path_same "$part" "$h" || _check_path_same "$real" "$h"; then
+        printf "'%s' is your home folder, where every agent can write: name the folder the tool is in\n" "$part"
+        return 0
+      fi
+    done <<<"$(_check_path_both "${HOME:-}")"
     while IFS= read -r root; do
       [ -n "$root" ] || continue
       if _check_path_inside "$part" "$root" || _check_path_inside "$real" "$root"; then
@@ -1265,6 +1336,14 @@ check_path_error() {
         return 0
       fi
     done <<<"$roots"
+    if [ -n "$seam" ] && _check_path_inside "$real" "$seam"; then continue; fi
+    while IFS= read -r root; do
+      [ -n "$root" ] || continue
+      if _check_path_inside "$part" "$root" || _check_path_inside "$real" "$root"; then
+        printf "'%s' is inside the temporary folder %s, where any agent can write\n" "$part" "$root"
+        return 0
+      fi
+    done <<<"$temps"
   done
   return 0
 }

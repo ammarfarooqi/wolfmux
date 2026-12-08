@@ -5,6 +5,10 @@
 WOLFMUX_VERSION="1.29.5"
 WOLFMUX_HOME="${WOLFMUX_HOME:-$HOME/.config/wolfmux}"
 WOLFMUX_DATA="${WOLFMUX_DATA:-$HOME/.wolfmux}"
+# The folders a worker may write outside its own worktree: lib/guard.sh lets an Edit or Write land
+# there, and lib/policy.sh (t106, check-path) refuses any of them as a folder for contract checks.
+# One list, so the two cannot drift. An array set here: nothing in the environment can set it.
+WORKER_WRITE_ROOTS=(/private/tmp /tmp /private/var/folders /var/folders "$HOME/.claude")
 # This project was first called "ai-team". A team started under that name keeps
 # running on a tmux server with the old socket name until its last session ends;
 # teamctl follows it there (tm_adopt_legacy_server) unless a socket was chosen explicitly.
