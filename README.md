@@ -989,6 +989,8 @@ config template and explained.
 
 ## License
 
-Wolfmux is licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Wolfmux is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
 
-Wolfmux by Ammar Farooqi.
+Copyright 2026 Ammar Farooqi.
+
+If you redistribute Wolfmux, keep the LICENSE and NOTICE files with it.
