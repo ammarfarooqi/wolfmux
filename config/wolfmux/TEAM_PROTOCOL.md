@@ -361,7 +361,7 @@ Two things to read it correctly, because both are easy to over-read:
 **It is read-only and it is for everyone.** It stops nothing, starts nothing and deletes
 nothing, so looking at another team costs that team nothing. It does not make you that
 team's manager: a team is still managed only by its own lead, and anything you want done to
-another team is still a Beads message to `<team>.lead`.
+another team is still a team message to `<team>.lead`.
 
 ## Rules for everyone
 

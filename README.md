@@ -931,7 +931,7 @@ each team that has a memory folder; it puts in the new `bin/mem` (the old one is
 
 After a reboot or crash, run `teamctl restore [--dry-run] [--yes] [--no-tabs]` from your
 own terminal. It shows the teams it will restore and asks once (Enter continues). It
-brings back their leads one at a time, sends each a Beads message and a nudge, then
+brings back their leads one at a time, sends each a team message and a nudge, then
 opens their iTerm2 tabs in the saved order. `--dry-run` only shows the plan; `--yes`
 skips confirmation; `--no-tabs` leaves attaching to you. Already running leads,
 deliberately stopped teams and removed teams are skipped. Workers stay parked.

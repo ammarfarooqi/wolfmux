@@ -518,7 +518,7 @@ is reported and starts fresh under that same id.
 
 Before each start, restore waits for at least 25% free memory and load at most 20,
 giving up after ten minutes. It waits for the lead's session record or 90 seconds with
-a live pane, then sends a Beads message and a nudge. Finally it opens iTerm2 tabs in
+a live pane, then sends a team message and a nudge. Finally it opens iTerm2 tabs in
 the saved order, skipping attached sessions. `--no-tabs` skips opening tabs; missing
 iTerm2 or refused Automation prints attach commands. A second run skips leads already
 up. Actions go into the team event log and `~/.wolfmux/state/restore.log`; a steward's
@@ -574,7 +574,7 @@ the middle of a sentence you were writing. Now a notice is written to a file fir
 `~/.wolfmux/state/<project>/[teams/<team>/]inbox/<role>`, one line each — and read from
 there by whoever needs it.
 
-- **Your messages**: `📨 3` next to the wolf on the status line is how many Beads messages
+- **Your messages**: `📨 3` next to the wolf on the status line is how many team messages
   to YOU are unread in this project (open messages assigned to `human`, or whatever
   `WOLFMUX_HUMAN` says; agents write them with `bd create "Subject" -t message -a human`).
   `🔔` appears while a permission request of this team waits for your decision. At zero
