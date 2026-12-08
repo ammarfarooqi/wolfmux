@@ -480,6 +480,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `context-budget` | `150000` (at least 60000) | the size, in tokens, that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, a Claude model (`haiku`, `sonnet`, `opus`, `fable`, `claude:<id>`) | cheaper model for reading helpers |
 | `memory-tidy` | `off`, `daily` | the daily memory tidy pass (the CTO team sets `daily`) |
+| `check-path` | none, or absolute folders joined by `:` | for the whole project: folders put in front of the fixed PATH of every contract check (nvm's node, Homebrew); a lead sets it |
 
 **Disk**
 
