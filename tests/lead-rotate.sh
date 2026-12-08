@@ -334,28 +334,73 @@ check "the status line says when the conversation was swapped" \
 approval A4 approved
 
 echo "== t100: the earlier conversation stays readable =="
+# human: a COPY of the tree whose operator.sh says "this is the human" (this suite runs detached, with no
+# terminal anchor; tests/mailgate.sh does the same). teamctl itself stays the detached, unproven caller.
+HTREE="$WORK/tree"; /bin/mkdir -p "$HTREE"; /bin/cp -R "$REPO/bin" "$REPO/config" "$HTREE/"
+printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\noperator_confirm() { return 0; }\n' >>"$HTREE/config/wolfmux/lib/operator.sh"
+human() { WOLFMUX_HOME="$HTREE/config/wolfmux" WOLFMUX_BIN_DIR="$HTREE/bin" "$HTREE/bin/teamctl" "$@" </dev/null; }
 snap() { { find "$STATE" -type f -not -path '*/rotate.log' -exec cksum {} + 2>/dev/null; } | sort | cksum; }
 M5="$(send_lead "unread for the history check" "still unread after history")"
 SNAP0="$(snap)"
 check "a saved copy of the old conversation: its pane and its transcript path, by the old id" \
   '[ -s "$RL/history/$S0.pane" ] && [ -s "$RL/history/$S0.meta" ] && grep -q "$(tr_of "$S0")" "$RL/history/$S0.meta"'
 check "teamctl history lead prints what was typed and answered, and one line per tool call, no tool output" \
-  'O="$(teamctl history lead)"; printf "%s" "$O" | grep -q "please plan the release" && printf "%s" "$O" | grep -q "the plan is three steps" && printf "%s" "$O" | grep -q "\[tool: Bash\]" && ! printf "%s" "$O" | grep -q SECRETTOOLOUTPUT'
+  'O="$(human history lead)"; printf "%s" "$O" | grep -q "please plan the release" && printf "%s" "$O" | grep -q "the plan is three steps" && printf "%s" "$O" | grep -q "\[tool: Bash\]" && ! printf "%s" "$O" | grep -q SECRETTOOLOUTPUT'
 check "... the human's question comes before the answer" \
-  'O="$(teamctl history lead)"; a="$(printf "%s\n" "$O" | grep -n "please plan" | cut -d: -f1)"; b="$(printf "%s\n" "$O" | grep -n "the plan is three" | cut -d: -f1)"; [ "$a" -lt "$b" ]'
+  'O="$(human history lead)"; a="$(printf "%s\n" "$O" | grep -n "please plan" | cut -d: -f1)"; b="$(printf "%s\n" "$O" | grep -n "the plan is three" | cut -d: -f1)"; [ "$a" -lt "$b" ]'
 check "teamctl history lead --list names the conversation, its time and its size" \
-  'O="$(teamctl history lead --list)"; printf "%s" "$O" | grep -q "$S0" && printf "%s" "$O" | grep -q "transcript"'
+  'O="$(human history lead --list)"; printf "%s" "$O" | grep -q "$S0" && printf "%s" "$O" | grep -q "transcript"'
 check "teamctl history lead <session-id> and <n> pick that swap" \
-  'teamctl history lead "$S0" | grep -q "the plan is three steps" && teamctl history lead 1 | grep -q "the plan is three steps"'
+  'human history lead "$S0" | grep -q "the plan is three steps" && human history lead 1 | grep -q "the plan is three steps"'
 check "history changes nothing: no file under the state changed, the unread message is still unread" \
   '[ "$(snap)" = "$SNAP0" ] && TEAM_ROLE=lead BEADS_ACTOR=lead "$REPO/tests/in-pane" mail --peek 2>/dev/null | grep -q "$M5"'
-check "an unknown conversation or number is refused" '! teamctl history lead 99 >/dev/null 2>&1 && ! teamctl history lead 00000000-0000-4000-8000-000000000000 >/dev/null 2>&1'
+check "an unknown conversation or number is refused" '! human history lead 99 >/dev/null 2>&1 && ! human history lead 00000000-0000-4000-8000-000000000000 >/dev/null 2>&1'
 check "--pager at a script (no terminal) prints the same text" \
-  'teamctl history lead --pager | grep -q "the plan is three steps"'
+  'human history lead --pager | grep -q "the plan is three steps"'
 mv "$(tr_of "$S0")" "$WORK/tr-S0.moved"
 check "the transcript gone: the saved screen is printed instead, and says so" \
-  'O="$(teamctl history lead)"; printf "%s" "$O" | grep -q "saved screen" && printf "%s" "$O" | grep -q "LEADSCREEN chat of $S0"'
+  'O="$(human history lead)"; printf "%s" "$O" | grep -q "saved screen" && printf "%s" "$O" | grep -q "LEADSCREEN chat of $S0"'
 mv "$WORK/tr-S0.moved" "$(tr_of "$S0")"
+# t100 review: control characters, modes, a failed save, who reads, ids, empty fields
+FAKE="deadbeef-1111-2222-3333-444444444444"
+ESC="$(printf '\033')"; BEL="$(printf '\007')"
+printf 'before %s]0;OWNED%s after %s[2J visible\n' "$ESC" "$BEL" "$ESC" >"$RL/history/$FAKE.pane"
+printf '%s||\n' "$(date +%s)" >"$RL/history/$FAKE.meta"
+check "a saved screen with ESC ] and ESC [ bytes is shown without any control character" \
+  'O="$(human history lead "$FAKE")"; printf "%s" "$O" | grep -q visible && [ -z "$(printf "%s" "$O" | LC_ALL=C tr -d "\n\t" | LC_ALL=C tr -d "[:print:]")" ]'
+check "an empty tokens field shows as ? and the (empty) transcript does not shift: the saved screen is used" \
+  'O="$(human history lead "$FAKE")"; printf "%s" "$O" | grep -q "(? tokens)" && printf "%s" "$O" | grep -q "saved screen"'
+printf '%s||%s\n' "$(date +%s)" "$(tr_of "$S0")" >"$RL/history/$FAKE.meta"
+check "an empty tokens field with a transcript path still finds the transcript" \
+  'human history lead "$FAKE" | grep -q "the plan is three steps"'
+/bin/rm -f "$RL/history/$FAKE.pane" "$RL/history/$FAKE.meta"
+check "an id with a slash or .. is refused, and its text is not echoed raw" \
+  '! human history lead "../x" >/dev/null 2>&1 && ! human history lead "deadbeef-1/../../x-a-b-c" >/dev/null 2>&1 && ! human history lead "$(printf "a\033]0;x\007")" 2>&1 | grep -q "$ESC"'
+modeof() { /usr/bin/stat -f %Lp "$1"; }
+check "history/ is 700 and the saved files are 600" \
+  '[ "$(modeof "$RL/history")" = 700 ] && [ "$(modeof "$RL/history/$S0.pane")" = 600 ] && [ "$(modeof "$RL/history/$S0.meta")" = 600 ]'
+chmod 755 "$RL/history"; chmod 644 "$RL/history/$S0.pane" "$RL/history/$S0.meta"
+save_case() { # <history path state: file|ro>: rotate_history_save with a history/ that cannot be written; prints rc and stderr
+  /bin/rm -rf "$WORK/sv" && /bin/mkdir -p "$WORK/sv"
+  case "$1" in file) : >"$WORK/sv/history" ;; ro) /bin/mkdir -m 500 "$WORK/sv/history" ;; fix) /bin/mkdir -m 755 "$WORK/sv/history"; : >"$WORK/sv/history/old.pane"; chmod 644 "$WORK/sv/history/old.pane" ;; esac
+  (set -euo pipefail; for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    tmx() { :; }; session_transcript() { :; }; reg_field() { :; }; policy_get() { :; }
+    rotate_history_save "$WORK/sv" "newid" "%0" "1000"; echo "rc=$?") 2>&1
+}
+check "history/ is a file: the save is skipped, one line says so, the rotation goes on (rc 0)" \
+  'O="$(save_case file)"; printf "%s" "$O" | grep -q "rc=0" && [ "$(printf "%s\n" "$O" | grep -c "could not be saved")" = 1 ]'
+check "history/ is read-only: the same" \
+  'O="$(save_case ro)"; chmod 700 "$WORK/sv/history"; printf "%s" "$O" | grep -q "rc=0" && printf "%s" "$O" | grep -q "could not be saved"'
+check "a save fixes the modes of folders and files saved before" \
+  'save_case fix >/dev/null; [ "$(modeof "$WORK/sv/history")" = 700 ] && [ "$(modeof "$WORK/sv/history/old.pane")" = 600 ] && [ "$(modeof "$WORK/sv/history/newid.meta")" = 600 ]'
+check "a worker (w1) may not read the lead's earlier chat: refused with 77" \
+  'TEAM_ROLE=w1 BEADS_ACTOR=w1 "$REPO/tests/in-pane" history lead >/dev/null 2>&1; [ $? -eq 77 ]'
+check "a process with no role and no human terminal (detached) may not read it: 77" \
+  'teamctl history lead >/dev/null 2>&1; [ $? -eq 77 ]'
+check "a caller that claims a role of another team is refused with 77" \
+  'WOLFMUX_TEAM=other TEAM_ROLE=lead BEADS_ACTOR=lead "$REPO/tests/in-pane" history lead >/dev/null 2>&1; [ $? -eq 77 ]'
+check "the lead reads its own earlier chat; the human (no role) reads it too" \
+  'TEAM_ROLE=lead BEADS_ACTOR=lead "$REPO/tests/in-pane" history lead | grep -q "the plan is three steps" && human history lead | grep -q "the plan is three steps"'
 pane_all() { "$REALTMUX" -L "$WOLFMUX_TMUX_SOCKET" capture-pane -p -J -t "$LPANE" -S - -E -; }
 check "the pane keeps the old chat above the new one: old screen line, divider, then the new start, in that order" \
   'A="$(pane_all | grep -n "LEADSCREEN chat of $S0" | head -1 | cut -d: -f1)"; D="$(pane_all | grep -n "Earlier chat: scroll up, or press prefix H" | head -1 | cut -d: -f1)"; N="$(pane_all | grep -n "LEADSCREEN chat of $S1" | head -1 | cut -d: -f1)"; [ -n "$A" ] && [ -n "$D" ] && [ -n "$N" ] && [ "$A" -lt "$D" ] && [ "$D" -lt "$N" ]'
@@ -367,7 +412,7 @@ retention_case() { # <keep> <days>: six saved swaps, ages 1..6 days; the ids tha
   /bin/rm -rf "$WORK/ret" && /bin/mkdir -p "$WORK/ret/run/lead/history" "$WORK/ret"
   local i now; now="$(date +%s)"
   for i in 1 2 3 4 5 6; do
-    printf '%s\t1\t\n' "$((now - i * 86400))" >"$WORK/ret/run/lead/history/id$i.meta"; : >"$WORK/ret/run/lead/history/id$i.pane"
+    printf '%s|1|\n' "$((now - i * 86400))" >"$WORK/ret/run/lead/history/id$i.meta"; : >"$WORK/ret/run/lead/history/id$i.pane"
   done
   (for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
     WOLFMUX_HISTORY_KEEP="$1" WOLFMUX_HISTORY_DAYS="$2" _history_prune "$WORK/ret/run/lead/history"; _history_ids "$WORK/ret/run/lead/history" | tr '\n' ' ')
@@ -415,7 +460,7 @@ failure_case() { # <description> <setup>
   check "$1: a lead_rotated failed event, and the lead is told" \
     "grep 'lead-rotated' \"$STATE/events.jsonl\" | tail -1 | grep -q failed && TEAM_ROLE=lead BEADS_ACTOR=lead \"$REPO/tests/in-pane\" mail --peek 2>/dev/null | grep -q 'rotation failed'"
   check "$1: no saved earlier chat for a swap that did not happen, and no screen file left (t100)" \
-    "[ ! -e \"$RL/history/$cur.meta\" ] && [ ! -e \"$RL/history/$cur.pane\" ] && [ ! -e \"$RL/swap-screen\" ] && ! teamctl history lead --list | grep -q \"$cur\""
+    "[ ! -e \"$RL/history/$cur.meta\" ] && [ ! -e \"$RL/history/$cur.pane\" ] && [ ! -e \"$RL/swap-screen\" ] && ! human history lead --list | grep -q \"$cur\""
   /bin/rm -f "$WORK"/fault/*
   printf 'ok\n' >"$WORK/stub-mode"
 }

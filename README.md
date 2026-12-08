@@ -430,7 +430,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `teamctl worktrees` | branch, commits ahead and uncommitted files per teammate |
 | `teamctl capture <role> [-n\|--lines <count>] [--all]` | recent terminal output of a pane, for diagnosing a stuck agent |
 | `teamctl log <role>` | its full scrollback |
-| `teamctl history [<role>] [--list] [<n>\|<session-id>]` | the earlier conversations of a lead that was rotated, as text (read only; prefix `H` opens the last one in a pager). The newest 30 are kept, none older than 30 days, the newest 3 always |
+| `teamctl history [<role>] [--list] [--pager] [<n>\|<session-id>]` | the earlier conversations of a lead that was rotated, as text (read only; prefix `H` opens the last one in a pager). The newest 30 are kept, none older than 30 days, the newest 3 always |
 | `teamctl panes` | what tmux reports per pane: command, pid, directory |
 
 **Policy and approvals**
