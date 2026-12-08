@@ -50,6 +50,8 @@ fi
 # the shims of this tree drive both versions the same way
 /bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$REPO/tests/in-pane-server" "$OLD/tests/" 2>/dev/null
 
+# t105 added `teamctl unblock` on purpose: claiming a BLOCKED task now says so and names unblock; v1.28.0 said
+# 'could not claim'. The one sed rule below maps that new line onto the old one; every other line must stay equal.
 # scenario <tree> <label> — prints the masked transcript of the scenario run with <tree>'s teamctl
 scenario() {
   local tree="$1" label="$2" w="$WORK/$2" t id out
@@ -98,7 +100,8 @@ scenario() {
     echo "== tasks"; tc tasks --all
     echo "== show"; tc show "$id"
     echo "== mail (lead)"; tc mail lead --peek
-  ) | sed -E -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wolfmux-ioff-$label-$$|<socket>|g" \
+  ) | sed -E -e 's/^teamctl: (t[0-9]+) is blocked, so it cannot be claimed\. Clear the flag first: teamctl unblock .*/teamctl: could not claim \1 (already claimed by someone else, or not open)/' \
+    -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wolfmux-ioff-$label-$$|<socket>|g" \
     -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?Z?/<ts>/g' \
     -e 's/[0-9]{8}-[0-9]{6}/<ts>/g' -e 's/[0-9]+(s|m|h|d) ago/<ago>/g' \
     -e 's/%[0-9]+/%<pane>/g' -e 's/[0-9a-f]{12}/<hash>/g' -e 's/project-[0-9a-f]{6}/project-<id>/g'
