@@ -128,6 +128,9 @@ for suite in "$@"; do
   nx="$(/usr/bin/grep -c '^  XFAIL' "$log")"
   nu="$(/usr/bin/grep -c '^  UNEXPECTED PASS' "$log")"
   nskip="$(/usr/bin/grep -c '^SKIPPED' "$log")"
+  # a suite that skips single checks prints '  SKIP  <name>' for each (dashboard, smoke, disk, providers,
+  # beads-hotpath) and still exits 0: those are counted, named in the last line, and end the run with 2
+  ncheckskip="$(/usr/bin/grep -c '^  SKIP  ' "$log")"
   unexp=$((unexp + nu))
   if [ -n "$timed_out" ]; then
     res="TIMEOUT"
