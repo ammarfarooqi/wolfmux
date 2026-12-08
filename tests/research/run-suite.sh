@@ -138,8 +138,21 @@ for suite in "$@"; do
   fi
   [ -r "$log" ] || : >"$log"
   secs=$(($(/bin/date +%s) - start))
-  nfail="$(/usr/bin/grep -c '^  FAIL' "$log")"
-  npass="$(/usr/bin/grep -ci '^  pass' "$log")"
+  # a failing check prints '  FAIL  x' (most suites) or 'FAIL: x' (clock); a passing one '  pass  x', '  ok    x'
+  # (policy-1b, reader) or nothing (clock). Then the SUMMARY line is read, both word orders:
+  # 'N passed, M failed' and 'passed N, failed M' (the last such line of the log).
+  nfail="$(/usr/bin/grep -cE '^  FAIL|^FAIL:' "$log")"
+  npass="$(/usr/bin/grep -ciE '^  (pass|ok)' "$log")"
+  sumline="$(/usr/bin/grep -iE '[0-9]+ passed|passed[: ]+[0-9]+' "$log" | /usr/bin/tail -n 1)"
+  # count N next to the word, in either order
+  spass="$(printf '%s' "$sumline" | /usr/bin/perl -ne 'print((/(\d+) passed/i ? $1 : /passed[: ]+(\d+)/i ? $1 : ""))')"
+  sfail="$(printf '%s' "$sumline" | /usr/bin/perl -ne 'print((/(\d+) failed/i ? $1 : /failed[: ]+(\d+)/i ? $1 : ""))')"
+  case "$spass" in '' | *[!0-9]*) spass=0 ;; esac
+  case "$sfail" in '' | *[!0-9]*) sfail=0 ;; esac
+  # no per-check pass line: take the pass count from the summary; a summary that says failed > 0
+  # is a failure whatever the exit code
+  [ "$npass" -ne 0 ] || npass="$spass"
+  [ "$nfail" -ne 0 ] || nfail="$sfail"
   nx="$(/usr/bin/grep -c '^  XFAIL' "$log")"
   nu="$(/usr/bin/grep -c '^  UNEXPECTED PASS' "$log")"
   nskip="$(/usr/bin/grep -c '^SKIPPED' "$log")"
