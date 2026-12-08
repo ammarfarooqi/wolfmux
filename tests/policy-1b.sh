@@ -218,16 +218,18 @@ check "the same value again tells nobody" \
   'as_agent lead policy check-path "$TOOLS" >/dev/null && [ "$(told "lead (team default)" "")" = 1 ]'
 check "the lead clearing it tells the human" \
   'as_agent lead policy check-path none >/dev/null && [ "$(told "lead (team default)" "new: none")" = 1 ]'
-teamctl start astra --team cp106 --no-attach --skip-beads >/dev/null 2>&1
-check "a lead of another team of the project may set it, and the human is told which team" \
-  'WOLFMUX_TEAM=cp106 as_agent lead policy check-path "$TOOLS" >/dev/null && [ "$(value check-path)" = "$TOOLS" ] && [ "$(told cp106.lead "of team cp106")" = 1 ]'
-check "a worker is still refused (77), nothing changes, nobody is told" \
-  'as_agent w1 policy check-path none; [ $? -eq 77 ] && [ "$(value check-path)" = "$TOOLS" ] && [ "$(told w1 "")" = 0 ]'
-teamctl policy check-path none >/dev/null 2>&1; "$SQLITE" "$DB106" "DELETE FROM msg WHERE recipient='human';"
 check "none goes back to the fixed PATH alone" 'teamctl policy check-path none >/dev/null && [ "$(value check-path)" = none ] && [ "$(cp_stored)" = "" ]'
 check "a broken stored value reads none" '"$JQ" ".policy_check_path = \"rel/bin\"" "$PPOL" >"$WORK/p.new" && /bin/cp "$WORK/p.new" "$PPOL" && [ "$(value check-path)" = none ]'
 check "the environment does not set it" '"$JQ" ".policy_check_path = \"\"" "$PPOL" >"$WORK/p.new" && /bin/cp "$WORK/p.new" "$PPOL" && [ "$(WOLFMUX_CHECK_PATH="$TOOLS" value check-path)" = none ]'
 
+# a second team makes a plain `teamctl policy` from the terminal ask which team: last, and named
+dvalue() { teamctl --team default policy 2>/dev/null | /usr/bin/awk -v k="$1" '$1 == k { print $2; exit }'; }
+teamctl start astra --team cp106 --no-attach --skip-beads >/dev/null 2>&1
+check "a lead of another team of the project may set it, and the human is told which team" \
+  'WOLFMUX_TEAM=cp106 as_agent lead policy check-path "$TOOLS" >/dev/null && [ "$(dvalue check-path)" = "$TOOLS" ] && [ "$(told cp106.lead "of team cp106")" = 1 ]'
+check "a worker is still refused (77), nothing changes, nobody is told" \
+  'as_agent w1 policy check-path none; [ $? -eq 77 ] && [ "$(dvalue check-path)" = "$TOOLS" ] && [ "$(told w1 "")" = 0 ]'
+teamctl --team default policy check-path none >/dev/null 2>&1
 echo
 echo "policy-1b.sh: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
