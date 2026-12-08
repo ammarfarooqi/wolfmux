@@ -2832,6 +2832,9 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - **Apache-2.0 (t109).** `LICENSE` is the Apache-2.0 text, byte for byte from apache.org.
   `NOTICE` names the holder, Ammar Farooqi, and the credit line. The README ends with a
   License section. No per-file headers.
+- **History rewritten, issues re-created (2026-12-08).** On 2026-12-08 the git history was rewritten (every
+  commit id changed) and the GitHub issues were re-created with new numbers (#81 to #120). An existing
+  clone needs `git fetch origin && git reset --hard origin/<your branch>`, or a fresh clone.
 
 ## Footprint on the machine
 
