@@ -231,7 +231,13 @@ teamctl nudge qa --id half-3 >/dev/null 2>&1
 check "collapse: still exactly one waiter for the role" '[ "$(/bin/ls -d "$(pending_dir qa)" 2>/dev/null | wc -l | tr -d " ")" = "1" ]'
 check "collapse: still nothing typed while the pane is busy" '[ "$(notices qa "Beads update for qa")" = "$BEFORE" ]'
 submit "$PANE"
-sleep 4
+# wait for the state (the one notice typed, the marker gone), not a fixed 4 s: on a loaded machine the
+# waiter takes longer than that (t111). Up to 40 s; the checks below still judge what arrived.
+for _w in $(seq 1 80); do
+  [ ! -d "$(pending_dir qa)" ] && [ "$(( $(notices qa "Beads update for qa") - BEFORE ))" -ge "$PER_LINE" ] && break
+  sleep 0.5
+done
+sleep 1
 check "collapse: the human's own line was submitted whole, with no notice glued to it" 'teamctl capture qa --all | grep -qF "$HALF2" && ! teamctl capture qa --all | grep -q "${HALF2}.wolfmux"'
 AFTER="$(notices qa "Beads update for qa")"
 check "collapse: exactly ONE notice arrived for three nudges, not one per nudge" '[ $((AFTER - BEFORE)) -eq "$PER_LINE" ]'

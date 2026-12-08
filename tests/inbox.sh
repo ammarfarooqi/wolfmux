@@ -1145,7 +1145,11 @@ RENDER_PID=$!
 disown "$RENDER_PID" 2>/dev/null || true
 sleep 5
 tmx refresh-client >/dev/null 2>&1
-sleep 3
+# wait for the drawn output, not a fixed 3 s: a #() job started on a loaded machine (load 9 to 13) draws late (t111)
+for _w in $(seq 1 60); do
+  grep -ao "WOLFBADGE\[[^]]*\]" "$RENDER_TTY" 2>/dev/null | grep -q "📨" && break
+  sleep 0.5
+done
 kill "$RENDER_PID" 2>/dev/null
 sleep 1
 check "badge end to end: the segment ran and its output is in the drawn status line" 'grep -ao "WOLFBADGE\[[^]]*\]" "$RENDER_TTY" 2>/dev/null | grep -q "📨"'
@@ -1174,7 +1178,11 @@ RENDER_PID2=$!
 disown "$RENDER_PID2" 2>/dev/null || true
 sleep 5
 tmx refresh-client >/dev/null 2>&1
-sleep 3
+# wait for the drawn output, not a fixed 3 s: a #() job started on a loaded machine (load 9 to 13) draws late (t111)
+for _w in $(seq 1 60); do
+  grep -ao "WOLFSPACED\[[^]]*\]" "$RENDER_TTY2" 2>/dev/null | grep -q "📨" && break
+  sleep 0.5
+done
 kill "$RENDER_PID2" 2>/dev/null
 sleep 1
 check "F9: a teamctl path with a space still runs the badge (quoted program field)" 'grep -ao "WOLFSPACED\[[^]]*\]" "$RENDER_TTY2" 2>/dev/null | grep -q "📨"'
