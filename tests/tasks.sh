@@ -292,6 +292,32 @@ NW_MAIL_BEFORE="$(sqlite3 "$NDB" "SELECT COUNT(*) FROM msg WHERE recipient='nwor
 TEAM_ROLE=lead "$REPO/tests/in-pane" unblock "$NW_C" "lead clears it" >/dev/null 2>&1; LEAD_RC=$?
 check "t105 unblock: the lead unblocks a worker's task, and the assignee gets one notice" \
   '[ "$LEAD_RC" = 0 ] && [ "$(nstatus "$NW_C")" = in_progress ] && [ "$(teamctl show "$NW_C" --json | jq -r .assignee)" = nworker ] && [ "$(sqlite3 "$NDB" "SELECT COUNT(*) FROM msg WHERE recipient=\"nworker\" AND subject LIKE \"Unblocked:%\";")" = "$((NW_MAIL_BEFORE + 1))" ]'
+# t105 round 1: one word alone is the task id when it names a task, else the why.
+NW_E="$(teamctl task nworker "Blocked E" -d x | last_task_id)"
+NW_F="$(teamctl task nworker "Blocked F" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_E" >/dev/null 2>&1
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_F" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_E" "e" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_F" "f" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl unblock "$NW_E" >/dev/null 2>&1
+check "t105 unblock: one word that is a task id is the id (that task is unblocked, the other stays blocked)" \
+  '[ "$(nstatus "$NW_E")" = in_progress ] && [ "$(nstatus "$NW_F")" = blocked ]'
+TEAM_ROLE=nworker teamctl unblock --task "$NW_F" "$NW_E" >/dev/null 2>&1
+check "t105 unblock: with --task a one-word why that equals a task id stays the why (stored as the note)" \
+  '[ "$(nstatus "$NW_F")" = in_progress ] && teamctl show "$NW_F" --json | grep -q "unblocked by nworker: $NW_E"'
+NW_G="$(teamctl task nworker "Blocked G" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_G" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_G" "g" >/dev/null 2>&1
+ML_WHY="$(printf 'line one\nline "two" $HOME `x`\nline three')"
+TEAM_ROLE=nworker teamctl unblock --task "$NW_G" "$ML_WHY" >/dev/null 2>&1; ML_RC=$?
+check "t105 unblock: a one-word why that is not a task id is the why; a multi-line why is kept in the note and the message" \
+  '[ "$ML_RC" = 0 ] && [ "$(nstatus "$NW_G")" = in_progress ] && teamctl show "$NW_G" --json | jq -r ".notes|tostring" | grep -q "line three" && sqlite3 "$NDB" "SELECT body FROM msg WHERE recipient=\"lead\" AND subject LIKE \"Unblocked:%\" ORDER BY rowid DESC LIMIT 1;" | grep -q "line three"'
+NW_H="$(teamctl task nworker "Blocked H" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_H" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_H" "h" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl unblock "answer came" >/dev/null 2>&1
+check "t105 unblock: a lone word that is not a task id is the why; the caller's only blocked task is the one cleared" \
+  '[ "$(nstatus "$NW_H")" = in_progress ] && teamctl show "$NW_H" --json | grep -q "unblocked by nworker: answer came"'
 cd "$PROJECT" || exit 1
 
 echo "== beads store: done and blocked belong to the assignee"
