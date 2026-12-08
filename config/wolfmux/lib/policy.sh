@@ -1054,13 +1054,18 @@ team_orphaned_note() {
 # ("you, release.lead (its founder)"). PURE (t80 #4): it asks no proof, writes nothing and sets nothing,
 # so the refusal, teamctl status and teamctl teams may all call it. Wording only: the gates decide.
 # With <command> [<arg>] (#74) it names only who may run THAT command: the steward for its own
-# commands (steward_command), the CTO team for its own (cto_orphan_command). Without, everyone.
+# commands (steward_command), the founder for FOUNDER_COMMANDS (t96), the CTO team for its own (cto_orphan_command). Without, everyone.
 team_may_act_list() {
   local cmd="${1:-}" arg="${2:-}" founder steward note="you"
   caller_is_you || note="the human" # in an agent's pane "you" reads as that agent
   founder="$(team_founder)"
   if [ "$founder" != "operator" ]; then
-    note="$note, $founder (its founder)"
+    # t96: the founder is named only for the commands that are its own (FOUNDER_COMMANDS)
+    if [ -z "$cmd" ]; then
+      note="$note, $founder (its founder)"
+    else
+      case " $FOUNDER_COMMANDS " in *" $cmd "*) note="$note, $founder (its founder)" ;; esac
+    fi
   else
     steward="$(orphan_steward)"
     if [ -n "$steward" ] && [ "$steward" != "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]; then
