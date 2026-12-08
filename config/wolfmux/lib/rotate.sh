@@ -91,11 +91,43 @@ _rotate_answers() {
     /usr/bin/tail -n 5 | "$JQ_BIN" -r '"---\n" + .' 2>/dev/null
 }
 
+# t113: session crons (the agent CLI's CronCreate jobs) die with the conversation. The turn end is the
+# last time the CLI tells us how many there are (session_crons in the hook input); the count is kept in
+# memory/session-crons ("?" when the CLI gave none) for the rotation, which runs detached later.
+_rotate_note_crons() {
+  local n
+  n="$(hook_input 'if has("session_crons") then (.session_crons | length) else "?" end')"
+  [ -n "$n" ] || n="?"
+  [ -d "$HOOK_RUN/memory" ] && printf '%s\n' "$n" >"$HOOK_RUN/memory/session-crons" 2>/dev/null
+  return 0
+}
+
+# _rotate_crons_count <run-dir> - the count noted at the last turn end: a number, or "?" when unknown
+_rotate_crons_count() {
+  local n=""
+  IFS= read -r n <"$1/memory/session-crons" 2>/dev/null || true
+  _rotate_num "$n" || n="?"
+  printf '%s' "$n"
+}
+
+# _rotate_crons_line <run-dir> - the sentence that opens the hand-over (and the new lead's start)
+_rotate_crons_line() {
+  local n
+  n="$(_rotate_crons_count "$1")"
+  printf 'Session crons (CronCreate jobs) do not survive a rotation: any you had running are gone. Re-create the ones you still need.'
+  if [ "$n" != "?" ] && [ "$n" -gt 0 ]; then
+    printf ' %s session cron(s) were running at the rotation; wolfmux cannot read their prompts or schedules, so go by your own notes.' "$n"
+  fi
+  printf '\n'
+}
+
 # rotate_handover_write <file> <task-json> <checkpoint> <workdir> <base> <transcript> <out-dir> <reason> <by>
 rotate_handover_write() {
   local file="$1" body
   body="$({
-    printf '# hand-over %s\n\n## a. your task\n' "$(now_iso)"
+    printf '# hand-over %s\n\n' "$(now_iso)"
+    _rotate_crons_line "$(dirname "$file")/.."
+    printf '\n## a. your task\n'
     _rotate_task_text "$2" | _rotate_part "$_ROTATE_CAP_TASK"
     printf '\n## b. your own checkpoint text\n'
     _rotate_own_checkpoint "$3" | _rotate_part "$_ROTATE_CAP_CHECKPOINT"
@@ -308,6 +340,7 @@ _rotate_detach() {
 rotate_at_stop() {
   local percent="" rotate reason="" session lock
   [ -z "$(hook_input .agent_id)" ] || return 0
+  _rotate_note_crons
   if [ "$HOOK_ROLE" = "${WOLFMUX_LEAD_ROLE:-lead}" ]; then
     _rotate_lead_at_stop
     return 0
@@ -601,7 +634,10 @@ rotate_run() {
       "reason: $reason (asked by $by)
 old conversation: $old_fig ($old_session; teamctl restart $role --resume $old_session reopens it)
 new conversation: $new_fig
-hand-over: $file" >/dev/null 2>&1 || true
+hand-over: $file$(
+      n="$(_rotate_crons_count "$dir")"
+      if [ "$n" != "?" ] && [ "$n" -gt 0 ]; then printf '\nsession crons: %s were running and are gone with the old conversation; %s must re-create them' "$n" "$role"; fi
+    )" >/dev/null 2>&1 || true
   fi
 }
 
