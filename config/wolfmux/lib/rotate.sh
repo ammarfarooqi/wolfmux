@@ -1178,40 +1178,65 @@ _history_prune() {
 
 # rotate_history_save <run-dir> <old-id> <pane> <tokens> - before the respawn; never fails the rotation.
 # Also writes <run-dir>/swap-screen, what the respawn command prints into the pane before the new start.
+# Nothing is written through a link: a planted symlink at history/ or at a target is refused, and each
+# file is made fresh (mktemp, 600) inside the folder and moved into place.
 rotate_history_save() {
   # the saved chat can hold secrets: only the owner reads it (700 / 600), also what was saved before
+  /bin/rm -f "$1/swap-screen" 2>/dev/null || true
   ( umask 077; _rotate_history_save_body "$@" ) || printf '%s\n' "teamctl: the earlier chat could not be saved ($1/history): the swap goes on without it" >&2
   return 0
 }
 
 _rotate_history_save_body() {
-  local dir="$1" old="$2" pane="$3" tokens="$4" hdir="$1/history" tr h cap budget at
+  local dir="$1" old="$2" pane="$3" tokens="$4" hdir="$1/history" tr h budget at f t1 t2
+  [ ! -L "$hdir" ] || return 1
   /bin/mkdir -p "$hdir" 2>/dev/null || return 1
+  [ ! -L "$hdir" ] && [ -d "$hdir" ] || return 1
   /bin/chmod 700 "$hdir" 2>/dev/null || true
-  /bin/chmod 600 "$hdir"/*.pane "$hdir"/*.meta 2>/dev/null || true
+  for f in "$hdir"/*.pane "$hdir"/*.meta; do
+    [ -f "$f" ] && [ ! -L "$f" ] && /bin/chmod 600 "$f" 2>/dev/null
+  done
+  case "$old" in */* | "") return 1 ;; esac
+  [ ! -L "$hdir/$old.pane" ] && [ ! -L "$hdir/$old.meta" ] || return 1
   tr="$(session_transcript "$old" "$(reg_field "$WOLFMUX_LEAD_ROLE" workdir)" 2>/dev/null || true)"
   at="$(now_epoch)"
-  cap="$hdir/$old.pane"
-  { tmx capture-pane -p -t "$pane" -S - -E - 2>/dev/null | _history_clean >"$cap"; } 2>/dev/null || { : >"$cap"; } 2>/dev/null || return 1
+  t1="$(/usr/bin/mktemp "$hdir/.new.XXXXXX")" || return 1
+  t2="$(/usr/bin/mktemp "$hdir/.new.XXXXXX")" || { /bin/rm -f "$t1"; return 1; }
+  if ! tmx capture-pane -p -t "$pane" -S - -E - >"$t1" 2>/dev/null; then /bin/rm -f "$t1" "$t2"; return 1; fi
+  _history_clean <"$t1" >"$t2" 2>/dev/null || { /bin/rm -f "$t1" "$t2"; return 1; }
+  /bin/rm -f "$t1"
+  /bin/mv -f "$t2" "$hdir/$old.pane" 2>/dev/null || { /bin/rm -f "$t2"; return 1; }
   # '|' is no whitespace for read, so an empty tokens field stays an empty field
-  printf '%s|%s|%s\n' "$at" "$tokens" "$tr" >"$hdir/$old.meta" 2>/dev/null || return 1
-  /bin/chmod 600 "$cap" "$hdir/$old.meta" 2>/dev/null || true
+  t1="$(/usr/bin/mktemp "$hdir/.new.XXXXXX")" || { /bin/rm -f "$hdir/$old.pane"; return 1; }
+  if ! { printf '%s|%s|%s\n' "$at" "$tokens" "$tr" >"$t1" && /bin/mv -f "$t1" "$hdir/$old.meta"; } 2>/dev/null; then
+    /bin/rm -f "$t1" "$hdir/$old.pane"
+    return 1
+  fi
   h="$(tmx display-message -p -t "$pane" '#{pane_height}' 2>/dev/null || true)"
   _rotate_num "$h" || h=40
   budget="$(policy_get context-budget 2>/dev/null || true)"
-  {
-    # the last screenful of the old chat, without its blank tail
-    /usr/bin/awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$cap" | /usr/bin/tail -n "$h"
-    printf '%s\n' "── wolfmux $(now_iso): the lead's conversation was swapped (${tokens} tokens, over the budget ${budget:-?}). The new one starts below with the store state. Earlier chat: scroll up, or press prefix H ──"
-    /usr/bin/awk -v n="$h" 'BEGIN { for (i = 0; i < n; i++) print "" }'
-  } >"$dir/swap-screen" 2>/dev/null || /bin/rm -f "$dir/swap-screen" 2>/dev/null
+  (
+    set -C # a link planted at swap-screen is not followed: the redirect refuses it
+    {
+      # the last screenful of the old chat, without its blank tail
+      /usr/bin/awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$hdir/$old.pane" | /usr/bin/tail -n "$h"
+      printf '%s\n' "── wolfmux $(now_iso): the lead's conversation was swapped ($(_history_text "$tokens") tokens, over the budget ${budget:-?}). The new one starts below with the store state. Earlier chat: scroll up, or press prefix H ──"
+      /usr/bin/awk -v n="$h" 'BEGIN { for (i = 0; i < n; i++) print "" }'
+    } >"$dir/swap-screen"
+  ) 2>/dev/null || /bin/rm -f "$dir/swap-screen" 2>/dev/null
   _history_prune "$hdir"
   return 0
 }
 
-# _history_clean - stdin to stdout without control characters (ESC, BEL, CR ... : a saved page must not
-# move the cursor or set a title when read); newline and tab stay
-_history_clean() { LC_ALL=C /usr/bin/tr -d '\000-\010\013-\037\177'; }
+# _history_clean - stdin to stdout without control characters: C0 (ESC, BEL, CR ...), DEL and C1
+# (U+0080..U+009F, as UTF-8 C2 80..C2 9F or as a raw byte 0x80..0x9F) - a saved page must not move the
+# cursor or set a title when read. Newline and tab stay; other UTF-8 text is kept; invalid bytes show as
+# \xHH text. One pass per line, no sub/gsub.
+_history_clean() {
+  /usr/bin/perl -e 'no warnings; binmode STDIN, ":encoding(UTF-8)"; binmode STDOUT, ":encoding(UTF-8)"; while (<STDIN>) { tr/\x00-\x08\x0B-\x1F\x7F-\x9F//d; print }' 2>/dev/null
+}
+# _history_text <text> - one value for a printf, cleaned
+_history_text() { printf '%s' "$1" | _history_clean; }
 
 # rotate_history_undo <run-dir> <old-id> - the swap did not happen: no saved copy that says it did
 rotate_history_undo() {
@@ -1239,7 +1264,7 @@ _history_one() {
   local hdir="$1" id="$2" at="" tokens="" tr="" when
   IFS="|" read -r at tokens tr <"$hdir/$id.meta" || true
   when="$(/bin/date -r "${at:-0}" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '?')"
-  printf '== earlier conversation %s, swapped at %s (%s tokens) ==\n' "$id" "$when" "${tokens:-?}"
+  printf '== earlier conversation %s, swapped at %s (%s tokens) ==\n' "$(_history_text "$id")" "$when" "$(_history_text "${tokens:-?}")"
   if [ -n "$tr" ] && [ -r "$tr" ]; then
     _history_render "$tr" | _history_clean
   elif [ -r "$hdir/$id.pane" ]; then
@@ -1279,7 +1304,7 @@ cmd_history() {
     die "'teamctl history': $(mail_caller_identity) reads its own earlier chat only, not ${role}'s" 77
   fi
   if { memory_lead_dir "$role" >/dev/null || memory_lead_started_with "$role"; } && ! is_operator; then
-    die "the pane of '$role' shows that lead's private team memory, so only the human reads its earlier chat"
+    die "the pane of '$role' shows that lead's private team memory, so only the human reads its earlier chat" 77
   fi
   hdir="$(run_dir "$role")/history"
   ids="$(_history_ids "$hdir")"
@@ -1300,7 +1325,7 @@ cmd_history() {
         src="saved screen"
         size="$(/usr/bin/wc -c <"$hdir/$id.pane" 2>/dev/null | /usr/bin/tr -d ' ')"
       fi
-      printf '%-3s %-36s %-16s %9s  %s, %s bytes\n' "$n" "$id" "$(/bin/date -r "${at:-0}" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '?')" "${tokens:-?}" "$src" "${size:-0}"
+      printf '%-3s %-36s %-16s %9s  %s, %s bytes\n' "$n" "$(_history_text "$id")" "$(/bin/date -r "${at:-0}" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '?')" "$(_history_text "${tokens:-?}")" "$src" "${size:-0}"
     done
     return 0
   fi

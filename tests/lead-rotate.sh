@@ -374,17 +374,24 @@ printf '%s||%s\n' "$(date +%s)" "$(tr_of "$S0")" >"$RL/history/$FAKE.meta"
 check "an empty tokens field with a transcript path still finds the transcript" \
   'human history lead "$FAKE" | grep -q "the plan is three steps"'
 /bin/rm -f "$RL/history/$FAKE.pane" "$RL/history/$FAKE.meta"
-check "an id with a slash or .. is refused, and its text is not echoed raw" \
-  '! human history lead "../x" >/dev/null 2>&1 && ! human history lead "deadbeef-1/../../x-a-b-c" >/dev/null 2>&1 && ! human history lead "$(printf "a\033]0;x\007")" 2>&1 | grep -q "$ESC"'
+mkdir -p "$RL/history/deadbeef-1"; printf '%s||\n' "$(date +%s)" >"$RL/history/OUTSIDE-a-b-c.meta"; printf 'SLASHSECRET\n' >"$RL/history/OUTSIDE-a-b-c.pane"
+check "an id with a slash or .. that points at a saved file by path is refused (its content is not shown)" \
+  'O="$(human history lead "deadbeef-1/../OUTSIDE-a-b-c" 2>&1)"; rc=$?; [ $rc -ne 0 ] && ! printf "%s" "$O" | grep -q SLASHSECRET && printf "%s" "$O" | grep -q "no earlier conversation"'
+/bin/rm -rf "$RL/history/deadbeef-1" "$RL/history/OUTSIDE-a-b-c.meta" "$RL/history/OUTSIDE-a-b-c.pane"
+check "an unknown id with ESC and BEL in it reaches the refusal and is printed without them" \
+  'O="$(human history lead "deadbeef-a-b-c-$(printf "\033]0;x\007")" 2>&1)"; printf "%s" "$O" | grep -q "no earlier conversation" && ! printf "%s" "$O" | LC_ALL=C grep -q "$(printf "[\033\007]")"'
 modeof() { /usr/bin/stat -f %Lp "$1"; }
 check "history/ is 700 and the saved files are 600" \
   '[ "$(modeof "$RL/history")" = 700 ] && [ "$(modeof "$RL/history/$S0.pane")" = 600 ] && [ "$(modeof "$RL/history/$S0.meta")" = 600 ]'
 chmod 755 "$RL/history"; chmod 644 "$RL/history/$S0.pane" "$RL/history/$S0.meta"
 save_case() { # <history path state: file|ro>: rotate_history_save with a history/ that cannot be written; prints rc and stderr
   /bin/rm -rf "$WORK/sv" && /bin/mkdir -p "$WORK/sv"
-  case "$1" in file) : >"$WORK/sv/history" ;; ro) chmod 500 "$WORK/sv" ;; fix) /bin/mkdir -m 755 "$WORK/sv/history"; : >"$WORK/sv/history/old.pane"; chmod 644 "$WORK/sv/history/old.pane" ;; esac
-  (set -euo pipefail; for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
-    tmx() { :; }; session_transcript() { :; }; reg_field() { :; }; policy_get() { :; }
+  case "$1" in file) : >"$WORK/sv/history" ;; ro) chmod 500 "$WORK/sv" ;; fix) /bin/mkdir -m 755 "$WORK/sv/history"; : >"$WORK/sv/history/old.pane"; chmod 644 "$WORK/sv/history/old.pane" ;;
+    sympane | symmeta) /bin/mkdir -m 755 "$WORK/sv/history"; printf KEEP >"$WORK/sv/victim"; chmod 644 "$WORK/sv/victim"; ln -s "$WORK/sv/victim" "$WORK/sv/history/newid.${1#sym}" ;;
+    symdir) /bin/mkdir -m 755 "$WORK/sv/other"; ln -s "$WORK/sv/other" "$WORK/sv/history" ;;
+    tmxfail) ;; esac
+  (set -euo pipefail; TMXFAIL=""; [ "$1" = tmxfail ] && TMXFAIL=capture-pane; for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    tmx() { [ "$1" = "$TMXFAIL" ] && return 1; echo "a saved screen"; }; session_transcript() { :; }; reg_field() { :; }; policy_get() { :; }
     rotate_history_save "$WORK/sv" "newid" "%0" "1000"; echo "rc=$?") 2>&1
 }
 check "history/ is a file: the save is skipped, one line says so, the rotation goes on (rc 0)" \
@@ -393,6 +400,20 @@ check "its folder is read-only (no history/ can be made): the same" \
   'O="$(save_case ro)"; chmod 700 "$WORK/sv"; printf "%s" "$O" | grep -q "rc=0" && printf "%s" "$O" | grep -q "could not be saved"'
 check "a save fixes the modes of folders and files saved before" \
   'save_case fix >/dev/null; [ "$(modeof "$WORK/sv/history")" = 700 ] && [ "$(modeof "$WORK/sv/history/old.pane")" = 600 ] && [ "$(modeof "$WORK/sv/history/newid.meta")" = 600 ]'
+check "a link planted at <id>.pane is not followed: the victim keeps its content and mode, one line says so" \
+  'O="$(save_case sympane)"; [ "$(cat "$WORK/sv/victim")" = KEEP ] && [ "$(modeof "$WORK/sv/victim")" = 644 ] && printf "%s" "$O" | grep -q "rc=0" && [ "$(printf "%s\n" "$O" | grep -c "could not be saved")" = 1 ]'
+check "a link planted at <id>.meta is not followed either" \
+  'O="$(save_case symmeta)"; [ "$(cat "$WORK/sv/victim")" = KEEP ] && [ "$(modeof "$WORK/sv/victim")" = 644 ] && printf "%s" "$O" | grep -q "could not be saved"'
+check "history/ itself a link: no mkdir/chmod through it, nothing lands in the folder it points at" \
+  'O="$(save_case symdir)"; [ "$(modeof "$WORK/sv/other")" = 755 ] && [ -z "$(ls -A "$WORK/sv/other")" ] && printf "%s" "$O" | grep -q "could not be saved"'
+check "a failing tmux capture leaves no files and says so once" \
+  'O="$(save_case tmxfail)"; [ -z "$(ls -A "$WORK/sv/history" 2>/dev/null)" ] && [ "$(printf "%s\n" "$O" | grep -c "could not be saved")" = 1 ]'
+C1="$(printf '\302\233')"; C1B="$(printf '\302\235')"
+printf 'start %s2J mid %s]0;T end \233raw caf\303\251 ok\n' "$C1" "$C1B" >"$RL/history/$FAKE.pane"
+printf '%s|1\0332|\n' "$(date +%s)" >"$RL/history/$FAKE.meta"
+check "C1 controls (U+009B, U+009D, a raw 0x9B) are stripped; other UTF-8 text stays; id and tokens are cleaned" \
+  'O="$(human history lead "$FAKE")"; H="$(printf "%s" "$O" | od -An -tx1 | tr -s " \n" "  ")"; printf "%s" "$O" | grep -q "caf\303\251 ok" && ! printf "%s" "$H" | grep -qE " (1b|9b|9d) "'
+/bin/rm -f "$RL/history/$FAKE.pane" "$RL/history/$FAKE.meta"
 check "a worker (w1) may not read the lead's earlier chat: refused with 77" \
   'TEAM_ROLE=w1 BEADS_ACTOR=w1 "$REPO/tests/in-pane" history lead >/dev/null 2>&1; [ $? -eq 77 ]'
 check "a process with no role and no human terminal (detached) may not read it: 77" \
