@@ -266,6 +266,32 @@ check "#63 blocked: exactly one task, claimed, no id: it is the one marked block
 NW_C="$(teamctl task nworker "Blocked named" -d x | last_task_id)"
 check "#63 blocked: --task <id> names the task; the blocked one stays blocked" \
   'TEAM_ROLE=nworker teamctl blocked --task "$NW_C" "stuck too" && [ "$(nstatus "$NW_C")" = blocked ] && [ "$(nstatus "$NW_B")" = blocked ]'
+
+# t105: teamctl unblock. NW_B and NW_C are blocked by nworker; the clock row stands in for the blocked clock.
+sqlite3 "$NDB" "INSERT INTO clock(kind,ref,owner,started_at,stage1_at) VALUES('blocked','$NW_B','lead','2026-01-01T00:00:00Z','2026-01-01T00:20:00Z');"
+CLAIM_BLK_OUT="$(TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_C" 2>&1)"; CLAIM_BLK_RC=$?
+check "t105 claim: a blocked task is still refused, and the message says blocked and names teamctl unblock" \
+  '[ "$CLAIM_BLK_RC" != 0 ] && printf "%s" "$CLAIM_BLK_OUT" | grep -q "is blocked" && printf "%s" "$CLAIM_BLK_OUT" | grep -qF "teamctl unblock $NW_C" && [ "$(nstatus "$NW_C")" = blocked ]'
+TEAM_ROLE=nqa teamctl unblock "$NW_B" "not mine" >/dev/null 2>&1; STRANGER_RC=$?
+check "t105 unblock: a stranger is refused (77) and the task stays blocked" \
+  '[ "$STRANGER_RC" = 77 ] && [ "$(nstatus "$NW_B")" = blocked ]'
+NW_D="$(teamctl task nworker "Not blocked" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_D" >/dev/null 2>&1
+NB_OUT="$(TEAM_ROLE=nworker teamctl unblock "$NW_D" "no need" 2>&1)"; NB_RC=$?
+check "t105 unblock: a task that is not blocked is refused (64), names its status, and is left alone" \
+  '[ "$NB_RC" = 64 ] && printf "%s" "$NB_OUT" | grep -q "in_progress, not blocked" && [ "$(nstatus "$NW_D")" = in_progress ]'
+U_BEFORE="$(lead_reports "Unblocked:")"
+TEAM_ROLE=nworker teamctl unblock "$NW_B" "answer came" >/dev/null 2>&1; ASG_RC=$?
+check "t105 unblock: the assignee unblocks: in_progress, same assignee, a note, one notice to the lead" \
+  '[ "$ASG_RC" = 0 ] && [ "$(nstatus "$NW_B")" = in_progress ] && [ "$(teamctl show "$NW_B" --json | jq -r .assignee)" = nworker ] && teamctl show "$NW_B" --json | grep -q "answer came" && [ "$(lead_reports "Unblocked:")" = "$((U_BEFORE + 1))" ]'
+check "t105 unblock: the blocked clock is stopped by the status change" \
+  '[ "$(sqlite3 "$NDB" "SELECT stop_why FROM clock WHERE ref=\"$NW_B\"")" = "status blocked->in_progress" ]'
+check "t105 unblock: it works on a task that is no longer blocked? no: a second run is refused (64)" \
+  'TEAM_ROLE=nworker teamctl unblock "$NW_B"; [ $? -eq 64 ]'
+NW_MAIL_BEFORE="$(sqlite3 "$NDB" "SELECT COUNT(*) FROM msg WHERE recipient='nworker' AND subject LIKE 'Unblocked:%';")"
+TEAM_ROLE=lead "$REPO/tests/in-pane" unblock "$NW_C" "lead clears it" >/dev/null 2>&1; LEAD_RC=$?
+check "t105 unblock: the lead unblocks a worker's task, and the assignee gets one notice" \
+  '[ "$LEAD_RC" = 0 ] && [ "$(nstatus "$NW_C")" = in_progress ] && [ "$(teamctl show "$NW_C" --json | jq -r .assignee)" = nworker ] && [ "$(sqlite3 "$NDB" "SELECT COUNT(*) FROM msg WHERE recipient=\"nworker\" AND subject LIKE \"Unblocked:%\";")" = "$((NW_MAIL_BEFORE + 1))" ]'
 cd "$PROJECT" || exit 1
 
 echo "== beads store: done and blocked belong to the assignee"

@@ -191,6 +191,7 @@ complete_first_word() {
   complete_emit "$prefix" claim "[<id>]: claim your only open task, or the one you name"
   complete_emit "$prefix" done "[<id>] \"<summary>\": close a task and report it"
   complete_emit "$prefix" blocked "[<id>] \"<why>\": mark a task blocked"
+  complete_emit "$prefix" unblock "[<id>] [\"<why>\"]: clear a blocked task"
   complete_emit "$prefix" tasks "[<role>|--all]: a list of tasks"
   complete_emit "$prefix" show "<id>: one task or message, with its thread"
   complete_emit "$prefix" note "<id> \"<text>\": a durable note on a task"
@@ -257,7 +258,7 @@ complete_options() {
     ask) options="--default --within --task" ;;
     metrics) options="--since --team" ;;
     done) options="--task --tests --body-file --allow-dirty" ;;
-    blocked) options="--task" ;;
+    blocked | unblock) options="--task" ;;
     tasks) options="--all --status --json" ;;
     show) options="--json --report" ;;
     close) options="--failed" ;;

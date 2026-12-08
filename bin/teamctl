@@ -477,6 +477,7 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl claim [<id>]                              the caller's only open task, if none is named
     teamctl done [--task <id>|<id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
     teamctl blocked [--task <id>|<id>] "<why>"            marks it blocked, tells the lead
+    teamctl unblock [--task <id>|<id>] ["<why>"]          clears blocked (assignee or lead): back to in_progress
     teamctl tasks [<role>|--all] [--status <list>] [--json]      default status: open,in_progress,blocked
     teamctl show <id> [--json]                        one task (body, notes, blockers), or a message with its thread
     teamctl show <id> --report                        the whole report teamctl done stored for that task (ADR-0040)
@@ -595,7 +596,7 @@ main() {
   command="${1:-help}"
   [ "$#" -gt 0 ] && shift
   TEAMCTL_COMMAND="$command" # t58 #4: load_project refuses an unknown --team for these
-  TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked send approve deny stop remove restart model destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
+  TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked unblock send approve deny stop remove restart model destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
   # t93: commands with no positional word refuse a stray one (64) before they do anything
   case "$command" in
     status | workers | teams | panes | attach | open | worktrees | doctor | models | ledger | bar | approvals | restore | prune | reclaim | finish | destroy | version | --version | -V)
@@ -677,6 +678,7 @@ main() {
     task) cmd_task "$@" ;;
     done) cmd_done "$@" ;;
     blocked) cmd_blocked "$@" ;;
+    unblock) cmd_unblock "$@" ;;
     claim) cmd_claim "$@" ;;
     tasks) cmd_tasks "$@" ;;
     show) cmd_show "$@" ;;
