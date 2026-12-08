@@ -1194,7 +1194,9 @@ _rotate_history_save_body() {
   [ ! -L "$hdir" ] && [ -d "$hdir" ] || return 1
   /bin/chmod 700 "$hdir" 2>/dev/null || true
   for f in "$hdir"/*.pane "$hdir"/*.meta; do
-    [ -f "$f" ] && [ ! -L "$f" ] && /bin/chmod 600 "$f" 2>/dev/null
+    # a hard link to somebody else's file (link count above 1) is left alone: chmod would change the victim
+    [ -f "$f" ] && [ ! -L "$f" ] && [ "$(/usr/bin/stat -f %l "$f" 2>/dev/null)" = 1 ] && /bin/chmod 600 "$f" 2>/dev/null
+    :
   done
   case "$old" in */* | "") return 1 ;; esac
   [ ! -L "$hdir/$old.pane" ] && [ ! -L "$hdir/$old.meta" ] || return 1
@@ -1205,25 +1207,25 @@ _rotate_history_save_body() {
   if ! tmx capture-pane -p -t "$pane" -S - -E - >"$t1" 2>/dev/null; then /bin/rm -f "$t1" "$t2"; return 1; fi
   _history_clean <"$t1" >"$t2" 2>/dev/null || { /bin/rm -f "$t1" "$t2"; return 1; }
   /bin/rm -f "$t1"
-  /bin/mv -f "$t2" "$hdir/$old.pane" 2>/dev/null || { /bin/rm -f "$t2"; return 1; }
+  # -h: a link planted at the target meanwhile is replaced, not followed (BSD mv would move INTO a folder it points at)
+  [ ! -d "$hdir/$old.pane" ] && /bin/mv -fh "$t2" "$hdir/$old.pane" 2>/dev/null || { /bin/rm -f "$t2"; return 1; }
   # '|' is no whitespace for read, so an empty tokens field stays an empty field
   t1="$(/usr/bin/mktemp "$hdir/.new.XXXXXX")" || { /bin/rm -f "$hdir/$old.pane"; return 1; }
-  if ! { printf '%s|%s|%s\n' "$at" "$tokens" "$tr" >"$t1" && /bin/mv -f "$t1" "$hdir/$old.meta"; } 2>/dev/null; then
+  if ! { printf '%s|%s|%s\n' "$at" "$tokens" "$tr" >"$t1" && [ ! -d "$hdir/$old.meta" ] && /bin/mv -fh "$t1" "$hdir/$old.meta"; } 2>/dev/null; then
     /bin/rm -f "$t1" "$hdir/$old.pane"
     return 1
   fi
   h="$(tmx display-message -p -t "$pane" '#{pane_height}' 2>/dev/null || true)"
   _rotate_num "$h" || h=40
   budget="$(policy_get context-budget 2>/dev/null || true)"
-  (
-    set -C # a link planted at swap-screen is not followed: the redirect refuses it
-    {
-      # the last screenful of the old chat, without its blank tail
-      /usr/bin/awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$hdir/$old.pane" | /usr/bin/tail -n "$h"
-      printf '%s\n' "── wolfmux $(now_iso): the lead's conversation was swapped ($(_history_text "$tokens") tokens, over the budget ${budget:-?}). The new one starts below with the store state. Earlier chat: scroll up, or press prefix H ──"
-      /usr/bin/awk -v n="$h" 'BEGIN { for (i = 0; i < n; i++) print "" }'
-    } >"$dir/swap-screen"
-  ) 2>/dev/null || /bin/rm -f "$dir/swap-screen" 2>/dev/null
+  # written to a fresh file next to it and moved over swap-screen (-h: a link or FIFO planted there is replaced)
+  t1="$(/usr/bin/mktemp "$dir/.swap.XXXXXX")" || return 0
+  if {
+    # the last screenful of the old chat, without its blank tail
+    /usr/bin/awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$hdir/$old.pane" | /usr/bin/tail -n "$h"
+    printf '%s\n' "── wolfmux $(now_iso): the lead's conversation was swapped ($(_history_text "$tokens") tokens, over the budget ${budget:-?}). The new one starts below with the store state. Earlier chat: scroll up, or press prefix H ──"
+    /usr/bin/awk -v n="$h" 'BEGIN { for (i = 0; i < n; i++) print "" }'
+  } >"$t1" 2>/dev/null && /bin/mv -fh "$t1" "$dir/swap-screen" 2>/dev/null; then :; else /bin/rm -f "$t1" "$dir/swap-screen" 2>/dev/null; fi
   _history_prune "$hdir"
   return 0
 }

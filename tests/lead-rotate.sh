@@ -389,9 +389,18 @@ save_case() { # <history path state: file|ro>: rotate_history_save with a histor
   case "$1" in file) : >"$WORK/sv/history" ;; ro) chmod 500 "$WORK/sv" ;; fix) /bin/mkdir -m 755 "$WORK/sv/history"; : >"$WORK/sv/history/old.pane"; chmod 644 "$WORK/sv/history/old.pane" ;;
     sympane | symmeta) /bin/mkdir -m 755 "$WORK/sv/history"; printf KEEP >"$WORK/sv/victim"; chmod 644 "$WORK/sv/victim"; ln -s "$WORK/sv/victim" "$WORK/sv/history/newid.${1#sym}" ;;
     symdir) /bin/mkdir -m 755 "$WORK/sv/other"; ln -s "$WORK/sv/other" "$WORK/sv/history" ;;
+    racedir) /bin/mkdir -m 755 "$WORK/sv/history" "$WORK/sv/other" ;;
+    hardlink) /bin/mkdir -m 755 "$WORK/sv/history"; printf KEEP >"$WORK/sv/victim"; chmod 644 "$WORK/sv/victim"; ln "$WORK/sv/victim" "$WORK/sv/history/x.pane" ;;
+    racefifo) /bin/mkdir -m 755 "$WORK/sv/history"; mkfifo "$WORK/sv/fifo" ;;
+    isdir) /bin/mkdir -m 755 "$WORK/sv/history" "$WORK/sv/history/newid.pane" ;;
     tmxfail) ;; esac
-  (set -euo pipefail; TMXFAIL=""; [ "$1" = tmxfail ] && TMXFAIL=capture-pane; for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
-    tmx() { [ "$1" = "$TMXFAIL" ] && return 1; echo "a saved screen"; }; session_transcript() { :; }; reg_field() { :; }; policy_get() { :; }
+  (set -euo pipefail; TMXFAIL=""; [ "$1" = tmxfail ] && TMXFAIL=capture-pane; RACE="$1"; for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
+    tmx() { [ "$1" = "$TMXFAIL" ] && return 1
+      if [ "$1" = capture-pane ]; then # a link planted while the capture runs
+        [ "$RACE" = racedir ] && ln -s "$WORK/sv/other" "$WORK/sv/history/newid.pane" && ln -s "$WORK/sv/other" "$WORK/sv/history/newid.meta"
+        [ "$RACE" = racefifo ] && ln -s "$WORK/sv/fifo" "$WORK/sv/swap-screen"
+      fi
+      echo "a saved screen"; }; session_transcript() { :; }; reg_field() { :; }; policy_get() { :; }
     rotate_history_save "$WORK/sv" "newid" "%0" "1000"; echo "rc=$?") 2>&1
 }
 check "history/ is a file: the save is skipped, one line says so, the rotation goes on (rc 0)" \
@@ -411,9 +420,19 @@ check "a failing tmux capture leaves no files and says so once" \
 C1="$(printf '\302\233')"; C1B="$(printf '\302\235')"
 printf 'start %s2J mid %s]0;T end \233raw caf\303\251 ok\n' "$C1" "$C1B" >"$RL/history/$FAKE.pane"
 printf '%s|1\0332|\n' "$(date +%s)" >"$RL/history/$FAKE.meta"
-check "C1 controls (U+009B, U+009D, a raw 0x9B) are stripped; other UTF-8 text stays; id and tokens are cleaned" \
+check "C1 controls (U+009B, U+009D) are stripped, a raw 0x9B is escaped as text; other UTF-8 text stays; id and tokens are cleaned" \
   'O="$(human history lead "$FAKE")"; H="$(printf "%s" "$O" | od -An -tx1 | tr -s " \n" "  ")"; printf "%s" "$O" | grep -q "caf$(printf "\303\251") ok" && ! printf "%s" "$H" | grep -qE " (1b|9b|9d) "'
 /bin/rm -f "$RL/history/$FAKE.pane" "$RL/history/$FAKE.meta"
+check "a link to a folder planted while the capture runs is replaced, not followed: nothing goes into the folder" \
+  'save_case racedir >/dev/null 2>&1; [ -z "$(ls -A "$WORK/sv/other")" ] && [ -f "$WORK/sv/history/newid.pane" ] && [ ! -L "$WORK/sv/history/newid.pane" ] && [ -f "$WORK/sv/history/newid.meta" ] && [ ! -L "$WORK/sv/history/newid.meta" ]'
+check "a hard link in history/ keeps its content and mode (the re-chmod skips it)" \
+  'save_case hardlink >/dev/null 2>&1; [ "$(cat "$WORK/sv/victim")" = KEEP ] && [ "$(modeof "$WORK/sv/victim")" = 644 ]'
+check "a link to a FIFO planted at swap-screen while the capture runs is replaced by a regular file" \
+  'save_case racefifo >/dev/null 2>&1; [ -f "$WORK/sv/swap-screen" ] && [ ! -L "$WORK/sv/swap-screen" ] && grep -q "Earlier chat: scroll up" "$WORK/sv/swap-screen"'
+check "a .pane that is a folder: the save is refused and says so" \
+  'O="$(save_case isdir)"; printf "%s" "$O" | grep -q "could not be saved"'
+check "a memory-lead pane's history is refused with exit 77 (the code is 77 in the lib)" \
+  'grep -q "only the human reads its earlier chat\" 77" "$WOLFMUX_HOME/lib/rotate.sh"'
 check "a worker (w1) may not read the lead's earlier chat: refused with 77" \
   'TEAM_ROLE=w1 BEADS_ACTOR=w1 "$REPO/tests/in-pane" history lead >/dev/null 2>&1; [ $? -eq 77 ]'
 check "a process with no role and no human terminal (detached) may not read it: 77" \
