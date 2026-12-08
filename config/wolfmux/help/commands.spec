@@ -317,6 +317,13 @@ usage: teamctl log <role>
 summary: full scrollback (capture --all under another name)
 text: full scrollback
 
+command: history
+usage: teamctl history [<role>] [--list] [--pager] [<n>|<session-id>]
+summary: the earlier conversations of a rotated lead, as plain text
+option: --list | the saved swaps: number, conversation, time, tokens, size
+option: --pager | show it in a pager at its end (what prefix H opens; q closes)
+text: Read only: marks no mail read and changes nothing. <n> is the n-th newest swap (1, the default, is the last one). The newest 30 swaps are kept, none older than 30 days, and the newest 3 never go. When the transcript is gone, the pane as it was saved is shown.
+
 command: focus
 usage: teamctl focus <role>
 summary: focus a pane
