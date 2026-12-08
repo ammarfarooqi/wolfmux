@@ -1208,10 +1208,10 @@ _rotate_history_save_body() {
   _history_clean <"$t1" >"$t2" 2>/dev/null || { /bin/rm -f "$t1" "$t2"; return 1; }
   /bin/rm -f "$t1"
   # -h: a link planted at the target meanwhile is replaced, not followed (BSD mv would move INTO a folder it points at)
-  [ ! -d "$hdir/$old.pane" ] && /bin/mv -fh "$t2" "$hdir/$old.pane" 2>/dev/null || { /bin/rm -f "$t2"; return 1; }
+  { [ ! -d "$hdir/$old.pane" ] || [ -L "$hdir/$old.pane" ]; } && /bin/mv -fh "$t2" "$hdir/$old.pane" 2>/dev/null || { /bin/rm -f "$t2"; return 1; }
   # '|' is no whitespace for read, so an empty tokens field stays an empty field
   t1="$(/usr/bin/mktemp "$hdir/.new.XXXXXX")" || { /bin/rm -f "$hdir/$old.pane"; return 1; }
-  if ! { printf '%s|%s|%s\n' "$at" "$tokens" "$tr" >"$t1" && [ ! -d "$hdir/$old.meta" ] && /bin/mv -fh "$t1" "$hdir/$old.meta"; } 2>/dev/null; then
+  if ! { printf '%s|%s|%s\n' "$at" "$tokens" "$tr" >"$t1" && { [ ! -d "$hdir/$old.meta" ] || [ -L "$hdir/$old.meta" ]; } && /bin/mv -fh "$t1" "$hdir/$old.meta"; } 2>/dev/null; then
     /bin/rm -f "$t1" "$hdir/$old.pane"
     return 1
   fi
