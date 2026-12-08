@@ -560,6 +560,15 @@ check "t106. verify prints the effective PATH once, in one line" '[ "$(printf %s
 project_policy_put policy_check_path "$wt"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. a stored folder inside a worktree is not used, and that is said" 'printf %s "$out" | grep -q "check-path is NOT used" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "$(printf '%s' "$wt" | tr '[:lower:]' '[:upper:]')"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored worktree folder in upper case is not used" 'printf %s "$out" | grep -q "check-path is NOT used" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "/private/tmp"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored temporary folder is not used" 'printf %s "$out" | grep -q "temporary folder" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "$HOME"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: the stored home folder is not used" 'printf %s "$out" | grep -q "home folder" && printf %s "$out" | grep -qx "extra="'
 project_policy_put policy_check_path "relative/bin"
 out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
 check "t106. a broken stored value is the fixed PATH alone" '[ "$out" = "extra=" ]'
