@@ -102,15 +102,15 @@ _rotate_note_crons() {
   return 0
 }
 
-# _rotate_crons_count <run-dir> - the count noted at the last turn end: a number, or "?" when unknown
+# _rotate_crons_count <memory-dir> - the count noted at the last turn end: a number, or "?" when unknown
 _rotate_crons_count() {
   local n=""
-  IFS= read -r n <"$1/memory/session-crons" 2>/dev/null || true
+  IFS= read -r n <"$1/session-crons" 2>/dev/null || true
   _rotate_num "$n" || n="?"
   printf '%s' "$n"
 }
 
-# _rotate_crons_line <run-dir> - the sentence that opens the hand-over (and the new lead's start)
+# _rotate_crons_line <memory-dir> - the sentence that opens the hand-over (and the new lead's start)
 _rotate_crons_line() {
   local n
   n="$(_rotate_crons_count "$1")"
@@ -126,7 +126,7 @@ rotate_handover_write() {
   local file="$1" body
   body="$({
     printf '# hand-over %s\n\n' "$(now_iso)"
-    _rotate_crons_line "$(dirname "$file")/.."
+    _rotate_crons_line "$(dirname "$file")"
     printf '\n## a. your task\n'
     _rotate_task_text "$2" | _rotate_part "$_ROTATE_CAP_TASK"
     printf '\n## b. your own checkpoint text\n'
@@ -635,7 +635,7 @@ rotate_run() {
 old conversation: $old_fig ($old_session; teamctl restart $role --resume $old_session reopens it)
 new conversation: $new_fig
 hand-over: $file$(
-      n="$(_rotate_crons_count "$dir")"
+      n="$(_rotate_crons_count "$dir/memory")"
       if [ "$n" != "?" ] && [ "$n" -gt 0 ]; then printf '\nsession crons: %s were running and are gone with the old conversation; %s must re-create them' "$n" "$role"; fi
     )" >/dev/null 2>&1 || true
   fi

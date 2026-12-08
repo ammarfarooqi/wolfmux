@@ -86,6 +86,14 @@ write_ho() {
 }
 write_ho
 H="$HO/handover.md"
+check "t113: the hand-over starts (before part a) with the line that session crons do not survive; no count known: no count named" \
+  '[ "$(sed -n 3p "$H")" != "" ] && sed -n 3p "$H" | grep -q "^Session crons (CronCreate jobs) do not survive a rotation" && [ "$(grep -n "^Session crons" "$H" | head -1 | cut -d: -f1)" -lt "$(grep -n "^## a\." "$H" | cut -d: -f1)" ] && ! grep -q "were running at the rotation" "$H"'
+printf '3\n' >"$HO/session-crons"; write_ho
+check "t113: a known count above 0 is named in the hand-over, and says wolfmux cannot read their prompts" \
+  'grep -q "^Session crons.*3 session cron(s) were running at the rotation.*cannot read their prompts" "$H"'
+printf '0\n' >"$HO/session-crons"; write_ho
+check "t113: a count of 0 adds nothing but the fixed line" '! grep -q "were running at the rotation" "$H" && grep -q "^Session crons" "$H"'
+/bin/rm -f "$HO/session-crons"; write_ho
 check "a 50,000-character task body: the whole file stays at most 12,000 characters" '[ "$(wc -m <"$H" | tr -d " ")" -le 12001 ]'
 check "the body is cut and says so, and the git part, the answers, the paths and the reason are all still there" \
   'grep -q "cut at 2500" "$H" && grep -q "step one done" "$H" && grep -q "^ M a" "$H" && grep -q "answer number 7" "$H" && grep -q "old transcript: $HO/t.jsonl" "$H" && grep -q "reason: a reason" "$H" && grep -q "asked by: the lead" "$H"'
@@ -140,6 +148,7 @@ check "the wait runs out: refused, it says so and names --now, nothing written" 
 check "the lock: a second rotation while one is under way is refused" \
   'out="$(teamctl rotate w1 --now 2>&1)"; [ $? -ne 0 ] && printf "%s" "$out" | grep -q "already under way" && [ "$(record w1 session_id)" = "$OLD" ]'
 /bin/rmdir "$R1/rotate.lock"
+printf '2\n' >"$R1/memory/session-crons"
 check "--now does not wait: rotated although the turn is busy" 'teamctl rotate w1 --now --reason "test reason" | grep -q "rotated: w1"'
 NEW="$(record w1 session_id)"
 check "a fresh conversation: a new id, the old one kept as rotated_from" '[ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && [ "$(record w1 rotated_from)" = "$OLD" ]'
@@ -147,6 +156,8 @@ check "same worktree and branch; the uncommitted work is untouched" '[ "$(record
 check "the task stays in_progress and assigned" 'teamctl tasks --all --status in_progress | grep -q "$TID"'
 check "the hand-over carries the task, the uncommitted file and the reason" \
   'grep -q "Build the thing" "$R1/memory/handover.md" && grep -q "work.txt" "$R1/memory/handover.md" && grep -q "reason: test reason" "$R1/memory/handover.md"'
+check "t113: the rotated message to the lead names the lost session crons; the hand-over names the count" \
+  'poll "lmail | grep -q \"session crons: 2 were running\"" && grep -q "2 session cron(s) were running" "$R1/memory/handover.md"'
 check "one notice to the lead (the operator asked), with the hand-over path" \
   'poll "lmail | grep -q \"w1: rotated\"" && lmail | grep -q "handover.md"'
 S1="$(hook w1 SessionStart '{"source":"startup"}' | ctx_of)"
@@ -177,6 +188,10 @@ stop_at w1 85 "$CUR" sub1
 check "Stop with agent_id (a subagent): nothing happens" 'sleep 1; [ "$(record w1 session_id)" = "$CUR" ] && [ ! -e "$R1/memory/rotate-fired" ]'
 stop_at w1 50 "$CUR"
 check "Stop under the threshold: nothing happens" 'sleep 1; [ "$(record w1 session_id)" = "$CUR" ]'
+hook w1 Stop "{\"session_id\":\"$CUR\",\"session_crons\":[{},{}]}" >/dev/null
+check "t113: the turn end notes how many session crons the CLI reported" '[ "$(cat "$R1/memory/session-crons")" = 2 ]'
+hook w1 Stop "{\"session_id\":\"$CUR\"}" >/dev/null
+check "t113: no session_crons in the hook input: the count is unknown (?)" '[ "$(cat "$R1/memory/session-crons")" = "?" ]'
 teamctl policy worker-rotation off >/dev/null 2>&1
 stop_at w1 85 "$CUR"
 check "policy off: no rotation" 'sleep 2; [ "$(record w1 session_id)" = "$CUR" ] && [ ! -e "$R1/rotate.lock" ]'
