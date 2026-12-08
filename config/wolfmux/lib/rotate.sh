@@ -107,14 +107,16 @@ _rotate_note_crons() {
     # cut first (a huge prompt must not make gsub run for minutes), clean, then cut to the final length.
     # Cleaned: C0, DEL, C1 (CSI is U+009B), bidi controls, U+200E/F, line and paragraph separators.
     def clean($n): (if type == "string" then . else "" end) | .[0:($n * 2)]
-      | gsub("[\\x{1}-\\x{1f}\\x{7f}-\\x{9f}\\x{200e}\\x{200f}\\x{2028}\\x{2029}\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}]+"; " ") | .[0:$n];
+      | gsub("[\\x{1}-\\x{1f}\\x{7f}-\\x{9f}\\x{200e}\\x{200f}\\x{2028}\\x{2029}\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}\\x{61c}\\x{200b}-\\x{200d}\\x{2060}\\x{feff}\\x{e0000}-\\x{e007f}]+"; " ") | .[0:$n]
+      | if test("^ *\\z") then "" else . end;
+    # five or six fields; a field is items joined by , - or /; an item is digits, * ? or a 3-letter day or month name
     def sched: (if type == "string" then . else "" end) | .[0:100]
-      | if test("^[0-9A-Za-z*/,?-]+( [0-9A-Za-z*/,?-]+){4}$") then .[0:$sc] else "?" end;
+      | if (contains("\n") | not) and test("^(?:[0-9]+|[A-Za-z]{3}|[*?])(?:[-,/](?:[0-9]+|[A-Za-z]{3}|[*?]))*(?: (?:[0-9]+|[A-Za-z]{3}|[*?])(?:[-,/](?:[0-9]+|[A-Za-z]{3}|[*?]))*){4,5}\\z") then .[0:$sc] else "?" end;
     (.session_crons? // null) as $c
     | (if ($c | type) == "array" then [$c[] | objects] else null end) as $o
     | if $o == null then "?" else ($o | length) end,
       $at,
-      (if $o == null then empty else ($o[0:$max][] | (.schedule | sched) + " | \"" + (.prompt | clean($pc) | gsub("\""; ([39] | implode))) + "\"") end)
+      (if $o == null then empty else ($o[0:$max][] | "\"" + (.schedule | sched) + "\" | \"" + (.prompt | clean($pc) | gsub("\""; ([39] | implode))) + "\"") end)
     ' 2>/dev/null)" || body=""
   [ -n "$body" ] || body="?
 $(now_iso)"
