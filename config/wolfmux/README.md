@@ -227,7 +227,7 @@ teamctl policy worker-isolation on|off          # the worktree guard (below)    
 teamctl policy worker-context full|trim|lean    # what of ~/.claude a worker starts with  default trim
 teamctl policy lead-context full|trim           # the same reductions for the lead   default full
 teamctl policy context-exclude '<glob>'...      # instruction files a trimmed agent does not load  default none
-teamctl policy check-path <folder>:...|none    # for the whole project: folders in front of the fixed PATH of contract checks  default none
+teamctl policy check-path <folder>:...|none    # for the whole project: folders searched after the fixed PATH of contract checks  default none
 teamctl policy lead-teams on|off                # may the lead found further teams?  default on
 teamctl policy branch-template '<template>'     # how this team names workers' branches (above)
 teamctl policy branch-template default          # …back to ai/{role}-{ts} · ai/{team}/{role}-{ts}
@@ -944,8 +944,9 @@ Policy keys (default first): `task-contract` off|warn|require, `review-gate` off
 keep|fresh, `clocks` off|on, `autonomy` ask|proceed (yours alone), `stop-gate` off|workers|all,
 `lead-rotation` off|auto, `context-budget` 150000 (at least 60000), `reader-model` off or a Claude
 model, `memory-tidy` off|daily, `check-path` none or absolute folders joined by `:` (for the whole
-project: put in front of the fixed check PATH `/usr/bin:/bin:/usr/sbin:/sbin`, e.g. nvm's node folder;
-not inside the project or any worktree). The others are the team's lead's or yours.
+project: searched after the fixed check PATH `/usr/bin:/bin:/usr/sbin:/sbin`, e.g. nvm's node folder;
+never where a worker can write: the project, a worktree, `~/.wolfmux`, `~/.claude`, home itself, a
+temporary folder; links inside a folder are not checked). The others are the team's lead's or yours.
 
 Environment variables (the config file does not read these two): `WOLFMUX_CHECK_TIMEOUT` (600 s) and
 `WOLFMUX_STOP_GATE=off`. Config settings: the clock minutes

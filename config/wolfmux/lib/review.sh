@@ -224,7 +224,7 @@ review_check_path_load() {
     return 0
   fi
   CHECKS_PATH_EXTRA="$v"
-  say "check-path: $v is in front of the fixed PATH of these checks (teamctl policy check-path)"
+  say "check-path: $v is searched after the fixed PATH of these checks (teamctl policy check-path)"
 }
 
 # review_submit <id> <identity> <full-sha> — in_progress to review, by the assignee only. The sha
@@ -311,6 +311,7 @@ cmd_verify() {
   results="$(mktemp "${TMPDIR:-/tmp}/wm-verify.XXXXXX")" || die "cannot make a temporary file" 2
   say "verifying $id on ${sha:0:12} (a clean copy) ..."
   review_check_path_load
+  say "checks run with PATH $(_checks_path)"
   checks_run_clean "$repo" "$sha" "$checks" "$results" || rc=$?
   if [ "$rc" != 0 ] && [ "$rc" != 1 ]; then
     /bin/rm -f "$results"

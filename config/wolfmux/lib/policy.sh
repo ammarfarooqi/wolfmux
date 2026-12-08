@@ -1623,7 +1623,7 @@ cmd_policy() {
     say "  stop-gate           $(policy_get stop-gate)       (off|workers|all) Claude only: a turn does not end while its task has no done, blocked or ask (3 times per task)"
     say "  memory-tidy         $(policy_get memory-tidy)       (off|daily)       the CTO team's daily tidy pass of its memory (teamctl cto tidy)"
     template="$(policy_get check-path)"
-    say "  check-path          ${template:-none}    (<folder>:...|none) for the whole project: folders put in front of the fixed PATH"
+    say "  check-path          ${template:-none}    (<folder>:...|none) for the whole project: folders searched after the fixed PATH"
     say "                      (${CHECKS_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}) of every contract check, e.g. nvm's node: teamctl policy check-path"
     say "                      /Users/you/.nvm/versions/node/v22.11.0/bin. Absolute, existing, outside every worktree. The lead sets it."
     say "  preset              teamctl policy preset delivery|classic   set the delivery keys at once, or back to classic"
@@ -1751,7 +1751,7 @@ cmd_policy() {
     say "policy: context-exclude = ${exclude:-none}   (workers under trim and lean; the lead under lead-context trim)"
   elif [ "$key" = "check-path" ]; then
     exclude="$(policy_get check-path)"
-    say "policy: check-path = ${exclude:-none}   (for the whole project: in front of ${CHECKS_PATH:-/usr/bin:/bin:/usr/sbin:/sbin} in every contract check)"
+    say "policy: check-path = ${exclude:-none}   (for the whole project: after ${CHECKS_PATH:-/usr/bin:/bin:/usr/sbin:/sbin} in every contract check)"
   else
     say "policy: $key = $value"
   fi

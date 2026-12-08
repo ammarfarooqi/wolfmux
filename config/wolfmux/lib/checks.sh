@@ -27,7 +27,9 @@
 # writes in the contract: "PATH=/opt/homebrew/bin:$PATH npm test". Only the folders a check names
 # are searched, and only for that check. t106: or the lead names them once for the project,
 # `teamctl policy check-path <folder>:...` (lib/policy.sh); teamctl done and verify then put those
-# folders in front of CHECKS_PATH (CHECKS_PATH_EXTRA, _checks_path) and say so in one line.
+# folders after CHECKS_PATH (CHECKS_PATH_EXTRA, _checks_path) and say so in one line. After, not in
+# front: a tool installed there can then add a name the system lacks (node, npm), never shadow one
+# it has (git, sh, make).
 # teamctl verify and accept refuse to run when WOLFMUX_IN_CHECK is set (lib/review.sh), and, since
 # a check can drop that variable, also when one of their parent processes is this runner's perl
 # helper, which carries CHECKS_MARK in its argv (operator_in_check_run, lib/operator.sh).
@@ -65,13 +67,13 @@ CHECKS_MAX=50          # the store takes 1 to 50 results
 # /usr/local/bin are the user's, so a planted `npm` shim there would run in every verify (t53 fix 5).
 CHECKS_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 CHECKS_ENV_KEEP="HOME USER LOGNAME LANG LC_ALL LC_CTYPE TMPDIR"
-# t106: the project's check-path policy (lib/policy.sh), folders put in front of CHECKS_PATH. Empty
+# t106: the project's check-path policy (lib/policy.sh), folders searched after CHECKS_PATH. Empty
 # here, so that nothing from the environment can set it; the caller (lib/review.sh,
 # review_check_path_load) sets it after loading, from the project's policy.json only.
 CHECKS_PATH_EXTRA=""
 
-# _checks_path — the PATH of a check: CHECKS_PATH_EXTRA (when it is a list of absolute folders)
-# in front of CHECKS_PATH; CHECKS_PATH alone otherwise.
+# _checks_path — the PATH of a check: CHECKS_PATH, then CHECKS_PATH_EXTRA (when it is a list of
+# absolute folders); CHECKS_PATH alone otherwise.
 _checks_path() {
   local e="$CHECKS_PATH_EXTRA" rest part
   if [ -n "$e" ]; then
@@ -83,7 +85,7 @@ _checks_path() {
       case "$part" in /*) ;; *) e="" ;; esac
     done
   fi
-  printf '%s\n' "${e:+$e:}$CHECKS_PATH"
+  printf '%s\n' "$CHECKS_PATH${e:+:$e}"
 }
 
 # The marker the perl helper carries in its argv, for as long as the check runs: teamctl's manager
@@ -225,7 +227,7 @@ _checks_notfound() {
   # The name comes from the check'"'"'s own output: keep it only if it is plain (no control bytes, no quotes).
   case "$name" in *[!A-Za-z0-9._+@/-]*) name="" ;; esac
   [ -n "$name" ] || name="a command"
-  printf '\nnote: %s was not found. Checks run with PATH %s by design. Name its folder in the check, for example: PATH=/opt/homebrew/bin:$PATH %s ... or set it once for the project: teamctl policy check-path <folder>\n' \
+  printf '\nnote: %s was not found. Checks run with PATH %s by design. Name its folder in the check, for example: PATH=/opt/homebrew/bin:$PATH %s ... or set it once for the project (searched after the fixed PATH): teamctl policy check-path <folder>\n' \
     "$name" "$(_checks_path)" "$([ "$name" = "a command" ] && echo "<command>" || echo "$name")"
 }
 

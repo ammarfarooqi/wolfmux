@@ -987,7 +987,7 @@ teamctl policy preset classic     # back to the defaults
 | `context-budget` | `150000` (at least 60000) | the team's lead or you | the size in tokens that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, `haiku`, `sonnet`, `opus`, `fable`, `claude:<id>` | the team's lead or you | cheaper model for reading helpers; for Codex any value but `off` means `gpt-6-luna` |
 | `memory-tidy` | `off`, `daily` | the team's lead or you | the daily memory tidy pass (the CTO team sets `daily`) |
-| `check-path` | none, or absolute folders joined by `:` | a team's lead or you | for the whole project: folders put in front of the fixed PATH of every contract check |
+| `check-path` | none, or absolute folders joined by `:` | a team's lead or you | for the whole project: folders searched after the fixed PATH of every contract check |
 
 `teamctl policy preset <delivery|classic>` is the one command that sets the preset group.
 
@@ -1012,12 +1012,18 @@ teamctl policy preset classic     # back to the defaults
   `npm`, `node` or a Homebrew tool is not found (exit 127, and the report says which tool). Name the
   folder in the check (`--check 'PATH=/opt/homebrew/bin:$PATH make test'`), or once for the whole
   project with `teamctl policy check-path <folder>[:<folder>...]` (the lead sets it; `none` goes back
-  to the fixed PATH). The folders go in front of the fixed PATH, and `teamctl done` and `verify` print
-  them. Each folder must be absolute and exist, and must not be inside the project or any worktree,
-  where a worker could plant a tool. `~` and `$HOME` are not expanded. Examples:
-  `teamctl policy check-path /Users/you/.nvm/versions/node/v22.11.0/bin` (nvm: `dirname $(nvm which 22)`),
-  `teamctl policy check-path /opt/homebrew/bin`. Your user can write to these folders, and so can any
-  agent; that is why the fixed PATH leaves them out. Name only the folders the checks need.
+  to the fixed PATH; setting or clearing it tells you). The folders are searched after the fixed PATH,
+  so they can add a tool the system lacks (`node`, `npm`) but never replace one it has (`git`, `sh`,
+  `make`). `teamctl done` and `verify` print them, and `verify` prints the whole PATH once. Each folder
+  must be absolute and exist. `~` and `$HOME` are not expanded. Letter case does not matter. Always
+  refused: the project and every worktree, `~/.wolfmux` (and Wolfmux's data folder), your home folder
+  itself, `~/.claude`, and anything inside `/tmp`, `/var/folders` or `$TMPDIR`: a worker can write there.
+  Examples: `teamctl policy check-path /Users/you/.nvm/versions/node/v22.11.0/bin` (nvm:
+  `dirname $(nvm which 22)`), `teamctl policy check-path /opt/homebrew/bin`.
+  Be honest about what this trusts. Only the folder is checked: a link inside it is not followed or
+  checked, so a link there can point anywhere. A folder other tools install into (Homebrew, nvm) is as
+  trustworthy as whoever can install there, and your user, so every agent, can. Name only the folders
+  the checks need.
 - Nobody verifies or accepts their own task (exit 77). A task with checks needs the newest verify on
   that commit to have passed, unless `--override` gives a reason.
 - `--budget-tokens`: over it, the worker and its lead are told once. Nothing is stopped.
