@@ -459,11 +459,11 @@ check "a .meta that cannot be written (a folder there): the saved .pane is remov
 undo_fifo() {
   /bin/rm -rf "$WORK/uf" && /bin/mkdir -p "$WORK/uf/memory" && mkfifo "$WORK/uf/swap-screen"
   ( for m in provider-env common registry; do . "$WOLFMUX_HOME/lib/$m.sh"; done; . "$WOLFMUX_HOME/lib/rotate.sh"
-    reg_field() { echo oldid; }; _rotate_lead_pending_drop() { :; }; _rotate_unrotated() { :; }; reg_set() { :; }; meta_put() { :; }
+    TEAM=default; STATE_DIR="$WORK/uf"; WOLFMUX_LEAD_SWAP_STARTED=lead-swap.started; WOLFMUX_LEAD_SWAP_PENDING=lead-swap.pending; reg_field() { echo oldid; }; _rotate_lead_pending_drop() { :; }; _rotate_unrotated() { :; }; reg_set() { :; }; meta_put() { :; }
     rotate_history_undo() { :; }; tm_pane_state() { echo dead; }; _rotate_pane_pid() { echo 1; }; _rotate_lead_event() { :; }
     memory_store_lead_message() { :; }; say() { :; }; event_log() { :; }; team_identity() { :; }
     cmd_restart() { [ -f "$ROTATE_LEAD_SCREEN" ] && [ ! -L "$ROTATE_LEAD_SCREEN" ] && echo regular >"$WORK/uf/seen"; }
-    _rotate_lead_undo "$WORK/uf" oldid kept %0 1 1000 newid "the restart failed" tok ) >/dev/null 2>&1 &
+    _rotate_lead_undo "$WORK/uf" oldid kept %0 1 1000 newid "the restart failed" tok ) >"$WORK/uf.out" 2>&1 &
   UFP=$!
   i=0; while kill -0 "$UFP" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   UF_BLOCKED=0; kill -0 "$UFP" 2>/dev/null && UF_BLOCKED=1
