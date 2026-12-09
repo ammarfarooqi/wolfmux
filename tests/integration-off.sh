@@ -8,7 +8,8 @@
 # hook, a worker's SessionStart hook, tasks --all, show, mail.
 #
 # The old tree: $INTEGRATION_OLD_TREE (a folder with release/v1.28.0's files), else a git archive of
-# release/v1.28.0 from this repository. Neither available (a copy without .git): it prints SKIPPED, counts 1 skipped, exits 0.
+# release/v1.28.0 from this repository. Neither available (a copy without .git): it prints one SKIPPED line and exits 78
+# (tests/research/run-suite.sh counts that as SKIPPED, never as a pass).
 #
 #   tests/integration-off.sh
 set -u
@@ -36,17 +37,22 @@ OLD="$WORK/old-tree"
 /bin/mkdir -p "$OLD"
 if [ -n "${INTEGRATION_OLD_TREE:-}" ] && [ -x "$INTEGRATION_OLD_TREE/bin/teamctl" ]; then
   (cd "$INTEGRATION_OLD_TREE" && tar -cf - .) | tar -xf - -C "$OLD" || exit 1
-elif git -C "$REPO" rev-parse --verify -q "$OLD_REF^{commit}" >/dev/null 2>&1; then
-  git -C "$REPO" archive "$OLD_REF" | tar -xf - -C "$OLD" || exit 1
+elif OLD_RESOLVED="$(for r in "$OLD_REF" "origin/$OLD_REF" "${OLD_REF#release/}" "refs/tags/${OLD_REF#release/}"; do
+  git -C "$REPO" rev-parse --verify -q "$r^{commit}" 2>/dev/null && break
+done)" && [ -n "$OLD_RESOLVED" ]; then
+  # a fresh clone has no local release/v1.28.0 branch: origin/<ref> or the tag is the same release (t111)
+  git -C "$REPO" archive "$OLD_RESOLVED" | tar -xf - -C "$OLD" || exit 1
 else
   echo "tests/integration-off.sh: no $OLD_REF here; nothing compared."
   echo "SKIPPED: set INTEGRATION_OLD_TREE to a checkout of release/v1.28.0"
   printf '\nintegration-off: 0 passed, 0 failed, 1 skipped\n'
-  exit 0
+  exit 78
 fi
 # the shims of this tree drive both versions the same way
 /bin/cp "$REPO/tests/in-pane" "$REPO/tests/fake-ps" "$REPO/tests/stub-agent" "$REPO/tests/in-pane-server" "$OLD/tests/" 2>/dev/null
 
+# t105 added `teamctl unblock` on purpose: claiming a BLOCKED task now says so and names unblock; v1.28.0 said
+# 'could not claim'. The one sed rule below maps that new line onto the old one; every other line must stay equal.
 # scenario <tree> <label> — prints the masked transcript of the scenario run with <tree>'s teamctl
 scenario() {
   local tree="$1" label="$2" w="$WORK/$2" t id out
@@ -58,7 +64,15 @@ scenario() {
     export WOLFMUX_CLAUDE_PROJECTS="$w/claude-projects" WOLFMUX_CODEX_SESSIONS="$w/codex-sessions"
     unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_NOTIFY WOLFMUX_SPLASH WOLFMUX_METERED TMUX TMUX_PANE
     unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL WOLFMUX_EXTRA_SETTINGS
-    tc() { "$tree/bin/teamctl" "$@" 2>&1; echo "[exit $?]"; }
+    # tc: the human at their own terminal. A COPY of the tree whose operator.sh says yes (the seam of
+    # tests/jobs.sh and tests/mailgate.sh), for BOTH trees, so the new read gate (v1.29.x: 'mail lead
+    # --peek' from a process with no terminal answers 77) does not make a detached run differ from
+    # the old release, which has no gate. What is compared is what each tree answers the human (t111).
+    htree="$w/htree"
+    /bin/mkdir -p "$htree"
+    /bin/cp -R "$tree/bin" "$tree/config" "$htree/"
+    printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\noperator_confirm() { return 0; }\n' >>"$htree/config/wolfmux/lib/operator.sh"
+    tc() { WOLFMUX_HOME="$htree/config/wolfmux" WOLFMUX_BIN_DIR="$htree/bin" "$htree/bin/teamctl" "$@" 2>&1 </dev/null; echo "[exit $?]"; }
     as() { local r="$1"; shift; TEAM_ROLE="$r" "$tree/tests/in-pane" "$@" 2>&1; echo "[exit $?]"; }
     cd "$w/project" || exit 1
     git init -q -b main && echo hello >README.md && git add -A &&
@@ -87,7 +101,8 @@ scenario() {
     echo "== tasks"; tc tasks --all
     echo "== show"; tc show "$id"
     echo "== mail (lead)"; tc mail lead --peek
-  ) | sed -E -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wolfmux-ioff-$label-$$|<socket>|g" \
+  ) | sed -E -e 's/^teamctl: (t[0-9]+) is blocked, so it cannot be claimed\. Clear the flag first: teamctl unblock .*/teamctl: could not claim \1 (already claimed by someone else, or not open)/' \
+    -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wolfmux-ioff-$label-$$|<socket>|g" \
     -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?Z?/<ts>/g' \
     -e 's/[0-9]{8}-[0-9]{6}/<ts>/g' -e 's/[0-9]+(s|m|h|d) ago/<ago>/g' \
     -e 's/%[0-9]+/%<pane>/g' -e 's/[0-9a-f]{12}/<hash>/g' -e 's/project-[0-9a-f]{6}/project-<id>/g'

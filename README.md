@@ -259,7 +259,9 @@ A finding is not an error. Such a rule may be what you want.
 
 - **A fresh lead conversation.** With `lead-rotation auto`, a Claude lead whose context is over
   `context-budget` tokens (default 150000, at least 60000) gets a new conversation at its turn
-  end. The new one reads the team's state from the store. Claude only.
+  end. The new one reads the team's state from the store. Claude only. The earlier chat is not
+  lost: it stays above the new one in the same pane (scroll up), and `teamctl history lead` or
+  prefix `H` shows it as plain text, ending where it stopped.
   `teamctl policy lead-rotation auto`
 - **A cheaper model for reading.** `teamctl policy reader-model haiku` runs an agent's reading
   helpers on that model. For Claude: the model named. For Codex: any value but `off` means
@@ -428,6 +430,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `teamctl worktrees` | branch, commits ahead and uncommitted files per teammate |
 | `teamctl capture <role> [-n\|--lines <count>] [--all]` | recent terminal output of a pane, for diagnosing a stuck agent |
 | `teamctl log <role>` | its full scrollback |
+| `teamctl history [<role>] [--list] [--pager] [<n>\|<session-id>]` | the earlier conversations of a lead that was rotated, as text (read only; prefix `H` opens the last one in a pager). The newest 30 are kept, none older than 30 days, the newest 3 always |
 | `teamctl panes` | what tmux reports per pane: command, pid, directory |
 
 **Policy and approvals**
@@ -480,6 +483,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `context-budget` | `150000` (at least 60000) | the size, in tokens, that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, a Claude model (`haiku`, `sonnet`, `opus`, `fable`, `claude:<id>`) | cheaper model for reading helpers |
 | `memory-tidy` | `off`, `daily` | the daily memory tidy pass (the CTO team sets `daily`) |
+| `check-path` | none, or absolute folders joined by `:` | for the whole project: folders searched after the fixed PATH of every contract check (nvm's node, Homebrew); a lead sets it |
 
 **Disk**
 
@@ -626,6 +630,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
 | `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | report and close a task: the full report (summary, tests, commits, diff stat, `--body-file`) goes to a file, `<state>/reports/<id>.md`; the lead gets a notice of at most 600 characters, already marked read. With no id it takes the one task you have, if that one is claimed; with more than one open task it refuses and lists them (`--task <id>` names one) |
 | `teamctl blocked [<id>] "<why>" [--task <id>]` | mark a task blocked and tell the lead why; the same rule picks the task when no id is given |
+| `teamctl unblock [<id>] ["<why>"] [--task <id>]` | the task's assignee or the lead clears a blocked task back to in_progress; the other side gets one message; a task that is not blocked is refused (64), anyone else (77) |
 | `teamctl tasks [<role>\|--all] [--status <list>] [--json]` | a list of tasks; default is your own team, not closed |
 | `teamctl show <id> [--json\|--report]` | one task (body, notes, blockers; a done task names its report file), or a message with its whole thread; `--report` prints the stored `teamctl done` report |
 | `teamctl ledger` | the team's table from the store, at most 4,000 characters: open and in-progress tasks, tasks done lately with their report paths, the decisions. The lead gets it by itself after a compaction or a resume |
@@ -633,7 +638,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl note <id> "<text>"` | a durable note on a task; notifies nobody |
 | `teamctl reopen <id> "<why>"` (lead) | send a closed task back: open, the reason noted, the assignee told |
 | `teamctl close <id> -r "<reason>" [--failed]` (lead) | close or reject any task of this team |
-| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](docs/adr/0039-rotation.md)) |
+| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: it opens with a line that session crons (`/loop`, `CronCreate`) do not survive, with their count when the last turn end reported one; then the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](docs/adr/0039-rotation.md)) |
 | `teamctl checkpoint "<text>"\|--body-file <file>\|-\|--show [<role>]` | save where you left off, or print a role's stored checkpoint; shown again at the next `SessionStart` |
 | `teamctl run -- <command> [args...]` | runs it; a long output goes to a log and you get its head, tail, failure lines and the path, with the command's own exit code. For Codex agents: a Claude Code agent gets the same for every Bash call by hook (policy `output-offload`) |
 | `teamctl remember "<fact>" [--key <slug>]` | add to shared team notes, shown to every agent at session start |
@@ -931,7 +936,7 @@ each team that has a memory folder; it puts in the new `bin/mem` (the old one is
 
 After a reboot or crash, run `teamctl restore [--dry-run] [--yes] [--no-tabs]` from your
 own terminal. It shows the teams it will restore and asks once (Enter continues). It
-brings back their leads one at a time, sends each a Beads message and a nudge, then
+brings back their leads one at a time, sends each a team message and a nudge, then
 opens their iTerm2 tabs in the saved order. `--dry-run` only shows the plan; `--yes`
 skips confirmation; `--no-tabs` leaves attaching to you. Already running leads,
 deliberately stopped teams and removed teams are skipped. Workers stay parked.

@@ -1,6 +1,7 @@
 {
   "name": "wolfmux-site",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Static site for Wolfmux, published with GitHub Pages",
   "scripts": {

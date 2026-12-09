@@ -773,7 +773,7 @@ after an interruption skips the leads already back.
 
 Restarts happen one at a time, waiting for the session record or 90 seconds with a live
 pane. Under 25% free memory or load over 20, restore waits up to ten minutes and reports
-teams it could not start. Each restored lead gets a Beads message and one nudge. Tabs
+teams it could not start. Each restored lead gets a team message and one nudge. Tabs
 open afterward in the saved order, skipping sessions already attached. If iTerm2 is not
 running or Automation fails, the report prints attach commands to run yourself.
 
@@ -983,10 +983,11 @@ teamctl policy preset classic     # back to the defaults
 | `clocks` | `off`, `on` | the team's lead or you | reminders, escalations, `teamctl ask`; `on` needs the native store |
 | `autonomy` | `ask`, `proceed` | **you only**, from your own terminal | may agents make reversible choices without asking |
 | `stop-gate` | `off`, `workers`, `all` | the team's lead or you | do not end a turn that still owes work |
-| `lead-rotation` | `off`, `auto` | the team's lead or you | a Claude lead over its budget gets a fresh conversation |
+| `lead-rotation` | `off`, `auto` | the team's lead or you | a Claude lead over its budget gets a fresh conversation; the earlier chat stays above it in the pane and in `teamctl history lead` (prefix `H`) |
 | `context-budget` | `150000` (at least 60000) | the team's lead or you | the size in tokens that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, `haiku`, `sonnet`, `opus`, `fable`, `claude:<id>` | the team's lead or you | cheaper model for reading helpers; for Codex any value but `off` means `gpt-6-luna` |
 | `memory-tidy` | `off`, `daily` | the team's lead or you | the daily memory tidy pass (the CTO team sets `daily`) |
+| `check-path` | none, or absolute folders joined by `:` | a team's lead or you | for the whole project: folders searched after the fixed PATH of every contract check |
 
 `teamctl policy preset <delivery|classic>` is the one command that sets the preset group.
 
@@ -1007,6 +1008,30 @@ teamctl policy preset classic     # back to the defaults
 - With `review-gate on`, `teamctl done` refuses a dirty tree and runs the checks. A failed check keeps
   the task in progress. All green: the task goes to review, not closed.
 - Each check has a time limit: `WOLFMUX_CHECK_TIMEOUT`, default 600 seconds (a timeout records exit 124).
+- A check runs with a fixed PATH, `/usr/bin:/bin:/usr/sbin:/sbin`, and none of your shell's setup. So
+  `npm`, `node` or a Homebrew tool is not found (exit 127, and the report says which tool). Name the
+  folder in the check (`--check 'PATH=/opt/homebrew/bin:$PATH make test'`), or once for the whole
+  project with `teamctl policy check-path <folder>[:<folder>...]` (the lead sets it; `none` goes back
+  to the fixed PATH; setting or clearing it tells you). The folders are searched after the fixed PATH,
+  so they can add a tool the system lacks (`node`, `npm`) but not replace one it has (`git`, `sh`,
+  `make`). A name the system lacks can still come from them when a system tool calls it by name: `git`
+  running `git-lfs` or a `git-credential-*` helper finds it there. `teamctl done` and `verify` print
+  them, and `verify` prints the whole PATH once. Each folder must be absolute, exist, and be written in
+  plain ASCII. `~` and `$HOME` are not expanded. Letter case and repeated `/` do not matter (`//tmp` is
+  `/tmp`). Always refused: the project and every worktree, `~/.wolfmux` (and Wolfmux's data folder),
+  your home folder itself, `~/.claude`, and anything inside `/tmp`, `/var/folders` or `$TMPDIR`: a
+  worker can write there. Also refused, by what the folder is: one owned by anyone but you or root, one
+  others can write (`/var/tmp`, `/Users/Shared`), and one its group can write unless that group is
+  `wheel` or `admin` (Homebrew's bin is group `admin`, mode 775, and passes; group `staff` does not:
+  every user of the Mac is in it). Every folder above it is held to the same rules, except that one
+  others can write is allowed with the sticky bit (`/private/tmp`). PATH gets the folder with its
+  links followed, as it was checked.
+  Examples: `teamctl policy check-path /Users/you/.nvm/versions/node/v22.11.0/bin` (nvm:
+  `dirname $(nvm which 22)`), `teamctl policy check-path /opt/homebrew/bin`.
+  Be honest about what this trusts. Only the folder is checked: a link inside it is not followed or
+  checked, so a link there can point anywhere. A folder other tools install into (Homebrew, nvm) is as
+  trustworthy as whoever can install there, and your user, so every agent, can. Name only the folders
+  the checks need.
 - Nobody verifies or accepts their own task (exit 77). A task with checks needs the newest verify on
   that commit to have passed, unless `--override` gives a reason.
 - `--budget-tokens`: over it, the worker and its lead are told once. Nothing is stopped.
@@ -1179,12 +1204,13 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl memory [status]` · `teamctl memory enable <team>` · `teamctl memory adopt <team>` · `teamctl memory disable` · `teamctl memory path` · `teamctl memory check` | team memory, see [Team memory](#team-memory-one-leads-private-notes). `status` anyone; `enable` the human only (77 for an agent; refused for a team an agent founded); `adopt` the human only (77 for an agent): the team's founder becomes the human, logged; `disable` the human or the memory team's own lead; `path` prints the folder (exit 1 when off) and `check` runs the folder's own `mem check` and passes its exit code: both the human's or the memory team's own lead's only (77 for anyone else; `check` writes the index and prints names) |
 | `teamctl policy team-memory <team>\|off` | project-wide, default `off`: the same as `memory enable` / `memory disable` |
 | `teamctl nudge <role>\|--all [--id <bead>] [--quiet]` | re-send the one-line notification. `--quiet`: nobody to notify is not an error (what the Beads hook passes). A pane somebody is typing in is never typed into: the notice waits for that pane to go idle and arrives by itself (`deferred: …`, exit 3). Notices that pile up while it waits arrive as one line. Your own lead pane holds a notice back for longer than a worker's: with a client attached it has to have had no keystroke for `WOLFMUX_NUDGE_LEAD_IDLE` (300 s) first. `filed: …` with exit 4 now means only that nothing is ever typed into that pane (`WOLFMUX_NUDGE_TYPE=off` or `workers`) |
-| `teamctl inbox [<role>] [--all] [--json] [--keep]` (alias `notices`) | for debugging: the pane notices filed for a role, oldest first. Default: the lead of this team. They are not counted in the status bar (the `📨` number is your unread Beads messages); reading them does not change whether the agent has had them. `--all`: every role of the team. `--json`: one object per notice. `--keep`: print them and leave them marked new ([quiet notices](#quiet-notices-nothing-is-typed-into-your-conversation)) |
+| `teamctl inbox [<role>] [--all] [--json] [--keep]` (alias `notices`) | for debugging: the pane notices filed for a role, oldest first. Default: the lead of this team. They are not counted in the status bar (the `📨` number is your unread team messages); reading them does not change whether the agent has had them. `--all`: every role of the team. `--json`: one object per notice. `--keep`: print them and leave them marked new ([quiet notices](#quiet-notices-nothing-is-typed-into-your-conversation)) |
 | `teamctl status [--json]` (alias `workers`) | team by team: role, model (the one it runs, as `teamctl models` says it; `*` = its last answer names that model and its record does not vouch for it, `?` = nobody can name it), running / exited(N) / stopped, pane, branch, commits ahead, dirty files, CONTEXT (`used/limit share`, e.g. `142k/167k 85%`: tokens in use, the limit its CLI compacts at and the share; tokens alone when the model's window is not known, never a guessed share; read from the transcript of the agent's own conversation; `-` when there is none), plus free disk and what the team's lanes take |
 | `teamctl teams [--json]` | the short list per team: state (`running` or `orphaned`), lead, number of agents, the disk its teammates' worktrees take, who founded it, session. This is the command that measures that disk. `--json` and `status --json` carry `founder` and `orphaned`; an orphaned team says who may act on it ([when the lead of a founded team is gone](#when-the-lead-of-a-founded-team-is-gone)) |
 | `teamctl dashboard [--json] [--once] [--interval <seconds>] [--full]` | every team on this machine, across every project, read-only; `prefix O` opens it as a popup and `q` closes it. See [The dashboard](#the-dashboard-every-team-on-the-machine). `--once` prints it and exits, `--interval` sets the redraw (default 5 s), `--full` also reads context and the transcript time for agents that are not running, `--socket <path>` asks that tmux server instead of the default |
 | `teamctl panes` | tmux's view: command, pid, cwd |
 | `teamctl capture <role> [-n\|--lines N] [--all]`, `teamctl log <role>` | recent / full terminal output — for diagnosing a stuck agent, never for task state |
+| `teamctl history [<role>] [--list] [--pager] [<n>\|<session-id>]` | the earlier conversations of a rotated lead as plain text (your turns, its answers, one line per tool call); read only, marks no mail read; a role reads its own earlier chat, the human reads any, other callers are refused (77). Control characters are stripped. The folder is 700, the files 600; a save that fails does not stop the rotation (one line in rotate.log). At each swap the old pane (with its scrollback) and the old transcript's path are saved under the lead's run dir (`history/<id>.pane`, `.meta`). Falls back to the saved pane when the transcript is gone. Prefix `H` opens the pane's own role in a pager at the END, `q` closes. The newest 30 swaps are kept, none older than 30 days (`WOLFMUX_HISTORY_KEEP`, `WOLFMUX_HISTORY_DAYS`), and the newest 3 never go |
 | `teamctl focus <role>`, `teamctl attach` (alias `open`) | move your terminal |
 | `teamctl layout [lead-left\|lead-top\|tiled]` | how the panes are arranged, for this team; `lead-left` is the default |
 | `teamctl worktrees` | branch, commits ahead, dirty count per worker |
@@ -1213,6 +1239,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
 | `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | close a task, then report it: the full report (summary, tests, branch, commits, diff stat, `--body-file`) is written to `<state>/reports/<id>.md` and the lead gets a `Done:` notice of at most 600 characters that names it, already marked read. Only the task's assignee (or the lead) may; a message id, a closed task and a task still waiting on a blocker are refused. With no id it takes your one task, if it is claimed; with more than one open or in-progress task it refuses (64) and lists them, and `--task <id>` names one |
 | `teamctl blocked [<id>] "<why>" [--task <id>]` | mark a task blocked and tell the lead why; only the task's assignee (or the lead) may |
+| `teamctl unblock [<id>] ["<why>"] [--task <id>]` | the task's assignee or the lead clears a blocked task back to in_progress, with an optional note; the other side gets one message. One word alone is the task id when it names a task, otherwise the note (with `--task` it is always the note). A task that is not blocked is refused (64), anyone else (77) |
 | `teamctl tasks [<role>\|--all] [--status <list>] [--json]` | a list of tasks; default is your own team, not closed |
 | `teamctl show <id> [--json\|--report]` | one task (body, notes, blockers; a done task names its report file), or a message with its whole thread; `--report` prints the stored `teamctl done` report |
 | `teamctl ledger` | the team's table from the store, at most 4,000 characters: open and in-progress tasks, tasks done lately with their report paths, the decisions. The lead gets it by itself after a compaction or a resume |
@@ -1220,7 +1247,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `teamctl note <id> "<text>"` | a durable note on a task; notifies nobody |
 | `teamctl reopen <id> "<why>"` (lead) | send a closed task back: open, the reason noted, the assignee told |
 | `teamctl close <id> -r "<reason>" [--failed]` (lead) | close or reject any task of this team |
-| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](adr/0039-rotation.md)) |
+| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: it opens with a line that session crons (`/loop`, `CronCreate`) do not survive, with their count when the last turn end reported one; then the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](adr/0039-rotation.md)) |
 | `teamctl checkpoint "<text>"\|--body-file <file>\|-\|--show [<role>]` | save where you left off, or print a role's stored checkpoint; shown again at the next `SessionStart` |
 | `teamctl run -- <command> [args...]` | runs it; a long output goes to a log and you get its head, tail, failure lines and the path, with the command's own exit code (Codex agents; Claude Code agents get this by hook, policy `output-offload`, on by default) |
 | `teamctl remember "<fact>" [--key <slug>]` | add to shared team notes, shown to every agent at session start (a note is at most 1500 characters; one that does not fit the 4000-character block is skipped, the others still show; control characters are removed and a line starting `[wolfmux` is quoted) |
@@ -1461,7 +1488,7 @@ one line each — and is read from there by whoever needs it:
 | --- | --- | --- |
 | you, for debugging | `teamctl inbox` / `teamctl inbox --all`. Not counted on the status line | no |
 
-What the status line shows you is something else: your own Beads messages. `📨 3` on the left
+What the status line shows you is something else: your own team messages. `📨 3` on the left
 is how many messages to `human` (setting `WOLFMUX_HUMAN`) are open in this project, counted
 from an index the Beads hook keeps, so the status line never runs bd. `🔔` as well while a
 permission request of this team waits for your decision. Nothing at all when there is
@@ -1485,7 +1512,7 @@ agent gets exit 77, because its own pane is the one it would be asking to type i
 
 ### An idle lead wakes itself
 
-Since v1.23.0 (issue #34). Before, an idle lead you were attached to was not woken by a
+Since v1.23.0 (issue #93). Before, an idle lead you were attached to was not woken by a
 notice at all: tagging.lead sat 16 hours on 4 messages. Now:
 
 - **What "using a pane" means.** Your client shows it, and its terminal has focus (tmux
@@ -1509,7 +1536,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   nothing to do". That turn's end arms a fresh one.
 - **Off switch.** `teamctl policy lead-wake off`, yours alone (an agent gets exit 77). A
   lead started before v1.23.0 gets the waiter at its next start or restart.
-- **Also while you watch: `teamctl policy lead-wake on`** (issue #60; yours alone; the
+- **Also while you watch: `teamctl policy lead-wake on`** (issue #104; yours alone; the
   default stays `unwatched`). The lead also wakes itself while its tab is in front of you,
   once no key has been pressed for 30 s (`WOLFMUX_WAKE_KEY_QUIET`). Focus alone holds
   nothing. Still nothing is typed: you see the one line, then the lead's turn, and a
@@ -1517,7 +1544,7 @@ notice at all: tagging.lead sat 16 hours on 4 messages. Now:
   not woken for 30 s. **Not for a Codex lead:** Codex CLI (0.174.0) has hooks, but none
   starts a turn while it is idle, so a Codex lead still waits for a typed notice or your
   next prompt. `teamctl status` says so under it.
-- **A front door for outside mail: `teamctl policy mail-front <role>`** (issue #61; yours
+- **A front door for outside mail: `teamctl policy mail-front <role>`** (issue #105; yours
   alone; default `off`). Messages from other teams (and the clock) to this team's lead go to
   that teammate instead. Not tasks, not your own messages, not mail from inside the team,
   and not a reply to a message the lead itself sent to that sender (or to the sender's

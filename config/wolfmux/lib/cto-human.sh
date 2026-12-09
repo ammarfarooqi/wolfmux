@@ -419,12 +419,31 @@ clock_remote_notice() {
       esac
     fi
   fi
+  # A caller outside the CTO team never reaches another project (cto_send_remote refuses it with 77,
+  # as it does an unproven pane, which can heal): 3, so the clock falls back (t103). An unproven
+  # or role-less caller is left to the send.
+  case "$dest" in
+    *:*)
+      # Only a PROVEN non-CTO caller: a resolved role, no "not here" reason, a team that is not
+      # the CTO's. A caller that claims nothing, or whose pane cannot be read for a moment, stays
+      # pending (a CTO process with TEAM_ROLE unset must not be sent to a local lead).
+      if _cto_h_have caller_resolve cto_caller_in_cto_team && { caller_resolve >/dev/null 2>&1 || true; } \
+        && [ -n "${CALLER_ROLE:-}" ] && [ -z "${CALLER_NOT_HERE:-}" ] && [ "${CALLER_TEAM:-}" != cto ] \
+        && ! cto_caller_in_cto_team >/dev/null 2>&1; then
+        /bin/rm -f "$stamp" 2>/dev/null || true
+        return 3
+      fi
+      ;;
+  esac
   case "$ref" in t[0-9]*) case "${ref#t}" in *[!0-9]*) ;; *) task="$ref" ;; esac ;; esac
   if [ -n "$ref" ] && [ -z "$task" ]; then
     body="${body:+$body
 
 }about: $ref"
   fi
+  # The CTO lead by name ("cto", "cto.<lead>") is the same escalation as `up`: it asks whether the CTO
+  # lead runs, and tells the human when not (t102 round 1). Another CTO role is written to directly.
+  case "$dest" in cto | "cto.${WOLFMUX_LEAD_ROLE:-lead}") dest=up ;; esac
   if [ "$dest" = up ]; then
     out="$(cto_escalate "$from" "$subject" "$body" "$task")"
     rc=$?
@@ -434,6 +453,12 @@ clock_remote_notice() {
 }about: $task"
     out="$(cto_send_remote "$dest" "$from" "$subject" "$body" "" 2>/dev/null)"
     rc=$?
+    # A name without a project ("cto.checker") with no such agent in the CTO team (79, from cto_send_remote) is 3:
+    # a retry would never work, the caller falls back. 64 and 77 can heal (an odd context, an unproven pane).
+    case "$dest" in
+      *:*) ;;
+      *) [ "$rc" -ne 79 ] || rc=3 ;;
+    esac
   fi
   if [ "$rc" -ne 0 ]; then
     /bin/rm -f "$stamp" 2>/dev/null || true

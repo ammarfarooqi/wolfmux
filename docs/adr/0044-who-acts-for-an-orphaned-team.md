@@ -2,16 +2,16 @@
 
 **Date**: 2026-12-06
 **Status**: accepted
-**Deciders**: repository owner (GitHub issues #55, #56, #57, #72); lead (security design review of t73); Claude (implementer, t80)
+**Deciders**: repository owner (GitHub issues #98, #99, #100, #116); lead (security design review of t73); Claude (implementer, t80)
 
 ## Context
 
 [ADR-0023](0023-founder-recovers-an-orphaned-team.md) let a founder restart, stop or delete a team whose lead
 is not running, and the orphan steward look after the teams the human founded. Four gaps were left. Nobody but
-the human could prune or reclaim such a team (#56). A granted CTO lead could finish only the teams it founded
-(#72). `policy orphan-steward` asked for the confirm word before it checked the value, and could not name the
-CTO (#55). A lead could not hand work to a new team in one step, and `send`, `ask` and `tasks` from the human's
-terminal refused a `<team>.<role>` address in a project of several teams (#57).
+the human could prune or reclaim such a team (#99). A granted CTO lead could finish only the teams it founded
+(#116). `policy orphan-steward` asked for the confirm word before it checked the value, and could not name the
+CTO (#98). A lead could not hand work to a new team in one step, and `send`, `ask` and `tasks` from the human's
+terminal refused a `<team>.<role>` address in a project of several teams (#100).
 
 The review found two deeper problems. "The lead is not running" was read from the first pane tagged
 `@ai_role lead`, which any agent can set on a dead pane. And a finish by somebody else closes every pane,
@@ -63,7 +63,7 @@ before it writes (orphan-steward, lead-model, lead-wake, human-pane-typing). `or
 nothing and exits 64: in a granted project the CTO lead already looks after the human's orphans; in another
 project it says the project is not granted. Only the grant registry is trusted for this.
 
-**Addresses (#57).** With no `--team` and no team of the caller's own, `send`, `ask` and `tasks` load the team
+**Addresses (#100).** With no `--team` and no team of the caller's own, `send`, `ask` and `tasks` load the team
 a `<team>.<role>` address names, which must exist (64 otherwise). A bare role still asks which team. The
 general address resolution (`mail_address`) belongs to the delivery work; this is only the load order.
 

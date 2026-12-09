@@ -2,7 +2,7 @@
 
 **Date**: 2026-10-04
 **Status**: accepted
-**Deciders**: the owner (issue #7, PR #8), the lead of team adding-providers
+**Deciders**: the owner (issue #87, PR #8), the lead of team adding-providers
 
 ## Context
 

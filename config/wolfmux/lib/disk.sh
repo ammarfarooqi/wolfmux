@@ -5,7 +5,7 @@
 # carried about 2.3 GB of node_modules, 0.9 GB of .next and half a gigabyte of copied
 # assets, nothing ever removed any of it, 27 parked lanes of a single project reached
 # 65 GB, ~/.wolfmux reached 102 GB, and the machine filled its disk and rebooted three
-# times with every team's work in flight (issue #11). teamctl creates those directories,
+# times with every team's work in flight (issue #89). teamctl creates those directories,
 # so teamctl cleans them up: `stop` takes the build caches, `remove` and
 # `destroy --worktrees` take everything, `prune` sweeps every parked lane, and `spawn`
 # refuses to add a lane to a disk that is nearly full.

@@ -556,7 +556,7 @@ finish_park_all() {
 # finish_who_line <hint> — the dry run's last word. The dry run is open to anyone, the real command
 # is not: it is reserved for the lead of the team (require_manager finish; while that lead is not
 # running also its founder and the CTO team, never the orphan steward). The line names who may run
-# it (team_may_act_list finish) and gives the "to take it" line only to a caller who may (#74). It
+# it (team_may_act_list finish) and gives the "to take it" line only to a caller who may (#118). It
 # does NOT ask the gate: the gate has no read-only form (an unproven caller's refusal writes an
 # identity-refused stamp and an event), and a dry run changes nothing. finish_caller_may asks the
 # same questions without writing anything. Wording only: the real command's gate decides.

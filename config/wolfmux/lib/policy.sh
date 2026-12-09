@@ -79,14 +79,14 @@
 #                                           nothing in a watched pane (v1.22.1).
 #                                           Only you may change it, never an agent: it is about
 #                                           your own screen (require_operator).
-#   lead-wake           unwatched|off|on    DEFAULT unwatched (v1.23.0, issue #34). May an IDLE
+#   lead-wake           unwatched|off|on    DEFAULT unwatched (v1.23.0, issue #93). May an IDLE
 #                                           Claude-family lead wake ITSELF when a notice arrives
 #                                           and nobody is using its pane (not focused, no key for
 #                                           WOLFMUX_WATCH_QUIET seconds)? unwatched = yes: a waiter
 #                                           hook (teamctl _inbox-wake, lib/inbox.sh) hands the
 #                                           notices over and the lead takes a turn; nothing is
 #                                           typed. off = the v1.22.1 answer: it gets them at its
-#                                           next turn end or prompt. on = (t79, issue #60) also
+#                                           next turn end or prompt. on = (t79, issue #104) also
 #                                           while you are attached, focused or not: held only while
 #                                           a key was pressed in the last WOLFMUX_WAKE_KEY_QUIET
 #                                           seconds (30); nothing is ever typed (ADR-0043). A Codex
@@ -120,7 +120,7 @@
 # Precedence: `teamctl start` flags / `teamctl policy` (stored in this project's
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
-POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy"
+POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy check-path"
 
 policy_default() {
   case "$1" in
@@ -149,6 +149,7 @@ policy_default() {
     stop-gate) printf '%s\n' "${WOLFMUX_STOP_GATE:-off}" ;;
     memory-tidy) printf '%s\n' "${WOLFMUX_MEMORY_TIDY:-off}" ;;
     context-exclude) printf '%s\n' "${WOLFMUX_CONTEXT_EXCLUDE:-}" ;;
+    check-path) printf '\n' ;; # t106: no setting, only teamctl policy (never the environment)
     branch-template) printf '%s\n' "${WOLFMUX_BRANCH_TEMPLATE:-}" ;;
     human-pane-typing) printf '%s\n' "${WOLFMUX_HUMAN_PANE_TYPING:-off}" ;;
     lead-wake) printf '%s\n' "${WOLFMUX_LEAD_WAKE:-unwatched}" ;;
@@ -190,7 +191,7 @@ policy_valid() { # <key> <value>
     return
   fi
   # A plain role of this team (not the lead), or off. Whether it is on record is asked where it
-  # is set (cmd_policy) and again at every send (mail_address, issue #61).
+  # is set (cmd_policy) and again at every send (mail_address, issue #105).
   if [ "$1" = "mail-front" ]; then
     [ "$2" = "off" ] && return 0
     [ "$2" != "${WOLFMUX_LEAD_ROLE:-lead}" ] && known_role_name "$2"
@@ -208,6 +209,10 @@ policy_valid() { # <key> <value>
   fi
   if [ "$1" = "context-exclude" ]; then
     context_exclude_valid "$2"
+    return
+  fi
+  if [ "$1" = "check-path" ]; then
+    check_path_syntax_ok "$2"
     return
   fi
   # off, or a Claude model of your own plan: the third-party keys and Codex are not offered.
@@ -278,6 +283,7 @@ policy_choices() {
     memory-tidy) printf 'off|daily\n' ;;
     context-budget) printf 'a whole number of tokens, at least 60000, no leading zero\n' ;;
     reader-model) printf 'off, or a Claude model (haiku, sonnet, opus, fable, claude:<model-id>)\n' ;;
+    check-path) printf "absolute folders separated by ':' ('/opt/homebrew/bin'), or the word none\n" ;;
     context-exclude) printf "one or more globs of instruction files ('**/rules/pack/zh/**'), or the word none\n" ;;
     disk-guard) printf 'refuse|warn|off\n' ;;
     human-pane-typing) printf 'off|idle\n' ;;
@@ -312,7 +318,7 @@ project_policy_put() { # <field> <value>
 # to the safe side (ask / off) instead of silently widening what agents may do.
 policy_get() {
   local key="$1" value
-  if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ]; then
+  if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ] || [ "$key" = "check-path" ]; then
     value="$(project_policy_get "policy_${key//-/_}" 2>/dev/null || true)"
   else
     value="$(meta_get "policy_${key//-/_}" 2>/dev/null || true)"
@@ -322,6 +328,12 @@ policy_get() {
     # Empty, or anything unusable, means the built-in shape: a stored template that can no
     # longer be expanded must never stop a spawn.
     if [ -n "$value" ] && branch_template_valid "$value"; then printf '%s\n' "$value"; fi
+    return 0
+  fi
+  if [ "$key" = "check-path" ]; then
+    # Empty, or anything that is not a list of absolute folders, means the fixed PATH alone: an
+    # unreadable value must never add a folder to what every check runs with.
+    if [ -n "$value" ] && check_path_syntax_ok "$value"; then printf '%s\n' "$value"; fi
     return 0
   fi
   if [ "$key" = "context-exclude" ]; then
@@ -361,7 +373,7 @@ policy_get() {
     printf 'off\n'
   elif [ "$key" = "lead-wake" ]; then
     # Unreadable means the default. The wake types nothing into any pane, and off would leave
-    # an idle lead deaf to its team again (issue #34): a typo must not bring that back.
+    # an idle lead deaf to its team again (issue #93): a typo must not bring that back.
     printf 'unwatched\n'
   elif [ "$key" = "orphan-steward" ] || [ "$key" = "team-memory" ]; then
     # Unreadable means nobody but you and a team's founder may act on a team: no steward.
@@ -410,6 +422,18 @@ policy_set() { # <key> <value>
     context_exclude_valid "$2" || die_usage "context-exclude must be $(policy_choices context-exclude)
 a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXCLUDE_MAX of them"
     meta_put policy_context_exclude "$2"
+    return 0
+  fi
+  # check-path none: back to the fixed PATH alone. Stored as nothing at all, in the project's policy.json.
+  if [ "$1" = "check-path" ]; then
+    if [ "$2" = "none" ]; then
+      project_policy_put policy_check_path ""
+      return 0
+    fi
+    why="$(check_path_error "$2")"
+    [ -z "$why" ] || die_usage "check-path '$2': $why"
+    # stored with every run of / squeezed to one (t106 round 2: //tmp is /tmp)
+    project_policy_put policy_check_path "$(_check_path_squeeze "$2")"
     return 0
   fi
   # lead-model default: back to the config file's value, or opus. Stored as nothing at all, as branch-template is.
@@ -932,7 +956,7 @@ steward_command() {
   case "$1" in
     restart | model) [ "${2:-}" = "$WOLFMUX_LEAD_ROLE" ] ;;
     stop) [ -n "${2:-}" ] ;;
-    prune | reclaim) [ -z "${2:-}" ] ;; # t80 #56: the team's lanes, never a lane of a running lead
+    prune | reclaim) [ -z "${2:-}" ] ;; # t80 #99: the team's lanes, never a lane of a running lead
     *) return 1 ;;
   esac
 }
@@ -1032,7 +1056,7 @@ require_manager() { # <command name> [<role>]
   fi
   local lead ask
   lead="$(team_identity "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$WOLFMUX_LEAD_ROLE")"
-  # t80 (#56, #72): a lead that is not running reads no message, so the refusal never sends anyone to it
+  # t80 (#99, #116): a lead that is not running reads no message, so the refusal never sends anyone to it
   if team_orphaned; then
     die "'teamctl $1' is reserved for the lead of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}', and that lead is not running, so a message to it would wait unread. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")'$hint. May act on it: $(team_may_act_list "$1" "${2:-}"). $(_policy_orphan_ask)" 77
   fi
@@ -1053,14 +1077,19 @@ team_orphaned_note() {
 # team_may_act_list — who may act on the loaded team while its lead is not running, as words for a person
 # ("you, release.lead (its founder)"). PURE (t80 #4): it asks no proof, writes nothing and sets nothing,
 # so the refusal, teamctl status and teamctl teams may all call it. Wording only: the gates decide.
-# With <command> [<arg>] (#74) it names only who may run THAT command: the steward for its own
-# commands (steward_command), the CTO team for its own (cto_orphan_command). Without, everyone.
+# With <command> [<arg>] (#118) it names only who may run THAT command: the steward for its own
+# commands (steward_command), the founder for FOUNDER_COMMANDS (t96), the CTO team for its own (cto_orphan_command). Without, everyone.
 team_may_act_list() {
   local cmd="${1:-}" arg="${2:-}" founder steward note="you"
   caller_is_you || note="the human" # in an agent's pane "you" reads as that agent
   founder="$(team_founder)"
   if [ "$founder" != "operator" ]; then
-    note="$note, $founder (its founder)"
+    # t96: the founder is named only for the commands that are its own (FOUNDER_COMMANDS)
+    if [ -z "$cmd" ]; then
+      note="$note, $founder (its founder)"
+    else
+      case " $FOUNDER_COMMANDS " in *" $cmd "*) note="$note, $founder (its founder)" ;; esac
+    fi
   else
     steward="$(orphan_steward)"
     if [ -n "$steward" ] && [ "$steward" != "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]; then
@@ -1151,6 +1180,294 @@ context_exclude_valid() {
   done
   set +f
   [ "$count" -ge 1 ] && [ "$count" -le "$CONTEXT_EXCLUDE_MAX" ]
+}
+
+# t106: check-path — folders searched AFTER the fixed PATH of every contract check of the project
+# (lib/checks.sh, CHECKS_PATH). After, not in front: a tool a worker installs there (npm i -g, brew
+# install) can never shadow git, grep, sh or make, only add names the system does not have (node,
+# npm, pnpm). Stored in the project's policy.json; a lead sets it, the human is told, the default is
+# none (the fixed PATH alone). Never read from the environment or a config file: a variable an
+# agent can set must not decide what runs in a verify.
+CHECK_PATH_MAX=16 # folders in one check-path list
+
+# check_path_syntax_ok <list>: 1 to CHECK_PATH_MAX absolute folders separated by ':', none empty,
+# none '.' or '..' (as a whole or as a part), no control byte (newline, tab...), no '~' at the
+# start of a part. Whether the folders exist and who may write to them: check_path_error.
+check_path_syntax_ok() {
+  local v="$1" part count=0 rest
+  [ -n "$v" ] && [ "${#v}" -le 4096 ] || return 1
+  case "$v" in *[[:cntrl:]]*) return 1 ;; :* | *: | *::*) return 1 ;; esac
+  check_path_ascii_ok "$v" || return 1
+  rest="$v:"
+  while [ -n "$rest" ]; do
+    part="${rest%%:*}"
+    rest="${rest#*:}"
+    count=$((count + 1))
+    case "$part" in
+      /*) ;;
+      *) return 1 ;;
+    esac
+    case "/$part/" in */./* | */../*) return 1 ;; esac
+  done
+  [ "$count" -ge 1 ] && [ "$count" -le "$CHECK_PATH_MAX" ]
+}
+
+# check_path_ascii_ok <text>: 0 when every byte is printable ASCII (space to ~). t106 round 2: macOS
+# treats two spellings of an accented letter as one folder and pwd -P does not, so a compare could
+# miss; such a path is refused instead.
+check_path_ascii_ok() {
+  local LC_ALL=C bad='*[! -~]*'
+  # shellcheck disable=SC2254
+  case "$1" in $bad) return 1 ;; esac
+  return 0
+}
+
+# _check_path_sq <path>: sets _CP_SQ to <path> with every run of / squeezed to one (bash keeps a
+# leading // in pwd -P: cd -P //tmp; pwd -P prints //private/tmp). No subshell: called per compare.
+_check_path_sq() {
+  local d='//' s='/'
+  _CP_SQ="$1"
+  while :; do
+    case "$_CP_SQ" in *//*) _CP_SQ="${_CP_SQ//$d/$s}" ;; *) break ;; esac
+  done
+}
+
+# _check_path_squeeze <path-or-list>: prints it with every run of / squeezed to one
+_check_path_squeeze() {
+  _check_path_sq "$1"
+  printf '%s\n' "$_CP_SQ"
+}
+
+# _check_path_inside <path> <root>: 0 when <path> is <root> or below it, without regard to letter
+# case, as the disk is (macOS folder names ignore case; lib/guard.sh compares the same way)
+_check_path_inside() {
+  local p r rc=1 had=0
+  _check_path_sq "$1"
+  p="${_CP_SQ%/}"
+  _check_path_sq "$2"
+  r="${_CP_SQ%/}"
+  [ -n "$r" ] || return 1
+  shopt -q nocasematch && had=1
+  shopt -s nocasematch
+  case "$p" in "$r" | "$r"/*) rc=0 ;; esac
+  [ "$had" = 1 ] || shopt -u nocasematch
+  return "$rc"
+}
+
+# _check_path_same <a> <b>: the same path, without regard to letter case
+_check_path_same() {
+  local rc=1 had=0 a b
+  [ -n "$2" ] || return 1
+  _check_path_sq "$1"
+  a="${_CP_SQ%/}"
+  _check_path_sq "$2"
+  b="${_CP_SQ%/}"
+  shopt -q nocasematch && had=1
+  shopt -s nocasematch
+  case "$a" in "$b") rc=0 ;; esac
+  [ "$had" = 1 ] || shopt -u nocasematch
+  return "$rc"
+}
+
+# _check_path_both <path>...: each absolute path as given, and with its symlinks resolved
+_check_path_both() {
+  local r
+  for r in "$@"; do
+    case "$r" in /?*) ;; *) continue ;; esac
+    printf '%s\n' "$r"
+    [ -d "$r" ] && (cd -P -- "$r" 2>/dev/null && pwd -P)
+  done
+  return 0
+}
+
+# _check_path_writable_roots: one folder per line that a worker could write to (so a planted tool
+# there would run in every check): the project's tree, every git worktree of it, Wolfmux's data
+# folder (all worktrees of all projects live there), ~/.wolfmux, the repository and worktree of
+# every agent on record in this project, and the folders the worktree guard lets a worker write
+# that are not temporary (WORKER_WRITE_ROOTS in lib/common.sh: ~/.claude).
+_check_path_writable_roots() {
+  local r f repos
+  repos="${ROOT:-}"
+  for f in "${PROJECT_STATE:-/nonexistent}"/agents/*.json "${PROJECT_STATE:-/nonexistent}"/teams/*/agents/*.json; do
+    [ -f "$f" ] || continue
+    repos="$repos
+$("$JQ_BIN" -r '(.repo // empty), (.workdir // empty), (.worktree // empty)' "$f" 2>/dev/null)"
+  done
+  {
+    printf '%s\n' "$repos" "${WOLFMUX_DATA:-}" "${HOME:+$HOME/.wolfmux}"
+    for r in "${WORKER_WRITE_ROOTS[@]}"; do _check_path_temp_word "$r" || printf '%s\n' "$r"; done
+    while IFS= read -r r; do
+      [ -n "$r" ] && [ -d "$r" ] || continue
+      "$GIT_BIN" -C "$r" worktree list --porcelain 2>/dev/null | /usr/bin/sed -n 's/^worktree //p'
+    done <<<"$repos"
+  } | while IFS= read -r r; do _check_path_both "$r"; done
+}
+
+# _check_path_temp_word <path>: 0 for a temporary folder of the system (/tmp, /var/folders)
+_check_path_temp_word() {
+  case "$1" in /tmp | /tmp/* | /private/tmp | /private/tmp/* | /var/folders | /var/folders/* | /private/var/folders | /private/var/folders/*) return 0 ;; esac
+  return 1
+}
+
+# _check_path_temp_roots: the temporary folders any agent may write: those of WORKER_WRITE_ROOTS
+# (lib/common.sh, what the guard lets a worker write) and TMPDIR, as given and resolved
+_check_path_temp_roots() {
+  local r
+  for r in "${WORKER_WRITE_ROOTS[@]}"; do _check_path_temp_word "$r" && _check_path_both "$r"; done
+  _check_path_both "${TMPDIR:-}"
+}
+
+# _check_path_seam — the test seam: prints WOLFMUX_CHECK_PATH_TEST_ROOT (resolved) when it may lift
+# the temporary-folder refusal, for folders below it only. That is when the root is itself inside a
+# temporary folder AND the Wolfmux data folder in use (WOLFMUX_DATA) is inside it: a suite's own
+# throwaway store. Production's store is ~/.wolfmux, never below /tmp, so it never applies there;
+# a worker that sets both variables reaches only a store of its own that no task of yours is in,
+# and a check gets neither (its environment is built from nothing). Nothing else is lifted.
+_check_path_seam() {
+  local s="${WOLFMUX_CHECK_PATH_TEST_ROOT:-}" sr d r
+  case "$s" in /?*) ;; *) return 1 ;; esac
+  [ -d "$s" ] && [ -d "${WOLFMUX_DATA:-}" ] || return 1
+  sr="$(cd -P -- "$s" 2>/dev/null && pwd -P)" || return 1
+  d="$(cd -P -- "$WOLFMUX_DATA" 2>/dev/null && pwd -P)" || return 1
+  _check_path_inside "$d" "$sr" || return 1
+  while IFS= read -r r; do
+    if _check_path_inside "$sr" "$r"; then
+      printf '%s\n' "$sr"
+      return 0
+    fi
+  done <<<"$(_check_path_temp_roots)"
+  return 1
+}
+
+# check_path_tell_human <old> <new>: a lead set or cleared check-path, so the human gets one message
+# (old value, new value, who, which team), by the normal route: through the CTO when this project
+# is granted to it (cto_escalate), else into this project's store, addressed to the human. Nothing
+# when the value did not change, or when the human set it from their own terminal.
+check_path_tell_human() {
+  local old="${1:-none}" new="${2:-none}" who subject body rc=2
+  [ "$old" != "$new" ] || return 0
+  who="$(caller_identity 2>/dev/null)" || return 0
+  [ -n "$who" ] || return 0
+  subject="check-path changed by $who (team ${TEAM:-$WOLFMUX_DEFAULT_TEAM})"
+  body="$who of team ${TEAM:-$WOLFMUX_DEFAULT_TEAM} changed the project policy check-path.
+old: $old
+new: $new
+These folders are searched after the fixed PATH of every contract check of the project.
+Undo: teamctl policy check-path $([ "$old" = none ] && echo none || printf '%s' "$old")"
+  if declare -F cto_escalate >/dev/null 2>&1; then
+    cto_escalate "$who" "$subject" "$body" >/dev/null 2>&1 && rc=0 || rc=$?
+  fi
+  [ "$rc" = 0 ] && return 0
+  if store_msg_create "$who" "${WOLFMUX_HUMAN:-human}" "$subject" "$body" >/dev/null 2>&1; then
+    return 0
+  fi
+  warn "check-path was changed, but the message to the human could not be written: tell them (old: $old, new: $new)"
+}
+
+# check_path_error <list>: empty when <list> may be set as check-path; otherwise why not, in one line.
+# Every comparison ignores letter case, and is made with the folder as given and resolved.
+check_path_error() {
+  local v="$1" rest part real root roots temps seam h why
+  # a control byte (newline, tab) gets the syntax message below; other non-ASCII bytes this one
+  if ! check_path_ascii_ok "${v//[[:cntrl:]]/}"; then
+    printf "may hold plain ASCII characters only (letters a-z and A-Z, digits, punctuation): an accented or other non-ASCII letter can name one folder in two spellings\n"
+    return 0
+  fi
+  if ! check_path_syntax_ok "$v"; then
+    printf "must be absolute folders separated by ':' (at most %s), with no empty part, no '.' or '..', no newline; ~ and \$HOME are not expanded\n" "$CHECK_PATH_MAX"
+    return 0
+  fi
+  roots="$(_check_path_writable_roots)"
+  temps="$(_check_path_temp_roots)"
+  seam="$(_check_path_seam)" || seam=""
+  rest="$v:"
+  while [ -n "$rest" ]; do
+    part="${rest%%:*}"
+    rest="${rest#*:}"
+    if [ ! -d "$part" ]; then
+      printf "'%s' is not a folder that exists\n" "$part"
+      return 0
+    fi
+    real="$(cd -P -- "$part" 2>/dev/null && pwd -P)" || real="$part"
+    _check_path_sq "$part"
+    part="$_CP_SQ"
+    _check_path_sq "$real"
+    real="$_CP_SQ"
+    while IFS= read -r h; do
+      if _check_path_same "$part" "$h" || _check_path_same "$real" "$h"; then
+        printf "'%s' is your home folder, where every agent can write: name the folder the tool is in\n" "$part"
+        return 0
+      fi
+    done <<<"$(_check_path_both "${HOME:-}")"
+    while IFS= read -r root; do
+      [ -n "$root" ] || continue
+      if _check_path_inside "$part" "$root" || _check_path_inside "$real" "$root"; then
+        printf "'%s' is inside %s, where a worker can write: a tool planted there would run in every check\n" "$part" "$root"
+        return 0
+      fi
+    done <<<"$roots"
+    if [ -z "$seam" ] || ! _check_path_inside "$real" "$seam"; then
+      while IFS= read -r root; do
+        [ -n "$root" ] || continue
+        if _check_path_inside "$part" "$root" || _check_path_inside "$real" "$root"; then
+          printf "'%s' is inside the temporary folder %s, where any agent can write\n" "$part" "$root"
+          return 0
+        fi
+      done <<<"$temps"
+    fi
+    # t106 rounds 2-3: what the folder IS, not a list of names: the resolved folder and every folder
+    # above it (_check_path_owner_error). /var/tmp, /Users/Shared: root, 777. Homebrew's bin: you,
+    # group admin, 775, which passes.
+    why="$(_check_path_owner_error "$real")" || why="could not be checked for who may write to it (the check itself failed)"
+    if [ -n "$why" ]; then
+      printf "'%s' %s\n" "$part" "$why"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# _check_path_mode_error <folder> <parent?>: empty when its owner, group and mode may be trusted (BSD
+# stat); otherwise which rule refused it. Owned by you or root. Not writable by others (a folder
+# above may be, with the sticky bit, as /private/tmp is: nobody can then rename what is yours).
+# Writable by its group only when that group is wheel (0) or admin (80): every normal user of a
+# Mac is in staff (20), so a group-writable staff folder lets another local user plant a tool.
+_check_path_mode_error() {
+  local st own grp mode me
+  me="$(/usr/bin/id -u)"
+  st="$(/usr/bin/stat -f '%u %g %p' -- "$1" 2>/dev/null)" || { printf 'cannot be read (stat failed), so who may write to it is unknown\n'; return 0; }
+  read -r own grp mode <<<"$st"
+  case "$own:$grp:$mode" in *[!0-9:]* | :* | *: | *::*) printf 'cannot be read (stat gave %s)\n' "$st"; return 0 ;; esac
+  mode=$((8#$mode & 8#7777))
+  if [ "$own" != "$me" ] && [ "$own" != 0 ]; then
+    printf 'is owned by user id %s, not by you or root: that user could plant a tool there\n' "$own"
+  elif [ $((mode & 8#002)) -ne 0 ] && { [ "${2:-}" != parent ] || [ $((mode & 8#1000)) -eq 0 ]; }; then
+    printf 'is writable by others (mode %o): anybody on this Mac could plant a tool there\n' "$mode"
+  elif [ $((mode & 8#020)) -ne 0 ] && [ "$grp" != 0 ] && [ "$grp" != 80 ]; then
+    printf 'is writable by its group (group id %s, mode %o), and only wheel or admin may be: a member of that group could plant a tool there\n' "$grp" "$mode"
+  fi
+  return 0
+}
+
+# _check_path_owner_error <resolved folder>: empty when the folder and every folder above it pass
+# _check_path_mode_error; otherwise which rule refused which folder, in words that follow its name
+_check_path_owner_error() {
+  local d="$1" why
+  why="$(_check_path_mode_error "$d")" || why="could not be checked (the check itself failed)"
+  if [ -n "$why" ]; then
+    printf '%s\n' "$why"
+    return 0
+  fi
+  while [ "$d" != / ] && [ -n "$d" ]; do
+    d="${d%/*}"
+    [ -n "$d" ] || d=/
+    why="$(_check_path_mode_error "$d" parent)" || why="could not be checked (the check itself failed)"
+    if [ -n "$why" ]; then
+      printf 'is below %s, which %s\n' "$d" "$why"
+      return 0
+    fi
+  done
+  return 0
 }
 
 # context_reductions <kind>: the settings fragment of the three reductions above, for a trimmed
@@ -1427,6 +1744,10 @@ cmd_policy() {
     say "  task-context        $(policy_get task-context)      (keep|fresh)      Claude workers: a new conversation for each new task they claim"
     say "  stop-gate           $(policy_get stop-gate)       (off|workers|all) Claude only: a turn does not end while its task has no done, blocked or ask (3 times per task)"
     say "  memory-tidy         $(policy_get memory-tidy)       (off|daily)       the CTO team's daily tidy pass of its memory (teamctl cto tidy)"
+    template="$(policy_get check-path)"
+    say "  check-path          ${template:-none}    (<folder>:...|none) for the whole project: folders searched after the fixed PATH"
+    say "                      (${CHECKS_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}) of every contract check, e.g. nvm's node: teamctl policy check-path"
+    say "                      /Users/you/.nvm/versions/node/v22.11.0/bin. Absolute, existing, outside every worktree. The lead sets it."
     say "  preset              teamctl policy preset delivery|classic   set the delivery keys at once, or back to classic"
     template="$(policy_get branch-template)"
     if [ -n "$template" ]; then
@@ -1474,7 +1795,7 @@ cmd_policy() {
     policy_valid "$key" "$value" || die_usage "$key must be one of: $(policy_choices "$key")" # t80 #10: before the word
     _policy_operator_confirm "policy lead-wake"
   fi
-  # Which teammate receives the mail other teams send to the lead is the human's call (issue #61).
+  # Which teammate receives the mail other teams send to the lead is the human's call (issue #105).
   if [ "$key" = "mail-front" ]; then
     require_operator "policy mail-front" "this team's lead (which teammate receives the mail other teams send it)" \
       "nothing to set: if another teammate should receive the mail other teams send, tell the human"
@@ -1543,13 +1864,19 @@ cmd_policy() {
   fi
   if [ "$key" = "stop-gate" ] && declare -F stopgate_policy_check >/dev/null; then stopgate_policy_check "$value"; fi
   ensure_state_dirs
+  local cp_old=""
+  [ "$key" != "check-path" ] || cp_old="$(policy_get check-path)"
   policy_set "$key" "$value"
   event_log policy "" "$key=$value"
+  [ "$key" != "check-path" ] || check_path_tell_human "$cp_old" "$(policy_get check-path)"
   if [ "$key" = "branch-template" ] && [ "$value" = "default" ]; then
     say "policy: branch-template = $(wt_default_template)   (the built-in shape)"
   elif [ "$key" = "context-exclude" ]; then
     exclude="$(policy_get context-exclude)"
     say "policy: context-exclude = ${exclude:-none}   (workers under trim and lean; the lead under lead-context trim)"
+  elif [ "$key" = "check-path" ]; then
+    exclude="$(policy_get check-path)"
+    say "policy: check-path = ${exclude:-none}   (for the whole project: after ${CHECKS_PATH:-/usr/bin:/bin:/usr/sbin:/sbin} in every contract check)"
   else
     say "policy: $key = $value"
   fi
@@ -1561,6 +1888,7 @@ cmd_policy() {
     clocks) say "read at the next clock check" ;;
     stop-gate) say "read at every turn end" ;;
     memory-tidy) say "read at the next tidy check" ;;
+    check-path) say "read at the next teamctl done or verify" ;;
     *) say "applies to agents started or restarted from now on (teamctl restart <role>)" ;;
   esac
   SESSION="$(session_name_for_project)"

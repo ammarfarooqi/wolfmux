@@ -187,7 +187,7 @@
   <rect class="chip" x="64" y="456" width="146" height="30" rx="15"/><text class="amber" x="137" y="476" text-anchor="middle">one manager</text>
   <rect class="chip" x="222" y="456" width="154" height="30" rx="15"/><text class="green" x="299" y="476" text-anchor="middle">subscriptions only</text>
   <rect class="chip" x="64" y="498" width="172" height="30" rx="15"/><text class="ice" x="150" y="518" text-anchor="middle">a worktree per agent</text>
-  <rect class="chip" x="248" y="498" width="128" height="30" rx="15"/><text class="violet" x="312" y="518" text-anchor="middle">Beads inbox</text>
+  <rect class="chip" x="248" y="498" width="128" height="30" rx="15"/><text class="violet" x="312" y="518" text-anchor="middle">Team inbox</text>
 </g>
 <text class="sans faint" x="220" y="566" text-anchor="middle" font-size="12.5">Fable or Astra leads · GLM-5.3 works · no API keys</text>
 

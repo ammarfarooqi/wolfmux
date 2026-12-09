@@ -254,8 +254,9 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
          attached. A notice for an agent is filed and its own hooks hand it over: in a pane you
          are using, with its next prompt; a worker's elsewhere at its turn end. A lead you are
          attached to is not told at its turn end (that text would print in full in your pane):
-         its waiter wakes it within ~15 s once you are not using its pane (policy lead-wake),
-         and the pane shows one line, "wolfmux: team notice".
+         its waiter wakes it within about 15 s once you are not using its pane (policy lead-wake;
+         with lead-wake on, once you pressed no key for 30 s), and the pane shows one line,
+         "wolfmux: team notice". This says nothing about when it answers.
          This is NOT an agent's mail: the work itself is teamctl tasks <role> and teamctl mail <role>
          (on a Beads project also bd list --assignee <role>).
     teamctl inbox [<role>] [--all] [--json] [--keep]       (alias: notices)
@@ -273,6 +274,8 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
                                                       lead-context full|trim (the same reductions for the lead; default full) ·
                                                       context-exclude '<glob>'...|none (instruction files a trimmed agent
                                                       does not load; teamctl doctor suggests one) ·
+                                                      check-path <folder>:...|none (for the whole project: folders searched after
+                                                      the fixed PATH of every contract check, e.g. nvm's node; the lead sets it) ·
                                                       lead-teams (may the lead found teams) ·
                                                       disk-guard refuse|warn|off · disk-min-gb <number> · link-node-modules on|off
                                                       auto-prune on|off (sweep a lane's build output as soon as it is parked)
@@ -360,6 +363,7 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl panes                                     what tmux reports per pane
     teamctl capture <role> [-n|--lines <count>] [--all]    recent terminal output
     teamctl log <role>                                full scrollback
+    teamctl history [<role>] [--list] [--pager] [<n>|<session-id>]    the earlier conversations of a lead that was rotated (prefix H opens the last one)
     teamctl attach                 (alias: open)      teamctl focus <role>
     teamctl layout [lead-left|lead-top|tiled]         how the panes are arranged (default: lead-left)
   Git
@@ -476,6 +480,7 @@ teamctl — tmux panes, models, worktrees and lifecycle for your AI team
     teamctl claim [<id>]                              the caller's only open task, if none is named
     teamctl done [--task <id>|<id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
     teamctl blocked [--task <id>|<id>] "<why>"            marks it blocked, tells the lead
+    teamctl unblock [--task <id>|<id>] ["<why>"]          clears blocked (assignee or lead): back to in_progress
     teamctl tasks [<role>|--all] [--status <list>] [--json]      default status: open,in_progress,blocked
     teamctl show <id> [--json]                        one task (body, notes, blockers), or a message with its thread
     teamctl show <id> --report                        the whole report teamctl done stored for that task (ADR-0040)
@@ -594,7 +599,7 @@ main() {
   command="${1:-help}"
   [ "$#" -gt 0 ] && shift
   TEAMCTL_COMMAND="$command" # t58 #4: load_project refuses an unknown --team for these
-  TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked send approve deny stop remove restart model destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
+  TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked unblock send approve deny stop remove restart model destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
   # t93: commands with no positional word refuse a stray one (64) before they do anything
   case "$command" in
     status | workers | teams | panes | attach | open | worktrees | doctor | models | ledger | bar | approvals | restore | prune | reclaim | finish | destroy | version | --version | -V)
@@ -636,6 +641,7 @@ main() {
     panes) cmd_panes "$@" ;;
     capture) cmd_capture "$@" ;;
     log) cmd_capture "$@" --all ;;
+    history) cmd_history "$@" ;;
     focus) cmd_focus "$@" ;;
     attach | open) cmd_attach "$@" ;;
     worktrees) cmd_worktrees "$@" ;;
@@ -676,6 +682,7 @@ main() {
     task) cmd_task "$@" ;;
     done) cmd_done "$@" ;;
     blocked) cmd_blocked "$@" ;;
+    unblock) cmd_unblock "$@" ;;
     claim) cmd_claim "$@" ;;
     tasks) cmd_tasks "$@" ;;
     show) cmd_show "$@" ;;

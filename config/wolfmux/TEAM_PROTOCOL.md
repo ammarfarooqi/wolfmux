@@ -95,6 +95,7 @@ teamctl send <role>|<team>.<role>|--all "<subject>" ["<body>"] [--re <id>]    me
 teamctl task <role> "<title>" -d "<text>" [-p <0-4>] [--after <id>] [--spawn <model>]    lead only: assign work
 teamctl done "<summary>" --tests "<cmd: result>"      worker: report to the lead + close, one command
 teamctl blocked "<why>"                                worker: say why, tell the lead
+teamctl unblock [--task <id>|<id>] ["<why>"]           assignee or lead: blocked -> in_progress
 teamctl reopen <id> "<why>"    teamctl close <id> -r "<reason>" [--failed]    lead only
 teamctl remember "<fact>" [--key <slug>]    teamctl memories [<word>]    teamctl forget <key>    shared team notes
 teamctl checkpoint "<done so far / next / watch out>"    where you left off, for your next conversation
@@ -361,7 +362,7 @@ Two things to read it correctly, because both are easy to over-read:
 **It is read-only and it is for everyone.** It stops nothing, starts nothing and deletes
 nothing, so looking at another team costs that team nothing. It does not make you that
 team's manager: a team is still managed only by its own lead, and anything you want done to
-another team is still a Beads message to `<team>.lead`.
+another team is still a team message to `<team>.lead`.
 
 ## Rules for everyone
 

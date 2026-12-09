@@ -409,41 +409,43 @@ check "anyone may look: finish --dry-run judges the team, says what it would do,
 teamctl restart g1 --team guard >/dev/null 2>&1
 check "a worker of the team cannot finish it (exit 77, nothing touched)" \
   'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && listed guard && [ ! -e "$(state_of guard)/lead-end.json" ]'
-check "#74 a worker's dry run gives it no \"to take it\" line: it says the worker may not, and names who may" \
+check "#118 a worker's dry run gives it no \"to take it\" line: it says the worker may not, and names who may" \
   'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "^  you may not run the real command (teamctl finish --team guard)\. May run it: the human, guard.lead (its lead)\. This dry run is open to anyone; the real command is not\.$"'
-check "#74 your dry run gives you the \"to take it\" line, with who may" \
+check "#118 your dry run gives you the \"to take it\" line, with who may" \
   'out="$(teamctl finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team guard (you may run it)\. May run it: you, guard.lead (its lead)\. This dry run is open to anyone; the real command is not\.$"'
-check "#74 who may finish leaves out the orphan steward: finish is not one of the steward's commands" \
+check "#118 who may finish leaves out the orphan steward: finish is not one of the steward's commands" \
   'out="$(lib_eval "team_founder() { echo operator; }; orphan_steward() { echo stew; }; caller_is_you() { return 0; }; _policy_cto_granted_here() { return 1; }; printf \"%s|%s|%s\" \"\$(team_may_act_list)\" \"\$(team_may_act_list finish)\" \"\$(team_may_act_list restart lead)\"")"; [ "$out" = "you, stew.lead (steward)|you|you, stew.lead (steward)" ]'
-check "#74 and names the CTO team only for a command the CTO may run there" \
+check "t96 the founder is named only for its own commands (FOUNDER_COMMANDS), and for no command given" \
+  'out="$(lib_eval "team_founder() { echo x.lead; }; caller_is_you() { return 0; }; _policy_cto_granted_here() { return 1; }; printf \"%s|%s|%s\" \"\$(team_may_act_list)\" \"\$(team_may_act_list restart)\" \"\$(team_may_act_list policy)\"")"; [ "$out" = "you, x.lead (its founder)|you, x.lead (its founder)|you" ]'
+check "#118 and names the CTO team only for a command the CTO may run there" \
   'out="$(lib_eval ". \"\$WOLFMUX_HOME/lib/cto-address.sh\"; team_founder() { echo x.lead; }; caller_is_you() { return 1; }; _policy_cto_granted_here() { return 0; }; printf \"%s|%s|%s\" \"\$(team_may_act_list)\" \"\$(team_may_act_list finish)\" \"\$(team_may_act_list remove)\"")"; [ "$out" = "the human, x.lead (its founder), cto.lead (the CTO team)|the human, x.lead (its founder), cto.lead (the CTO team)|the human, x.lead (its founder)" ]'
 # The refusal of an agent on an orphaned team: its "May act on it" names who may run THAT command.
 # Every gate is stubbed to say no, so require_manager reaches the refusal; die exits 77 in its subshell.
 REFUSE_STUBS='_policy_refuse_in_check() { :; }; _policy_no_role_refuse() { :; }; is_manager() { return 1; }; is_founder() { return 1; }; is_steward() { return 1; }; cto_may_manage() { return 1; }; team_orphaned() { return 0; }; team_founder() { echo operator; }; orphan_steward() { echo stew; }; caller_is_you() { return 1; }; caller_role() { echo w1; }; caller_team() { echo other; }; _policy_cto_granted_here() { return 1; }; _policy_orphan_ask() { :; };'
-check "#74 a refused finish names only who may run finish: not the orphan steward" \
+check "#118 a refused finish names only who may run finish: not the orphan steward" \
   'out="$(lib_eval "$REFUSE_STUBS"" (require_manager finish) 2>&1; true")"; printf "%s" "$out" | grep -q "May act on it: the human\. " && ! printf "%s" "$out" | grep -q "stew.lead"'
-check "#74 a refused restart of the lead still names the steward, whose command it is" \
+check "#118 a refused restart of the lead still names the steward, whose command it is" \
   'out="$(lib_eval "$REFUSE_STUBS"" (require_manager restart lead) 2>&1; true")"; printf "%s" "$out" | grep -q "May act on it: the human, stew.lead (steward)\. "'
-check "#74 below the check runner (a parent process carries its marker) the dry run says nobody there may, as the gate refuses" \
+check "#118 below the check runner (a parent process carries its marker) the dry run says nobody there may, as the gate refuses" \
   'out="$(lib_eval "operator_in_check_run() { OPERATOR_CHECK_WHY=runner; return 0; }; caller_is_you() { return 0; }; caller_resolve() { CALLER_ROLE=; CALLER_NOT_HERE=; }; caller_no_role_proven() { return 0; }; if finish_caller_may; then echo may; else echo not; fi")"; [ "$out" = not ]'
 teamctl start fable --team dryo --no-attach --skip-beads >/dev/null 2>&1
 remember_session dryo
 sleep 2
 teamctl stop lead --team dryo >/dev/null 2>&1
-check "#74 on a team whose lead is not running, the dry run names who may run it then" \
+check "#118 on a team whose lead is not running, the dry run names who may run it then" \
   'out="$(teamctl finish --team dryo --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team dryo (you may run it)\. Its lead is not running; may run it now: you\. This dry run is open to anyone; the real command is not\.$"'
-check "#74 the team's own lead gets the \"to take it\" line, with no condition" \
+check "#118 the team's own lead gets the \"to take it\" line, with no condition" \
   'out="$(as_lead guard finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team guard (you may run it)\. May run it: the human, guard.lead (its lead)\. This dry run is open to anyone; the real command is not\.$"'
-check "#74 a worker proven in its own pane reaches the role check: the real finish is refused for its role, and the dry run gives it no \"to take it\" line" \
+check "#118 a worker proven in its own pane reaches the role check: the real finish is refused for its role, and the dry run gives it no \"to take it\" line" \
   'out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard "$REPO/tests/in-pane" finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && ! printf "%s" "$out" | grep -q "does not run in its pane" && out="$(TEAM_ROLE=g1 WOLFMUX_TEAM=guard "$REPO/tests/in-pane" finish --team guard --dry-run 2>&1)" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "^  you may not run the real command (teamctl finish --team guard)\. May run it: the human, guard.lead (its lead)\."'
 teamctl stop g1 --team guard >/dev/null 2>&1
 teamctl start fable --team outsider --no-attach --skip-beads >/dev/null 2>&1
 remember_session outsider
 check "the lead of ANOTHER team cannot finish it either" \
   'out="$(as_lead outsider finish --team guard 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "reserved for the lead" && listed guard'
-check "#74 the lead of another team gets no \"to take it\" line either" \
+check "#118 the lead of another team gets no \"to take it\" line either" \
   'out="$(as_lead outsider finish --team guard --dry-run 2>&1)"; printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "you may not run the real command"'
-# #74 r2: a founder passes the role check, but the real finish by anyone but the lead also waits out
+# #118 r2: a founder passes the role check, but the real finish by anyone but the lead also waits out
 # FINISH_QUIET_MIN, and wants no live pane and nothing that holds the team. The dry run asks the same
 # things, read only, and says "once ..." until they hold.
 as_lead outsider start fable --team kid --no-attach --skip-beads >/dev/null 2>&1
@@ -451,20 +453,20 @@ remember_session kid
 sleep 2
 teamctl stop lead --team kid >/dev/null 2>&1
 KID_STATE="$(state_of kid)"
-check "#74 the founder, its lead stopped just now: the line says it may run it once the quiet time is over" \
+check "#118 the founder, its lead stopped just now: the line says it may run it once the quiet time is over" \
   'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -qE "^  to take it: teamctl finish --team kid \(you may run it once its lead has been down for 10 minutes: [0-9]+ so far\)\. Its lead is not running; may run it now: the human, outsider\.lead \(its founder\)\. This dry run is open to anyone; the real command is not\.$"'
 # A lead that crashed leaves no lead-end.json: the clock starts at the first real finish by another
 # (team_lead_down_since writes lead-down.json then). The dry run says so, and writes no clock itself.
 /bin/mv "$KID_STATE/lead-end.json" "$WORK/kid-end.saved"
 /bin/rm -f "$KID_STATE/lead-down.json"
-check "#74 the founder, its lead gone with no stop on record: the 10 minutes start at the first real finish, and the dry run starts no clock" \
+check "#118 the founder, its lead gone with no stop on record: the 10 minutes start at the first real finish, and the dry run starts no clock" \
   'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team kid (you may run it 10 minutes after a first real .teamctl finish --team kid., which is refused that once and starts the clock: no stop of its lead is on record)\. Its lead is not running; " && [ ! -e "$KID_STATE/lead-down.json" ] && out="$(as_lead outsider finish --team kid --dry-run 2>&1)" && printf "%s" "$out" | grep -q "after a first real" && [ ! -e "$KID_STATE/lead-down.json" ]'
 /bin/mv "$WORK/kid-end.saved" "$KID_STATE/lead-end.json"
 jq '.ts = "2026-01-01T00:00:00Z"' "$KID_STATE/lead-end.json" >"$WORK/kid-end.json" && /bin/mv "$WORK/kid-end.json" "$KID_STATE/lead-end.json"
-check "#74 the founder, its lead down past the quiet time and nothing holding the team: the line has no condition" \
+check "#118 the founder, its lead down past the quiet time and nothing holding the team: the line has no condition" \
   'out="$(as_lead outsider finish --team kid --dry-run 2>&1)"; printf "%s" "$out" | grep -q "^  to take it: teamctl finish --team kid (you may run it)\. Its lead is not running; may run it now: the human, outsider\.lead (its founder)\."'
 teamctl policy orphan-steward outsider >/dev/null 2>&1
-check "#74 the orphan steward may not finish a team you founded: no \"to take it\" line, and it is not named" \
+check "#118 the orphan steward may not finish a team you founded: no \"to take it\" line, and it is not named" \
   'teamctl policy --team dryo | grep -qE "^  orphan-steward +outsider " && out="$(as_lead outsider finish --team dryo --dry-run 2>&1)" && printf "%s" "$out" | grep -q "would finish" && ! printf "%s" "$out" | grep -q "take it" && printf "%s" "$out" | grep -q "^  you may not run the real command (teamctl finish --team dryo)\. Its lead is not running; may run it now: the human\. "'
 teamctl policy orphan-steward off >/dev/null 2>&1
 teamctl destroy --team kid --yes >/dev/null 2>&1

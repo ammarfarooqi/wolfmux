@@ -253,6 +253,47 @@ check "a timeout is named in the report" 'checks_report "$R" | grep -q "timed ou
 checks_run "$G" "$(js true 'exit 1' true true true)" "$R"
 check "11. the report counts the checks that did not run" 'checks_report "$R" 5 | grep -q "1 of 5 passed, 3 not run"'
 check "11. without a total it counts what ran" 'checks_report "$R" | grep -q "1 of 2 passed"'
+checks_run "$G" "$(js 'wm_no_such_tool_104 --x')" "$R"
+OUT="$(checks_report "$R")"
+check "t104. exit 127 names the tool that was not found" 'printf "%s\n" "$OUT" | grep -q "note: wm_no_such_tool_104 was not found"'
+check "t104. exit 127 says the PATH is fixed by design" 'printf "%s\n" "$OUT" | grep -q "PATH /usr/bin:/bin:/usr/sbin:/sbin by design"'
+check "t104. exit 127 gives the fix" 'printf "%s\n" "$OUT" | grep -qF "PATH=/opt/homebrew/bin:\$PATH wm_no_such_tool_104"'
+checks_run "$G" "$(js 'VAR=x wm_no_such_tool_104b')" "$R"
+check "t104. a VAR=x prefix still names the tool" 'checks_report "$R" | grep -q "note: wm_no_such_tool_104b was not found"'
+checks_run "$G" "$(js 'printf "x: \033[31mevil: command not found\n"; exit 127')" "$R"
+OUT="$(checks_report "$R")"
+check "t104. an odd name in the output prints the fallback" 'printf "%s\n" "$OUT" | grep -q "note: a command was not found"'
+check "t104. no ESC byte in the note" '! printf "%s\n" "$OUT" | grep "note:" | LC_ALL=C grep -q "$(printf "\033")"'
+checks_run "$G" "$(js 'exit 2')" "$R"
+check "t104. other failures get no such line" '! checks_report "$R" | grep -q "was not found"'
+check "t106. the 127 note names the check-path policy, searched after the fixed PATH" 'checks_run "$G" "$(js wm_no_such_tool_106)" "$R"; checks_report "$R" | grep -qF "or set it once for the project (searched after the fixed PATH): teamctl policy check-path <folder>"'
+
+echo "== t106: CHECKS_PATH_EXTRA (the check-path policy) after the fixed PATH"
+TOOLS="$WORK/tools106"
+/bin/mkdir -p "$TOOLS"
+printf '#!/bin/sh\necho wm-tool-106-ran\n' >"$TOOLS/wm_tool_106"
+/bin/chmod +x "$TOOLS/wm_tool_106"
+# round 1 point 3: a fake git in a check-path folder must never be the git a check runs
+printf '#!/bin/sh\necho wm-fake-git-106\n' >"$TOOLS/git"
+/bin/chmod +x "$TOOLS/git"
+checks_run "$G" "$(js 'echo "$PATH"')" "$R"
+check "t106. default: the PATH is the fixed one, byte for byte" '[ "$(get ".[0].tail")" = "/usr/bin:/bin:/usr/sbin:/sbin" ]'
+check "t106. default: CHECKS_PATH_EXTRA is empty after loading" '[ "${CHECKS_PATH_EXTRA-unset}" = "" ]'
+check "t106. an exported CHECKS_PATH_EXTRA does not survive loading checks.sh" '[ -z "$(CHECKS_PATH_EXTRA="$TOOLS" /bin/bash -c ". \"$WOLFMUX_HOME/lib/checks.sh\"; printf %s \"\$CHECKS_PATH_EXTRA\"")" ]'
+CHECKS_PATH_EXTRA="$TOOLS:/opt/wm-none-106"
+checks_run "$G" "$(js 'echo "$PATH"' 'wm_tool_106' 'git --version; command -v git')" "$R"
+check "t106. set: the fixed PATH comes first, then the folders" '[ "$(get ".[0].tail")" = "/usr/bin:/bin:/usr/sbin:/sbin:$TOOLS:/opt/wm-none-106" ]'
+check "t106. set: a fake git in a check-path folder is NOT the git a check runs" '[ "$(get ".[2].exit")" = 0 ] && ! printf %s "$(get ".[2].tail")" | grep -q wm-fake-git-106 && printf %s "$(get ".[2].tail")" | grep -qx /usr/bin/git'
+check "t106. set: a tool in such a folder is found and runs (under the sandbox)" '[ "$(get ".[1].exit")" = 0 ] && [ "$(get ".[1].tail")" = wm-tool-106-ran ]'
+for bad in "relative/bin" "$TOOLS::/bin" "$TOOLS:" ":$TOOLS" "$TOOLS
+/bin"; do
+  CHECKS_PATH_EXTRA="$bad"
+  checks_run "$G" "$(js 'echo "$PATH"')" "$R"
+  check "t106. a broken extra ($(printf %s "$bad" | tr '\n' N)) gives the fixed PATH alone" '[ "$(get ".[0].tail")" = "/usr/bin:/bin:/usr/sbin:/sbin" ]'
+done
+CHECKS_PATH_EXTRA=""
+checks_run "$G" "$(js 'wm_tool_106')" "$R"
+check "t106. unset again: the tool is not found" '[ "$(get ".[0].exit")" = 127 ]'
 check "an empty results file reports nothing" 'echo "[]" >"$R" && [ -z "$(checks_report "$R")" ]'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"

@@ -645,7 +645,7 @@ check "diff: uncommitted leftovers visible" 'teamctl diff backend --working | gr
 check "isolation: main checkout untouched by worker commits" '[ ! -e "$PROJECT/work.txt" ] && [ -z "$(git -C "$PROJECT" status --porcelain)" ]'
 check "worktrees: lists lead + workers" '[ "$(teamctl worktrees | grep -cE "^(lead|backend|qa) ")" = 3 ]'
 
-echo "== context use in status (issue #5)"
+echo "== context use in status (issue #85)"
 BACKEND_TRANS="$(transcripts_of "$BACKEND_DIR")"
 BACKEND_ID="$(teamctl status --json | jq -r '[.agents[] | select(.role == "backend")][0].session_id')" # status reads THIS conversation
 /bin/mkdir -p "$BACKEND_TRANS"
@@ -756,7 +756,7 @@ check "status: a haiku agent known only from its transcript to run Haiku 4.5 sho
   "$CTX_AGENTS/ctx-unknown-pin.json" "$CTX_AGENTS/ctx-astra-unknown.json" "$CTX_AGENTS/ctx-glm53.json" "$CTX_AGENTS/ctx-flash-ctx.json" \
   "$CTX_AGENTS/ctx-opus-real.json" "$CTX_AGENTS/ctx-haiku-real.json" "$CTX_AGENTS/ctx-haiku-rec.json"
 
-echo "== a fresh conversation in an existing built worktree (spawn --from-worktree, issue #5)"
+echo "== a fresh conversation in an existing built worktree (spawn --from-worktree, issue #85)"
 teamctl spawn builder glm53 --no-kickoff >/dev/null 2>&1
 sleep 2
 BUILDER_DIR="$(teamctl status --json | jq -r '.agents[] | select(.role == "builder") | .workdir')"
@@ -1051,7 +1051,7 @@ check "shims: a reader that has gone away before the script is printed is no cra
 check "shims: the documented way to load it in zsh (source <(teamctl completion zsh)) registers the completer" 'PATH="$REPO/bin:$PATH" zsh -f -c "autoload -Uz compinit; compinit -u -d $WORK/zcompdump2; source <(teamctl completion zsh); print -r -- \$_comps[teamctl]" | grep -qx "_teamctl"'
 check "shims: teamctl completion prints them; no argument or an unknown shell is a usage error (exit 64)" 'teamctl completion zsh | grep -q "_teamctl" && teamctl completion bash | grep -q "_teamctl_bash" && { teamctl completion tcsh >/dev/null 2>&1; [ $? -eq 64 ]; } && { teamctl completion >/dev/null 2>&1; [ $? -eq 64 ]; }'
 
-echo "== a lead recovers and cleans up a team it founded (issue #2)"
+echo "== a lead recovers and cleans up a team it founded (issue #82)"
 # review founds "child" with a handover, then child's lead dies. Its founder, review.lead, must be able to
 # bring it back or delete it without you and without founding a replacement. The first team's lead
 # ("lead" in Beads) is a third party to child, and so is every worker.
@@ -1182,7 +1182,7 @@ check "steward: it stops ward's lead too (exit 0), you are told, and it is a lin
 check "steward: off again, and the steward is a third party once more (exit 77)" 'teamctl policy orphan-steward off | grep -q "orphan-steward = off" && steward_refused review lead ward "restart lead --continue" && teamctl policy --team kin | grep -qE "^  orphan-steward +off "'
 teamctl destroy --team ward --purge --yes >/dev/null 2>&1
 teamctl destroy --team kin --purge --yes >/dev/null 2>&1
-echo "== branch names that fit a project's rules (issue #3)"
+echo "== branch names that fit a project's rules (issue #83)"
 teamctl start fable --team naming --no-attach --skip-beads >/dev/null 2>&1
 teamctl spawn plain flash --team naming --no-kickoff >/dev/null 2>&1
 sleep 2
@@ -1227,7 +1227,7 @@ check "branch names: the guard holds a worker to its own branch whatever that br
 teamctl destroy --team naming --purge --force >/dev/null 2>&1
 teamctl destroy --team ticketed --purge --force >/dev/null 2>&1
 
-echo "== a teammate in a sibling repository (issue #4)"
+echo "== a teammate in a sibling repository (issue #84)"
 SIBLING="$WORK/sibling repo" # the space is deliberate here too
 /bin/mkdir -p "$SIBLING"
 (cd "$SIBLING" && git init -q -b main && echo "b" >b.txt &&
@@ -1261,7 +1261,7 @@ echo "loose" >"$SRV_TREE/loose.txt"
 check "cross-repo: diff, status and worktrees read that repository, not the project" 'teamctl diff srv --team cross --commits | grep -q "feat: only in the sibling repo" && [ "$(cross_field srv commits_ahead)" = "1" ] && [ "$(cross_field srv uncommitted)" = "1" ] && teamctl worktrees --team cross | grep -q "sibling-repo-" && teamctl worktrees --team cross | grep -qF "$SIBLING_REAL"'
 check "cross-repo: remove without --force still refuses to discard work, and names the commit and the file that exist nowhere else" 'teamctl stop srv --team cross && out="$(teamctl remove srv --team cross 2>&1)"; [ $? -eq 1 ] && printf "%s" "$out" | grep -q "feat: only in the sibling repo" && printf "%s" "$out" | grep -q "loose.txt" && [ -d "$SRV_TREE" ]'
 check "cross-repo: remove --force takes the worktree and the branch in the sibling repository; every other branch of both repositories stays" 'teamctl remove srv --team cross --force --yes && [ ! -e "$SRV_TREE" ] && ! git -C "$SIBLING_REAL" rev-parse -q --verify "refs/heads/$SRV_BRANCH" >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/keep-me >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/release-b >/dev/null && [ -z "$(git -C "$PROJECT" status --porcelain)" ] && ! git -C "$SIBLING_REAL" worktree list | grep -q "/teams/cross/"'
-# The two features together (integration of issues #4 and #5): a worktree handed over stays in its own repository.
+# The two features together (integration of issues #84 and #85): a worktree handed over stays in its own repository.
 teamctl spawn srv3 flash --team cross --repo "$SIBLING" --no-kickoff >/dev/null 2>&1
 sleep 2
 SRV3_TREE="$(cross_field srv3 workdir)"
@@ -1278,7 +1278,7 @@ SRV2_BRANCH="$(cross_field srv2 branch)"
 check "cross-repo: destroy --purge deletes that worktree and branch in the sibling repository and leaves the rest of it alone" '[ -n "$SRV2_BRANCH" ] && [ -d "$SRV2_TREE" ] && teamctl destroy --team cross --purge --force && [ ! -e "$SRV2_TREE" ] && ! git -C "$SIBLING_REAL" rev-parse -q --verify "refs/heads/$SRV2_BRANCH" >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/keep-me >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/main >/dev/null && ! git -C "$SIBLING_REAL" worktree list | grep -q "/teams/cross/"'
 
 
-echo "== several leads in one folder come back in their own conversations (issue #7)"
+echo "== several leads in one folder come back in their own conversations (issue #87)"
 # Every lead works in the project folder, so the newest transcript there belongs to one of them at most.
 teamctl start fable --team twin-a --no-attach --skip-beads >/dev/null 2>&1
 teamctl start opus --team twin-b --no-attach --skip-beads >/dev/null 2>&1
@@ -1312,7 +1312,7 @@ TIDY_TREE="$(teamctl status --json --team scrap | jq -r '.agents[] | select(.rol
 echo "half done" >"$BUSY_TREE/draft.txt"
 echo "committed" >"$BUSY_TREE/kept.txt"
 # More than a report shows (10 commits, 15 files): the report is cut, the command must not be
-# (issue #6). git flushes each commit into the pipe, so with enough commits `| head` closed it
+# (issue #86). git flushes each commit into the pipe, so with enough commits `| head` closed it
 # under git every time: SIGPIPE, exit 141, and nothing deleted. fast-import makes 3000 in a blink.
 many_commits() { # <worktree> <count>: that many empty commits on the branch it has checked out
   local ref i
@@ -1334,17 +1334,17 @@ check "purge: a worker with more commits and files than the report shows is stil
 teamctl stop tidy --team scrap >/dev/null 2>&1
 many_commits "$TIDY_TREE" 3000
 # teamctl guards its own tool calls, so no command crashes on demand: the handler that bin/teamctl
-# installs is run with the libraries, over a child killed by SIGPIPE (what `| head` did, issue #6).
+# installs is run with the libraries, over a child killed by SIGPIPE (what `| head` did, issue #86).
 crash_with() { bash -c 'set -euo pipefail; for m in provider-env common registry; do . "$1/config/wolfmux/lib/$m.sh"; done; TEAMCTL_ARGS="destroy --team x --purge"; trap teamctl_on_exit EXIT; bash -c "$2"; echo finished' _ "$REPO" "$1" 2>&1; }
-check "a crash is never silent: bin/teamctl installs the exit handler (issue #6)" 'grep -q "^trap .teamctl_on_exit. EXIT" "$REPO/bin/teamctl"'
-check "a crash is never silent: SIGPIPE gives 141 and the message names the signal and the command (issue #6)" 'crash_out="$(crash_with "kill -PIPE \$\$")"; [ $? -eq 141 ] && printf "%s" "$crash_out" | grep -q "stopped unexpectedly (exit 141: signal 13) in: teamctl destroy --team x --purge"'
-check "a crash is never silent: a plain failure is silent and exits 3 (issue #6)" 'plain_out="$(crash_with "exit 3")"; [ $? -eq 3 ] && [ -z "$plain_out" ]'
+check "a crash is never silent: bin/teamctl installs the exit handler (issue #86)" 'grep -q "^trap .teamctl_on_exit. EXIT" "$REPO/bin/teamctl"'
+check "a crash is never silent: SIGPIPE gives 141 and the message names the signal and the command (issue #86)" 'crash_out="$(crash_with "kill -PIPE \$\$")"; [ $? -eq 141 ] && printf "%s" "$crash_out" | grep -q "stopped unexpectedly (exit 141: signal 13) in: teamctl destroy --team x --purge"'
+check "a crash is never silent: a plain failure is silent and exits 3 (issue #86)" 'plain_out="$(crash_with "exit 3")"; [ $? -eq 3 ] && [ -z "$plain_out" ]'
 # Same shape as the SIGHUP arm below, for the same reason and one signal over: a background job
 # started from a non-interactive shell inherits SIGINT and SIGQUIT as SIG_IGN — the `&` alone is
 # enough, nohup is not required — so this probe's child cannot be killed by INT in that case
 # either. The set a detached launch can take away is {HUP, INT, QUIT}; only HUP and INT are
 # asserted here, and a new signal assertion added to this family needs its own arm.
-INT_DESC='a crash is never silent: Ctrl-C is silent and exits 130 (issue #6)'
+INT_DESC='a crash is never silent: Ctrl-C is silent and exits 130 (issue #86)'
 int_out="$(crash_with "kill -INT \$\$")"; int_rc=$?
 if [ "$int_rc" -eq 130 ] && [ -z "$int_out" ]; then
   passed=$((passed + 1)); printf '  pass  %s\n' "$INT_DESC"
@@ -1360,7 +1360,7 @@ fi
 # tried as a cheap way to detect this ahead of time, but this macOS /bin/bash (3.2.57) prints
 # nothing for an inherited-ignored signal either way (that phantom-trap display is a 4.4+
 # behavior), so detection has to read the probe's own result instead of predicting it:
-HUP_DESC='a crash is never silent: a closed terminal exits 129 and adds no "stopped unexpectedly" line (issue #6)'
+HUP_DESC='a crash is never silent: a closed terminal exits 129 and adds no "stopped unexpectedly" line (issue #86)'
 hup_out="$(crash_with "kill -HUP \$\$")"; hup_rc=$?
 if [ "$hup_rc" -eq 129 ] && ! printf '%s' "$hup_out" | grep -q "stopped unexpectedly"; then
   passed=$((passed + 1)); printf '  pass  %s\n' "$HUP_DESC"

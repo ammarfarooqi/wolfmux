@@ -366,7 +366,7 @@ $1
 }
 
 # tm_pane_in_use <pane-id> — 0 when a human is USING this pane right now (v1.23.0, issue
-# #34): an attached client shows it (tm_pane_watched's test) AND that client's terminal
+# #93): an attached client shows it (tm_pane_watched's test) AND that client's terminal
 # has focus, or a key was pressed on that client within WOLFMUX_WATCH_QUIET seconds
 # (default 120). Sets TM_IN_USE_WHY.
 #
@@ -448,7 +448,7 @@ EOF
 # the notice is FOR THE AGENT in that pane, not for the human. The agent reads it as
 # input and runs the inbox command it names. The status line and a popup put text in
 # front of a human only, so an agent would never see it, and the lead's pane — the one a
-# human sits at, which is exactly where issue #9 happens — would stop being notified
+# human sits at, which is exactly where issue #88 happens — would stop being notified
 # altogether. Typing is the only channel that reaches the agent. Do not "simplify" this
 # into a popup: detect-and-defer is the shape the channel forces.
 
@@ -474,7 +474,7 @@ TM_BUSY_REASON="" # which check said busy; the deferral message names it
 # not anybody is attached.
 #
 # (b) used to need a client too, on the reasoning that with nobody attached nobody can
-# be typing. That is false, and it reopened issue #9: type a line, do not submit it,
+# be typing. That is false, and it reopened issue #88: type a line, do not submit it,
 # then detach (or just walk away from `teamctl attach`), and the notice was typed over
 # the half-typed line and submitted with it. Reproduced in review round 2.
 #

@@ -227,6 +227,7 @@ teamctl policy worker-isolation on|off          # the worktree guard (below)    
 teamctl policy worker-context full|trim|lean    # what of ~/.claude a worker starts with  default trim
 teamctl policy lead-context full|trim           # the same reductions for the lead   default full
 teamctl policy context-exclude '<glob>'...      # instruction files a trimmed agent does not load  default none
+teamctl policy check-path <folder>:...|none    # for the whole project: folders searched after the fixed PATH of contract checks  default none
 teamctl policy lead-teams on|off                # may the lead found further teams?  default on
 teamctl policy branch-template '<template>'     # how this team names workers' branches (above)
 teamctl policy branch-template default          # …back to ai/{role}-{ts} · ai/{team}/{role}-{ts}
@@ -518,7 +519,7 @@ is reported and starts fresh under that same id.
 
 Before each start, restore waits for at least 25% free memory and load at most 20,
 giving up after ten minutes. It waits for the lead's session record or 90 seconds with
-a live pane, then sends a Beads message and a nudge. Finally it opens iTerm2 tabs in
+a live pane, then sends a team message and a nudge. Finally it opens iTerm2 tabs in
 the saved order, skipping attached sessions. `--no-tabs` skips opening tabs; missing
 iTerm2 or refused Automation prints attach commands. A second run skips leads already
 up. Actions go into the team event log and `~/.wolfmux/state/restore.log`; a steward's
@@ -574,7 +575,7 @@ the middle of a sentence you were writing. Now a notice is written to a file fir
 `~/.wolfmux/state/<project>/[teams/<team>/]inbox/<role>`, one line each — and read from
 there by whoever needs it.
 
-- **Your messages**: `📨 3` next to the wolf on the status line is how many Beads messages
+- **Your messages**: `📨 3` next to the wolf on the status line is how many team messages
   to YOU are unread in this project (open messages assigned to `human`, or whatever
   `WOLFMUX_HUMAN` says; agents write them with `bd create "Subject" -t message -a human`).
   `🔔` appears while a permission request of this team waits for your decision. At zero
@@ -942,7 +943,10 @@ act|propose|human`, `--review-within <minutes>`, `--rounds <n>` (default 3), `--
 Policy keys (default first): `task-contract` off|warn|require, `review-gate` off|on, `task-context`
 keep|fresh, `clocks` off|on, `autonomy` ask|proceed (yours alone), `stop-gate` off|workers|all,
 `lead-rotation` off|auto, `context-budget` 150000 (at least 60000), `reader-model` off or a Claude
-model, `memory-tidy` off|daily. The others are the team's lead's or yours.
+model, `memory-tidy` off|daily, `check-path` none or absolute folders joined by `:` (for the whole
+project: searched after the fixed check PATH `/usr/bin:/bin:/usr/sbin:/sbin`, e.g. nvm's node folder;
+never where a worker can write: the project, a worktree, `~/.wolfmux`, `~/.claude`, home itself, a
+temporary folder; links inside a folder are not checked). The others are the team's lead's or yours.
 
 Environment variables (the config file does not read these two): `WOLFMUX_CHECK_TIMEOUT` (600 s) and
 `WOLFMUX_STOP_GATE=off`. Config settings: the clock minutes

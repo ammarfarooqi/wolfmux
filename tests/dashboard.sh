@@ -17,6 +17,9 @@
 #   tests/dashboard.sh
 # No pipefail: checks end in `grep -q`, which closes the pipe early by design.
 set -u
+# from an agent's pane this suite fails on the process tree alone: skip with one line (exit 78) (t111)
+# shellcheck source=/dev/null
+. "$(dirname "$0")/needs-detached.sh" dashboard
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-dash.XXXXXX")"
@@ -213,6 +216,9 @@ check "a garbled cache file falls back to not-measured instead of failing" \
   'lib_eval "team_paths default; printf \"08 banana\n\" > \"\$(disk_cache_file)\""; teamctl dashboard --once | grep -q "not measured"'
 check "a missing cache file is the normal case and is not an error" \
   'lib_eval "team_paths default; rm -f \"\$(disk_cache_file)\""; teamctl dashboard --json --once | jq -e ".projects[0].teams[0].lanes_disk | test(\"not measured\")"'
+
+check "dash_load answers with no /usr/sbin on PATH (sysctl by its full path, t111)" \
+  '[ -e /proc/loadavg ] || [ -n "$(lib_eval "PATH=/usr/bin:/bin dash_load")" ]'
 
 echo "== the status bar: labelled fields, and held (v1.17.0)"
 # v1.16.1 printed "21t 18run 92stop ld3.56 mem7G dsk66G", which is what Ammar called
@@ -497,7 +503,7 @@ check "dashboard is offered by tab completion" \
 check "tab completion offers every option the parser accepts" \
   '(for o in --json --once --interval --full; do teamctl _complete -- dashboard -- | grep -q -- "^$o" || exit 1; done)'
 check "the view changes nothing: no team is stopped, started or removed by it" \
-  'before=$(teamctl dashboard --json --once | jq -S ".projects"); teamctl dashboard --once >/dev/null; teamctl _overview-badge >/dev/null; after=$(teamctl dashboard --json --once | jq -S ".projects"); test "$before" = "$after"'
+  'before=$(teamctl dashboard --json --once | jq -S "del(..|.rss_kb?) | .projects"); teamctl dashboard --once >/dev/null; teamctl _overview-badge >/dev/null; after=$(teamctl dashboard --json --once | jq -S "del(..|.rss_kb?) | .projects"); test "$before" = "$after"'
 
 echo "== the key that opens it, and how tmux.conf finds teamctl"
 check "the tmux configuration binds prefix O to the popup" \
@@ -533,9 +539,11 @@ probe_run() { # <socket> — start a server with a real client and the condition
   PATH="$PROBE/pathdir:$PATH" tmux -L "$PROBE_SOCKET" -f /dev/null new-session -d -s p 'sleep 60'
   tmux -L "$PROBE_SOCKET" set-option -g status-interval 1
   tmux -L "$PROBE_SOCKET" set-option -g status-right '#(#{?@wolfmux_teamctl,#{@wolfmux_teamctl},teamctl} badge)'
-  script -q /dev/null tmux -L "$PROBE_SOCKET" attach -t p >/dev/null 2>&1 &
+  TERM=xterm-256color script -q /dev/null tmux -L "$PROBE_SOCKET" attach -t p >/dev/null 2>&1 &
   PROBE_CLIENT=$!
   sleep 4
+  # a client that did not attach is a setup error, not a finding about tmux.conf (t111)
+  check "setup: the fake tmux client attached (list-clients is not empty)" '[ -n "$(tmux -L "$PROBE_SOCKET" list-clients 2>/dev/null)" ]'
 }
 probe_stop() {
   # The braces keep the shell's own "Terminated" job notice off the report.
@@ -549,7 +557,21 @@ check "with the option unset, tmux.conf's fallback runs the bare teamctl on PATH
 /bin/rm -f "$PROBE/by-path" "$PROBE/by-option"
 tmux -L "$PROBE_SOCKET" set-option -g @wolfmux_teamctl "$PROBE/stub" 2>/dev/null
 tmux -L "$PROBE_SOCKET" refresh-client -S 2>/dev/null
-sleep 5
+# tmux lets the #() job of the OLD command string run once or twice more after the format changes,
+# so a by-path file can appear right after the switch (4 runs in 5, t111). That is the old job
+# draining, not the new format using PATH. So: wait until the option's job has run, let the old job
+# drain, clear both files, and judge the steady state: the option's job runs again and PATH's does not.
+for _w in $(seq 1 60); do
+  [ -e "$PROBE/by-option" ] && break
+  sleep 0.5
+done
+sleep 4
+/bin/rm -f "$PROBE/by-path" "$PROBE/by-option"
+for _w in $(seq 1 60); do
+  [ -e "$PROBE/by-option" ] && break
+  sleep 0.5
+done
+sleep 3
 check "with the option set, that absolute path runs and PATH is not used" \
   'test -e "$PROBE/by-option" && test ! -e "$PROBE/by-path"'
 check "a nested format really is expanded inside #() on this tmux" \

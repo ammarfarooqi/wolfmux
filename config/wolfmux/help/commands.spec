@@ -204,6 +204,8 @@ text: (what of ~/.claude a worker's conversation starts with; default trim) ·
 text: lead-context full|trim (the same reductions for the lead; default full) ·
 text: context-exclude '<glob>'...|none (instruction files a trimmed agent
 text: does not load; teamctl doctor suggests one) ·
+text: check-path <folder>:...|none (for the whole project: folders searched after
+text: the fixed PATH of every contract check, e.g. nvm's node; the lead sets it) ·
 text: lead-teams (may the lead found teams) ·
 text: disk-guard refuse|warn|off · disk-min-gb <number> · link-node-modules on|off
 text: auto-prune on|off (sweep a lane's build output as soon as it is parked)
@@ -316,6 +318,13 @@ command: log
 usage: teamctl log <role>
 summary: full scrollback (capture --all under another name)
 text: full scrollback
+
+command: history
+usage: teamctl history [<role>] [--list] [--pager] [<n>|<session-id>]
+summary: the earlier conversations of a rotated lead, as plain text
+option: --list | the saved swaps: number, conversation, time, tokens, size
+option: --pager | show it in a pager at its end (what prefix H opens; q closes)
+text: Read only: marks no mail read and changes nothing. <n> is the n-th newest swap (1, the default, is the last one). The newest 30 swaps are kept, none older than 30 days, and the newest 3 never go. When the transcript is gone, the pane as it was saved is shown.
 
 command: focus
 usage: teamctl focus <role>
@@ -462,6 +471,12 @@ usage: teamctl blocked [--task <id> | <id>] "<why>"
 summary: mark a task blocked
 option: --task <id> | the task to mark (same as giving the id; not both)
 text: marks it blocked, tells the lead
+
+command: unblock
+usage: teamctl unblock [--task <id> | <id>] ["<why>"]
+summary: clear a blocked task back to in_progress
+option: --task <id> | the task to clear (same as giving the id; not both)
+text: the task's assignee or the lead; anyone else is refused (77). A task that is not blocked is refused (64). One word alone is the task id when it names a task, else the why; with --task it is always the why. The other side gets one message.
 
 command: tasks
 usage: teamctl tasks [<role>|--all] [--status <list>] [--json]
@@ -662,6 +677,10 @@ summary: the same reductions for the lead (default full)
 command: policy context-exclude
 usage: teamctl policy context-exclude ['<glob>'...|none]
 summary: instruction files a trimmed agent does not load; teamctl doctor suggests one
+
+command: policy check-path
+usage: teamctl policy check-path [<folder>:...|none]
+summary: folders searched after the fixed PATH of every contract check of the project
 
 command: policy lead-teams
 usage: teamctl policy lead-teams [on|off]

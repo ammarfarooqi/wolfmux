@@ -161,3 +161,5 @@ session id) and the pane says so.
   get a terminal from a piped `script -q /dev/null` and type the name itself.
 - The boot prompt with `--resume` is documented, not yet observed on a live pane: the first real
   restart of the memory lead is that observation.
+
+*Updated by t91: the lead's wake-up is described as "woken within about 15 s once nobody is using its pane"; it says nothing about when the lead answers.*

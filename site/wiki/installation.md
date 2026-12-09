@@ -127,6 +127,8 @@ If a worker reports 401 or an authentication error, run `teamctl doctor --probe`
 | Beads | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
 | After any update | `teamctl doctor` |
 
+**Already have a clone from before 2026-12-08?** The repository history was rewritten on that day, so `git pull` reports divergent branches. Do not merge. Run `git fetch origin && git reset --hard origin/<your branch>` (this drops local commits and uncommitted changes, so keep a copy of any you want), or clone again. Then run `./install.sh`. `install.sh` refuses such a tree (an open merge, a conflict marker, or the old history) and prints these steps.
+
 Do not run `codex login --with-api-key`. Do not export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` globally. Do not paste a Z.ai block into `~/.claude/settings.json`.
 
 ## Uninstall
