@@ -2835,6 +2835,10 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - **History rewritten, issues re-created (2026-12-08).** On 2026-12-08 the git history was rewritten (every
   commit id changed) and the GitHub issues were re-created with new numbers (#81 to #120). An existing
   clone needs `git fetch origin && git reset --hard origin/<your branch>`, or a fresh clone.
+- **install.sh refuses a mixed tree (t117).** Before it copies anything, install.sh stops (exit 65) on an open
+  merge, rebase or cherry-pick or unmerged paths, on a `<<<<<<< ` or `>>>>>>> ` line in `bin/`, `config/`, `claude/` or `codex/`,
+  or when the pre-rewrite v1.29.4 commit is below HEAD. It prints the reset steps. No git, no `.git`, or a folder that is not itself the top of a work tree (a tarball unpacked
+  inside another repository): only the marker check. `WOLFMUX_INSTALL_FORCE=1` skips it. Suite: `tests/install-guard.sh`.
 
 ## Footprint on the machine
 

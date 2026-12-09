@@ -49,6 +49,51 @@ for arg in "$@"; do
   esac
 done
 
+# Refuse a tree that mixes the old and the new history, or holds conflict markers (t117). The history
+# was rewritten on 2026-12-08; a `git pull` on an old clone can MERGE both and leave markers in shell
+# files. WOLFMUX_OLD_HISTORY_COMMIT is the pre-rewrite v1.29.4 commit (a test may point it elsewhere).
+# Any error inside a git check counts as "passed". WOLFMUX_INSTALL_FORCE=1 skips all of it.
+guard_tree() {
+  local why="" gd marker old top
+  gd="$(git -C "$REPO" rev-parse --git-dir 2>/dev/null)" || gd=""
+  # Only a repository whose top folder IS this folder counts (a worktree too: .git is a file there).
+  # A tarball unpacked inside some other repository must not be judged by that repository.
+  top="$(cd "$REPO" && git rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" 2>/dev/null && pwd -P)" || top=""
+  [ "$top" = "$REPO" ] || gd=""
+  if [ -n "$gd" ]; then
+    case "$gd" in /*) ;; *) gd="$REPO/$gd" ;; esac
+    if [ -e "$gd/MERGE_HEAD" ] || [ -e "$gd/CHERRY_PICK_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ] ||
+      [ -n "$(git -C "$REPO" diff --name-only --diff-filter=U 2>/dev/null | head -1)" ]; then
+      why="a merge, rebase or cherry-pick is in progress here, or files have unmerged changes."
+    fi
+  fi
+  if [ -z "$why" ]; then
+    marker="$(LC_ALL=C /usr/bin/grep -rIEn '^(<<<<<<< |>>>>>>> )' "$REPO/bin" "$REPO/config" "$REPO/claude" "$REPO/codex" 2>/dev/null | head -1)" || marker=""
+    [ -z "$marker" ] || why="a conflict marker is in ${marker#"$REPO"/} (first one found)."
+  fi
+  if [ -z "$why" ] && [ -n "$gd" ]; then
+    old="${WOLFMUX_OLD_HISTORY_COMMIT:-129354a149cde35c7c228e548d3315a2ab316443}"
+    if GIT_NO_LAZY_FETCH=1 git -C "$REPO" cat-file -e "$old^{commit}" 2>/dev/null && git -C "$REPO" merge-base --is-ancestor "$old" HEAD 2>/dev/null; then
+      why="this clone is built on the history from before the rewrite (commit ${old:0:7} is below HEAD)."
+    fi
+  fi
+  [ -z "$why" ] && return 0
+  {
+    echo "install.sh: refusing to install: $why"
+    echo "The wolfmux history was rewritten on 2026-12-08. Do not merge. In this clone run:"
+    echo "  git merge --abort        (only if a merge is open)"
+    echo "  git fetch origin && git reset --hard origin/<your branch>"
+    echo "(this drops local commits and uncommitted changes), or clone again. Then run ./install.sh."
+    echo "Nothing was copied. WOLFMUX_INSTALL_FORCE=1 skips this check."
+  } >&2
+  exit 65
+}
+if [ "${WOLFMUX_INSTALL_FORCE:-}" = 1 ]; then
+  echo "install.sh: WOLFMUX_INSTALL_FORCE=1: the tree checks were skipped." >&2
+else
+  guard_tree
+fi
+
 say() { printf '%s\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
 
