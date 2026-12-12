@@ -1,17 +1,45 @@
 # Wolfmux
 
-![Wolfmux: the wolf, and a terminal with one lead and three workers in tiled tmux panes](docs/diagrams/hero.svg)
+![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
+
+<!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->
+**A whole system for running AI engineering teams.**
+
+Wolfmux runs a whole AI engineering team for you: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
+
+**Who it is for:** developers on a Mac who already pay for model plans (Claude, ChatGPT and
+others) and want a lead agent to plan, delegate and review while several workers build in
+parallel, each on its own git branch. Plans by default, metered providers opt-in.
+
+<!-- DEMO SLOT: replace the next line with the 60-second demo recording (Ammar records it) -->
+*Demo: coming soon.*
+
+**Install** (macOS; see [Requirements](#requirements)):
+
+```bash
+git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
+./install.sh && teamctl doctor                # no "!! WARNING !!" lines = ready
+cd ~/code/your-project && teamctl start       # then talk to the lead
+```
+
+Next: the [Quick start](#quick-start), the [documentation](#documentation), the
+[website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
+Built by Ammar Farooqi.
+
+## Overview
+
+![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
 
 A local, multi-model AI development team on one Mac. One **lead** agent plans,
 delegates and reviews; any number of **worker** agents implement in parallel. Every
-agent is a real CLI in its own visible tmux pane, on its own git branch and worktree.
+agent is a real CLI in its own visible pane, on its own git branch and worktree.
 The lead is the wolf — 🐺 in its pane border, an amber frame, the large pane on the left —
 and every teammate is a dog of the pack (🐶), so you can always tell the manager from the rest.
 
-**Inference runs on subscriptions: the Claude, ChatGPT and coding-plan keys you
-already have. Three providers are pay-as-you-go APIs (Moonshot's platform, DeepSeek, OpenRouter);
-they refuse to run until you store their key and set `WOLFMUX_METERED=on` yourself.
-No metered proxy, ever.**
+**Plans by default, metered providers opt-in. Inference runs on the plans you
+already pay for: Claude, ChatGPT and coding plans. Three providers are pay-as-you-go APIs
+(Moonshot's platform, DeepSeek, OpenRouter); they refuse to run until you store their key and
+set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 ![Architecture: teamctl is the control plane, Beads the data plane, one hook connects them](docs/diagrams/architecture.svg)
 
@@ -361,7 +389,6 @@ was not run against a real lead. Both were tested with stand-ins.
 ```bash
 git clone <this repo> ~/Documents/wolfmux && cd ~/Documents/wolfmux
 ./install.sh                                  # idempotent; backs up what it edits
-security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
 teamctl doctor                                # no "!! WARNING !!" lines = ready
 
 cd ~/code/your-project
@@ -375,6 +402,14 @@ teamctl spawn review kimi                     # …and the provider keys: kimi �
 
 Then talk to the lead. It creates tasks and messages in Beads, spawns workers,
 reviews their diffs with `teamctl diff <role>` and integrates what it approves.
+
+No provider key is needed to start. Claude Code and Codex, signed in with your plans, are
+enough, so `opus`, `sonnet`, `haiku` and `sol` workers run as shown. A key is only for the
+extra providers you choose to add, for example the Z.ai GLM Coding Plan (`glm53`, `flash`):
+
+```bash
+security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
+```
 
 ## Commands
 
@@ -965,6 +1000,7 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | what was tested, how, and the results |
 | [docs/BUILD-LOG.md](docs/BUILD-LOG.md) | the steps this system was built in, including what went wrong |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | symptoms and fixes |
+| [docs/wording.md](docs/wording.md) | the tagline, GitHub description and opening, kept in one place |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | known limits and what a V2 could be |
 | [docs/adr/](docs/adr/README.md) | the architecture decisions, each with alternatives and consequences |
 | [config/wolfmux/TEAM_PROTOCOL.md](config/wolfmux/TEAM_PROTOCOL.md) | the rules every agent receives at launch |
@@ -974,8 +1010,8 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 macOS (uses the login Keychain and `/bin/bash` 3.2), `tmux`, `git`, `jq`,
 [Claude Code](https://code.claude.com/docs/en/setup) signed in with a Claude
 subscription, the Codex CLI signed in with ChatGPT (the copy bundled in ChatGPT.app
-works), [Beads](https://github.com/gastownhall/beads) (`bd`), and a Z.ai GLM Coding
-Plan. The other providers (Kimi, Moonshot, DeepSeek, MiniMax, Qwen, OpenRouter) are optional:
+works), and optionally [Beads](https://github.com/gastownhall/beads) (`bd`). Provider keys
+(Z.ai GLM Coding Plan, Kimi, Moonshot, DeepSeek, MiniMax, Qwen, OpenRouter) are optional:
 add a key when you want their workers ([SETUP.md](docs/SETUP.md#3-the-keys)). No
 Node, Docker, database server or daemon.
 
