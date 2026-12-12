@@ -1,6 +1,6 @@
 ---
-title: "Quick start: your first AI team in tmux"
-description: Run a first Wolfmux session: start a lead, spawn workers, hand out tasks, review a worker diff, cherry-pick the result and end the team in tmux.
+title: "Quick start: your first AI team"
+description: Run a first Wolfmux session: start a lead, spawn workers, hand out tasks, review a worker diff, cherry-pick the result and end the team.
 order: 20
 ---
 
@@ -44,7 +44,7 @@ cd ~/code/shop
    teamctl spawn qa flash
    ```
 
-   Each worker gets its own tmux pane, git branch and worktree. It boots, reads its inbox, claims its task and starts. Models and providers are covered on [Models and providers](/wiki/models-and-providers/).
+   Each worker gets its own pane, git branch and worktree. It boots, reads its inbox, claims its task and starts. Models and providers are covered on [Models and providers](/wiki/models-and-providers/).
 
 5. **Watch the team.** Open another terminal in the project, or use the lead pane:
 

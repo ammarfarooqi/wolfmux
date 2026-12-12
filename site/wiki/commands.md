@@ -228,7 +228,7 @@ A file already up to date is left alone, and a file you wrote under the same nam
 
 ## Related pages
 
-- [Quick start: your first AI team in tmux](/wiki/quick-start/)
+- [Quick start: your first AI team](/wiki/quick-start/)
 - [The delivery loop](/wiki/delivery-loop/)
 - [The CTO team](/wiki/cto-team/)
 - [Disk cleanup](/wiki/disk-cleanup/)

@@ -1,6 +1,6 @@
 ---
 title: How Wolfmux works
-description: An overview of Wolfmux's design: teamctl and the store as two planes, agents as tmux pane processes, launchers, where state lives, and the goals and non-goals.
+description: An overview of Wolfmux's design: teamctl and the store as two planes, agents as pane processes, launchers, where state lives, and the goals and non-goals.
 order: 110
 ---
 
@@ -83,7 +83,7 @@ macOS Keychain                  one service per provider
 
 ## Goals
 
-Run a small AI development team locally, the way you would run a human one: a lead that acts as architect, coordinator and reviewer, and workers that implement, all visible at once in tmux panes. Teammates can talk to each other directly. The hard constraints are:
+Run a small AI development team locally, the way you would run a human one: a lead that acts as architect, coordinator and reviewer, and workers that implement, all visible at once in panes. Teammates can talk to each other directly. The hard constraints are:
 
 - Metered inference is never reached by accident. Subscriptions are the default.
 - Normal `claude` is never redirected.
