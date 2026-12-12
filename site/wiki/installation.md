@@ -57,33 +57,6 @@ bd metrics off
 
 `bd metrics off` turns off the anonymous command names Beads sends by default.
 
-## Store your keys in the Keychain
-
-Run these commands yourself. Each one prompts for the value, echoes nothing and leaves nothing in shell history. There is one Keychain service per provider, so a key can never be sent to another provider's endpoint.
-
-```bash
-# Z.ai GLM Coding Plan: optional, only if you want GLM workers
-security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
-
-# the other providers: one line each, only for the ones you want
-security add-generic-password -U -s wolfmux-kimi       -a "$USER" -l "Kimi for Coding API key"      -w
-security add-generic-password -U -s wolfmux-moonshot   -a "$USER" -l "Moonshot platform API key"    -w
-security add-generic-password -U -s wolfmux-deepseek   -a "$USER" -l "DeepSeek API key"             -w
-security add-generic-password -U -s wolfmux-minimax    -a "$USER" -l "MiniMax Coding Plan API key"  -w
-security add-generic-password -U -s wolfmux-qwen       -a "$USER" -l "Alibaba Model Studio API key" -w
-security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter key"               -w
-```
-
-Some points about keys:
-
-- Moonshot, DeepSeek and OpenRouter are metered (billed per request). Their workers refuse to start until you set `WOLFMUX_METERED=on` in `~/.config/wolfmux/config` yourself. An agent cannot do this for you.
-- The two Kimi keys are not interchangeable. A Kimi Code console key (starts `sk-kim`) works only with the `kimi` provider. A key from platform.kimi.ai works only with `moonshot`. Store each in its own slot.
-- A Qwen key must be a Coding Plan key, which starts `sk-sp-`.
-- Never put a key in `~/.zshrc`, `~/.claude/settings.json`, a `.env` file or a chat.
-- To replace a key, run the same command again (`-U` updates it). To remove one, run `security delete-generic-password -s <service>`.
-
-For where each provider issues its key, see [Models and providers](/wiki/models-and-providers/) and [Security and billing](/wiki/security-and-billing/).
-
 ## Verify with teamctl doctor
 
 Open a new terminal so the `PATH` change takes effect, then run:
@@ -116,6 +89,35 @@ teamctl spawn backend sonnet  # a worker on your Claude plan
 ```
 
 If a worker on a provider key reports 401 or an authentication error, run `teamctl doctor --probe` first. A rejected key is the usual cause. The next page, [Quick start](/wiki/quick-start/), walks through a whole session.
+
+## Optional: store provider keys in the Keychain
+
+You can skip this for a first run. Your Claude and ChatGPT plans are enough. Come back here when you want models from another provider.
+
+Run these commands yourself. Each one prompts for the value, echoes nothing and leaves nothing in shell history. There is one Keychain service per provider, so a key can never be sent to another provider's endpoint.
+
+```bash
+# Z.ai GLM Coding Plan: optional, only if you want GLM workers
+security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
+
+# the other providers: one line each, only for the ones you want
+security add-generic-password -U -s wolfmux-kimi       -a "$USER" -l "Kimi for Coding API key"      -w
+security add-generic-password -U -s wolfmux-moonshot   -a "$USER" -l "Moonshot platform API key"    -w
+security add-generic-password -U -s wolfmux-deepseek   -a "$USER" -l "DeepSeek API key"             -w
+security add-generic-password -U -s wolfmux-minimax    -a "$USER" -l "MiniMax Coding Plan API key"  -w
+security add-generic-password -U -s wolfmux-qwen       -a "$USER" -l "Alibaba Model Studio API key" -w
+security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter key"               -w
+```
+
+Some points about keys:
+
+- Moonshot, DeepSeek and OpenRouter are metered (billed per request). Their workers refuse to start until you set `WOLFMUX_METERED=on` in `~/.config/wolfmux/config` yourself. An agent cannot do this for you.
+- The two Kimi keys are not interchangeable. A Kimi Code console key (starts `sk-kim`) works only with the `kimi` provider. A key from platform.kimi.ai works only with `moonshot`. Store each in its own slot.
+- A Qwen key must be a Coding Plan key, which starts `sk-sp-`.
+- Never put a key in `~/.zshrc`, `~/.claude/settings.json`, a `.env` file or a chat.
+- To replace a key, run the same command again (`-U` updates it). To remove one, run `security delete-generic-password -s <service>`.
+
+For where each provider issues its key, see [Models and providers](/wiki/models-and-providers/) and [Security and billing](/wiki/security-and-billing/).
 
 ## Update
 

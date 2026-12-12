@@ -62,7 +62,7 @@ const CAPABILITIES = [
 const QUICK_START = [
   {
     title: 'Install',
-    note: 'The installer is idempotent and backs up what it edits.',
+    note: 'The installer is idempotent and backs up what it edits. Open a new terminal afterwards so ~/bin is on your PATH.',
     code: 'git clone https://github.com/ammarfarooqi/wolfmux.git ~/Documents/wolfmux\ncd ~/Documents/wolfmux && ./install.sh',
   },
   {

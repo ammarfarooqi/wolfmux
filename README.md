@@ -18,7 +18,8 @@ parallel, each on its own git branch. Plans by default, metered providers opt-in
 
 ```bash
 git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
-./install.sh && teamctl doctor                # no "!! WARNING !!" lines = ready
+./install.sh                                  # then open a new terminal (it adds ~/bin to PATH)
+teamctl doctor                                # no "!! WARNING !!" lines = ready
 cd ~/code/your-project && teamctl start       # then talk to the lead
 ```
 
