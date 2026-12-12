@@ -168,7 +168,7 @@ tm_adopt_legacy_server
 
 usage() {
   /bin/cat <<'EOF'
-teamctl — tmux panes, models, worktrees and lifecycle for your AI team
+teamctl — run your AI engineering team: panes, models, worktrees, tasks and mail
 
   Help per command (v1.29.4): teamctl <command> --help, or teamctl help <command>, prints that command's usage and options.
 
