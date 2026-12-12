@@ -354,6 +354,14 @@ for file in "$REPO"/README.md "$REPO"/docs/*.md "$REPO"/docs/adr/*.md "$REPO"/do
 done
 report "every relative link in the documents leads to a file, and to a heading that exists" "$out"
 
+# the help banner (first line of `teamctl help`): names teamctl, says what it is for, and does not
+# lead with the multiplexer (positioning wording, docs/wording.md)
+banner="$(printf '%s\n' "$HELP" | LC_ALL=C /usr/bin/grep -m1 '^teamctl ')"
+out=""
+has "$banner" '^teamctl — run your AI engineering team' || out="$out starts-with-teamctl-run-your-AI-engineering-team"
+has "$banner" 'tmux|multiplexer' && out="$out names-tmux-or-multiplexer"
+report "the teamctl help banner states what teamctl is for and does not lead with tmux" "$out"
+
 echo
 echo "result: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

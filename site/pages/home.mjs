@@ -66,11 +66,6 @@ const QUICK_START = [
     code: 'git clone https://github.com/ammarfarooqi/wolfmux.git ~/Documents/wolfmux\ncd ~/Documents/wolfmux && ./install.sh',
   },
   {
-    title: 'Store your Z.ai key in the Keychain',
-    note: 'The command prompts for the key.',
-    code: 'security add-generic-password -U -s zai-coding-plan -a "$USER" \\\n  -l "Z.ai Coding Plan API key" -w',
-  },
-  {
     title: 'Check the setup',
     note: 'No "!! WARNING !!" lines means you are ready.',
     code: 'teamctl doctor',
@@ -79,6 +74,11 @@ const QUICK_START = [
     title: 'Start a team in your project',
     note: 'Name the model every time you spawn: the cheapest that can do the job.',
     code: 'cd ~/code/your-project\nteamctl start                   # a new lead runs Opus\nteamctl spawn backend sonnet    # normal implementation\nteamctl spawn qa haiku          # mechanical work',
+  },
+  {
+    title: 'Optional: add another provider',
+    note: 'Not needed for a first run. Your Claude and ChatGPT plans cover the lead and the workers. Metered providers are opt-in.',
+    code: 'security add-generic-password -U -s zai-coding-plan -a "$USER" \\\n  -l "Z.ai Coding Plan API key" -w',
   },
 ];
 

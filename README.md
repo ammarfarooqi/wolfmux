@@ -11,7 +11,7 @@ Wolfmux runs a whole AI engineering team for you: one lead plans and reviews, an
 others) and want a lead agent to plan, delegate and review while several workers build in
 parallel, each on its own git branch. Plans by default, metered providers opt-in.
 
-<!-- DEMO SLOT: replace the next line with the 60-second demo recording (Ammar records it) -->
+<!-- DEMO SLOT: replace the next line with the 60-second demo recording (demo recording slot) -->
 *Demo: coming soon.*
 
 **Install** (macOS; see [Requirements](#requirements)):

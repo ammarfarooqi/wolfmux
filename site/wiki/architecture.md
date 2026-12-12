@@ -12,7 +12,7 @@ Wolfmux is a set of bash scripts that run a team of AI coding agents on one Mac.
 
 | Plane | Tool | Owns |
 |-------|------|------|
-| Control | `teamctl` | tmux panes, which model runs where, git worktrees and branches, start, stop, restart, destroy, diagnostics |
+| Control | `teamctl` | agent sessions, which model runs where, git worktrees and branches, start, stop, restart, destroy, diagnostics |
 | Data | `teamctl`'s store interface | tasks, dependencies, messages, shared team notes, history, who did what |
 
 `teamctl` runs processes. The store carries the work. The store is a native `sqlite3` file per project by default, or Beads for a project already on it ([ADR 0035](/docs/adr/0035-a-store-of-our-own/)). Every module above the store calls one interface, so neither the commands nor the agents differ by backend.
@@ -31,7 +31,7 @@ tmux is the source of truth for whether an agent is alive. Panes are found by a 
 
 ![Several teams in one project: each has its own session, lead and worktrees, and all share one store](/assets/diagrams/teams.svg)
 
-Each team has its own tmux session, state and worktrees. All teams of a project share its store, which is how teams message each other. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+Each team has its own session, state and worktrees. All teams of a project share its store, which is how teams message each other. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
 
 ## Launchers
 

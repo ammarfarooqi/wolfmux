@@ -1,6 +1,6 @@
 # Wording
 
-The public wording of Wolfmux lives here, in one place. It is a placeholder until Ammar
+The public wording of Wolfmux lives here, in one place. It is a placeholder until the owner
 picks one. To change it, edit this file, then copy the three texts to the README first
 screen (`README.md`, top) and, outside this repository, to the GitHub description and the
 website. Rules: no "tmux", "multiplexer", "terminal" or "pane"; say "any mix of models",

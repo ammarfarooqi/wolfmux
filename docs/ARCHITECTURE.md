@@ -4,7 +4,7 @@
 
 | Plane | Tool | Owns | Never touches |
 |-------|------|------|---------------|
-| Control | `teamctl` | tmux panes, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics | — |
+| Control | `teamctl` | agent sessions, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics | — |
 | Data | `teamctl`'s store interface (`lib/store.sh`, `store_*`) | tasks, dependencies, messages, shared team notes, history, who-did-what | tmux, worktrees |
 
 The glue between them is a three-line Beads event hook that calls

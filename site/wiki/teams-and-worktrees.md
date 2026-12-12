@@ -50,11 +50,11 @@ This is a guard against mistakes, not a sandbox. It exists for Claude Code teamm
 
 ## Several teams in one project
 
-The first team is called `default`. Every further team is named by you and has its own tmux session, lead, teammates and worktrees.
+The first team is called `default`. Every further team is named by you and has its own lead, teammates and worktrees.
 
 ```bash
 teamctl start astra                       # the first team ("default")
-teamctl start --team review               # a second one, in its own tmux session; defaults to Opus
+teamctl start --team review               # a second one, with its own lead; defaults to Opus
 teamctl spawn fe-check sonnet --team review
 teamctl status                            # every team: its 🐺 lead and its 🐶 teammates
 teamctl teams                             # the short list

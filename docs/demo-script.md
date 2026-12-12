@@ -1,7 +1,7 @@
 # Wolfmux 60-second demo script
 
 Length: about 60 seconds. About 150 spoken words, read at an easy pace.
-Based on positioning wording 1 ("the whole system"). The recording is done by Ammar.
+Based on positioning wording 1 ("the whole system"). The recording is made by the owner, in the demo recording slot.
 
 Rules for this script:
 - Plain words. No hype.

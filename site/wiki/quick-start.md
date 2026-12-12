@@ -22,7 +22,7 @@ cd ~/code/shop
    teamctl start
    ```
 
-   You are now attached to a tmux session with one pane: the lead. A new lead runs Opus. Name another model to change that, for example `teamctl start fable`. The first start in a project creates its store, native sqlite by default.
+   You are now attached to your team, with one agent on screen: the lead. A new lead runs Opus. Name another model to change that, for example `teamctl start fable`. The first start in a project creates its store, native sqlite by default.
 
 2. **Tell the lead what you want.** Type it in the lead pane, for example: "Add password reset. Backend and frontend in parallel, QA afterwards." The lead creates tasks, spawns workers and reviews their work. You can run every command it uses yourself.
 
@@ -39,9 +39,9 @@ cd ~/code/shop
 4. **Spawn the workers.** Name the model every time. Pick the cheapest one that can do the job.
 
    ```bash
-   teamctl spawn backend glm53
-   teamctl spawn frontend glm53
-   teamctl spawn qa flash
+   teamctl spawn backend sonnet
+   teamctl spawn frontend sonnet
+   teamctl spawn qa haiku
    ```
 
    Each worker gets its own pane, git branch and worktree. It boots, reads its inbox, claims its task and starts. Models and providers are covered on [Models and providers](/wiki/models-and-providers/).

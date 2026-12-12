@@ -4,7 +4,7 @@ description: Install Wolfmux on macOS: prerequisites, the install script, storin
 order: 10
 ---
 
-Wolfmux runs on macOS only. This page covers what you need first, what `install.sh` changes on your machine, how to store your API keys in the login Keychain, how to check the result with `teamctl doctor`, and how to update or remove it. Plan on about 10 minutes if Claude Code, Codex and your Z.ai plan are already signed in.
+Wolfmux runs on macOS only. This page covers what you need first, what `install.sh` changes on your machine, how to store your API keys in the login Keychain, how to check the result with `teamctl doctor`, and how to update or remove it. Plan on about 10 minutes if Claude Code and Codex are already signed in. No provider key is needed for a first run.
 
 ## Prerequisites
 
@@ -15,7 +15,7 @@ Wolfmux runs on macOS only. This page covers what you need first, what `install.
 | sqlite3 3.38 or newer | `sqlite3 -version` | Holds tasks, mail and memory in the default (native) store. It ships with macOS. `teamctl doctor` checks it. |
 | Claude Code, signed in with a Claude subscription | `claude auth status` | Must show `"authMethod": "claude.ai"`. Tested with 2.1.278. |
 | Codex CLI, signed in with ChatGPT | `codex login status` | Must show `Logged in using ChatGPT`. The copy inside ChatGPT.app is enough. |
-| A model provider (at least one) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | Z.ai GLM Coding Plan is the default worker model. Nothing is required before a plan-only first run; add a key in the keys step below when you want workers to run. |
+| Another model provider (optional) | see the keys step | Not needed. Your Claude and ChatGPT plans cover the lead and the workers. Add a provider key only for models you want beyond them, for example the Z.ai GLM Coding Plan. |
 | Beads (optional) | `bd version` | Only for a project you keep on the Beads backend. Tested with 1.3.0. |
 | Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
 
@@ -62,7 +62,7 @@ bd metrics off
 Run these commands yourself. Each one prompts for the value, echoes nothing and leaves nothing in shell history. There is one Keychain service per provider, so a key can never be sent to another provider's endpoint.
 
 ```bash
-# Z.ai GLM Coding Plan: the default worker model (optional until you run workers)
+# Z.ai GLM Coding Plan: optional, only if you want GLM workers
 security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
 
 # the other providers: one line each, only for the ones you want
@@ -104,18 +104,18 @@ A few account-side switches no local tool can see are worth checking once:
 
 - claude.ai, Settings, Usage: keep **extra usage** off.
 - ChatGPT, Settings, Codex usage: do not buy or auto-refill credits.
-- z.ai, Billing: a zero cash balance makes pay-as-you-go impossible.
-- Moonshot, DeepSeek or OpenRouter, if you turned `WOLFMUX_METERED` on: they bill per request until your balance runs out.
+- z.ai, only if you added it: keep the cash balance at zero, so pay-as-you-go cannot run.
+- Moonshot, DeepSeek or OpenRouter: metered billing is opt-in. Only if you turned `WOLFMUX_METERED` on, they bill per request until your balance runs out.
 
 ## Start a first team
 
 ```bash
 cd ~/code/your-project        # any git repository with at least one commit
 teamctl start                 # first use creates the store: native sqlite by default
-teamctl spawn backend glm53
+teamctl spawn backend sonnet  # a worker on your Claude plan
 ```
 
-If a worker reports 401 or an authentication error, run `teamctl doctor --probe` first. A rejected key is the usual cause. The next page, [Quick start](/wiki/quick-start/), walks through a whole session.
+If a worker on a provider key reports 401 or an authentication error, run `teamctl doctor --probe` first. A rejected key is the usual cause. The next page, [Quick start](/wiki/quick-start/), walks through a whole session.
 
 ## Update
 

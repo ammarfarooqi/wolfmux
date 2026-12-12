@@ -4,7 +4,7 @@ description: How teamctl restore brings your Wolfmux leads back after a reboot o
 order: 100
 ---
 
-After a reboot or crash no tmux session is left. `teamctl restore` brings back the teams that were running at the last status-bar snapshot, one lead at a time. This page covers what it does, its options, what it restores and what it leaves alone, and how to restart a lead by hand when restore skips it.
+After a reboot or crash no team is running. `teamctl restore` brings back the teams that were running at the last status-bar snapshot, one lead at a time. This page covers what it does, its options, what it restores and what it leaves alone, and how to restart a lead by hand when restore skips it.
 
 ## Run it
 
