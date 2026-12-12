@@ -240,7 +240,7 @@ function main() {
     section: 'wiki',
     title: 'Wolfmux wiki',
     description:
-      'Guides to Wolfmux: install it, start your first AI team in tmux, pick models, turn on the delivery loop, keep the disk clean and fix common problems.',
+      'Guides to Wolfmux: install it, start your first AI team, pick models, turn on the delivery loop, keep the disk clean and fix common problems.',
     intro:
       'Task-sized guides, each written to stand alone. Start with installation and the quick start; the rest can be read in any order.',
     groups: [{ pages: wiki }],

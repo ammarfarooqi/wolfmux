@@ -10,7 +10,7 @@ These are the questions people ask first about Wolfmux, each answered from the p
 
 ### What is Wolfmux?
 
-Wolfmux is a local, multi-model AI development team on one Mac. One lead agent plans, delegates and reviews, and any number of worker agents implement in parallel. Every agent is a real CLI in its own visible tmux pane, on its own git branch and worktree, and one command, `teamctl`, drives all of it. See [How Wolfmux works](/wiki/architecture/).
+Wolfmux is a local, multi-model AI development team on one Mac. One lead agent plans, delegates and reviews, and any number of worker agents implement in parallel. Every agent is a real CLI in its own visible pane, on its own git branch and worktree, and one command, `teamctl`, drives all of it. See [How Wolfmux works](/wiki/architecture/).
 
 ### Does Wolfmux work on Linux or Windows?
 

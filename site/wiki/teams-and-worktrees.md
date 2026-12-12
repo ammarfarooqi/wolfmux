@@ -1,10 +1,10 @@
 ---
 title: Teams, panes and git worktrees
-description: How Wolfmux lays out a lead and its teammates in tmux, gives each one a git branch and worktree, runs several teams per project, and reports status.
+description: How Wolfmux lays out a lead and its teammates in panes, gives each one a git branch and worktree, runs several teams per project, and reports status.
 order: 35
 ---
 
-A Wolfmux team is one lead agent and any number of teammates. Each one is a real CLI in its own tmux pane, and each teammate works on its own git branch in its own worktree. This page covers how a team is laid out, how worktrees and branches are made and guarded, how several teams share a project, and how you keep track of them.
+A Wolfmux team is one lead agent and any number of teammates. Each one is a real CLI in its own pane, and each teammate works on its own git branch in its own worktree. This page covers how a team is laid out, how worktrees and branches are made and guarded, how several teams share a project, and how you keep track of them.
 
 ## The lead and the teammates
 

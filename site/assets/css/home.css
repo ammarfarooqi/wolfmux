@@ -5,7 +5,7 @@
   background: radial-gradient(90rem 44rem at 14% 8%, var(--color-moon), transparent 62%);
 }
 
-.tmux {
+.stage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1px;
@@ -77,7 +77,7 @@
   margin-top: var(--space-lg);
 }
 
-.tmux__workers {
+.stage__workers {
   display: grid;
   gap: 1px;
 }
@@ -132,7 +132,7 @@
   }
 }
 
-.tmux__status {
+.stage__status {
   display: flex;
   justify-content: space-between;
   gap: var(--space-md);
@@ -142,16 +142,16 @@
   font: 500 var(--text-xs) / 1.5 var(--font-mono);
 }
 
-.tmux__status span:last-child {
+.stage__status span:last-child {
   color: var(--color-muted);
 }
 
 @media (min-width: 62rem) {
-  .tmux {
+  .stage {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   }
 
-  .tmux__status {
+  .stage__status {
     grid-column: 1 / -1;
   }
 }

@@ -144,7 +144,7 @@ security delete-generic-password -s wolfmux-kimi        # every provider key you
 
 ## Related pages
 
-- [Quick start: your first AI team in tmux](/wiki/quick-start/)
+- [Quick start: your first AI team](/wiki/quick-start/)
 - [teamctl command reference](/wiki/commands/)
 - [Models and providers](/wiki/models-and-providers/)
 - [Security and billing](/wiki/security-and-billing/)

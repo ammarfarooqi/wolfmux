@@ -1,5 +1,6 @@
 // The home page. Every command and claim here comes from README.md.
 import { escapeHtml } from '../lib/markdown.mjs';
+import { POSITIONING } from '../positioning.mjs';
 
 const CAPABILITIES = [
   {
@@ -130,17 +131,17 @@ function paneLines(lines) {
 function hero(site) {
   const { base } = site;
   return `<section class="hero" aria-labelledby="hero-title">
-  <div class="tmux">
+  <div class="stage">
     <div class="pane pane--lead">
       <p class="pane__title"><span aria-hidden="true">🐺</span> lead <span class="pane__model">opus</span></p>
-      <h1 id="hero-title">Wolfmux runs a multi-model AI dev team in tmux, on your Mac.</h1>
-      <p class="hero__lede">One lead agent plans, delegates and reviews. Worker agents build in parallel. Each is a real Claude Code or Codex CLI in its own visible pane, on its own git branch and worktree, paid for by the subscriptions you already have.</p>
+      <h1 id="hero-title">${escapeHtml(POSITIONING.headline)}</h1>
+      <p class="hero__lede">${escapeHtml(POSITIONING.opening)}</p>
       <p class="hero__actions">
         <a class="button button--primary" href="${base}/wiki/quick-start/">Start your first team</a>
         <a class="button" href="${site.repoUrl}" rel="noopener">View the source on GitHub</a>
       </p>
     </div>
-    <div class="tmux__workers" role="img" aria-label="Three worker panes: a backend worker on Sonnet reports a finished task with its test result, a QA worker on Haiku reports that it is blocked, and a reviewer on GPT-6.2 Sol sends its review to the lead.">
+    <div class="stage__workers" role="img" aria-label="Three worker panes: a backend worker on Sonnet reports a finished task with its test result, a QA worker on Haiku reports that it is blocked, and a reviewer on GPT-6.2 Sol sends its review to the lead.">
       <div class="pane pane--worker" aria-hidden="true">
         <p class="pane__title">🐶 backend <span class="pane__model">sonnet</span></p>
         <pre class="pane__body">${paneLines(['$ teamctl claim', '$ git commit -m "feat: page the user list"', '$ teamctl done "paging added" \\', '    --tests "bash tests/api.sh: 12 passed"'])}<span class="pane__cursor"></span></pre>
@@ -154,7 +155,7 @@ function hero(site) {
         <pre class="pane__body">${paneLines(['$ teamctl run -- bash tests/api.sh', '$ teamctl send lead "Review of t5" \\', '    "page 2 is empty"'])}</pre>
       </div>
     </div>
-    <p class="tmux__status" aria-hidden="true"><span>[your-project] default</span><span>1 lead, 3 teammates</span></p>
+    <p class="stage__status" aria-hidden="true"><span>[your-project] default</span><span>1 lead, 3 teammates</span></p>
   </div>
 </section>`;
 }
@@ -164,13 +165,13 @@ function overview(site) {
   return `<section class="section overview" aria-labelledby="overview-title">
   <div class="overview__text">
     <h2 id="overview-title">A team you can watch work</h2>
-    <p>Every agent is a real CLI process in a tmux pane you can read, scroll and type into. The lead is the wolf: the amber pane on the left. Every teammate is a dog of the pack, stacked on the right, so you can always tell the manager from the rest.</p>
+    <p>Every agent is a real CLI process in its own pane you can read, scroll and type into. The lead is the wolf: the amber pane on the left. Every teammate is a dog of the pack, stacked on the right, so you can always tell the manager from the rest.</p>
     <p>One command, <code>teamctl</code>, starts teams, spawns teammates, shows their diffs and cleans up after them. Tasks, messages and shared notes travel through a store, so the lead delegates and reviews without you copying text between windows.</p>
     <p>You talk to the lead. It creates tasks, spawns workers, reviews their diffs with <code>teamctl diff &lt;role&gt;</code> and integrates what it approves.</p>
     <p><a href="${base}/wiki/architecture/">How Wolfmux works</a></p>
   </div>
   <figure class="overview__figure">
-    <img src="${base}/assets/diagrams/architecture.svg" width="1280" height="800" loading="lazy" decoding="async" alt="Architecture diagram: teamctl is the control plane that runs tmux panes, models and git worktrees; the store is the data plane that carries tasks and messages; one hook connects them.">
+    <img src="${base}/assets/diagrams/architecture.svg" width="1280" height="800" loading="lazy" decoding="async" alt="Architecture diagram: teamctl is the control plane that runs panes, models and git worktrees; the store is the data plane that carries tasks and messages; one hook connects them.">
     <figcaption>teamctl runs the processes, the store carries the work, and one hook connects them.</figcaption>
   </figure>
 </section>`;
