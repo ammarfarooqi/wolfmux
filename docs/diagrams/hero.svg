@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title desc">
 <title id="title">Wolfmux: the lead on the left, three teammates stacked on the right</title>
-<desc id="desc">On the left the Wolfmux wolf, wordmark and four properties. On the right a terminal with four tmux panes: the lead, marked with a wolf and an amber border, fills the left side; a backend, a frontend and a QA teammate, each marked with a dog and working on a Beads task, are stacked on the right.</desc>
+<desc id="desc">On the left the Wolfmux wolf, wordmark and four properties. On the right four panels: the lead, marked with a wolf and an amber border, fills the left side; a backend, a frontend and a QA teammate, each marked with a dog and working on a Beads task, are stacked on the right.</desc>
 <style>
   .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12.5px; }
@@ -181,15 +181,15 @@
 </g>
 <!-- wolf:end -->
 <text class="sans text" x="220" y="392" text-anchor="middle" font-size="40" font-weight="700" letter-spacing="10">WOLFMUX</text>
-<text class="sans muted" x="220" y="424" text-anchor="middle" font-size="17">a pack of agents in tmux</text>
+<text class="sans muted" x="220" y="424" text-anchor="middle" font-size="17">a pack of AI agents</text>
 
 <g class="sans" font-size="13">
   <rect class="chip" x="64" y="456" width="146" height="30" rx="15"/><text class="amber" x="137" y="476" text-anchor="middle">one manager</text>
-  <rect class="chip" x="222" y="456" width="154" height="30" rx="15"/><text class="green" x="299" y="476" text-anchor="middle">subscriptions only</text>
+  <rect class="chip" x="222" y="456" width="154" height="30" rx="15"/><text class="green" x="299" y="476" text-anchor="middle">any mix of models</text>
   <rect class="chip" x="64" y="498" width="172" height="30" rx="15"/><text class="ice" x="150" y="518" text-anchor="middle">a worktree per agent</text>
   <rect class="chip" x="248" y="498" width="128" height="30" rx="15"/><text class="violet" x="312" y="518" text-anchor="middle">Team inbox</text>
 </g>
-<text class="sans faint" x="220" y="566" text-anchor="middle" font-size="12.5">Fable or Astra leads · GLM-5.3 works · no API keys</text>
+<text class="sans faint" x="220" y="566" text-anchor="middle" font-size="12.5">Fable or Astra leads · GLM-5.3 works</text>
 
 <!-- right: the terminal -->
 <rect x="452" y="56" width="772" height="528" rx="14" fill="#0d1526" stroke="#26365a" stroke-width="1.5"/>

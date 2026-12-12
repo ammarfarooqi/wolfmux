@@ -20,7 +20,7 @@ export function softwareJsonLd(site, version) {
     downloadUrl: site.repoUrl,
     image: absolute(site, site.socialImage),
     author: authorJsonLd,
-    softwareRequirements: 'tmux, git, jq, Claude Code, Codex CLI',
+    softwareRequirements: 'macOS, git, jq, and at least one model provider',
   };
 }
 

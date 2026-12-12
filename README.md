@@ -24,7 +24,7 @@ cd ~/code/your-project && teamctl start       # then talk to the lead
 
 Next: the [Quick start](#quick-start), the [documentation](#documentation), the
 [website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
-Built by Ammar Farooqi.
+Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
 ## Overview
 
@@ -1000,6 +1000,7 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | what was tested, how, and the results |
 | [docs/BUILD-LOG.md](docs/BUILD-LOG.md) | the steps this system was built in, including what went wrong |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | symptoms and fixes |
+| [docs/demo-script.md](docs/demo-script.md) | the demo script: what to show and say, step by step |
 | [docs/wording.md](docs/wording.md) | the tagline, GitHub description and opening, kept in one place |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | known limits and what a V2 could be |
 | [docs/adr/](docs/adr/README.md) | the architecture decisions, each with alternatives and consequences |

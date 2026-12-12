@@ -6,7 +6,7 @@ export const POSITIONING = Object.freeze({
   tagline: 'A whole system for running AI engineering teams.',
   // Meta description, og:description, JSON-LD description (about 160 characters).
   description:
-    'Wolfmux runs AI engineering teams on your Mac: a lead and parallel workers with tasks, mail, review gates and isolated git worktrees, on any mix of models.',
+    'Wolfmux runs AI engineering teams: a lead and workers with tasks, mail, isolated worktrees, review gates, team memory and a dashboard, across many projects, on any mix of models.',
   // The three-sentence opening, shown under the home page headline.
   opening:
     'Wolfmux runs a whole AI engineering team for you: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.',

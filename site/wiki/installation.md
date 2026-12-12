@@ -15,7 +15,7 @@ Wolfmux runs on macOS only. This page covers what you need first, what `install.
 | sqlite3 3.38 or newer | `sqlite3 -version` | Holds tasks, mail and memory in the default (native) store. It ships with macOS. `teamctl doctor` checks it. |
 | Claude Code, signed in with a Claude subscription | `claude auth status` | Must show `"authMethod": "claude.ai"`. Tested with 2.1.278. |
 | Codex CLI, signed in with ChatGPT | `codex login status` | Must show `Logged in using ChatGPT`. The copy inside ChatGPT.app is enough. |
-| Z.ai GLM Coding Plan and an API key | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | The key goes into the Keychain in the keys step below. |
+| A model provider (at least one) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | Z.ai GLM Coding Plan is the default worker model. Nothing is required before a plan-only first run; add a key in the keys step below when you want workers to run. |
 | Beads (optional) | `bd version` | Only for a project you keep on the Beads backend. Tested with 1.3.0. |
 | Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
 
@@ -62,7 +62,7 @@ bd metrics off
 Run these commands yourself. Each one prompts for the value, echoes nothing and leaves nothing in shell history. There is one Keychain service per provider, so a key can never be sent to another provider's endpoint.
 
 ```bash
-# Z.ai GLM Coding Plan: required (the default worker model)
+# Z.ai GLM Coding Plan: the default worker model (optional until you run workers)
 security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
 
 # the other providers: one line each, only for the ones you want
