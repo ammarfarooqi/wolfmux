@@ -167,8 +167,18 @@ _doc_astra() {
   if grep -qE '^[[:space:]]*model_provider[[:space:]]*=' "$CODEX_DIR/config.toml" 2>/dev/null; then
     _note "~/.codex/config.toml sets model_provider; codex-astra overrides it with the built-in 'openai' provider"
   fi
-  if [ -f "$CODEX_DIR/rules/wolfmux.rules" ]; then _ok "Codex rule file lets Astra run teamctl: $(short_path "$CODEX_DIR/rules/wolfmux.rules")"; else _note "no ~/.codex/rules/wolfmux.rules: Astra will ask before each teamctl / bd command"; fi
+  if [ -f "$CODEX_DIR/rules/wolfmux.rules" ]; then _ok "Codex rule file lets Astra run teamctl: $(short_path "$CODEX_DIR/rules/wolfmux.rules")"; else _note "no ~/.codex/rules/wolfmux.rules: Astra will ask before each teamctl$(_doc_bd_words) command"; fi
   _note "Configured for subscription authentication; verify account status in the CLI (/status)."
+}
+
+# _doc_bd_words: " / bd" when this project uses Beads, else nothing (t148: no bd talk on native or without a project)
+_doc_bd_words() {
+  [ -n "${ROOT:-}" ] || return 0
+  local PROJECT_KEY PROJECT_STATE
+  PROJECT_KEY="$(project_key "$ROOT")"
+  PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
+  [ "$(store_kind 2>/dev/null || printf native)" = "beads" ] && printf ' / bd'
+  return 0
 }
 
 # _doc_overlay: the Claude Code settings overlay every third-party provider's agents get

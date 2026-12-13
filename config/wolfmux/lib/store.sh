@@ -1959,6 +1959,7 @@ cmd_store() {
       beads_dir >/dev/null 2>&1 || die "store: cannot switch to beads: no Beads workspace in $(short_path "$ROOT") (teamctl start --init-beads)"
       _store_left_behind beads
       beads_enable_extras
+      beads_install_hooks "$(beads_dir)"
       store_set_kind beads
       say "store: switched to beads. Agents started before the switch were taught the other store's commands and should be restarted."
       ;;
