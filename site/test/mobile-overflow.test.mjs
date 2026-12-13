@@ -55,7 +55,13 @@ test('no page is wider than the screen on a phone', async (t) => {
       const ctx = await browser.newContext({ viewport: { width, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
       for (const [name, url] of Object.entries(PAGES)) {
         const page = await ctx.newPage();
-        await page.goto(base + BASE + url, { waitUntil: 'load' });
+        const resp = await page.goto(base + BASE + url, { waitUntil: 'load' });
+        if (!resp || !resp.ok()) {
+          failures.push(`${name} at ${width}px: HTTP ${resp ? resp.status() : 'no response'} for ${url}`);
+          await page.close();
+          continue;
+        }
+        if ((await page.locator('main h1').count()) === 0) failures.push(`${name} at ${width}px: no h1 inside main, page is empty`);
         const sw = await page.evaluate(() => document.documentElement.scrollWidth);
         if (sw > page.viewportSize().width) failures.push(`${name} at ${width}px: scrollWidth ${sw}`);
         await page.close();
