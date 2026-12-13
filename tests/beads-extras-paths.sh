@@ -107,21 +107,50 @@ reset_extras; /bin/chmod 400 "$SETTINGS"
 out="$(ens yes)"
 check "a stricter settings file (400) keeps its own mode" '[ "$(mode_of "$SETTINGS")" = 400 ]'
 /bin/chmod 600 "$SETTINGS"
-# The negative tests below must never reach the real /hooks: in the installed copy of beads.sh (inside
-# the test HOME) the mkdir of a hooks folder goes through a guard that refuses "/hooks" and logs it.
-IB="$HOME/.config/wolfmux/lib/beads.sh"
-sed 's|/bin/mkdir -p "\$dir"|_t_mkdir "$dir"|' "$IB" >"$IB.t" && /bin/mv "$IB.t" "$IB"
-cat >>"$IB" <<'GUARD'
-_t_mkdir() { case "$1" in /hooks | /hooks/*) echo "$1" >>"$HOME/.rooted-hooks"; return 1 ;; esac; /bin/mkdir -p "$1"; }
+# ---- the negative tests below can not write outside this temp folder, whatever the code does ----
+# guard_copy <in> <out>: copy beads.sh with its hook-folder writers (mkdir, the hook write, chmod)
+# routed through stubs that refuse any path outside $WORK and log the attempt in $WORK/attempts.
+guard_copy() {
+  sed -e 's|/bin/mkdir -p "\$dir"|_t_mkdir "$dir"|' \
+    -e 's|_beads_hook_body >"\$path"|_beads_hook_body \| _t_write "$path"|' \
+    -e 's|/bin/chmod 755 "\$path"|_t_chmod 755 "$path"|' "$1" >"$2" || return 1
+  cat >>"$2" <<'GUARD'
+_t_in() { case "$1" in "$T_ALLOW"/*) return 0 ;; esac; echo "$*" >>"$T_ATTEMPTS"; return 1; }
+_t_mkdir() { _t_in "$1" && /bin/mkdir -p "$1"; }
+_t_chmod() { _t_in "$2" && /bin/chmod "$1" "$2"; }
+_t_write() { if _t_in "$1"; then /bin/cat >"$1"; else /bin/cat >/dev/null; return 1; fi; }
 GUARD
-check "the test guard is in place (the installed beads.sh routes the hooks mkdir through it)" 'grep -q "_t_mkdir \"\$dir\"" "$IB"'
-HK2="$(env REPO="$REPO" HOME="$HOME" bash -c '. "$HOME/.config/wolfmux/lib/common.sh"; . "$HOME/.config/wolfmux/lib/beads.sh"; beads_install_hooks ""; echo "rc=$?"' 2>&1)"
-check "beads_install_hooks refuses an empty workspace dir: says so, returns 1, never reaches /hooks" 'printf "%s" "$HK2" | grep -q "rc=1" && printf "%s" "$HK2" | grep -q "no workspace directory" && [ ! -e "$HOME/.rooted-hooks" ]'
-# a bd that answers `where` once, then nothing: a second lookup would be empty and aim at /hooks
+  # structural check: every writer is routed through a stub
+  grep -q '_t_mkdir "\$dir"' "$2" && grep -q '| _t_write "\$path"' "$2" && grep -q '_t_chmod 755 "\$path"' "$2"
+}
+export T_ALLOW="$WORK" T_ATTEMPTS="$WORK/attempts"
+GC="$WORK/beads-guarded.sh"
+if ! guard_copy "$REPO/config/wolfmux/lib/beads.sh" "$GC"; then
+  echo "  FAIL  test guard: the writers in beads.sh are not routed through the stubs; stopping before any call"
+  echo; echo "result: $passed passed, $((failed + 1)) failed"; exit 1
+fi
+passed=$((passed + 1)); echo "  pass  test guard is in place (mkdir, hook write, chmod all stubbed)"
+# probe <beads.sh copy>: beads_install_hooks "" under set -e in a subshell; prints rc and the stub log
+probe() {
+  /bin/rm -f "$T_ATTEMPTS"
+  ( set +u; . "$REPO/config/wolfmux/lib/common.sh"; . "$1"; set -e; rc=0; beads_install_hooks "" || rc=$?; echo "rc=$rc" ) 2>&1
+  [ ! -e "$T_ATTEMPTS" ] || echo "ATTEMPTS: $(cat "$T_ATTEMPTS")"
+}
+HK2="$(probe "$GC")"
+check "beads_install_hooks refuses an empty workspace dir: says so, returns 1, attempts no write" 'printf "%s" "$HK2" | grep -q "rc=1" && printf "%s" "$HK2" | grep -q "no workspace directory" && ! printf "%s" "$HK2" | grep -q ATTEMPTS'
+# the same probe on a copy WITHOUT the empty-dir guard must be caught: a write attempt is recorded and refused
+MUT="$WORK/beads-mutant.sh"
+grep -v 'no workspace directory' "$GC" >"$MUT"
+HKM="$(probe "$MUT")"
+check "mutation: without the empty-dir guard the probe records write attempts on /hooks (and nothing is written)" 'printf "%s" "$HKM" | grep -q "ATTEMPTS: /hooks" && [ ! -e /hooks/on_create ]'
+# a bd that answers `where` once, then nothing: a second lookup would be empty and aim at /hooks.
+# The installed beads.sh in the test HOME gets the same guarded writers.
+IB="$HOME/.config/wolfmux/lib/beads.sh"
+guard_copy "$IB" "$IB.t" && /bin/mv "$IB.t" "$IB" || { echo "  FAIL  test guard: installed beads.sh cannot be guarded; stopping"; echo; echo "result: $passed passed, $((failed + 1)) failed"; exit 1; }
 printf '#!/bin/bash\nif [ "$1" = where ]; then [ -e "%s/seen" ] && exit 0; : >"%s/seen"; echo "%s/proj/.beads"; fi\nexit 0\n' "$WORK" "$WORK" "$WORK" >"$WORK/fb/bd"
-/bin/rm -f "$WORK/seen"; reset_extras
+/bin/rm -f "$WORK/seen" "$T_ATTEMPTS"; reset_extras
 (cd "$WORK/proj" && PATH="$WORK/fb:$HOME/bin:$PATH" "$HOME/bin/teamctl" store beads >"$WORK/store2.log" 2>&1); rc=$?
-check "store beads looks the workspace up once: it succeeds and the hooks go into the workspace" '[ "$rc" -eq 0 ] && [ -x "$HOOKS/on_create" ] && [ ! -e "$HOME/.rooted-hooks" ]'
+check "store beads looks the workspace up once: it succeeds and the hooks go into the workspace" '[ "$rc" -eq 0 ] && [ -x "$HOOKS/on_create" ] && [ ! -e "$T_ATTEMPTS" ]'
 
 echo "== round 3: a failed hook write fails the switch; the settings temp file is unique"
 printf '#!/bin/bash\n[ "$1" = where ] && echo "%s/proj/.beads"\nexit 0\n' "$WORK" >"$WORK/fb/bd"
