@@ -1,7 +1,7 @@
 # Wolfmux 60-second demo script
 
 Length: about 60 seconds. About 150 spoken words, read at an easy pace.
-Based on Ammar's pick (13 Dec): "The operating system for AI engineering teams". The recording is made by the owner, in the demo recording slot.
+Based on the owner's pick (13 Dec): "The operating system for AI engineering teams". The recording is made by the owner, in the demo recording slot.
 
 Rules for this script:
 - Plain words. No hype.

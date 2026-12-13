@@ -1,11 +1,11 @@
 # Wording
 
-The public wording of Wolfmux lives here, in one place. It is Ammar's pick (13 Dec). To change it, edit this file, then copy the three texts to the README first
+The public wording of Wolfmux lives here, in one place. It is the owner's pick (13 Dec). To change it, edit this file, then copy the three texts to the README first
 screen (`README.md`, top) and, outside this repository, to the GitHub description and the
 website. Rules: no "tmux", "multiplexer", "terminal" or "pane"; say "any mix of models",
 never "Claude Code and Codex only".
 
-## Current wording (Ammar's pick, 13 Dec)
+## Current wording (the owner's pick, 13 Dec)
 
 **Tagline** (7 words):
 

@@ -1,5 +1,5 @@
 // The positioning wording, in ONE place. Change a line here and the title, meta tags,
-// JSON-LD, home page and footer all follow. Ammar's pick (13 Dec): the operating system wording.
+// JSON-LD, home page and footer all follow. the owner's pick (13 Dec): the operating system wording.
 // Keep these free of "tmux", "multiplexer", "terminal" and "pane".
 
 export const POSITIONING = Object.freeze({
