@@ -7,7 +7,7 @@
 # (15 pass) run too, on Linux. That is 53 jobs in all.
 # 26 are left out: 19 in tests/ and 7 in tests/research/.
 # Helpers are not tests and not counted: tests/in-pane, in-pane-server,
-# stub-agent, fake-ps, mock_*.py and stall-wedged.sh (a helper of context.sh).
+# stub-agent, fake-ps and mock_*.py.
 #
 # Left out, with the reason (19 in tests/):
 #   mail.sh, tasks.sh      start, then exit 0 without any check because bd (Beads)
@@ -25,10 +25,14 @@
 #   stopgate.sh, stopgate-hook.sh, jobs.sh
 #                          run `teamctl task/job` from a bare shell; teamctl refuses a
 #                          caller with no terminal window or ssh login among its
-#                          parents (lib/operator.sh:235).
+#                          parents (lib/operator.sh:235). Seen in the stopgate-hook log;
+#                          stopgate.sh and jobs.sh are assumed to fail the same way
+#                          (not checked in their own logs).
 #   inbox.sh               3 checks draw the status badge through a real tmux client on a tty.
 #   operator.sh            hung until cancelled (no terminal on the runner).
-#   context.sh             1 check fails: a 6 s limit took 7 s on the runner (8 s in the last run; its helper stall-wedged.sh has no checks of its own).
+#   context.sh             1 check fails: "the report arrives within 6 s of a wedged bd" took
+#                          longer than its 6 s limit on the runner.
+#   stall-wedged.sh        a helper of context.sh with no checks of its own.
 #   ledger.sh, memory.sh, memory-map.sh
 #                          2, 1 and 1 checks fail on the runner (cause not found yet).
 #   migration.sh           needs commit deff83a (v1.1.0), gone from the history.
