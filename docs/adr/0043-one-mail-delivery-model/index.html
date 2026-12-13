@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>ADR-0043: One mail delivery model | Wolfmux</title>
+<meta name="description" content="Four faults have one root: who gets a notice, in which project and session, and when, was decided in several places that did not agree.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/docs/adr/0043-one-mail-delivery-model/">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="ADR-0043: One mail delivery model | Wolfmux">
+<meta property="og:description" content="Four faults have one root: who gets a notice, in which project and session, and when, was decided in several places that did not agree.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/docs/adr/0043-one-mail-delivery-model/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Wolfmux wolf beside a terminal with one lead pane and three worker panes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=d9314600b4">
+<script src="/wolfmux/assets/site.js?v=d9314600b4" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ADR-0043: One mail delivery model","description":"Four faults have one root: who gets a notice, in which project and session, and when, was decided in several places that did not agree.","url":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0043-one-mail-delivery-model/","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","dateModified":"2026-12-06T19:42:10+05:00","author":{"@type":"Organization","name":"Wolfmux","url":"https://github.com/ammarfarooqi/wolfmux"},"isPartOf":{"@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ammarfarooqi.github.io/wolfmux/docs/"},{"@type":"ListItem","position":3,"name":"Decisions","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/"},{"@type":"ListItem","position":4,"name":"ADR-0043: One mail delivery model","item":"https://ammarfarooqi.github.io/wolfmux/docs/adr/0043-one-mail-delivery-model/"}]}</script>
+</head>
+<body class="page-doc">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="statusline">
+  <a class="statusline__brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <img src="/wolfmux/assets/img/wolf.svg" width="30" height="27" alt="">
+    <span>wolfmux</span>
+  </a>
+  <nav class="statusline__nav" aria-label="Main navigation"><ul><li><a href="/wolfmux/#capabilities">Capabilities</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/">Wiki</a></li><li><a href="/wolfmux/docs/" aria-current="true">Reference</a></li></ul></nav>
+  <a class="statusline__repo" href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">GitHub <span class="statusline__version">v1.29.4</span></a>
+</header>
+<div class="doc-shell">
+<main id="main" class="doc">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li><a href="/wolfmux/docs/">Reference</a></li><li><a href="/wolfmux/docs/adr/">Decisions</a></li><li aria-current="page">ADR-0043: One mail delivery model</li></ol></nav>
+  <article>
+    <header class="doc__header">
+      <h1>ADR-0043: One mail delivery model</h1>
+      
+    </header>
+    <div class="prose">
+<p><strong>Date</strong>: 2026-12-06
+<strong>Status</strong>: accepted in part (steps 1 and 3 of 4 built; step 2 waits for the lead)
+<strong>Deciders</strong>: the lead (design t72, review and build order t79)</p>
+<h2 id="context"><a class="anchor" href="#context">Context</a></h2>
+<p>Four faults have one root: who gets a notice, in which project and session, and when, was
+decided in several places that did not agree.</p>
+<ul>
+<li>#59: mail sent across projects (the CTO team, <code>--project</code>, <code>-C</code>) was stored in the right
+project, but its notice was filed in the sender&#39;s. <code>mail_quiet_route</code> found the project again
+from <code>$PWD</code>, and <code>_cto_announce</code> hid the failure with <code>|| true</code>.</li>
+<li>#35: the lead&#39;s waiter was armed on Stop and SessionStart only. After Esc no Stop runs, so an
+interrupted lead never woke again.</li>
+<li>#60: a lead a human is attached to was never woken; its mail waited for the human&#39;s next
+prompt.</li>
+<li>#61: mail from outside a team had nowhere to go but the lead.</li>
+</ul>
+<p>The build is done in four steps, in this order. Each step adds its section below.</p>
+<h2 id="decision"><a class="anchor" href="#decision">Decision</a></h2>
+<h3 id="step-1-59-the-recipients-project-is-passed-in-never-found-again"><a class="anchor" href="#step-1-59-the-recipients-project-is-passed-in-never-found-again">Step 1 (#59): the recipient&#39;s project is passed in, never found again</a></h3>
+<ol>
+<li><code>mail_quiet_route &lt;role&gt; [&lt;root&gt;]</code> takes the recipient&#39;s project root. <code>mail_announce</code> passes
+the root loaded now (<code>$ROOT</code>): after <code>cto_enter</code> that is the recipient&#39;s project, not the
+folder the sender stands in. Only <code>cmd_deliver</code> (the hook that runs inside an agent&#39;s own
+folder) still finds the project from where it runs. <code>teamctl nudge --quiet</code> (<code>cmd_nudge</code>) is
+the second such place, for the same reason: it is its own <code>teamctl</code> process, started from a
+folder with no project loaded and nobody to hand it a root, so the folder (or a global
+<code>--project</code>/<code>-C</code>, which <code>resolve_root</code> reads) is the only answer it has. Nothing in Wolfmux
+calls it any more (<code>hooks/beads-nudge</code> runs <code>_deliver</code>); it stays for older hooks and scripts.
+It never runs after a <code>cto_enter</code>, where the folder would be the wrong project.</li>
+<li>A bare store identity (<code>lead</code>, <code>wake</code>) is a role of the <strong>default team</strong> of the recipient&#39;s
+project. The sender&#39;s <code>WOLFMUX_TEAM_ARG</code> (its <code>--team</code>) no longer decides it: that word
+names a team of the sender&#39;s project, not the recipient&#39;s.</li>
+<li><code>WOLFMUX_ROOT</code> is never exported by the CTO path. A caller&#39;s own value is what it gets back
+after <code>cto_leave</code>.</li>
+<li>A send that <strong>stored</strong> its message but could not file the notice says so on stderr
+(<code>teamctl: &lt;project&gt;:&lt;id&gt; is stored, but no notice was filed for &lt;recipient&gt; (&lt;why&gt;); it reads it with teamctl mail</code>), logs the event <code>mail-notice-failed</code>, and exits <strong>0</strong>. The clock does
+the same (<code>_clock_announce</code>, event <code>mail-notice-failed</code>, actor <code>wolfmux</code>). A failure exit
+would make the clock unmark its dedupe key and store the escalation a second time.
+Review m261 widened this to every way a notice can be lost after the store write: a notice
+the inbox cannot write (<code>inbox_add</code> returns 1 on a failed folder or append, <code>_nudge_one</code>
+returns 5 and types nothing, <code>_mail_deliver_to</code> keeps the reason in <code>MAIL_DELIVER_ERR</code>); a
+stored message that cannot be read back (<code>store_item_json</code> fails); the escalation route
+(<code>cto_escalate</code>, whose subshell now hands the reason out on a second line). Each is said once
+by <code>mail_notice_report</code>, and the event is logged in the <strong>sender&#39;s</strong> team: the clock puts its
+own team back after <code>mail_announce</code> switched to the recipient&#39;s, before it logs. A Beads
+hook (<code>cmd_deliver</code>) has no sender, so it logs in the recipient&#39;s team.</li>
+<li>&quot;The team is not running&quot; is not an error: the agent reads its mail when it starts. Only a
+recipient that names no team on record in that project is reported.</li>
+</ol>
+<p><code>cto-registry.sh</code> (<code>_cto_request_msg</code>) already runs in the loaded home project and writes to
+the human, who gets no pane notice; it needed no change.</p>
+<h3 id="step-2-35-armed-at-the-prompt-held-until-a-turn-end-marker"><a class="anchor" href="#step-2-35-armed-at-the-prompt-held-until-a-turn-end-marker">Step 2 (#35): armed at the prompt, held until a turn-end marker</a></h3>
+<p>The quiet-time rule of the design did not hold: a long tool call or a long answer writes
+nothing to the transcript (&quot;Measurements&quot; below). The lead chose end-of-turn markers instead
+(&quot;go: markers&quot;, 2026-12-06).</p>
+<ol>
+<li><p>A lead (and a front door, step 4) gets a fourth waiter: <code>_inbox-wake prompt</code>, on
+UserPromptSubmit, <code>asyncRewake: true</code>. Its token starts with <code>p</code>; a Stop or SessionStart
+waiter&#39;s with <code>w</code>, so the record says who armed it.</p>
+</li>
+<li><p>When it arms, it notes the size of the transcript (<code>transcript_path</code> from the hook input).
+Only rows written after that point count.</p>
+</li>
+<li><p>It holds while no turn-end marker is there, however long a tool call, a think or an answer
+takes. While it holds it takes nothing from the inbox (review change 9): a lead killed or
+rotated mid-turn gets every notice again from its next conversation.</p>
+</li>
+<li><p>A <code>turn_duration</code> row: the turn ended normally. The waiter quits without taking anything
+(event <code>inbox-wake-turn-ended</code>); the Stop waiter, armed at that turn end, hands the notices
+over once.</p>
+</li>
+<li><p>An interrupt row (<code>[Request interrupted by user]</code>, or <code>... for tool use]</code>): the human pressed
+Esc. The Esc counts as a fresh key: the waiter waits <code>WOLFMUX_WAKE_KEY_QUIET</code> (30 s) from the
+moment it saw the row, under every value of <code>lead-wake</code> (review change 8). Then it is an idle
+lead&#39;s waiter like any other.</p>
+</li>
+<li><p><strong>A turn that ends on an API error (review round 2 point 7).</strong> Claude Code writes an
+assistant row with <code>isApiErrorMessage: true</code>, no <code>turn_duration</code>, and runs StopFailure, not
+Stop (&quot;Measurements&quot; below). So no Stop waiter is armed, and before this the prompt waiter
+held until the next prompt or the end of its 7-day life. Now the waiter reads that row as
+<code>failed</code>, logs <code>inbox-wake-turn-failed</code>, and becomes the idle waiter. No waiter is armed on StopFailure, because Claude
+Code ignores that hook&#39;s exit code, so it could not wake anyone, and it also runs for a
+subagent&#39;s error. Retries and model fallback write no error row (&quot;Measurements&quot;). A
+subagent&#39;s rows (<code>isSidechain</code>) never mark the main turn.</p>
+<p><strong>After a failed turn (review round 3 item 2).</strong> A wake turn fires UserPromptSubmit like a
+typed prompt (&quot;Measurements&quot;), so a prompt waiter is armed inside every wake turn, and a wake
+turn that fails ends the same way. Decided:</p>
+<ul>
+<li>A notice handed over (by a wake, or by <code>_inbox-prompt</code> where the prompt waiter is armed)
+counts as delivered only when a turn after it ended well. It is recorded in
+<code>inbox/.wake-sent.&lt;role&gt;</code> before it is handed over.</li>
+<li>A good end clears that record and the failure count: a <code>turn_duration</code> row or an Esc row
+seen by the prompt waiter, or a Stop (Claude Code runs Stop only for a turn that ended well).</li>
+<li>A failed turn puts the recorded notices back as undelivered, adds one to
+<code>inbox/.wake-fail.&lt;role&gt;</code>, and the waiter does NOT hand over at the look that saw the error.
+It stays armed and waits a back-off of <code>WOLFMUX_WAKE_FAIL_BACKOFF</code> (60 s) × 2^(n-1) for the
+n-th failed turn in a row, at most 1800 s: 60, 120, 240 … 1800. Then it hands over under the
+usual gates. The back-off holds the hand-over only: the lead&#39;s stall and clock looks go
+on during it, so stall reports and clock escalations still come. A rate limit or a 400 that repeats so costs one short turn per back-off, not a
+loop, and nothing is left without a waiter.</li>
+<li>A fresh conversation (SessionStart: restart, rotation, a killed lead) hands over again what
+was recorded and never ended well, and resets the count.</li>
+<li>A notice may so reach the agent twice (the failed turn&#39;s prompt stays in the conversation).
+That is the chosen side: twice is better than marked read and never seen.</li>
+</ul>
+</li>
+<li><p>A transcript it cannot read (no path, unreadable, shorter than its offset, or rows of no kind
+it knows): it holds, logs <code>inbox-wake-format</code> once, and never wakes for a notice. Its life ends
+with the usual &quot;nothing to do&quot; re-arm.</p>
+</li>
+<li><p><strong>One reader of the format.</strong> <code>CC_ROW_JQ</code> (lib/common.sh) defines the jq function <code>cc_row</code>,
+which names a row: ended, interrupt, answer, error, user, command, meta, other.
+<code>models_turn_idle</code>, <code>stall_of</code> and the waiter map those names; none of them reads Claude
+Code&#39;s fields itself. Their old behaviour is unchanged (an interrupt row is &quot;running&quot; to
+<code>models_turn_idle</code> and a user row to <code>stall_of</code>, as before).</p>
+</li>
+<li><p><strong>The race at the prompt (review change 1).</strong> Hooks of one event run in parallel. An agent
+whose settings carry the prompt waiter no longer has <code>_inbox-prompt</code> write <code>busy</code>: the prompt
+waiter&#39;s own token ends the Stop waiter. <code>tests/wake.sh</code> runs both orders.</p>
+</li>
+</ol>
+<h3 id="step-3-60-lead-wake-on-a-key-gate-instead-of-a-focus-gate"><a class="anchor" href="#step-3-60-lead-wake-on-a-key-gate-instead-of-a-focus-gate">Step 3 (#60): <code>lead-wake on</code>, a key gate instead of a focus gate</a></h3>
+<ol>
+<li><code>lead-wake</code> takes a third value, <code>on</code>. The default stays <code>unwatched</code>; the owner decides the
+default. Only the human sets it, as before (<code>require_operator</code>).</li>
+<li>Under <code>on</code> the waiter holds a notice only while an attached client that shows the lead&#39;s pane
+saw a key in the last <code>WOLFMUX_WAKE_KEY_QUIET</code> seconds (30), focused or not
+(<code>inbox_keys_recent</code>). An unreadable client list counts as a key. An Esc is a key to tmux, so
+a lead the human just stopped is not woken for 30 s (review change 8, for the attached case).</li>
+<li>Nothing is typed under any value. The Stop hook of a Claude lead stays silent while a human
+is attached. The wake prints its one line and the lead&#39;s turn.</li>
+<li><strong>How <code>on</code> changes ADR-0031 decision 1.</strong> ADR-0031 says a pane is &quot;in use&quot; when a client
+shows it AND its terminal has focus or saw a key within 120 s, and a lead in use is never
+woken. Under <code>on</code>, focus no longer counts, and the key window is 30 s instead of 120 s, for
+the wake only. Typing into panes (ADR-0028/0029, <code>human-pane-typing</code>) still uses decision 1
+unchanged.</li>
+<li><strong>A Codex lead is not fixed.</strong> Codex CLI 0.174.0 (installed here) has hooks now:
+<code>codex-rs/protocol/src/hooks.rs</code> lists <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>Stop</code>,
+<code>Interrupt</code> and others, and a command hook may set <code>async</code> (&quot;run in the background without
+blocking&quot;). A Stop hook that blocks continues the turn it ends (<code>core/src/session/turn.rs</code>).
+No hook starts a turn in an idle session. Only the SDK&#39;s <code>ExternalMessage</code> does (&quot;It starts
+a turn when the thread is idle&quot;, <code>sdk/python/docs/api-reference.md</code>), and Wolfmux runs the
+TUI, not the SDK. Wolfmux installs no hooks for a Codex agent either. <code>teamctl status</code> says
+under a Codex lead with held notices: &quot;no Codex hook can start a turn while the lead is idle
+(Wolfmux installs none for Codex), so nothing wakes it&quot;.</li>
+</ol>
+<h3 id="step-4-61-a-teams-front-door-policy-mail-front-off"><a class="anchor" href="#step-4-61-a-teams-front-door-policy-mail-front-off">Step 4 (#61): a team&#39;s front door, <code>policy mail-front &lt;role&gt;|off</code></a></h3>
+<ol>
+<li>A team may name one teammate its front door. Only the human sets it (<code>require_operator</code>, as
+<code>lead-wake</code>). At set time the value must be a plain role of that team, not <code>lead</code>, on
+record. The default is <code>off</code>: nothing changes for a team that does not set it.</li>
+<li><code>mail_address</code> (lib/mail.sh) decides the recipient once, at send time, for <strong>messages only</strong>.
+Task assignments keep their assignee (<code>cto_task_remote</code> is unchanged). A message goes to the
+front door when all of these hold:<ul>
+<li>it is addressed to that team&#39;s lead;</li>
+<li>the sender is outside that team and is not the human (wolfmux&#39;s own clock mail counts as
+outside);</li>
+<li>it is not a reply (<code>--re</code>) to a message that lead itself sent to this sender, or to the
+sender&#39;s team&#39;s front door (review round 3 item 5: a message the lead sent to someone else
+does not count). Both names are compared in one form, <code>identity_norm</code> (round 3 item 1:
+<code>p1:default.lead</code> in the CTO home is the bare <code>lead</code> in its project);</li>
+<li>the front door is valid, on record and its pane is running.</li>
+</ul>
+</li>
+<li>The policy is read from the <strong>recipient</strong> team&#39;s record (<code>team_paths</code> + <code>meta_get</code>), never the
+caller&#39;s (<code>policy_get</code> reads the loaded team).</li>
+<li><strong>Fallback.</strong> A front door not on record or not running: the lead gets the message, and the
+recipient team logs the event <code>mail-front-fallback</code> with the reason. <code>teamctl status</code> shows
+notices a stopped front door still holds, under its row: &quot;the front door is not running:
+they wait for it, and new mail from other teams goes to the lead&quot;.</li>
+<li><strong>No bounce.</strong> The front door&#39;s address is never resolved again. Only mail for a <code>lead</code> is
+redirected, so a message between two front doors stays where it is sent.</li>
+<li><strong>The lead&#39;s delivery treatment.</strong> The front door&#39;s settings get the wake waiter on Stop and
+SessionStart (<code>write_agent_settings</code>, at its spawn or restart). From then on
+(<code>inbox_wake_role</code>): its own waiter wakes it, its Stop hook is silent while a client is
+attached, and nothing is typed into its pane while a client is attached (ADR-0031). The
+stall and clock looks stay in the lead&#39;s waiter only. A role named front door while it
+runs keeps the worker&#39;s path until its restart, so it is never left deaf; <code>policy mail-front</code> says so when it is set.</li>
+<li><strong>The clock names the blocker.</strong> The clock&#39;s reminder and escalation for a blocked task now
+carry <code>Why:</code> (the task&#39;s last note, which <code>teamctl blocked</code> writes) and <code>Blocked by:</code> (each
+unclosed blocker&#39;s id and title).</li>
+<li><strong>The sender&#39;s real team, not the shape of its name</strong> (review round 2 point 1). A sender in
+another project is outside every team here: <code>cto_send_remote</code> says so (<code>mail_address ... -</code>).
+The CTO lead signs its mail into a project as plain <code>cto</code>, which by its shape is a member of
+team <code>default</code>; read that way, its mail to <code>&lt;project&gt;:default.lead</code> counted as inside mail.
+A sender of this project is still read the way the project names its agents (a bare role is
+team <code>default</code>), which is true for them.</li>
+<li><strong>The clocks&#39; own mail takes the front door</strong> (review round 2 point 2). The clock stores its
+messages itself (<code>store_clock_dispatch</code>), not through <code>teamctl send</code>, so <code>clock_dispatch</code>
+passes a task clock&#39;s recipient through <code>mail_front_identity</code> first. The escalation up to the
+CTO (<code>cto_escalate</code>) gives mail for <code>cto.lead</code> to the CTO team&#39;s front door the same way. A
+question&#39;s clock is left alone: its asked side already is the front door (point 10), and its
+asker is told about its own question.</li>
+<li><strong><code>teamctl ask</code> reaches the front door</strong> (the lead&#39;s decision, review round 2 point 3). A
+question from another team for the lead is stored for the front door. Its clock follows it
+(the clock&#39;s owner is the question&#39;s recipient), and the front door&#39;s reply answers it: the
+store&#39;s <code>trg_ask_answer</code> takes the recipient&#39;s reply to the asker. That team&#39;s lead may
+answer it too (the lead&#39;s decision, m315): the lead decides, and if its direct reply left
+the question open, the clocks would remind and escalate about a question already answered.
+<code>cmd_ask</code> records the event <code>ask_front</code> (the lead&#39;s identity) when it hands a question asked
+of a lead to the front door; after a reply is stored, <code>ask_lead_answer</code> answers the question
+when the replier is the lead that event names (<code>store_ask_lead_answer</code>). Nobody else of the
+team may answer, and a question put to the front door by name has no such event, so its lead
+does not answer that one. The front door takes other teams&#39; questions, answers what is
+routine, and brings the lead the decisions.</li>
+<li><strong>A reply to a lead&#39;s own message, across projects</strong> (review round 2 point 5). The message
+replied to lives in the replier&#39;s store, so <code>--re</code> cannot thread there and <code>mail_address</code>
+had nothing to read. <code>_cto_re</code> now reads who wrote it in the caller&#39;s store, and
+<code>cto_send_remote</code> maps that name into the recipient&#39;s naming (<code>cto</code> is <code>cto.lead</code>;
+<code>&lt;project&gt;:&lt;id&gt;</code> written into the CTO home is <code>&lt;id&gt;</code> in that project). It keeps that name
+only when the message was sent to the replier or its team&#39;s front door (<code>mail_re_for_me</code>).</li>
+</ol>
+<h3 id="measurements-claude-code-21337-this-mac-2026-12-06"><a class="anchor" href="#measurements-claude-code-21337-this-mac-2026-12-06">Measurements (Claude Code 2.1.337, this Mac, 2026-12-06)</a></h3>
+<p>Command: <code>python3 /tmp/wk/live/drive2.py &lt;idle|midturn|gen|escgen&gt; &lt;tag&gt;</code>. It runs
+<code>claude --model haiku --settings &lt;file&gt;</code> in a pty. The settings carry one UserPromptSubmit hook,
+<code>asyncRewake: true</code>, that sleeps N s and exits 2 with a line. It samples the session
+transcript&#39;s age every 2 s.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Runs</th>
+<th>Seen</th>
+<th>Holds?</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>UserPromptSubmit accepts <code>asyncRewake</code></td>
+<td>i1, i2, i3 (+ the t72 run)</td>
+<td>exit 2 at +25 s, 13 s after the turn ended: the idle session woke and answered, 3 of 3</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>a mid-turn exit 2 is queued, not lost</td>
+<td>m3</td>
+<td>exit 2 at +10 s of a 45 s tool call: delivered when the tool ended, answered 2 s later</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>a half-typed draft survives a wake</td>
+<td>i1, i2, i3</td>
+<td><code>DRAFTXYZ</code> typed without Enter 10 s before the wake: still on the input line after it, 3 of 3</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>transcript age tracks a long tool call</td>
+<td>m3</td>
+<td>nothing written for the whole 45 s call (age 2 … 34.9 s)</td>
+<td><strong>no</strong></td>
+</tr>
+<tr>
+<td>transcript age tracks a long answer</td>
+<td>g1, e1</td>
+<td>nothing written for 16 s (g1) and 8 s (e1) while the answer streamed</td>
+<td><strong>no</strong></td>
+</tr>
+</tbody></table>
+</div>
+<p>Notes: runs m1 and m2 tested nothing, because this version&#39;s Bash tool refuses a bare
+<code>sleep 45</code>. A normal turn ends with a <code>system</code> / <code>turn_duration</code> line. An Esc writes a user line
+<code>[Request interrupted by user]</code> (or <code>... for tool use]</code>) at once, and no <code>turn_duration</code>.</p>
+<p>Docs (code.claude.com/docs/en/hooks, read 2026-12-06): &quot;<code>asyncRewake</code> … If <code>true</code>, runs in the
+background and wakes Claude on exit code 2&quot;; &quot;an <code>asyncRewake</code> hook that exits with code 2 wakes
+Claude immediately even when the session is idle&quot;; &quot;When an event fires, its matching hooks run
+in parallel.&quot; The docs do not list which events accept <code>asyncRewake</code>, and say nothing about a
+mid-turn exit 2 or the input line.</p>
+<p><strong>A turn that ends on an API error (review round 2 point 7).</strong> Command: a local stub
+(<code>python3 -I srv.py 47911</code>) that answers every request with HTTP 400 <code>invalid_request_error</code>,
+then <code>ANTHROPIC_BASE_URL=http://127.0.0.1:47911 ANTHROPIC_API_KEY=&lt;dummy&gt; claude -p --settings &lt;file&gt; &quot;say hi&quot;</code>, the settings holding one Stop and one StopFailure hook that each save their
+input. Seen: <code>API Error: 400 …</code> after 5 s, exit 1. StopFailure ran (<code>&quot;error&quot;:&quot;unknown&quot;</code>,
+<code>last_assistant_message</code> the error text); Stop did not. The transcript got an <code>assistant</code> row
+with <code>isApiErrorMessage: true</code> and no <code>turn_duration</code> row. Docs (code.claude.com/docs/en/hooks,
+read 2026-12-06): StopFailure &quot;runs instead of Stop when the turn ends due to an API error.
+Claude Code ignores the hook&#39;s output and exit code, apart from <code>terminalSequence</code>.&quot; One run, in
+print mode; the interactive session was not forced into an API error.</p>
+<p><strong>Retried errors and model fallback (review round 3 item 4).</strong> Same set-up, stub <code>srv2.py</code>
+answering the first N <code>/v1/messages</code> requests with a status, then a streamed <code>hello</code>:</p>
+<ul>
+<li>529, 429 (<code>retry-after: 1</code>) and 500, each twice and then 200: three requests, answer <code>hello</code>,
+exit 0, Stop ran. Each retry wrote a <code>system</code> row with <code>subtype: api_error</code>, never an
+<code>assistant</code> row with <code>isApiErrorMessage</code>. cc_row names such rows <code>other</code>, so they do not end
+the waiter&#39;s hold.</li>
+<li><code>--model opus --fallback-model haiku</code>, every opus request 529: three opus requests, then one
+haiku request answered. Rows: two <code>api_error</code>, one <code>system</code> / <code>model_fallback</code>, the answer.
+No error row.</li>
+<li>529 on every request (<code>CLAUDE_CODE_MAX_RETRIES=2</code>): three requests, then ONE <code>assistant</code> row
+with <code>isApiErrorMessage: true</code> (<code>error: server_error</code>, &quot;Repeated 529 Overloaded errors&quot;), at
+the end of the turn, and StopFailure. So the error row is written once, when the turn is over.</li>
+</ul>
+<p><strong>A subagent&#39;s API error (review round 3 item 3).</strong> The stub answered the main request with an
+Agent tool call (prompt <code>SUBPROBE say hi</code>), every subagent request with 400, the rest with
+<code>hello</code>. The subagent&#39;s error row (<code>isApiErrorMessage: true</code>, <code>isSidechain: true</code>) went to its
+own file, <code>&lt;session&gt;/subagents/agent-&lt;id&gt;.jsonl</code>, not the main transcript. The main transcript
+had no error row and the turn ended normally. StopFailure ran for the subagent too, with
+<code>agent_id</code> and <code>agent_type</code> set, and Stop ran for the main turn. inbox_turn_mark drops rows
+with <code>isSidechain</code> anyway, as stall_of does.</p>
+<p><strong>A wake turn that itself fails (review round 3 item 2).</strong> An interactive Claude Code 2.1.337 in
+a pty (<code>drive3.py</code>), the settings holding the real waiter shape (Stop <code>asyncRewake</code> hook that
+exits 2 with a body holding the marker <code>WAKEPROBE</code>) and a logging hook on every event. Stub
+<code>srv2.py</code> answered every request whose body held <code>WAKEPROBE</code> with 400, every other with <code>hello</code>.
+First turn <code>say hi</code>: answered, Stop ran, the async hook exited 2. Then the wake turn: Claude Code
+ran UserPromptSubmit with the hook&#39;s text as its prompt (a task-notification), the request held
+<code>WAKEPROBE</code> and got 400, and the transcript got one <code>isApiErrorMessage</code> row, no <code>turn_duration</code>;
+StopFailure ran, Stop did not. So a waiter armed on UserPromptSubmit runs inside every wake turn
+and sees its failure. Before this item it handed over again at that look, which a repeating error
+turns into a wake every few seconds; now it waits the back-off.</p>
+<p><strong>Under <code>lead-wake on</code> (review m261 point 8).</strong></p>
+<ul>
+<li><em>A human pauses over 30 s with a half-typed prompt and the lead is woken: does the draft stay?</em>
+Runs i1, i2, i3 above are this case: <code>DRAFTXYZ</code> typed without Enter, then an <code>asyncRewake</code>
+exit 2 woke the idle session. The draft was still on the input line after the wake, 3 of 3.
+The wake types nothing into the pane: Claude Code starts the turn from the hook&#39;s exit, and
+the input line is its own buffer. Those runs woke 10 s after the typing, not 30 s. The pause
+length is not part of that mechanism, so it was not measured again at 30 s.</li>
+<li><em>Does tmux <code>client_activity</code> also move on focus-in or mouse events?</em> Yes, by the tmux source
+(master, 2026-12-04; this Mac runs tmux 3.7c). <code>server_client_key_callback</code> (server-client.c)
+sets <code>c-&gt;activity_time</code> (<code>gettimeofday</code>) before it looks at the key. That is the value
+<code>#{client_activity}</code> shows. Focus-in and focus-out (<code>\033[I</code>, <code>\033[O</code>, tty-keys.c
+<code>tty_keys_next</code>) are passed to <code>server_client_handle_key</code> like keys and reach that line. They
+are forwarded only after it (<code>if (key == KEYC_FOCUS_IN || key == KEYC_FOCUS_OUT) goto forward_key;</code>). Mouse events reach it too. The <code>mouse</code> option is checked only after it
+(<code>/* Forward mouse keys if disabled. */</code>). So under <code>on</code>, a click, a wheel turn, a mouse move
+the terminal reports, or switching to or from the terminal all count as a key. Each holds the
+wake for another 30 s. That errs toward not waking a lead a human is handling, which is the
+side the gate is for. Measured by the lead on 2026-12-06 on a throwaway server (tmux 3.7c,
+<code>focus-events on</code>, <code>mouse on</code>, a pty client <code>fakeclient.py</code> sending focus-in, focus-out+in,
+mouse move, click and a key 4 s apart, <code>client_activity</code> polled each second). It changed in
+the same second as each event: attach +0, focus-in +4, focus-out+in +8, mouse move +12,
+click +16, key +20. The source reading holds on this Mac.</li>
+</ul>
+<h2 id="alternatives-considered"><a class="anchor" href="#alternatives-considered">Alternatives Considered</a></h2>
+<h3 id="export-wolfmux_root-inside-_cto_enter_root"><a class="anchor" href="#export-wolfmux_root-inside-_cto_enter_root">Export <code>WOLFMUX_ROOT</code> inside <code>_cto_enter_root</code></a></h3>
+<ul>
+<li><strong>Pros</strong>: one line; every later lookup would see the recipient&#39;s project.</li>
+<li><strong>Cons</strong>: it leaks to every child the sender starts afterwards, and overwrites a value the
+caller set itself (<code>--project</code>).</li>
+<li><strong>Why not</strong>: <code>tests/wake.sh</code> has a check (&quot;WOLFMUX_ROOT is the caller&#39;s own value&quot;) that fails
+for exactly this change.</li>
+</ul>
+<h3 id="return-a-failure-when-the-notice-could-not-be-filed"><a class="anchor" href="#return-a-failure-when-the-notice-could-not-be-filed">Return a failure when the notice could not be filed</a></h3>
+<ul>
+<li><strong>Pros</strong>: the sender&#39;s exit code tells the truth about the notice.</li>
+<li><strong>Cons</strong>: the message IS stored. The clock treats a failure as &quot;not sent&quot; and stores it again.</li>
+<li><strong>Why not</strong>: a duplicate escalation is worse than a notice that waits for <code>teamctl mail</code>.</li>
+</ul>
+<h2 id="consequences"><a class="anchor" href="#consequences">Consequences</a></h2>
+<h3 id="positive"><a class="anchor" href="#positive">Positive</a></h3>
+<ul>
+<li>Cross-project mail lands in the recipient&#39;s session (<code>tests/wake.sh</code> checks which session).</li>
+<li>A lost notice is visible: on stderr and in <code>events.jsonl</code>.</li>
+</ul>
+<h3 id="negative"><a class="anchor" href="#negative">Negative</a></h3>
+<ul>
+<li>A sender that relied on <code>--team</code> to pick the recipient&#39;s team in another project must now
+write <code>&lt;project&gt;:&lt;team&gt;.&lt;role&gt;</code>.</li>
+</ul>
+<h3 id="risks"><a class="anchor" href="#risks">Risks</a></h3>
+<ul>
+<li>A caller that switches projects without <code>cto_enter</code> and without updating <code>$ROOT</code> would still
+route by the old root. All such callers today go through <code>cto_enter</code>.</li>
+</ul>
+
+    </div>
+    <nav class="pager" aria-label="Previous and next page"><a class="pager__link pager__link--prev" rel="prev" href="/wolfmux/docs/adr/0042-the-delivery-loop-and-the-cto-team/"><span>Previous</span>ADR-0042</a><a class="pager__link pager__link--next" rel="next" href="/wolfmux/docs/adr/0044-who-acts-for-an-orphaned-team/"><span>Next</span>ADR-0044</a></nav>
+    <p class="doc__source"><a href="https://github.com/ammarfarooqi/wolfmux/blob/main/docs/adr/0043-one-mail-delivery-model.md" rel="noopener">View this page's source on GitHub</a></p>
+  </article>
+</main>
+<aside class="doc-nav">
+  <nav aria-label="Wiki"><h2><a href="/wolfmux/wiki/">Wiki</a></h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+  <nav aria-label="Reference"><h2><a href="/wolfmux/docs/">Reference</a></h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+</aside>
+<aside class="doc-toc"><nav aria-label="On this page"><h2>On this page</h2><ul><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#alternatives-considered">Alternatives Considered</a></li><li><a href="#consequences">Consequences</a></li></ul></nav></aside>
+</div>
+<footer class="site-footer">
+  <div class="site-footer__grid">
+    <div class="site-footer__about">
+      <p class="site-footer__name">wolfmux</p>
+      <p>The operating system for AI engineering teams. A lead plans, delegates and reviews; workers build in isolated git branches. Any mix of models, on one Mac.</p>
+      <ul class="site-footer__links">
+        <li><a href="https://github.com/ammarfarooqi/wolfmux" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/releases" rel="noopener">Releases</a></li>
+        <li><a href="https://github.com/ammarfarooqi/wolfmux/issues" rel="noopener">Issues</a></li>
+      </ul>
+    </div>
+    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul><li><a href="/wolfmux/wiki/installation/">Install Wolfmux on macOS</a></li><li><a href="/wolfmux/wiki/quick-start/">Quick start</a></li><li><a href="/wolfmux/wiki/commands/">teamctl command reference</a></li><li><a href="/wolfmux/wiki/teams-and-worktrees/">Teams, panes and git worktrees</a></li><li><a href="/wolfmux/wiki/models-and-providers/">Models and providers</a></li><li><a href="/wolfmux/wiki/mail-tasks-and-memory/">Mail, tasks and memory</a></li><li><a href="/wolfmux/wiki/delivery-loop/">The delivery loop</a></li><li><a href="/wolfmux/wiki/cto-team/">The CTO team</a></li><li><a href="/wolfmux/wiki/saving-tokens/">Spend fewer tokens</a></li><li><a href="/wolfmux/wiki/security-and-billing/">Security and billing isolation</a></li><li><a href="/wolfmux/wiki/disk-cleanup/">Disk cleanup</a></li><li><a href="/wolfmux/wiki/restore-after-reboot/">Restore teams after a reboot</a></li><li><a href="/wolfmux/wiki/architecture/">How Wolfmux works</a></li><li><a href="/wolfmux/wiki/troubleshooting/">Troubleshooting Wolfmux</a></li><li><a href="/wolfmux/wiki/faq/">Frequently asked questions</a></li></ul></nav>
+    <nav aria-label="Reference pages"><h2>Reference</h2><ul><li><a href="/wolfmux/docs/usage/">Usage guide</a></li><li><a href="/wolfmux/docs/setup/">Setup</a></li><li><a href="/wolfmux/docs/manual/">User manual</a></li><li><a href="/wolfmux/docs/team-protocol/">Team protocol</a></li><li><a href="/wolfmux/docs/architecture/">Architecture</a></li><li><a href="/wolfmux/docs/security/">Billing isolation and security model</a></li><li><a href="/wolfmux/docs/troubleshooting/">Troubleshooting reference</a></li><li><a href="/wolfmux/docs/diagrams/">Diagrams</a></li><li><a href="/wolfmux/docs/goals/">Goals, constraints and non-goals</a></li><li><a href="/wolfmux/docs/roadmap/">Known limits and roadmap</a></li><li><a href="/wolfmux/docs/verification/">Verification</a></li><li><a href="/wolfmux/docs/adr/">Architecture decision records</a></li></ul></nav>
+  </div>
+</footer>
+</body>
+</html>
