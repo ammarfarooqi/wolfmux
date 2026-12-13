@@ -1362,8 +1362,9 @@ open tasks and unread messages; the kind is `native` or `beads`.
   store stays on Beads. Run it again after fixing that. A rerun skips what was recorded as
   copied, but an item can be written without its record (the record, or a task's status
   write, failed), and then it appears twice. The counts it prints are Beads items seen and
-  handled, not native totals, and can match even then. Look at the native tasks and messages
-  (`teamctl tasks --all`, `teamctl mail`) before relying on it.
+  handled, not native totals, and can match even then. After a failed migration the project
+  stays on Beads, so no `teamctl` command shows the half-written native store. To look for
+  duplicates, open `<state>/store.db` with `sqlite3` (the `task` and `msg` tables).
 - `teamctl store native` alone creates `store.db` if needed and switches. It moves nothing.
   It may print how many open tasks and unread messages stay behind in the Beads store. It
   prints nothing when it sees none, and a failed read of Beads counts as none, so do not
