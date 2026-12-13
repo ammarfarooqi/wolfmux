@@ -258,7 +258,7 @@ team_beads_forget() {
 _team_beads_down() {
   TEAM_BEADS_DOWN="$1"
   TEAM_BEADS_DOWN_AT="$ROOT"
-  RECLAIM_WHY="cannot ask Beads ($1)"
+  RECLAIM_WHY="cannot ask $(store_label) ($1)"
   return 1
 }
 
@@ -271,11 +271,11 @@ team_beads_load() {
   local out rc=0 count
   if [ "$TEAM_BEADS_AT" = "$ROOT" ] && [ -n "$TEAM_BEADS_FILE" ] && [ -f "$TEAM_BEADS_FILE" ]; then return 0; fi
   if [ -n "$TEAM_BEADS_DOWN" ] && [ "$TEAM_BEADS_DOWN_AT" = "$ROOT" ]; then
-    RECLAIM_WHY="cannot ask Beads ($TEAM_BEADS_DOWN)"
+    RECLAIM_WHY="cannot ask $(store_label) ($TEAM_BEADS_DOWN)"
     return 1
   fi
   if [ -n "${RECLAIM_BEADS_DOWN:-}" ] && [ "${RECLAIM_BEADS_DOWN_AT:-}" = "$ROOT" ]; then
-    RECLAIM_WHY="cannot ask Beads ($RECLAIM_BEADS_DOWN)"
+    RECLAIM_WHY="cannot ask $(store_label) ($RECLAIM_BEADS_DOWN)"
     return 1
   fi
   team_beads_forget
@@ -359,7 +359,7 @@ team_tasks_open() {
   fi
   case "${out%% *}" in
     "" | *[!0-9]*)
-      RECLAIM_WHY="cannot ask Beads (its answer could not be read)"
+      RECLAIM_WHY="cannot ask $(store_label) (its answer could not be read)"
       return 1
       ;;
   esac

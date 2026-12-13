@@ -106,7 +106,7 @@ option: --dry-run | report what it would free, delete nothing
 option: --all-teams | every team of every project on this machine (yours alone to run)
 text: take every FINISHED parked lane of the team off the books:
 text: worktree, branch and record. A lane goes only when its task
-text: is closed in Beads, its branch's content is in main or the
+text: is closed in the task store, its branch's content is in main or the
 text: integration branch (merged, cherry-picked or squashed),
 text: nothing is uncommitted or stashed, and gh shows no open PR.
 text: A check that cannot be answered keeps the lane. Parking a

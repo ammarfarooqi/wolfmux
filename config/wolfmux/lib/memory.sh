@@ -101,7 +101,7 @@ memory_prompt_block() {
   printf '## Team memory\n\n'
   printf 'Team memory is ON for team %s, and you are its lead. Your memory folder: %s\n\n' "${TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$dir"
   printf -- '- It is private to you. Only you read and write it; no other agent may, and the worktree guard refuses a worker that tries.\n'
-  printf -- '- Never copy its contents into Beads, Jira, Slack, repositories or reports. A report about it carries structure and counts only (how many notes, which folders, how many bytes), never what a note says.\n'
+  printf -- '- Never copy its contents into the store, Jira, Slack, repositories or reports. A report about it carries structure and counts only (how many notes, which folders, how many bytes), never what a note says.\n'
   printf -- '- The shared memory of this repository, which every session here can read, is %s. Read it when you need it; it is not private, so nothing of yours goes there.\n\n' "$shared"
   printf 'Run `%s/bin/mem boot` before anything else, and again after every compaction. The card wins over a re-sent handover on HOW to work; the handover is a task.\n' "$dir"
 }

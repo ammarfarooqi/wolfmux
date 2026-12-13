@@ -37,6 +37,12 @@ store_kind() {
   if [ -f "$PROJECT_STATE/meta.json" ]; then printf 'beads\n'; else printf 'native\n'; fi
 }
 
+# store_label — the store's name for a message that serves both backends: "Beads" on a
+# Beads project, "the native store" otherwise. Text only; it selects nothing.
+store_label() {
+  if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then printf 'the native store'; else printf 'Beads'; fi
+}
+
 # store_set_kind <native|beads> — the file, written atomically (two processes may run at once)
 store_set_kind() {
   local kind="$1" tmp

@@ -1668,7 +1668,7 @@ cmd_restart() {
     model_info "$new_model"
     # A conversation belongs to the CLI that held it: Claude Code cannot reopen a Codex one, nor Codex a Claude one.
     if [ "$resume" -eq 1 ] && [ "$MODEL_FAMILY" != "$family" ]; then
-      die_usage "--model $new_model: a $family conversation cannot be continued on a $MODEL_FAMILY model. Restart it fresh (no --continue or --resume), with a handover in Beads"
+      die_usage "--model $new_model: a $family conversation cannot be continued on a $MODEL_FAMILY model. Restart it fresh (no --continue or --resume), with a handover in the task store"
     fi
     family="$MODEL_FAMILY"
   else

@@ -161,7 +161,7 @@ lib_eval() {
     cd "$PROJECT" || exit 1
     bash -c '
       set -euo pipefail
-      for m in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard doctor brand notify inbox layout guard; do
+      for m in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard doctor brand notify inbox layout guard store; do
         [ -r "$WOLFMUX_HOME/lib/$m.sh" ] || continue
         . "$WOLFMUX_HOME/lib/$m.sh"
       done
