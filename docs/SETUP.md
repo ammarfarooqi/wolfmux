@@ -64,7 +64,7 @@ reaches shell history. One Keychain service per provider, so a key can never be
 pointed at another provider's endpoint:
 
 ```bash
-# Z.ai GLM Coding Plan: required (the default worker model)
+# Z.ai GLM Coding Plan: optional, only for GLM workers (glm53, flash)
 security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
 
 # the other providers: one line each, only for the ones you want

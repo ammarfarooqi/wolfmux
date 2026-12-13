@@ -30,20 +30,20 @@ Not to start. `teamctl start` makes the session and panes, `teamctl spawn` makes
 
 ### Am I locked to certain models?
 
-No. Any model can lead a team and any model can work in one, in any mix. No code limits which model leads. A Codex lead gets only a warning that team memory is built for a Claude lead. Wolfmux names no default worker: you pick the model each time you run `teamctl spawn`. The three pay-per-request providers stay off until you set `WOLFMUX_METERED=on`. See [Models and providers](/wiki/models-and-providers/).
+No. Any model can lead a team and any model can work in one, in any mix. No code limits which model leads. A Codex lead gets no automatic team memory (Wolfmux warns about it) and is woken differently from a Claude lead. Wolfmux names no default worker: you pick the model each time you run `teamctl spawn`. The three metered providers (moonshot, deepseek, openrouter) are billed per token and stay off until the owner turns them on with `WOLFMUX_METERED=on`. See [Models and providers](/wiki/models-and-providers/).
 
 ### How is Wolfmux different from Claude Code, Claude Squad, Cursor and Aider?
 
 These facts come from each tool's own pages as read on 2026-12-13. Check them again before you decide.
 
-- **Claude Code alone** is a coding agent for the terminal, editors and the web. Its docs describe sub-agents (which can run in a temporary git worktree) and agent teams. If one Claude agent, or Claude's own sub-agents, is enough, use it alone. Wolfmux adds mixed models, a lead that reviews, task and mail commands, and a dashboard over many teams.
-- **[Claude Squad](https://github.com/smtg-ai/claude-squad)** is a terminal app that runs several agents (Claude Code, Codex, Gemini, Aider) in separate tmux sessions and git worktrees. If you want simple parallel sessions that you steer yourself, it is lighter. Wolfmux adds a lead agent that plans and reviews, tasks, mail, optional review gates and team memory.
+- **Claude Code alone** is a coding agent for the terminal, editors and the web. Its [docs](https://code.claude.com/docs/en/overview) describe agent teams with a lead, a shared task list and messaging, and sub-agents that can run in a temporary git worktree. If Claude alone is enough, use it alone. Wolfmux adds many vendors in one team, a git worktree for every worker, optional review and accept gates, and a dashboard across projects.
+- **[Claude Squad](https://github.com/smtg-ai/claude-squad)** is a terminal app that runs several agents (Claude Code, Codex, Gemini, Aider) in separate tmux sessions and git worktrees. If you want parallel sessions that you steer yourself, it fits. Wolfmux adds a lead agent that plans and reviews, tasks, mail, optional review gates and team memory.
 - **Cursor** says on its features page that it can launch fleets of agents in parallel and offers models from several vendors. It is a different product with its own plans. If you want an editor-centred or cloud-agent workflow, use it. Wolfmux runs on your Mac, in the terminal, with the plans you already hold.
-- **[Aider](https://github.com/Aider-AI/aider)** is terminal pair programming with one model at a time that commits its changes to git. For one-on-one editing with almost any model, use it. Wolfmux is for several agents on one project.
+- **[Aider](https://github.com/Aider-AI/aider)** is terminal pair programming that commits its changes to git. Its architect mode can use two models in one turn (an architect and an editor). For one-on-one editing with almost any model, use it. Wolfmux is for several agents on one project.
 
 ### What happens when an agent gets stuck?
 
-A worker can run `teamctl blocked "<why>"`, which tells the lead, or `teamctl ask` for a decision. If an agent stops on an API error or a usage limit, the lead is told after about 5 minutes; Wolfmux never types into the pane for you. `teamctl nudge <role>` resends a notice, `teamctl restart <role> --continue` restarts it in the same worktree, and `teamctl rotate <role>` starts a fresh conversation with a hand-over. Timed reminders and escalation to you are available with `teamctl policy clocks on` (off by default, native store only). Stop and destroy keep the worktrees, branches and commits. See the [USAGE guide](https://github.com/ammarfarooqi/wolfmux/blob/main/docs/USAGE.md) and [Troubleshooting](https://github.com/ammarfarooqi/wolfmux/blob/main/docs/TROUBLESHOOTING.md).
+A worker can run `teamctl blocked "<why>"`, which tells the lead, or `teamctl ask` for a decision. If a Claude worker stops on an API error or a usage limit, the lead is told after about 5 minutes. This detection does not cover Codex agents, the lead itself, or every kind of stall, and Wolfmux never types into the pane for you. `teamctl nudge <role>` resends a notice, `teamctl restart <role> --continue` restarts it in the same worktree, and `teamctl rotate <role>` starts a fresh conversation with a hand-over. `teamctl capture <role>` shows what the agent's pane holds and `teamctl stop <role>` closes it. Timed reminders and escalation need `teamctl policy clocks on` (off by default) and the native store; the same holds for the timers on `teamctl ask`. `teamctl stop` keeps the worktree, branch and commits; `destroy` may remove a lane that is finished and merged. See the [USAGE guide](https://github.com/ammarfarooqi/wolfmux/blob/main/docs/USAGE.md) and [Troubleshooting](https://github.com/ammarfarooqi/wolfmux/blob/main/docs/TROUBLESHOOTING.md).
 
 ### Where do I get help?
 
@@ -105,11 +105,11 @@ Run `teamctl prune --dry-run` to see what parked lanes hold, then `teamctl prune
 
 ### Is Wolfmux a sandbox?
 
-No. Every agent runs as your macOS user, and the permission prompts of each CLI remain the safety boundary. The worktree guard is a guard against mistakes, not a sandbox, and it exists for Claude Code teammates only because Codex has no such hook. See [Security and billing](/wiki/security-and-billing/).
+No. Every agent runs as your macOS user, and the permission prompts of each CLI remain the safety boundary. The worktree guard is a guard against mistakes, not a sandbox, and Wolfmux wires it for Claude Code teammates only today. See [Security and billing](/wiki/security-and-billing/).
 
 ### Can a teammate change my checkout or push to main?
 
-With the worktree guard on (the default), the guard refuses a Claude Code teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux. The refusal tells the teammate to ask its lead. A Codex teammate has no such guard. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+With the worktree guard on (the default), the guard refuses a Claude Code teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux. The refusal tells the teammate to ask its lead. Wolfmux does not wire this guard for Codex teammates today. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
 
 ### Where are my provider keys stored?
 

@@ -21,8 +21,8 @@ parallel, each on its own git branch. Plans by default, metered providers opt-in
 ```bash
 git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
 ./install.sh                                  # then open a new shell (it adds ~/bin to PATH)
-teamctl doctor                                # no "!! WARNING !!" lines = ready
-cd ~/code/your-project && teamctl start       # then talk to the lead
+teamctl doctor                                # clean = "result: all checks passed"
+cd ~/code/your-project && teamctl start       # a git repo with one commit; then talk to the lead
 ```
 
 Next: the [Quick start](#quick-start), the [documentation](#documentation), the
@@ -36,15 +36,14 @@ Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 Wolfmux is a young project. Here is what you can check yourself:
 
 - **Releases:** 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
-- **History:** 1097 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
-- **Tests:** the test scripts are in [tests/](tests/). Run them with `tests/smoke.sh` ([docs/SETUP.md](docs/SETUP.md)); the site has its own tests in [site/test](site/test). There is no CI, and the suite is not run by any release step.
-- **Use:** developed and used since 2026-09-20. Right now, on the author's Mac, it runs 5 projects and 45 teams, with 9 running at once (counted from `teamctl dashboard`).
+- **History:** over 1,000 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
+- **Tests:** 71 test scripts in [tests/](tests/), run one by one. `tests/smoke.sh` is one of them: the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
 - **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
 - **Help:** [GitHub issues](https://github.com/ammarfarooqi/wolfmux/issues). Short answers are in the [FAQ](#frequently-asked-questions); fixes for known symptoms are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Works with
 
-Any model can lead a team and any model can work in one. No code limits which model leads: a Codex lead only gets a warning about team memory. The keys are in the [Models](#models) table; this is the short version.
+Any model can lead a team and any model can work in one. No code limits which model leads. A Codex lead gets no automatic team memory (Wolfmux warns) and is woken differently from a Claude lead. The keys are in the [Models](#models) table; this is the short version.
 
 | Family | Keys | What you need |
 |---|---|---|
@@ -54,9 +53,9 @@ Any model can lead a team and any model can work in one. No code limits which mo
 | Kimi | `kimi` | a Kimi for Coding plan key |
 | MiniMax | `minimax` | a MiniMax Coding Plan key |
 | Qwen | `qwen` | an Alibaba Model Studio coding plan key |
-| Moonshot | `moonshot` | its own API key; billed per request, off until you set `WOLFMUX_METERED=on` |
-| DeepSeek | `deepseek` | its own API key; billed per request, same switch |
-| OpenRouter | `openrouter` | its own key and prepaid credits; billed per request, same switch |
+| Moonshot | `moonshot` | its own API key; billed per token, off until the owner turns it on with `WOLFMUX_METERED=on` |
+| DeepSeek | `deepseek` | its own API key; billed per token, off until the owner turns it on |
+| OpenRouter | `openrouter` | its own key and prepaid credits; billed per token, off until the owner turns it on |
 
 Provider keys are optional. Add one when you want that family's workers.
 
@@ -418,12 +417,12 @@ was not run against a real lead. Both were tested with stand-ins.
 
 ## Quick start
 
-You need: a Mac, `tmux`, `git`, `jq`, and Claude Code and the Codex CLI signed in
+You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checked too: with no Codex CLI, `teamctl doctor` prints a FAIL line
 ([Requirements](#requirements)). Time to first team: not measured.
 
 1. Clone and install: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh` (safe to run again; it backs up what it edits).
-2. Open a new terminal, then run `teamctl doctor`. No `!! WARNING !!` or FAIL lines means ready.
-3. In your project folder, run `teamctl start`. That is your first team: talk to the lead.
+2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing optional key is a `!! WARNING !!` line. `teamctl doctor --probe` also asks each stored key's provider whether it accepts it.
+3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 
 What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and tmux setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
 
@@ -441,7 +440,7 @@ teamctl spawn fe-review sol                   # any model can join any team (fab
 teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · minimax · qwen · openrouter
 ```
 
-Then talk to the lead. It creates tasks and messages in Beads, spawns workers,
+Then talk to the lead. It creates tasks and messages in the store, spawns workers,
 reviews their diffs with `teamctl diff <role>` and integrates what it approves.
 
 ## Commands

@@ -4,8 +4,7 @@ import { plainText } from './markdown.mjs';
 const absolute = (site, url) => `${site.origin}${site.base}${url}`;
 
 export function softwareJsonLd(site, version) {
-  return {
-    '@context': 'https://schema.org',
+  const app = {
     '@type': 'SoftwareApplication',
     name: site.name,
     description: site.description,
@@ -13,12 +12,21 @@ export function softwareJsonLd(site, version) {
     applicationCategory: 'DeveloperApplication',
     operatingSystem: 'macOS',
     softwareVersion: version,
-    codeRepository: site.repoUrl,
+    sameAs: site.repoUrl,
     downloadUrl: site.repoUrl,
     image: absolute(site, site.socialImage),
     license: `${site.repoUrl}/blob/${site.branch}/LICENSE`,
     author: { '@type': 'Person', name: site.author },
   };
+  const source = {
+    '@type': 'SoftwareSourceCode',
+    name: `${site.name} source code`,
+    codeRepository: site.repoUrl,
+    programmingLanguage: 'Shell',
+    license: app.license,
+    author: app.author,
+  };
+  return { '@context': 'https://schema.org', '@graph': [app, source] };
 }
 
 export function websiteJsonLd(site) {

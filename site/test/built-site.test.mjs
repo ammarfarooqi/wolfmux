@@ -40,16 +40,22 @@ const indexed = () => pages.filter((p) => p.url !== '/404.html');
 test('home page JSON-LD is a SoftwareApplication with the credibility fields', () => {
   const home = pages.find((p) => p.url === '/');
   const blocks = [...home.html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
-  const app = blocks.find((b) => b['@type'] === 'SoftwareApplication');
+  const nodes = blocks.flatMap((b) => b['@graph'] || [b]);
+  const app = nodes.find((b) => b['@type'] === 'SoftwareApplication');
+  const source = nodes.find((b) => b['@type'] === 'SoftwareSourceCode');
   assert.ok(app, 'no SoftwareApplication block');
-  assert.equal(app['@context'], 'https://schema.org');
+  assert.ok(blocks.some((b) => b['@context'] === 'https://schema.org' && (b['@graph'] || []).includes(app)));
   assert.equal(app.name, 'Wolfmux');
   assert.ok(app.description.length > 50);
   assert.equal(app.operatingSystem, 'macOS');
   assert.equal(app.applicationCategory, 'DeveloperApplication');
   assert.match(app.license, /\/LICENSE$/);
   assert.deepEqual(app.author, { '@type': 'Person', name: 'Ammar Farooqi' });
-  assert.equal(app.codeRepository, 'https://github.com/ammarfarooqi/wolfmux');
+  assert.equal(app.codeRepository, undefined);
+  assert.ok(source, 'no SoftwareSourceCode block');
+  assert.equal(source.codeRepository, 'https://github.com/ammarfarooqi/wolfmux');
+  assert.equal(source.programmingLanguage, 'Shell');
+  assert.match(source.license, /\/LICENSE$/);
   assert.equal(app.softwareVersion, fs.readFileSync(path.join(SITE_DIR, 'RELEASED_VERSION'), 'utf8').trim());
 });
 
