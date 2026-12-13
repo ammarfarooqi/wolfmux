@@ -1,6 +1,6 @@
-# Wolfmux — a local multi-model AI development team in tmux
+# Wolfmux — the operating system for AI engineering teams
 
-One lead plus any number of teammates, every agent visible in its own tmux pane. The
+One lead plus any number of teammates, every agent visible in its own pane. The
 default seats run on the three subscriptions (Claude, ChatGPT/Codex, Z.ai), with no API
 keys anywhere. Other Anthropic-compatible providers (Kimi, MiniMax, Qwen, and the metered
 Moonshot platform and DeepSeek) are one Keychain key each away and stay off until you add
@@ -14,7 +14,7 @@ project can have several teams.
           Opus                    GPT-6.2 Astra or Sol
           Claude subscription     ChatGPT/Codex subscription
                  └──────────┬──────────┘
-        teamctl  = tmux panes · models · worktrees · lifecycle
+        teamctl  = panes · models · worktrees · lifecycle
                    + tasks · dependencies · messages · memory  (native store, or Beads)
                             │
       ┌─────────────────────┼─────────────────────┐

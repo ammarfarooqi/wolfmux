@@ -1,16 +1,17 @@
 // What the site is, where it is served, and which repository files become pages.
 
+import { POSITIONING } from './positioning.mjs';
+
 export const SITE = Object.freeze({
   name: 'Wolfmux',
   origin: process.env.SITE_ORIGIN ?? 'https://ammarfarooqi.github.io',
   base: process.env.SITE_BASE ?? '/wolfmux',
   repoUrl: 'https://github.com/ammarfarooqi/wolfmux',
   branch: 'main',
-  homeTitle: 'Wolfmux: a local multi-model AI dev team in tmux',
-  description:
-    'Wolfmux runs a team of AI coding agents on your Mac: one lead, parallel workers, each a real Claude Code or Codex CLI in its own tmux pane and git worktree.',
+  homeTitle: `Wolfmux: ${POSITIONING.tagline.replace(/\.$/, '').replace(/^./, (ch) => ch.toLowerCase())}`,
+  description: POSITIONING.description,
   socialImage: '/assets/img/og.png',
-  socialImageAlt: 'The Wolfmux wolf beside a terminal with one lead pane and three worker panes',
+  socialImageAlt: 'The Wolfmux wolf with one lead agent and three worker agents',
 });
 
 /** Repository files rendered under /docs/. Title and description are written for search results. */

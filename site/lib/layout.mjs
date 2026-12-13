@@ -1,6 +1,7 @@
 // The HTML shell shared by every page: head tags, the status-line header,
 // the footer, and the three-column layout of a wiki or reference page.
 import { escapeHtml } from './markdown.mjs';
+import { POSITIONING, CREATOR } from '../positioning.mjs';
 
 const TOC_MIN_HEADINGS = 3;
 const CSP = [
@@ -43,6 +44,10 @@ function head({ site, page, assetVersion }) {
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="${escapeHtml(site.socialImageAlt)}">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escapeHtml(fullTitle)}">
+<meta name="twitter:description" content="${escapeHtml(page.description)}">
+<meta name="twitter:image" content="${image}">
+<meta name="twitter:image:alt" content="${escapeHtml(site.socialImageAlt)}">
 <link rel="icon" href="${base}/assets/img/wolf.svg" type="image/svg+xml">
 <link rel="sitemap" type="application/xml" href="${base}/sitemap.xml">
 <link rel="preload" href="${base}/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -85,7 +90,8 @@ function footer({ site, nav }) {
   <div class="site-footer__grid">
     <div class="site-footer__about">
       <p class="site-footer__name">wolfmux</p>
-      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <p>${escapeHtml(POSITIONING.footer)}</p>
+      <p class="site-footer__creator">${escapeHtml(CREATOR.line)} <a href="${CREATOR.url}" rel="author noopener">${escapeHtml(CREATOR.name)}</a></p>
       <ul class="site-footer__links">
         <li><a href="${site.repoUrl}" rel="noopener">Source on GitHub</a></li>
         <li><a href="${site.repoUrl}/releases" rel="noopener">Releases</a></li>

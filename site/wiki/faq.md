@@ -10,7 +10,7 @@ These are the questions people ask first about Wolfmux, each answered from the p
 
 ### What is Wolfmux?
 
-Wolfmux is a local, multi-model AI development team on one Mac. One lead agent plans, delegates and reviews, and any number of worker agents implement in parallel. Every agent is a real CLI in its own visible tmux pane, on its own git branch and worktree, and one command, `teamctl`, drives all of it. See [How Wolfmux works](/wiki/architecture/).
+Wolfmux is a local, multi-model AI development team on one Mac. One lead agent plans, delegates and reviews, and any number of worker agents implement in parallel. Every agent is a real CLI in its own visible pane, on its own git branch and worktree, and one command, `teamctl`, drives all of it. See [How Wolfmux works](/wiki/architecture/).
 
 ### Does Wolfmux work on Linux or Windows?
 
@@ -18,7 +18,7 @@ No. Wolfmux is macOS only. It uses the macOS login Keychain for provider keys an
 
 ### What do I need to install it?
 
-You need macOS, `tmux`, `git` and `jq`, plus `sqlite3` 3.38 or newer (it ships with macOS). You also need Claude Code signed in with a Claude subscription, the Codex CLI signed in with ChatGPT, and a Z.ai GLM Coding Plan. Other providers are optional. No Node, Docker, database server or daemon is needed. The steps are in [Installation](/wiki/installation/).
+You need macOS, `tmux`, `git` and `jq`, plus `sqlite3` 3.38 or newer (it ships with macOS). You also need Claude Code signed in with a Claude subscription and the Codex CLI signed in with ChatGPT. Other providers, such as the Z.ai GLM Coding Plan, are optional, and metered billing is opt-in. No Node, Docker, database server or daemon is needed. The steps are in [Installation](/wiki/installation/).
 
 ### Do I need Beads?
 
@@ -30,7 +30,7 @@ From your clone of the repository, run `git pull && tests/smoke.sh && ./install.
 
 ### Where do worktrees live?
 
-Outside your project, under `~/.wolfmux/worktrees/<project>/`, so nothing is nested in your repository. A teammate's branch and worktree are made by `teamctl spawn`. The lead does not get a worktree: it works in your own checkout. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+Outside your project, under `~/.wolfmux/worktrees/<project>/`, so nothing is nested in your repository. A teammate's branch and worktree are made by `teamctl spawn`. The lead does not get a worktree: it works in your own checkout. See [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/).
 
 ## Models and cost
 
@@ -48,7 +48,7 @@ Yes. Any model can sit in any seat, as lead or as teammate, mixed freely in one 
 
 ### How is it different from running several Claude Code windows?
 
-Each agent gets its own git branch and worktree, so two agents never edit the same working tree. A guard keeps teammates inside their own worktree. Agents share one set of commands for messages and tasks, and a lead assigns work, reviews diffs and integrates. A desktop notification tells you when an agent finishes. It also mixes models from several providers in one team. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+Each agent gets its own git branch and worktree, so two agents never edit the same working tree. A guard keeps teammates inside their own worktree. Agents share one set of commands for messages and tasks, and a lead assigns work, reviews diffs and integrates. A desktop notification tells you when an agent finishes. It also mixes models from several providers in one team. See [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/).
 
 ## Working with teams
 
@@ -58,15 +58,15 @@ Each agent gets its own git branch and worktree, so two agents never edit the sa
 
 ### Can I run several teams in one project?
 
-Yes. The first team is called `default`, and you name each further one with `teamctl start --team <name>`. Each has its own tmux session, lead, teammates and worktrees, and all of them share the project's store, so teams can message each other. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+Yes. The first team is called `default`, and you name each further one with `teamctl start --team <name>`. Each has its own lead, teammates and worktrees, and all of them share the project's store, so teams can message each other. See [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/).
 
 ### What happens after a reboot?
 
-No tmux session is left. Run `teamctl restore` from your own terminal. It shows a plan, asks once, and restarts the leads that were running at the last snapshot, one at a time. Teammates stay parked, and you bring them back with `teamctl restart <role> --continue`. See [Restore teams after a reboot](/wiki/restore-after-reboot/).
+No team is running. Run `teamctl restore` from your own terminal. It shows a plan, asks once, and restarts the leads that were running at the last snapshot, one at a time. Teammates stay parked, and you bring them back with `teamctl restart <role> --continue`. See [Restore teams after a reboot](/wiki/restore-after-reboot/).
 
 ### How do teammates' changes get into my branch?
 
-The lead integrates, in your project root. It reviews a teammate's work with `teamctl diff <role>` and then cherry-picks or merges the commits. With the worktree guard on, a Claude Code teammate cannot push to main or change your checkout. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+The lead integrates, in your project root. It reviews a teammate's work with `teamctl diff <role>` and then cherry-picks or merges the commits. With the worktree guard on, a Claude Code teammate cannot push to main or change your checkout. See [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/).
 
 ### How do I get disk space back?
 
@@ -80,7 +80,7 @@ No. Every agent runs as your macOS user, and the permission prompts of each CLI 
 
 ### Can a teammate change my checkout or push to main?
 
-With the worktree guard on (the default), the guard refuses a Claude Code teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux. The refusal tells the teammate to ask its lead. A Codex teammate has no such guard. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+With the worktree guard on (the default), the guard refuses a Claude Code teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux. The refusal tells the teammate to ask its lead. A Codex teammate has no such guard. See [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/).
 
 ### Where are my provider keys stored?
 

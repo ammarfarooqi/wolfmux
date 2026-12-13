@@ -126,7 +126,7 @@ Removal never passes `--force` to git and never falls back to `rm -rf`. A worktr
 
 ## Related pages
 
-- [Teams, panes and git worktrees](/wiki/teams-and-worktrees/)
+- [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/)
 - [Restore teams after a reboot](/wiki/restore-after-reboot/)
 - [Commands](/wiki/commands/)
 - [Troubleshooting](/wiki/troubleshooting/)

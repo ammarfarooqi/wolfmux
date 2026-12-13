@@ -1,6 +1,6 @@
 ---
 title: How Wolfmux works
-description: An overview of Wolfmux's design: teamctl and the store as two planes, agents as tmux pane processes, launchers, where state lives, and the goals and non-goals.
+description: An overview of Wolfmux's design: teamctl and the store as two planes, agents as separate processes, launchers, where state lives, and the goals and non-goals.
 order: 110
 ---
 
@@ -12,7 +12,7 @@ Wolfmux is a set of bash scripts that run a team of AI coding agents on one Mac.
 
 | Plane | Tool | Owns |
 |-------|------|------|
-| Control | `teamctl` | tmux panes, which model runs where, git worktrees and branches, start, stop, restart, destroy, diagnostics |
+| Control | `teamctl` | agent sessions, which model runs where, git worktrees and branches, start, stop, restart, destroy, diagnostics |
 | Data | `teamctl`'s store interface | tasks, dependencies, messages, shared team notes, history, who did what |
 
 `teamctl` runs processes. The store carries the work. The store is a native `sqlite3` file per project by default, or Beads for a project already on it ([ADR 0035](/docs/adr/0035-a-store-of-our-own/)). Every module above the store calls one interface, so neither the commands nor the agents differ by backend.
@@ -21,7 +21,7 @@ One hook connects the two planes. When a message or task is written, a hook call
 
 `teamctl` is about 8,600 lines of bash in small modules. It is written for the `/bin/bash` 3.2 that ships with macOS, and depends only on `tmux`, `git`, `jq` and, for the native store, `sqlite3` 3.38 or newer. There is no Node, Docker, database server or daemon.
 
-## Agents are pane processes
+## Agents are separate processes
 
 Teams run on a dedicated tmux server, `tmux -L wolfmux`, with its own config file. Your default tmux server and your `~/.tmux.conf` are untouched. The team config reads your own config first if you have one.
 
@@ -31,7 +31,7 @@ tmux is the source of truth for whether an agent is alive. Panes are found by a 
 
 ![Several teams in one project: each has its own session, lead and worktrees, and all share one store](/assets/diagrams/teams.svg)
 
-Each team has its own tmux session, state and worktrees. All teams of a project share its store, which is how teams message each other. See [Teams, panes and git worktrees](/wiki/teams-and-worktrees/).
+Each team has its own session, state and worktrees. All teams of a project share its store, which is how teams message each other. See [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/).
 
 ## Launchers
 
@@ -60,7 +60,7 @@ When a worker asks permission for a tool, the lead can decide it, if you set `te
 
 When an agent finishes a turn, a hook sends a desktop notification through the terminal attached to the team, so a click brings that tab forward.
 
-![Notification flow: a Stop hook, an OSC 9 notification to the attached terminal, and a click that returns to the team](/assets/diagrams/notification-flow.svg)
+![Notification flow: a Stop hook, an OSC 9 notification to the attached window, and a click that returns to the team](/assets/diagrams/notification-flow.svg)
 
 ## State and file layout
 
@@ -83,7 +83,7 @@ macOS Keychain                  one service per provider
 
 ## Goals
 
-Run a small AI development team locally, the way you would run a human one: a lead that acts as architect, coordinator and reviewer, and workers that implement, all visible at once in tmux panes. Teammates can talk to each other directly. The hard constraints are:
+Run a small AI development team locally, the way you would run a human one: a lead that acts as architect, coordinator and reviewer, and workers that implement, all visible at once in panes. Teammates can talk to each other directly. The hard constraints are:
 
 - Metered inference is never reached by accident. Subscriptions are the default.
 - Normal `claude` is never redirected.
@@ -104,9 +104,9 @@ Run a small AI development team locally, the way you would run a human one: a le
 
 ## Related pages
 
-- [Teams, panes and git worktrees](/wiki/teams-and-worktrees/)
+- [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/)
 - [Mail, tasks and memory](/wiki/mail-tasks-and-memory/)
 - [Security and billing](/wiki/security-and-billing/)
 - [Frequently asked questions](/wiki/faq/)
 - [Goals document](/docs/goals/) and [roadmap](/docs/roadmap/)
-- [ADR 0008: agents as pane processes](/docs/adr/0008-agents-as-pane-processes/)
+- [ADR 0008: agents as separate processes](/docs/adr/0008-agents-as-pane-processes/)

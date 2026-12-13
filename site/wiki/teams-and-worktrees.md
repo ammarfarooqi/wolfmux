@@ -1,10 +1,10 @@
 ---
-title: Teams, panes and git worktrees
-description: How Wolfmux lays out a lead and its teammates in tmux, gives each one a git branch and worktree, runs several teams per project, and reports status.
+title: Teams, workspaces and git worktrees
+description: How Wolfmux lays out a lead and its teammates in workspaces, gives each one a git branch and worktree, runs several teams per project, and reports status.
 order: 35
 ---
 
-A Wolfmux team is one lead agent and any number of teammates. Each one is a real CLI in its own tmux pane, and each teammate works on its own git branch in its own worktree. This page covers how a team is laid out, how worktrees and branches are made and guarded, how several teams share a project, and how you keep track of them.
+A Wolfmux team is one lead agent and any number of teammates. Each one is a real CLI in its own pane, and each teammate works on its own git branch in its own worktree. This page covers how a team is laid out, how worktrees and branches are made and guarded, how several teams share a project, and how you keep track of them.
 
 ## The lead and the teammates
 
@@ -50,11 +50,11 @@ This is a guard against mistakes, not a sandbox. It exists for Claude Code teamm
 
 ## Several teams in one project
 
-The first team is called `default`. Every further team is named by you and has its own tmux session, lead, teammates and worktrees.
+The first team is called `default`. Every further team is named by you and has its own lead, teammates and worktrees.
 
 ```bash
 teamctl start astra                       # the first team ("default")
-teamctl start --team review               # a second one, in its own tmux session; defaults to Opus
+teamctl start --team review               # a second one, with its own lead; defaults to Opus
 teamctl spawn fe-check sonnet --team review
 teamctl status                            # every team: its 🐺 lead and its 🐶 teammates
 teamctl teams                             # the short list

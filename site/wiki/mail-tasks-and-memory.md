@@ -130,7 +130,7 @@ The index is capped at 25,000 bytes. Changes reach a running lead at its next re
 
 ## Related pages
 
-- [Teams, panes and git worktrees](/wiki/teams-and-worktrees/)
+- [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/)
 - [Commands](/wiki/commands/)
 - [The delivery loop](/wiki/delivery-loop/)
 - [Saving tokens](/wiki/saving-tokens/)

@@ -4,7 +4,7 @@
 
 | Plane | Tool | Owns | Never touches |
 |-------|------|------|---------------|
-| Control | `teamctl` | tmux panes, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics | — |
+| Control | `teamctl` | agent sessions, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics | — |
 | Data | `teamctl`'s store interface (`lib/store.sh`, `store_*`) | tasks, dependencies, messages, shared team notes, history, who-did-what | tmux, worktrees |
 
 The glue between them is a three-line Beads event hook that calls
@@ -25,7 +25,7 @@ straight into its conversation ([ADR-0032](adr/0032-mail-through-the-clis-hooks.
 a role with no running pane, or a Codex-family agent (no such hooks), still gets the
 one-line notice v1.23.0 gave it, typed only where the typing gates allow.
 
-![Two tools, two planes: teamctl, the tmux server with lead and workers, Beads, and the hook between them](diagrams/architecture.svg)
+![Two tools, two planes: teamctl, the team session with lead and workers, Beads, and the hook between them](diagrams/architecture.svg)
 
 ## Components
 
@@ -802,7 +802,7 @@ which opens a terminal window attached to the team. The ECC plugin's own notifie
 notification, not two. `WOLFMUX_NOTIFY=all|lead|off`. See
 [ADR-0015](adr/0015-notifications-through-the-attached-terminal.md).
 
-![Sequence: Stop hook, teamctl asks tmux for attached terminals, OSC 9 to that terminal, click returns to the team](diagrams/notification-flow.svg)
+![Sequence: Stop hook, teamctl looks up the attached windows, OSC 9 to that window, click returns to the team](diagrams/notification-flow.svg)
 
 ## The wolf
 
