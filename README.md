@@ -39,7 +39,7 @@ Wolfmux is a young project. Here is what you can check yourself:
 
 - **Releases:** 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
 - **History:** over 1,000 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
-- **Tests:** 71 test scripts in [tests/](tests/), run one by one. `tests/smoke.sh` is one of them: the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
+- **Tests:** 58 of 78 test scripts run on every push to main and on every pull request, on GitHub Actions ([workflow](.github/workflows/tests.yml)); the site build and its tests run too. The 78 are the 71 in [tests/](tests/) and the 7 in [tests/research/](tests/research/). These 20 do not run there yet: in tests/, `credential-routing.sh` (real Claude CLI), `recall.sh` (needs `bd`), `stopgate.sh`, `stopgate-hook.sh` and `jobs.sh` (need a terminal), `inbox.sh` (real tmux client), `operator.sh` (hangs), `context.sh`, `ledger.sh`, `memory.sh` and `memory-map.sh` (checks fail there, cause not found yet), `migration.sh` (needs an old commit) and `smoke.sh` (7 of 383 checks need live panes); and all 7 in tests/research/ (probes and tools). Run those by hand. `tests/smoke.sh` is the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
 - **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
 - **Help:** [GitHub issues](https://github.com/ammarfarooqi/wolfmux/issues). Short answers are in the [FAQ](#frequently-asked-questions); fixes for known symptoms are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
@@ -1055,7 +1055,7 @@ Node, Docker, database server or daemon.
 
 Short answers; the full set is in the [FAQ](site/wiki/faq.md).
 
-- **Is it production ready?** It is young: fast releases, no CI. See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
+- **Is it production ready?** It is young: fast releases, and 58 of 78 test scripts run on every push and pull request. See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
 - **Do I need to know tmux?** Not to start. [Answer](site/wiki/faq.md#do-i-need-to-know-tmux).
 - **Am I locked to certain models?** No. [Answer](site/wiki/faq.md#am-i-locked-to-certain-models).
 - **How is it different from Claude Code alone, Claude Squad, Cursor or Aider?** [Answer](site/wiki/faq.md#how-is-wolfmux-different-from-claude-code-claude-squad-cursor-and-aider).

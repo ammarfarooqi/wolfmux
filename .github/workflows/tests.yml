@@ -1,38 +1,32 @@
-# Tests on every push and pull request.
+# Tests on pull requests, and on pushes to main and release/**.
 #
-# What runs: tests/docs.sh and every other tests/*.sh script, one macOS job per
-# script (macOS because the scripts use /bin/bash 3.2, BSD stat/sed/date and
-# tmux, as on the Mac Wolfmux is built for), and the site tests on Linux.
+# Count of test scripts: N = 78 exist (71 in tests/*.sh, 7 in tests/research/*.sh).
+# M = 58 run here (tests/*.sh), one macOS job per script (macOS because they use
+# /bin/bash 3.2, BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for).
+# K = 20 are left out (13 in tests/*.sh, 7 in tests/research/). The site build and
+# tests run too, on Linux, in a separate job. Helpers (tests/in-pane,
+# in-pane-server, stub-agent, fake-ps, mock_*.py) are not counted.
 #
-# Left out, and why:
-#   tests/credential-routing.sh  runs the real `claude` CLI and needs a Claude login.
-#   tests/research/*             research probes, not tests: they call the real
-#                                Claude API (probe.sh, rotate-run.sh,
-#                                rotate-auto-run.sh) or read a real ~/.claude
-#                                (context-settings.sh); run-suite.sh is a manual runner.
-#   tests/in-pane, in-pane-server, stub-agent, fake-ps, mock_*.py
-#                                helpers used by the scripts, not tests.
-#   Failed on the macOS runner (first run), left out until fixed:
-#   recall.sh                    needs the real `bd` (Beads) installed.
+# Left out, with the reason (13 in tests/):
+#   credential-routing.sh  runs the real `claude` CLI; needs a Claude login.
+#   recall.sh              needs the real `bd` (Beads) installed.
 #   stopgate.sh, stopgate-hook.sh, jobs.sh
-#                                run `teamctl task/job` from a bare shell; teamctl
-#                                refuses a caller with no terminal window or ssh
-#                                login among its parents (lib/operator.sh:235).
-#   inbox.sh                     draws the status badge through a real tmux client
-#                                on a tty (`script -q tmux attach`); none here.
-#   operator.sh                  hung until cancelled (no terminal on the runner).
-#   context.sh, ledger.sh, memory.sh, memory-map.sh
-#                                one check each fails (a 6 s timing limit that took
-#                                7 s; lock, HOME and summary-length checks); the
-#                                cause is not yet shown, to be looked at.
-#   migration.sh                 needs the v1.1.0 commit deff83a, which is no longer in
-#                                the repository history (fails on a full local clone too).
-#   smoke.sh                     376 of 383 checks pass on the runner; 7 need a live
-#                                agent pane or a real client (pane titles, wolf border,
-#                                nudge typing, team notification, SIGPIPE exit 141).
-# The scripts use stubs for claude, codex, bd, gh, security and osascript; a
-# script that fails here only because a runner lacks something is listed in the
-# pull request, not hidden.
+#                          run `teamctl task/job` from a bare shell; teamctl refuses a
+#                          caller with no terminal window or ssh login among its
+#                          parents (lib/operator.sh:235).
+#   inbox.sh               3 checks draw the status badge through a real tmux client on a tty.
+#   operator.sh            hung until cancelled (no terminal on the runner).
+#   context.sh             1 check fails: a 6 s limit took 7 s on the runner.
+#   ledger.sh, memory.sh, memory-map.sh
+#                          2, 1 and 1 checks fail on the runner (cause not found yet).
+#   migration.sh           needs commit deff83a (v1.1.0), gone from the history.
+#   smoke.sh               376 of 383 checks pass; 7 need a live agent pane or client.
+# Left out, with the reason (7 in tests/research/, probes and tools, not run in CI):
+#   probe.sh, rotate-run.sh, rotate-auto-run.sh, rotate-self-run.sh
+#                          call the real Claude CLI or API.
+#   context-settings.sh    reads the real ~/.claude.
+#   iso.sh                 a wrapper that runs one command in an isolated environment.
+#   run-suite.sh           a manual runner of the other suites.
 name: tests
 
 on:
