@@ -872,7 +872,8 @@ check "restart without a session: a plain restart of the lead starts a fresh con
 # printer: <BD_BIN> is "" (bd is not installed) or a program that finds no workspace (bd is there, this project has none).
 restart_args() {
   /bin/mkdir -p "$WORK/rws"
-  bash -c 'set -euo pipefail; for m in provider-env common registry beads agents; do . "$1/config/wolfmux/lib/$m.sh"; done
+  bash -c 'set -euo pipefail; for m in provider-env common registry beads agents store; do . "$1/config/wolfmux/lib/$m.sh"; done
+    export WOLFMUX_STORE="${STORE:-beads}"; PROJECT_STATE="$3/state"
     BD_BIN="$2"; ROOT="$3"; TEAM=default; STATE_DIR="$3/state"; mkdir -p "$STATE_DIR/agents"
     printf "%s\n" "{\"role\":\"lead\",\"kind\":\"lead\",\"model\":\"fable\"}" >"$STATE_DIR/agents/lead.json"
     cmd_start() { printf "START %s\n" "$*"; }
@@ -880,6 +881,7 @@ restart_args() {
 }
 check "restart without a session: bd not installed is left to start, which dies loudly as a manual start does (no --skip-beads)" 'out="$(restart_args "")"; printf "%s" "$out" | grep -q "^START fable$" && ! printf "%s" "$out" | grep -q -- "--skip-beads"'
 check "restart without a session: bd installed but no Beads workspace in this project is skipped, as before" 'restart_args /usr/bin/false | grep -q "^START fable --skip-beads$"'
+check "restart without a session: t148 a native project is never asked about bd, whatever bd is installed" 'STORE=native restart_args /usr/bin/false | grep -q "^START fable$"'
 teamctl destroy --team night --purge --yes >/dev/null 2>&1
 teamctl destroy --worktrees --yes >/dev/null 2>&1
 
