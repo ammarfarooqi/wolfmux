@@ -1,5 +1,7 @@
 # Wolfmux
 
+[![tests](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml/badge.svg)](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml)
+
 ![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
 
 <!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->

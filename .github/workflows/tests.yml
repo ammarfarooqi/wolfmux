@@ -1,0 +1,141 @@
+# Tests on every push and pull request.
+#
+# What runs: tests/docs.sh and every other tests/*.sh script, one macOS job per
+# script (macOS because the scripts use /bin/bash 3.2, BSD stat/sed/date and
+# tmux, as on the Mac Wolfmux is built for), and the site tests on Linux.
+#
+# Left out, and why:
+#   tests/credential-routing.sh  runs the real `claude` CLI and needs a Claude login.
+#   tests/research/*             research probes, not tests: they call the real
+#                                Claude API (probe.sh, rotate-run.sh,
+#                                rotate-auto-run.sh) or read a real ~/.claude
+#                                (context-settings.sh); run-suite.sh is a manual runner.
+#   tests/in-pane, in-pane-server, stub-agent, fake-ps, mock_*.py
+#                                helpers used by the scripts, not tests.
+# The scripts use stubs for claude, codex, bd, gh, security and osascript; a
+# script that fails here only because a runner lacks something is listed in the
+# pull request, not hidden.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    name: ${{ matrix.script }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        script:
+          - anywhere.sh
+          - ask.sh
+          - authority.sh
+          - authz.sh
+          - beads-hotpath.sh
+          - budget.sh
+          - checks.sh
+          - clock-task.sh
+          - clock.sh
+          - codexfix.sh
+          - commands.sh
+          - context.sh
+          - contract.sh
+          - cto-address.sh
+          - cto-e2e.sh
+          - cto-human.sh
+          - cto-ledger.sh
+          - cto-memory.sh
+          - cto-off.sh
+          - cto-registry.sh
+          - cto-start.sh
+          - dashboard.sh
+          - disk.sh
+          - docs.sh
+          - finish.sh
+          - fresh.sh
+          - helpcmd.sh
+          - human-inbox-keys.sh
+          - inbox.sh
+          - integration-off.sh
+          - integration-on.sh
+          - jobs.sh
+          - lead-model.sh
+          - lead-rotate.sh
+          - lead-state.sh
+          - ledger.sh
+          - mail.sh
+          - mailgate.sh
+          - measure.sh
+          - memory-map.sh
+          - memory-skeleton.sh
+          - memory.sh
+          - metrics.sh
+          - migration.sh
+          - models.sh
+          - native-callsites.sh
+          - nudge-typing.sh
+          - offload.sh
+          - operator.sh
+          - permissions.sh
+          - policy-1b.sh
+          - preset.sh
+          - prompts.sh
+          - providers.sh
+          - reader.sh
+          - recall.sh
+          - reclaim.sh
+          - restore.sh
+          - review-metrics.sh
+          - review.sh
+          - rotate.sh
+          - sec3.sh
+          - smoke.sh
+          - stall-wedged.sh
+          - stopgate-hook.sh
+          - stopgate.sh
+          - store.sh
+          - tasks.sh
+          - tokens.sh
+          - wake.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools the scripts need
+        run: brew install tmux jq
+      - name: Run tests/${{ matrix.script }}
+        env:
+          SCRIPT: ${{ matrix.script }}
+        run: |
+          # Fresh environment and a short TMPDIR, the way docs/VERIFICATION.md asks.
+          HOME_DIR=$(mktemp -d /tmp/h.XXXXXX)
+          TMP_DIR=$(mktemp -d /tmp/t.XXXXXX)
+          env -i HOME="$HOME_DIR" TMPDIR="$TMP_DIR" TERM=xterm \
+            PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+            /bin/bash "tests/$SCRIPT"
+
+  site:
+    name: site build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: node --test test/*.test.mjs
