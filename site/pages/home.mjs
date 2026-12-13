@@ -200,7 +200,7 @@ function quickStart(site) {
   return `<section class="section" id="quick-start" aria-labelledby="quick-start-title">
   <div class="section__intro">
     <h2 id="quick-start-title">From clone to a working team</h2>
-    <p>Time to first team: not measured. Wolfmux needs macOS, tmux, git, jq and Claude Code signed in; teamctl doctor also expects the Codex CLI. A Z.ai key is only for GLM workers. It needs no Node, Docker, database server or daemon.</p>
+    <p>Time to first team: not measured. Wolfmux needs macOS, tmux, git, jq and Claude Code signed in; teamctl doctor also expects the Codex CLI. A Z.ai key is only for GLM workers. Beads is optional (tasks use a native store by default). It needs no Node, Docker, database server or daemon.</p>
   </div>
   <ol class="steps">
 ${steps}
