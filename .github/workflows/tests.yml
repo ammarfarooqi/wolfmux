@@ -1,15 +1,23 @@
 # Tests on pull requests, and on pushes to main and release/**.
 #
-# Count of test scripts: N = 78 exist (71 in tests/*.sh, 7 in tests/research/*.sh).
-# M = 58 run here (tests/*.sh), one macOS job per script (macOS because they use
-# /bin/bash 3.2, BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for).
-# Of these, mail.sh and tasks.sh exit 0 without running any check because bd
-# (Beads) is not installed, so 56 of 78 run their checks.
-# K = 20 are left out (13 in tests/*.sh, 7 in tests/research/). The site build and
-# tests run too, on Linux, in a separate job. Helpers (tests/in-pane,
-# in-pane-server, stub-agent, fake-ps, mock_*.py) are not counted.
+# Counts, read from the job logs of run 49111969010 (one job, nudge-typing.sh,
+# was rerun once after a timing flake). 78 test scripts exist: 71 in tests/*.sh and 7 in tests/research/*.sh.
+# 53 of them run here, one macOS job each (macOS because they use /bin/bash 3.2,
+# BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for). All 53 ran
+# real checks: 4335 passed, 0 failed, 0 skipped. The site build and its tests
+# (15 pass) run too, on Linux. That is 54 jobs in all.
+# 25 are left out: 18 in tests/ and 7 in tests/research/.
+# Helpers are not tests and not counted: tests/in-pane, in-pane-server,
+# stub-agent, fake-ps, mock_*.py and stall-wedged.sh (a helper of context.sh).
 #
-# Left out, with the reason (13 in tests/):
+# Left out, with the reason (18 in tests/):
+#   mail.sh, tasks.sh      start, then exit 0 without any check because bd (Beads)
+#                          is not installed (tests/mail.sh:81-84, tests/tasks.sh:61-64).
+#   cto-off.sh, integration-off.sh
+#                          compare this tree with release/v1.28.0. With that release
+#                          fetched they ran for real and failed on the runner (cto-off:
+#                          "protocol text is byte-identical"; integration-off: "every
+#                          output is the same as on release/v1.28.0"). Without it, they skip.
 #   credential-routing.sh  runs the real `claude` CLI; needs a Claude login.
 #   recall.sh              needs the real `bd` (Beads) installed.
 #   stopgate.sh, stopgate-hook.sh, jobs.sh
@@ -18,7 +26,7 @@
 #                          parents (lib/operator.sh:235).
 #   inbox.sh               3 checks draw the status badge through a real tmux client on a tty.
 #   operator.sh            hung until cancelled (no terminal on the runner).
-#   context.sh             1 check fails: a 6 s limit took 7 s on the runner.
+#   context.sh             1 check fails: a 6 s limit took 7 s on the runner (8 s in the last run; its helper stall-wedged.sh has no checks of its own).
 #   ledger.sh, memory.sh, memory-map.sh
 #                          2, 1 and 1 checks fail on the runner (cause not found yet).
 #   migration.sh           needs commit deff83a (v1.1.0), gone from the history.
