@@ -218,7 +218,7 @@ check "the new conversation's own SessionStart records it as started by a rotati
 R2="$(rundir w2)"
 CUR2="$(record w2 session_id)"
 stop_at w2 95 "$CUR2"
-check "no task in_progress: no rotation" 'sleep 2; [ "$(record w2 session_id)" = "$CUR2" ] && [ ! -e "$R2/rotate.lock" ]'
+check "no task in_progress: no rotation" 'poll "[ ! -e \"$R2/rotate.lock\" ]" && [ "$(record w2 session_id)" = "$CUR2" ]'
 check "no task: rotate-fired is cleared, and the lead gets the context message" \
   'poll "[ ! -e \"$R2/memory/rotate-fired\" ]" && poll "lmail | grep -q \"w2: context at 95%\""'
 stop_at w2 95 "$CUR2"
@@ -330,7 +330,7 @@ sleep 1.5
 teamctl close "$T3" -r "finished in the old conversation" >/dev/null 2>&1
 printf 'idle\n' >"$R2/state"
 check "the task closed while the rotation waited for the turn end: not rotated, rotate-fired cleared, said in rotate.log, no message to the lead" \
-  'sleep 3; [ "$(record w2 session_id)" = "$CUR2" ] && [ ! -e "$R2/memory/rotate-fired" ] && [ ! -e "$R2/rotate.lock" ] && grep -q "no task in progress any more" "$R2/rotate.log" && [ "$(lcount "w2: rotated")" = "$ROTATED_BEFORE" ]'
+  'poll "[ ! -e \"$R2/rotate.lock\" ]" && [ "$(record w2 session_id)" = "$CUR2" ] && [ ! -e "$R2/memory/rotate-fired" ] && grep -q "no task in progress any more" "$R2/rotate.log" && [ "$(lcount "w2: rotated")" = "$ROTATED_BEFORE" ]'
 
 echo "== release review MEDIUM 2: a stale rotate.lock with a leftover rotate-due does not silence the Stop hooks =="
 AUTO="$(record w1 session_id)"
