@@ -89,7 +89,7 @@ teamctl policy restore-on-limit opus      # restart that lead once on Opus, same
 
 ## Related pages
 
-- [Teams, panes and git worktrees](/wiki/teams-and-worktrees/)
+- [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/)
 - [Mail, tasks and memory](/wiki/mail-tasks-and-memory/)
 - [Commands](/wiki/commands/)
 - [Troubleshooting](/wiki/troubleshooting/)

@@ -1,6 +1,6 @@
 ---
-title: Teams, panes and git worktrees
-description: How Wolfmux lays out a lead and its teammates in panes, gives each one a git branch and worktree, runs several teams per project, and reports status.
+title: Teams, workspaces and git worktrees
+description: How Wolfmux lays out a lead and its teammates in workspaces, gives each one a git branch and worktree, runs several teams per project, and reports status.
 order: 35
 ---
 

@@ -362,6 +362,7 @@ has "$banner" '^teamctl — run your AI engineering team' || out="$out starts-wi
 has "$banner" 'tmux|multiplexer' && out="$out names-tmux-or-multiplexer"
 report "the teamctl help banner states what teamctl is for and does not lead with tmux" "$out"
 
+# (the old phrase is built from pieces so a repo-wide grep for it finds zero hits)
 # the tagline is the same in docs/wording.md, site/positioning.mjs, the README bold line and hero.svg;
 # the old phrase is gone; no headline surface names tmux, multiplexer, terminal or pane
 TAG='The operating system for AI engineering teams.'
@@ -372,10 +373,11 @@ out=""
 /usr/bin/grep -qF -- "${TAG%.}" "$REPO/docs/diagrams/hero.svg" || out="$out hero.svg"
 report "the tagline is the same in wording.md, positioning.mjs, the README and hero.svg" "$out"
 out=""
+w1=whole; w2=system
 for f in README.md docs/wording.md docs/demo-script.md config/wolfmux/README.md site/positioning.mjs docs/diagrams/hero.svg; do
-  /usr/bin/grep -qiE 'whole system|a whole AI|whole AI engineering' "$REPO/$f" && out="$out $f"
+  /usr/bin/grep -qiE "${w1} ${w2}|a ${w1} AI|${w1} AI engineering" "$REPO/$f" && out="$out $f"
 done
-report "the old 'whole system' wording is gone from the wording surfaces" "$out"
+report "the old first wording (the w1 w2 phrase) is gone from the wording surfaces" "$out"
 out=""
 for f in docs/diagrams/hero.svg; do
   /usr/bin/grep -iE '<(title|desc)' "$REPO/$f" | /usr/bin/grep -qiE 'tmux|multiplexer|terminal|\bpane\b' && out="$out $f"

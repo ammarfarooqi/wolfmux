@@ -13,7 +13,7 @@ const CAPABILITIES = [
     title: 'One worktree per teammate',
     text: 'Each teammate gets its own branch and checkout, outside your project. A guard refuses a teammate’s tool calls that change your checkout, read another teammate’s worktree, switch branches, push to main or drive tmux. It covers Claude Code teammates; Codex has no such hook.',
     href: '/wiki/teams-and-worktrees/',
-    link: 'Teams, panes and worktrees',
+    link: 'Teams, workspaces and worktrees',
   },
   {
     title: 'Several teams per project',
@@ -171,7 +171,7 @@ function overview(site) {
     <p><a href="${base}/wiki/architecture/">How Wolfmux works</a></p>
   </div>
   <figure class="overview__figure">
-    <img src="${base}/assets/diagrams/architecture.svg" width="1280" height="800" loading="lazy" decoding="async" alt="Architecture diagram: teamctl is the control plane that runs panes, models and git worktrees; the store is the data plane that carries tasks and messages; one hook connects them.">
+    <img src="${base}/assets/diagrams/architecture.svg" width="1280" height="800" loading="lazy" decoding="async" alt="Architecture diagram: teamctl is the control plane that runs agent sessions, models and git worktrees; the store is the data plane that carries tasks and messages; one hook connects them.">
     <figcaption>teamctl runs the processes, the store carries the work, and one hook connects them.</figcaption>
   </figure>
 </section>`;
