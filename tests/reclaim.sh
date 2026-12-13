@@ -199,7 +199,7 @@ lib_eval() {
     cd "$PROJECT" || exit 1
     bash -c '
       set -euo pipefail
-      for m in provider-env common registry tmuxctl worktree disk reclaim beads policy approvals agents views dashboard doctor brand notify layout guard; do
+      for m in provider-env common registry tmuxctl worktree disk reclaim beads policy approvals agents views dashboard doctor brand notify layout guard store; do
         . "$WOLFMUX_HOME/lib/$m.sh"
       done
       load_project
@@ -401,6 +401,9 @@ check "an answer cut at the limit keeps the lane: an open task could be past the
   '[ "$(verdict done1 "RECLAIM_BEADS_LIMIT=1")" = "no: cannot ask Beads (its answer stopped at 1 beads, and an open task could be past that)" ]'
 check "a lane that was not named in the question is kept, not judged on an answer that left it out" \
   '[ "$(verdict done1 "reclaim_beads_load; RECLAIM_BEADS_WHO=")" = "no: Beads was not asked about done1 in this run" ]'
+# t144: on a native project the refusal names the native store, never Beads
+check "a native project's refusal names the native store, not Beads" \
+  'out="$(verdict done1 "WOLFMUX_STORE=native; BD_BIN=")"; printf "%s" "$out" | grep -q "^no: " && printf "%s" "$out" | grep -qi "native store" && ! printf "%s" "$out" | grep -q "Beads"'
 check "a bd from before bd query existed keeps the lane, and says so in bd's own words" \
   'bd_mode oldbd; out="$(verdict done1)"; bd_mode ok; [ "$out" = "no: cannot ask Beads (bd failed, exit 1: Error: unknown command \"query\" for \"bd\")" ]'
 # The reason carries bd's own last line: its warnings come first, what stopped it comes last.

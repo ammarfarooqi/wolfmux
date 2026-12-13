@@ -386,7 +386,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       node_modules kept, which is what stop did before v1.17.0
     teamctl reclaim [--all-teams] [--dry-run]         take every FINISHED parked lane of the team off the books:
                                                       worktree, branch and record. A lane goes only when its task
-                                                      is closed in Beads, its branch's content is in main or the
+                                                      is closed in the task store, its branch's content is in main or the
                                                       integration branch (merged, cherry-picked or squashed),
                                                       nothing is uncommitted or stashed, and gh shows no open PR.
                                                       A check that cannot be answered keeps the lane. Parking a

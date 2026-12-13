@@ -343,7 +343,7 @@ EOF
 _reclaim_beads_down() {
   RECLAIM_BEADS_DOWN="$1"
   RECLAIM_BEADS_DOWN_AT="${2:-$ROOT}"
-  RECLAIM_WHY="cannot ask Beads ($1)"
+  RECLAIM_WHY="cannot ask $(store_label) ($1)"
   return 1
 }
 
@@ -390,7 +390,7 @@ reclaim_beads_load() {
   key="$(reclaim_beads_key)"
   if [ "$RECLAIM_BEADS_AT" = "$key" ] && [ -n "$RECLAIM_BEADS_FILE" ] && [ -f "$RECLAIM_BEADS_FILE" ]; then return 0; fi
   if [ -n "${RECLAIM_BEADS_DOWN:-}" ] && { [ "${RECLAIM_BEADS_DOWN_AT:-}" = "$ROOT" ] || [ "${RECLAIM_BEADS_DOWN_AT:-}" = "$key" ]; }; then
-    RECLAIM_WHY="cannot ask Beads ($RECLAIM_BEADS_DOWN)"
+    RECLAIM_WHY="cannot ask $(store_label) ($RECLAIM_BEADS_DOWN)"
     return 1
   fi
   reclaim_beads_forget
@@ -503,7 +503,7 @@ reclaim_task() {
   case "$_RECLAIM_NL$RECLAIM_BEADS_WHO" in
     *"$_RECLAIM_NL$who$_RECLAIM_NL"*) ;;
     *)
-      RECLAIM_WHY="Beads was not asked about $who in this run"
+      RECLAIM_WHY="$(store_label) was not asked about $who in this run"
       return 1
       ;;
   esac

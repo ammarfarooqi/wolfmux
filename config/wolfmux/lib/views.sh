@@ -540,7 +540,7 @@ cmd_capture() {
   # yours to look at, nobody else's (lib/memory.sh). The pane proof decides, as for every owner-only command.
   # Also a lead that was started with the memory and still holds it after the policy moved (memory_lead_started_with).
   if { memory_lead_dir "$role" >/dev/null || memory_lead_started_with "$role"; } && ! is_operator; then
-    die "the pane of '$role' of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}' shows that lead's private team memory, so only the human captures it, from their own terminal. Nothing to do for you: ask that lead by Beads for what you need." 77
+    die "the pane of '$role' of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}' shows that lead's private team memory, so only the human captures it, from their own terminal. Nothing to do for you: ask that lead by message for what you need." 77
   fi
   require_session
   pane="$(_pane_or_die "$role")"
