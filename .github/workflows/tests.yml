@@ -1,7 +1,6 @@
 # Tests on pull requests, and on pushes to main and release/**.
 #
-# Counts, read from the job logs of run 49111969010 (one job, nudge-typing.sh,
-# was rerun once after a timing flake). 78 test scripts exist: 71 in tests/*.sh and 7 in tests/research/*.sh.
+# Counts, read from the job logs of run 49117214207 (green, no rerun). 78 test scripts exist: 71 in tests/*.sh and 7 in tests/research/*.sh.
 # 52 of them run here, one macOS job each (macOS because they use /bin/bash 3.2,
 # BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for). All 52 ran
 # real checks: 4199 passed, 0 failed, 0 skipped. The site build and its tests
