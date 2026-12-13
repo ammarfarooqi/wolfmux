@@ -15,7 +15,7 @@ The operating system for AI engineering teams.
 
 A lead plans, delegates and reviews the work. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
 
-**GitHub description** (201 characters, limit 350):
+**GitHub description** (195 characters, limit 350):
 
 Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews the work; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.
 
