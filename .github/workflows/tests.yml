@@ -37,7 +37,13 @@ name: tests
 
 on:
   push:
+    branches: [main, "release/**"]
   pull_request:
+
+# A new push to the same pull request cancels the run still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
