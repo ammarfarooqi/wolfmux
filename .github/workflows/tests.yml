@@ -3,6 +3,8 @@
 # Count of test scripts: N = 78 exist (71 in tests/*.sh, 7 in tests/research/*.sh).
 # M = 58 run here (tests/*.sh), one macOS job per script (macOS because they use
 # /bin/bash 3.2, BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for).
+# Of these, mail.sh and tasks.sh exit 0 without running any check because bd
+# (Beads) is not installed, so 56 of 78 run their checks.
 # K = 20 are left out (13 in tests/*.sh, 7 in tests/research/). The site build and
 # tests run too, on Linux, in a separate job. Helpers (tests/in-pane,
 # in-pane-server, stub-agent, fake-ps, mock_*.py) are not counted.
