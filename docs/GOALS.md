@@ -63,14 +63,15 @@ with its decision record:
 ## The mid-build scope change
 
 The original brief specified a custom filesystem task and message store inside
-`teamctl`, to be migrated to SQLite later. During the build the owner replaced that
-with **[Beads](https://github.com/gastownhall/beads)** and narrowed `teamctl`'s
-responsibility to **tmux processes, models, worktrees and lifecycle**. Consequences:
+`teamctl`, to be migrated to SQLite later. During the build the owner moved that work to
+an outside tool, narrowed `teamctl`'s responsibility to **tmux processes, models,
+worktrees and lifecycle**, and in v1.24.0 made a native sqlite store the default. Consequences:
 
 - `teamctl send`, `inbox`, `broadcast`, `task …` and `message-history` do not
-  exist. Typing them prints the equivalent `bd` commands.
-- The planned SQLite migration is moot: Beads brings its own versioned database.
-- See [ADR-0002](adr/0002-beads-for-tasks-and-messages.md).
+  exist as separate commands; use `teamctl send`, `mail` and `task`.
+- Tasks, messages and notes live in the store behind `teamctl store`: a native sqlite file
+  per project. Beads is an [optional backend](USAGE.md#optional-beads-backend).
+- See [ADR-0035](adr/0035-a-store-of-our-own.md).
 
 ## Non-goals
 
@@ -79,7 +80,7 @@ responsibility to **tmux processes, models, worktrees and lifecycle**. Consequen
 - Sandboxing agents from the user account. Every agent runs as the macOS user;
   the permission prompts of each CLI remain the safety boundary
   ([SECURITY.md](SECURITY.md#trust-model)).
-- Cross-machine teams. Beads can sync across machines; this setup does not use it.
+- Cross-machine teams.
 
 ## What "done" means
 
@@ -88,4 +89,4 @@ responsibility to **tmux processes, models, worktrees and lifecycle**. Consequen
   policy keys, models, settings, launchers) is named where a reader looks for it; which
   document has to name what is listed in [VERIFICATION.md](VERIFICATION.md).
 - A lead of either kind can run the whole flow in
-  [USAGE.md](USAGE.md#a-complete-session) using only `teamctl`, `bd` and `git`.
+  [USAGE.md](USAGE.md#a-complete-session) using only `teamctl` and `git`.

@@ -5,9 +5,8 @@ The installed user manual is [`config/wolfmux/README.md`](../config/wolfmux/READ
 complete session and lists every command.
 
 Tasks, messages and shared team notes are `teamctl` commands (`send`, `task`, `checkpoint`, …),
-not Beads: agents no longer need `bd`. They live in a native sqlite store by default, or
-in Beads for a team already on it (`teamctl store`; [Beads cheat sheet](#beads-cheat-sheet)
-if yours is). A message or task reaches a Claude Code agent through its CLI's hooks, with
+kept in a native sqlite store by default (`teamctl store`; Beads is an
+[optional backend](#optional-beads-backend)). A message or task reaches a Claude Code agent through its CLI's hooks, with
 the body, at its next tool call — a Codex agent gets the one-line notice, typed only where the typing gates allow. A worker's own
 conversation starts under the `worker-context` policy (default `trim`: your rules and
 settings; every plugin, the tools a pane agent cannot use and the claude.ai connectors off;
@@ -83,32 +82,17 @@ when its pane starts. What reaches a running team at the install, and what waits
 
 Installing v1.24.0 changes nothing in a project that is already running.
 
-- **A project that already has agent state and no `store` file stays on Beads.** Its tasks,
-  messages and notes are where they were, and `bd` keeps working underneath the `teamctl`
-  verbs. A project with nothing on disk yet, one you start for the first time, is native.
+- **A project that already has agent state and no `store` file stays on its old backend**,
+  Beads. A project with nothing on disk yet, one you start for the first time, is native.
 - **To see which a project uses**, run `teamctl store` in it: `store: native (<file>)` or
-  `store: beads (<directory>)`, then the open tasks, unread messages and notes it holds. The
-  answer is kept in the file `~/.wolfmux/state/<project>/store`. `WOLFMUX_STORE=native|beads`
-  decides when that file is absent.
-- **To move to the native store**, run `teamctl store native --migrate`: it copies open tasks
-  (with their status, assignee and blockers), unread messages and notes into the native file,
-  prints how many of each it saw and wrote, and switches; it deletes nothing from Beads. If one
-  item cannot be read or written it names it, exits 1 and does not switch; run it again once
-  fixed (nothing already copied is copied twice). `teamctl store native` alone switches without copying;
-  `teamctl store beads` switches back (it needs `bd` and a Beads workspace in the project).
+  `store: beads (<directory>)`, then the open tasks, unread messages and notes it holds.
+- **To move to the native store**, run `teamctl store native --migrate`. The steps, and
+  how to go back, are in [Optional: Beads backend](#optional-beads-backend).
   Switching is the lead's, or yours from a plain shell: any other agent is refused (exit 77),
   while `teamctl store` with no argument stays open to everyone. A switch without `--migrate`
   says how many open tasks and unread messages stay behind in the store it leaves.
   After either switch, restart the agents (`teamctl restart <role> --continue`): one that
   started before it was taught the other store's commands.
-- **What an agent's `bd` commands become** on a native store, where `bd` does not see the work:
-  `bd list --assignee <me> …` is `teamctl mail` (it also marks messages read), `bd show <id>`
-  is `teamctl show <id>`, `bd create "…" -t message -a <role>` is `teamctl send <role> "…"`,
-  `bd create "…" -t task -a <role>` is `teamctl task <role> "…"`, `bd update <id> --claim` is
-  `teamctl claim`, `bd close <id> -r "…"` is `teamctl done "…"`, `bd update <id> --status
-  blocked` is `teamctl blocked "…"`, `bd ready` is `teamctl tasks`, and a comment is
-  `teamctl note <id> "…"`. The same verbs work on a Beads project, so nothing about them
-  depends on the backend.
 - **Two commands keep v1.23.0's meaning:** `teamctl inbox` (alias `notices`) is still the pane
   notices filed for a role, and `teamctl memory` is still the lead's private memory. The
   mail reader is `teamctl mail`; the store line's shared notes are `teamctl remember`,
@@ -166,13 +150,13 @@ teamctl send backend "Changes requested: rate-limit /reset"   # or this
 End of day:
 
 ```bash
-teamctl destroy                      # stops the panes; branches, commits and Beads stay
+teamctl destroy                      # stops the panes; branches, commits and the store stay
 teamctl destroy --worktrees          # later: drops clean worktrees and fully merged branches teamctl created
 ```
 
 ## Several teams in one project
 
-![Several teams in one project: own session, lead and worktrees each; one Beads for all](diagrams/teams.svg)
+![Several teams in one project: own session, lead and worktrees each; one store for all](diagrams/teams.svg)
 
 Everywhere a command takes a role (`task`, `send`, `nudge`, `stop`, `diff`, `capture` …), `<team>.<role>`
 names the same agent as the bare role when `<team>` is the team the command works on. For another team
@@ -194,7 +178,7 @@ teamctl destroy --team review --worktrees
 | which team a command means | inside a pane: the agent's own team. At your terminal: the only team there is; with several, the command lists them and asks (`status` and `teams` show all) |
 | `teamctl start <model>` without `--team` | the first team. If that is running under another model it is not opened for you; you are shown `teamctl attach` and `teamctl start <model> --team <name>` |
 | roles | per team: two teams can each have a `backend`. Branches are `ai/<team>/<role>-…` by default, worktrees live under `…/teams/<team>/` |
-| Beads | all teams share the project's Beads. The first team's agents are `lead`, `backend`, …; a named team's are `review.lead`, `review.backend`. Hand work across teams with `-a review.lead` |
+| Store | all teams share the project's store. The first team's agents are `lead`, `backend`, …; a named team's are `review.lead`, `review.backend`. Hand work across teams with `-a review.lead` |
 | management | a lead manages its own team only; you manage all |
 | your checkout | teammates are apart in worktrees, leads are not: every lead works in your checkout, on the branch that is checked out there. Let one lead integrate at a time |
 
@@ -256,7 +240,7 @@ What that changes, and what it does not:
 | isolation | stays **on**. The worker may change only its own worktree; your project's checkout *and* that repository's own checkout are read-only for it |
 | status | a `REPO` column appears (only while some worker has one), and `--json` carries `repo` |
 | diff, worktrees, remove, destroy | all run git in that worker's repository, so what wolfmux made there is what wolfmux removes there |
-| team, Beads, lead, policy, panes | unchanged: it is an ordinary teammate of this team, and its inbox is this project's Beads |
+| team, store, lead, policy, panes | unchanged: it is an ordinary teammate of this team, and its inbox is this project's store |
 
 Not covered, on purpose: switching isolation off for one worker, an allow-list of extra
 writable paths, and founding a whole team in another repository. A team still belongs to
@@ -436,17 +420,17 @@ and the network last, and **a check that cannot be answered keeps the lane**:
    Three ways count: *merged* (the tip is an ancestor), *cherry-picked* (`git cherry` finds
    an equal patch for every commit) and *squashed* (see below).
 6. **No stash entry was made on the lane's branch.**
-7. **Beads says its work is done**: under the lane's own name there (`<team>.<role>`), there
+7. **The store says its work is done**: under the lane's own name there (`<team>.<role>`), there
    is no task that is not closed and at least one that is. A lane with no task at all has no
-   answer to "is it finished", so it stays. Unread messages are not tasks. Beads is asked
+   answer to "is it finished", so it stays. Unread messages are not tasks. The store is asked
    once per run for the whole project, not once per lane, and gets 45 seconds to answer.
 8. **No pull request is open on its branch**: `gh pr list --head <branch> --state open`
    comes back empty. No `gh`, a `gh` that fails, or one that does not answer within 45
    seconds: the lane stays.
 
 The 45 seconds are a measurement: on 2026-10-14, with a load average of 18.8 on this machine,
-the same `bd list` took 24 s, 33 s, 4 s and 4 s within five minutes, and one question for the
-whole project (1,377 beads) took 12 s. A question that is not answered in time is "cannot
+the same task listing took 24 s, 33 s, 4 s and 4 s within five minutes, and one question for the
+whole project (1,377 tasks) took 12 s. A question that is not answered in time is "cannot
 tell", the lane stays, and the next check asks again.
 
 A lane that stays is not silent. `teamctl status` prints what it holds and why under its
@@ -464,14 +448,14 @@ row, from what the last check wrote into the lane's record:
 | `dirty: N uncommitted files` | commit or discard them in that worktree (`teamctl diff <role> --working`) |
 | `its worktree is at <sha>, which is not the tip of its branch` | the lane holds commits on no branch. Put a branch on that sha, or check the lane's own branch out again |
 | `N stash entries on its branch, newest <sha>` | apply or drop them (`git stash list`) |
-| `task open (<id>)` | close the task in Beads |
+| `task open (<id>)` | close the task |
 | `no task bead on record` | this lane was never given a task, so nothing says it is finished: `teamctl remove <role>` |
 | `open PR #<n>` | merge or close the pull request |
 | `cannot ask Beads (…)` · `cannot ask GitHub (…)` | the tool is missing, failed, or did not answer in time. The next check asks again |
 | `teamctl keep protects this lane` | `teamctl keep <role> off` |
 | `nothing is in the way: …` | policy `auto-reclaim` is off: `teamctl reclaim` takes it |
 
-Status asks nothing itself — no `du`, no Beads, no GitHub — so the line can be older than the
+Status asks nothing itself — no `du`, no store, no GitHub — so the line can be older than the
 lane; it says `checked 3 h ago` once it is more than ten minutes old. `teamctl reclaim
 --dry-run` asks again, and a lane parked before v1.17.0 says `not checked yet` until
 something does.
@@ -573,7 +557,7 @@ it only reads the number that the last command to change the lanes left behind (
 1. It writes down that the team was finished, and by whom (`lead-end.json` in the team's state).
 2. It parks every lane and asks each one the gates of `teamctl reclaim`. Every lane that passes
    goes, whatever policy `auto-reclaim` says; `teamctl keep` still protects a lane.
-3. It asks Beads for every task of the team: anything assigned to `<team>.<role>`, whether that
+3. It asks the store for every task of the team: anything assigned to `<team>.<role>`, whether that
    role is still on record or not. A message is not a task.
 4. No lane left and no task open: the team goes — its records, its state directory and its
    session — and one `team-destroyed` line goes into `~/.wolfmux/state/reclaimed.jsonl`, with
@@ -623,7 +607,7 @@ would be lost you are asked with that list in front of you; `--force` deletes an
 nobody to ask and no `--force` it refuses and the team keeps running. Gone afterwards:
 the session, every worktree, the team's `ai/…` branches, its records, its teammates' Claude
 Code transcripts (`--keep-transcripts` keeps those). Never touched: your checkout, other
-branches, Beads, other teams, the lead's own conversations (they live in your checkout's
+branches, the store, other teams, the lead's own conversations (they live in your checkout's
 folder under `~/.claude/projects/`), Codex's sessions.
 
 ## The dashboard: every team on the machine
@@ -735,16 +719,16 @@ inherent to the way tmux runs `#()`. Measured on tmux 3.7c: the first rendered d
 
 ## Teams working together
 
-All teams of a project share its Beads, so they can talk: `-a review.lead` reaches the lead
+All teams of a project share its store, so they can talk: `-a review.lead` reaches the lead
 of team review, a plain `-a lead` the first team's. A lead can also found a team and hand
 work over, without you relaying anything:
 
 ```bash
-bd create "Handover: payments" -t message -a next.lead --body-file handover.md    # → id shop-41
+teamctl send next.lead "Handover: payments" --body-file handover.md    # → id shop-41
 teamctl start fable --team next --no-attach --handover shop-41
 ```
 
-The new lead starts by reading that bead, you get a notification, and the founder does not
+The new lead starts by reading that message, you get a notification, and the founder does not
 manage the new team while that team's lead runs. `teamctl policy lead-teams off` keeps
 founding teams to yourself. A lead can never take over a team that already has a lead; a
 worker can never found one.
@@ -815,7 +799,7 @@ pane and deletes the lead's record. No pane of the team may be alive, `teamctl f
 must find nothing that holds it, and the lead must have been down at least 10 minutes
 (fixed; no setting lowers it). The lead's conversation id is written to `steward.jsonl` first, so
 `teamctl restart lead --resume <id>` can still bring that conversation back. Every time the founder
-acts you get a notification, and the event log records it with the founder's Beads name
+acts you get a notification, and the event log records it with the founder's name in the store
 (`by`). Another team's lead and any worker stay refused. A team you started yourself has no
 founder but you. A restart without a session keeps the founder, the handover and the
 creation time in the lead's record, so the founder keeps its authority after one.
@@ -876,14 +860,14 @@ team's event log. Then `enable` works:
 
 - the folder as Claude Code's `autoMemoryDirectory`, so its `MEMORY.md` loads at every start;
 - a short "Team memory" block at the end of its system prompt: the folder, the rule (private to that
-  lead; nothing from it goes into Beads, Jira, Slack, repositories or reports, which carry counts only),
+  lead; nothing from it goes into the store, Jira, Slack, repositories or reports, which carry counts only),
   the shared project memory folder `~/.claude/projects/<project path>/memory/`, and the line "Run
   `<folder>/bin/mem boot` before anything else, and again after every compaction" (the lead is told to
   run it again after every compaction; nothing enforces that in v1.22.0). The card
   (`core/card.md`) is NOT in the prompt: `ps` shows every process's arguments to every other process,
   and `teamctl _prompt` prints a prompt to anyone, so a prompt is not private;
 - a first prompt at every launch, fresh, `--continue`, `--resume` and restore alike: run
-  `<folder>/bin/mem boot` (it prints the card), re-create the crons it lists, then read the Beads
+  `<folder>/bin/mem boot` (it prints the card), re-create the crons it lists, then read the
   inboxes. With a handover, the boot comes first and the handover after it, in the same prompt.
 
 While team memory is on, `start --continue` and `restart --continue` of EVERY lead of the project are
@@ -1203,7 +1187,7 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl policy lead-model <model>\|default` | only the human may set this project-wide default for new leads. Default Opus, or `WOLFMUX_LEAD_MODEL` when set; `default` returns to that config value. Existing teams keep their lead's model |
 | `teamctl memory [status]` · `teamctl memory enable <team>` · `teamctl memory adopt <team>` · `teamctl memory disable` · `teamctl memory path` · `teamctl memory check` | team memory, see [Team memory](#team-memory-one-leads-private-notes). `status` anyone; `enable` the human only (77 for an agent; refused for a team an agent founded); `adopt` the human only (77 for an agent): the team's founder becomes the human, logged; `disable` the human or the memory team's own lead; `path` prints the folder (exit 1 when off) and `check` runs the folder's own `mem check` and passes its exit code: both the human's or the memory team's own lead's only (77 for anyone else; `check` writes the index and prints names) |
 | `teamctl policy team-memory <team>\|off` | project-wide, default `off`: the same as `memory enable` / `memory disable` |
-| `teamctl nudge <role>\|--all [--id <bead>] [--quiet]` | re-send the one-line notification. `--quiet`: nobody to notify is not an error (what the Beads hook passes). A pane somebody is typing in is never typed into: the notice waits for that pane to go idle and arrives by itself (`deferred: …`, exit 3). Notices that pile up while it waits arrive as one line. Your own lead pane holds a notice back for longer than a worker's: with a client attached it has to have had no keystroke for `WOLFMUX_NUDGE_LEAD_IDLE` (300 s) first. `filed: …` with exit 4 now means only that nothing is ever typed into that pane (`WOLFMUX_NUDGE_TYPE=off` or `workers`) |
+| `teamctl nudge <role>\|--all [--id <task-id>] [--quiet]` | re-send the one-line notification. `--quiet`: nobody to notify is not an error (what the store's notice step passes). A pane somebody is typing in is never typed into: the notice waits for that pane to go idle and arrives by itself (`deferred: …`, exit 3). Notices that pile up while it waits arrive as one line. Your own lead pane holds a notice back for longer than a worker's: with a client attached it has to have had no keystroke for `WOLFMUX_NUDGE_LEAD_IDLE` (300 s) first. `filed: …` with exit 4 now means only that nothing is ever typed into that pane (`WOLFMUX_NUDGE_TYPE=off` or `workers`) |
 | `teamctl inbox [<role>] [--all] [--json] [--keep]` (alias `notices`) | for debugging: the pane notices filed for a role, oldest first. Default: the lead of this team. They are not counted in the status bar (the `📨` number is your unread team messages); reading them does not change whether the agent has had them. `--all`: every role of the team. `--json`: one object per notice. `--keep`: print them and leave them marked new ([quiet notices](#quiet-notices-nothing-is-typed-into-your-conversation)) |
 | `teamctl status [--json]` (alias `workers`) | team by team: role, model (the one it runs, as `teamctl models` says it; `*` = its last answer names that model and its record does not vouch for it, `?` = nobody can name it), running / exited(N) / stopped, pane, branch, commits ahead, dirty files, CONTEXT (`used/limit share`, e.g. `142k/167k 85%`: tokens in use, the limit its CLI compacts at and the share; tokens alone when the model's window is not known, never a guessed share; read from the transcript of the agent's own conversation; `-` when there is none), plus free disk and what the team's lanes take |
 | `teamctl teams [--json]` | the short list per team: state (`running` or `orphaned`), lead, number of agents, the disk its teammates' worktrees take, who founded it, session. This is the command that measures that disk. `--json` and `status --json` carry `founder` and `orphaned`; an orphaned team says who may act on it ([when the lead of a founded team is gone](#when-the-lead-of-a-founded-team-is-gone)) |
@@ -1216,9 +1200,9 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl worktrees` | branch, commits ahead, dirty count per worker |
 | `teamctl diff <role> [--stat\|--names\|--commits\|--working]` | the worker's changes since its base |
 | `teamctl completion <zsh\|bash>` | print the tab-completion script of that shell, so `source <(teamctl completion zsh)` works (bash: `eval "$(teamctl completion bash)"`); `./install.sh` wires it into `~/.zshrc`, and `teamctl <Tab>` then offers commands, options and values (roles, teams, models, policy keys, layouts, approvals, branches) |
-| `teamctl destroy [--worktrees] [--yes]` | end the session; never deletes dirty worktrees, unmerged branches, source, credentials or Beads data. A lane whose task is closed and whose work is all in main is reclaimed (policy `auto-reclaim`), and every other lane says what it is holding |
+| `teamctl destroy [--worktrees] [--yes]` | end the session; never deletes dirty worktrees, unmerged branches, source, credentials or store data. A lane whose task is closed and whose work is all in main is reclaimed (policy `auto-reclaim`), and every other lane says what it is holding |
 | `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | `--memory` also deletes the lead's memory folder: the human's alone (the pane proof; 77 for an agent, even with a terminal), after you type the team's name (no `--yes` for that part). `--memory` without `--purge` is a usage error (64). Delete the whole team and free its disk space: reports first, asks, then removes session, worktrees, the branches teamctl created, records and its teammates' Claude Code transcripts ([deleting a team](#deleting-a-team-and-what-a-team-costs)) |
-| `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | a report on tasks and messages: closes per ISO week, accepted and reopened, blocked-to-answered time, messages to the human per closed task, and token use. Native store only (a Beads project gets one line). The numbers start at the upgrade to 1.28.0. Token numbers are an estimate (tokens the assignee used while the task was in progress); Codex agents, overlapping or reassigned tasks, tasks no transcript covers and providers that report zeros are left out. Messages moved in by `teamctl store native --migrate` after the upgrade count as sent at the move. Anyone may run it; it stops and reminds nobody |
+| `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | a report on tasks and messages: closes per ISO week, accepted and reopened, blocked-to-answered time, messages to the human per closed task, and token use. Native store only (a Beads project gets one line saying so). The numbers start at the upgrade to 1.28.0. Token numbers are an estimate (tokens the assignee used while the task was in progress); Codex agents, overlapping or reassigned tasks, tasks no transcript covers and providers that report zeros are left out. Messages moved in by `teamctl store native --migrate` after the upgrade count as sent at the move. Anyone may run it; it stops and reminds nobody |
 | `teamctl doctor --prompts` | reads the project's instruction files and lists "always ask / never assume" lines, missing paths and copies that differ. Changes nothing; exit 2 when there are findings. Not together with `--probe` |
 | `teamctl doctor [--probe]` | launcher, credential, settings and login checks; `--probe` also asks each provider whose key is set up whether its endpoint accepts it. Also: which model each running agent started on, and the restart that moves it to a newer one; and the Beads store's mode, size and one call's time, with the compaction command when it is over the limit (run it once a week when doctor says so; wolfmux never runs it) |
 | `teamctl models [--json] [--refresh]` | what `fable`, `opus`, `sonnet` and `haiku` mean today (alias, model id, label, where the id came from), and the model each running agent runs, with where that is known from: `record` (its record names it, and no later answer of its says otherwise) or `transcript` (its last answer names it, and its record does not). `status`, `teams` and the dashboard show the same answer. `--refresh` asks Claude Code again now; otherwise it is asked at most once a day per alias, when an agent starts (`WOLFMUX_MODEL_POLICY`) |
@@ -1376,31 +1360,44 @@ rules: ~/.claude/rules/ecc/zh repeats ~/.claude/rules/ecc/common in a second lan
 
 A change applies to agents started or restarted from then on.
 
-## Beads cheat sheet
+## Optional: Beads backend
 
-For a project kept on the Beads backend (`teamctl store` says `beads`): the raw `bd`
-commands `teamctl send`, `teamctl task` and the rest call underneath, useful when you
-want Beads' own view (`bd ready`, dependency queries) or are scripting against it
-directly. On the default native store these are not available; use the `teamctl`
-verbs above instead, which work the same on either backend.
+Wolfmux keeps tasks, messages and shared notes in a native `sqlite3` file per project
+(`<state>/store.db`). That is the default. You do not need Beads or `bd` for it, and
+`teamctl doctor` only notes "bd not found; not needed" on a native project.
+
+[Beads](https://github.com/gastownhall/beads) is an optional second backend, for a project
+that already runs on it. A project is on Beads when `teamctl store` says `beads`.
+
+**Pick it**
+
+- `teamctl start --init-beads` on a new project (needs `bd` installed), or
+- `teamctl store beads` on a project that has a Beads workspace. It needs `bd` on the PATH
+  and is a lead or human command. Restart agents started before the switch
+  (`teamctl restart <role>`), so they learn the other store's commands.
+- The choice is kept in the file `<state>/store` (`native` or `beads`). With no such file,
+  `WOLFMUX_STORE=native|beads` is read. With neither, a project that already has agent state
+  (started before v1.24.0) stays on Beads, and a new project is native.
+
+**Go back to native**
+
+- `teamctl store native --migrate` copies open tasks, unread messages and notes into the
+  native store, then switches. It deletes nothing from Beads. If an item cannot be copied it is
+  named, the store stays on Beads, and a rerun continues without duplicates.
+- `teamctl store native` only switches. It moves nothing.
+
+**On Beads**, `bd` must be installed: `teamctl doctor` fails with "bd not found, but this
+project's store is beads" otherwise. The `teamctl` commands (`send`, `task`, `mail`, `claim`,
+`done`) work the same on either backend. Raw `bd` is for Beads' own views and scripts:
 
 ```bash
-bd list --assignee $BEADS_ACTOR --status open,in_progress,blocked --include-infra   # inbox: your tasks (new, claimed, blocked) + unread messages; $BEADS_ACTOR is your role, or <team>.<role> in a named team
+bd list --assignee $BEADS_ACTOR --status open,in_progress,blocked --include-infra   # your tasks and unread messages
 bd show <id>                  bd show <id> --thread           # read; whole conversation
-bd close <id> -r read                                         # mark a message read
-bd create "Subject" -t message -a <role> -d "body"            # send        (--body-file for long text)
-bd create "Re: …" -t message -a <role> -d "…" --deps replies-to:<id>        # reply
-bd create "Title" -t task -p 1 -a <role> -d "…"               # assign work
-bd update <id> --claim        bd update <id> --status blocked # I'm on it / I'm stuck
-bd close <id> -r "commit <sha>; tests pass"                   # done
-bd update <id> --add-label failed && bd close <id> -r "FAILED: why"
 bd ready                      bd list --status in_progress,blocked
 bd list --type message --all                                  # message history
 ```
 
-Status map: pending = open without assignee · assigned = open with assignee ·
-in_progress · blocked · completed = closed · failed = closed + label `failed`.
-Comments (`bd comment`) notify nobody; send a message when someone must act.
+`bd comment` notifies nobody; send a message when someone must act.
 
 ## Finding the manager, and being told when someone finishes
 
@@ -1490,11 +1487,11 @@ one line each — and is read from there by whoever needs it:
 
 What the status line shows you is something else: your own team messages. `📨 3` on the left
 is how many messages to `human` (setting `WOLFMUX_HUMAN`) are open in this project, counted
-from an index the Beads hook keeps, so the status line never runs bd. `🔔` as well while a
+from an index kept up to date as mail arrives, so the status line never queries the store. `🔔` as well while a
 permission request of this team waits for your decision. Nothing at all when there is
 neither. `prefix N`, or a click on the number, opens them in a popup: up/down or a digit
 selects, Enter reads one, `r` marks it read, `a` marks them all read after a y/n, `q` or Esc
-closes. Opening it checks Beads once and corrects the index.
+closes. Opening it checks the store once and corrects the index.
 
 The badge, the click and `prefix N` come from `config/wolfmux/tmux.conf`, which a running tmux server has
 already read. To put them on a server that is already up — teams running in it and all —

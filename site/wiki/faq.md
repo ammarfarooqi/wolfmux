@@ -22,7 +22,7 @@ You need macOS, `tmux`, `git` and `jq`, plus `sqlite3` 3.38 or newer (it ships w
 
 ### Do I need Beads?
 
-No. Beads is optional. A new project stores tasks, messages and memory in a native `sqlite3` file, which needs no extra tool. Beads is kept for a project that already uses it, and you can switch with `teamctl store`. See [Mail, tasks and memory](/wiki/mail-tasks-and-memory/).
+No. Beads is optional. A new project stores tasks, messages and memory in a native `sqlite3` file, which needs no extra tool. A project that already uses Beads can stay on it, and you can switch with `teamctl store`. See [Optional: Beads backend](/docs/usage/#optional-beads-backend).
 
 ### How do I update Wolfmux?
 

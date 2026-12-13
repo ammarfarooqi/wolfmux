@@ -15,7 +15,7 @@ project can have several teams.
           Claude subscription     ChatGPT/Codex subscription
                  └──────────┬──────────┘
         teamctl  = panes · models · worktrees · lifecycle
-                   + tasks · dependencies · messages · memory  (native store, or Beads)
+                   + tasks · dependencies · messages · memory  (native store)
                             │
       ┌─────────────────────┼─────────────────────┐
   claude-glm           claude-glm           claude-glm-flash
@@ -25,9 +25,9 @@ project can have several teams.
 
 `teamctl` owns tmux panes, models, worktrees and lifecycle. Tasks, messages and team
 memory live behind one store interface, `teamctl store`: a native sqlite file by
-default for a project with nothing on disk yet, or Beads, kept for a project already
-on it. Either way the commands are `teamctl`'s — `send`, `task`, `checkpoint`, and the
-rest below — never `bd` directly. A message or task reaches a Claude Code agent
+default (Beads is an [optional backend](../../docs/USAGE.md#optional-beads-backend)). The
+commands are `teamctl`'s — `send`, `task`, `checkpoint`, and the
+rest below. A message or task reaches a Claude Code agent
 through its CLI's hooks, with the body, at its next tool call; a Codex agent still
 gets the one-line notice v1.23.0 gave it, typed only where the typing gates allow.
 
@@ -127,7 +127,7 @@ teamctl spawn x claude:<model-id>   # …or codex:<model-id>, for a model that h
 Each worker gets its own branch `ai/<role>-<timestamp>`, its own worktree under
 `~/.wolfmux/worktrees/<project>/`, its own pane titled `🐶 <role> · <model>`, and
 `TEAM_ROLE` / `BEADS_ACTOR` set to its role (in a named team: branch
-`ai/<team>/<role>-<timestamp>`, Beads name `<team>.<role>`). The lead stays the large pane
+`ai/<team>/<role>-<timestamp>`, name in the store `<team>.<role>`). The lead stays the large pane
 on the left; teammates stack on the right. A worker reads its mail (teamctl mail) as soon as it
 boots, so assign work first, then spawn. Options: `--base <ref>`, `--branch <name>`,
 `--ticket <KEY>`, `--repo <path>`, `--no-kickoff`, and
@@ -310,7 +310,7 @@ ONE team's lead per project keeps `~/.wolfmux/memory/<project>/<team>/` (mode 70
 founded that team and its `bin/mem` runs. It gets it as `autoMemoryDirectory`, a short "Team memory"
 block in its system prompt (the folder and the rules, never `core/card.md`: `ps` and `teamctl _prompt`
 show a prompt to anyone), and a first prompt to run `<folder>/bin/mem boot`, which prints the card, at
-every launch. Nobody copies what is in it into Beads, Jira, Slack, repositories or reports. While it
+every launch. Nobody copies what is in it into the store, Jira, Slack, repositories or reports. While it
 is on, every lead's `--continue` needs a stored conversation id (all leads share one transcripts
 folder); only you capture its pane, for as long as the running lead holds the memory. Changes reach a running lead at
 its next restart. `teamctl destroy --purge` and `teamctl finish` keep the folder; `teamctl destroy --purge
@@ -318,7 +318,7 @@ its next restart. `teamctl destroy --purge` and `teamctl finish` keep the folder
 the leads' conversations by the worktree guard; a search of a whole tree that holds them (`grep -r x ~`,
 a Grep of `~/.claude`) is refused too (docs/SECURITY.md in the repository says where that guard ends).
 
-## Messaging (Beads)
+## Messaging
 ## Messaging
 
 ```bash
@@ -334,8 +334,8 @@ teamctl show <id>                                        # the whole thread of a
 ```
 
 Lead and workers use exactly the same commands, and workers message each other
-directly. On a project kept on the Beads backend these call `bd` underneath; the
-raw commands are in the [Beads cheat sheet](../../docs/USAGE.md#beads-cheat-sheet).
+directly. On a project kept on the optional Beads backend these call `bd` underneath; see
+[Optional: Beads backend](../../docs/USAGE.md#optional-beads-backend).
 
 ## Tasks
 
@@ -413,7 +413,7 @@ teamctl capture backend     # last 80 lines of a pane   (-n 200 | --all;  teamct
 teamctl focus backend       # jump to a pane            teamctl nudge backend   # re-notify
 ```
 
-Process state comes from tmux, work state from Beads; terminal text is never parsed.
+Process state comes from tmux, work state from the store; terminal text is never parsed.
 
 ### Every team on the machine at once
 
@@ -465,13 +465,13 @@ teamctl attach --team review         # add --team <name> to any command once the
 
 With one team you never type `--team`. `teamctl start <model>` while the first team runs
 under another model does not open that team; it shows you both commands. All teams share
-the project's Beads; agents of a named team are `<team>.<role>` there, so teams can message
-each other (`-a review.lead`; a plain `-a lead` is the first team's).
+the project's store; agents of a named team are `<team>.<role>` there, so teams can message
+each other (`teamctl send review.lead …`; a plain `lead` is the first team's).
 
 A lead can found a fresh team and hand work over, without you relaying anything:
 
 ```bash
-bd create "Handover: payments" -t message -a next.lead --body-file handover.md    # → its id
+teamctl send next.lead "Handover: payments" --body-file handover.md    # → its id
 teamctl start fable --team next --no-attach --handover <that-id>
 ```
 
@@ -486,7 +486,7 @@ finished), `teamctl teams` marks the team `orphaned` and says who may act on it:
 founder. The founder may then bring it back or clean it up without you:
 `teamctl restart lead --team <name> --continue`, `teamctl model`, `teamctl stop`, `teamctl remove` and
 `teamctl destroy --team <name> --purge`, or `teamctl start <model> --team <name> --continue`.
-You are told each time, and the event log records it with the founder's Beads name. It never
+You are told each time, and the event log records it with the founder's name in the store. It never
 includes `policy`, `approve` or `deny`, and it ends the moment that team's lead runs again.
 
 A team YOU started has no founding lead, so no agent may bring it back. To let one, name the
@@ -577,13 +577,13 @@ there by whoever needs it.
 
 - **Your messages**: `📨 3` next to the wolf on the status line is how many team messages
   to YOU are unread in this project (open messages assigned to `human`, or whatever
-  `WOLFMUX_HUMAN` says; agents write them with `bd create "Subject" -t message -a human`).
+  `WOLFMUX_HUMAN` says; agents write them with `teamctl send human "Subject"`).
   `🔔` appears while a permission request of this team waits for your decision. At zero
-  there is nothing there at all. The number comes from a small index the Beads hook keeps
-  (`~/.wolfmux/state/<project>/human-inbox`), so the status line never runs bd.
+  there is nothing there at all. The number comes from a small index kept up to date as mail arrives
+  (`~/.wolfmux/state/<project>/human-inbox`), so the status line never queries the store.
 - **Reading them**: `Ctrl-b N`, or a click on the number, opens a popup, newest first.
-  Up/down or a digit selects, Enter reads one (`bd show` in `less`), `r` marks it read,
-  `a` marks them all read after a y/n, `q` or Esc closes. Opening it also checks Beads
+  Up/down or a digit selects, Enter reads one (in `less`), `r` marks it read,
+  `a` marks them all read after a y/n, `q` or Esc closes. Opening it also checks the store
   once and puts the number right if the index had drifted.
 - **Pane notices, for debugging**: `teamctl inbox` (the lead) / `teamctl inbox --all`
   (every role) / `teamctl inbox <role>`. `--json` for a script, `--keep` to leave them
@@ -595,8 +595,8 @@ there by whoever needs it.
   `WOLFMUX_NOTIFY=off` silences it like the rest.
 - **The agent itself**: its own session hands the notices over when its turn ends, or
   when you next prompt it. No keystroke anywhere. In its transcript it appears as a
-  `[wolfmux] You have team notices:` block, and the last line is always its own Beads
-  command, so a notice that lost its bead id still leads to the work.
+  `[wolfmux] You have team notices:` block, and the last line is always the command
+  to run, so a notice that lost its task id still leads to the work.
 - **Typed, still**: a worker's idle pane is typed into as before, and so is the lead's
   pane while nobody is attached to the team (the line only goes to scrollback).
 - **Never typed: a pane you are using** (v1.20.0, policy `human-pane-typing`, default
@@ -817,7 +817,7 @@ Finished means all of this, and **a check that cannot be answered keeps the lane
 5  its branch's content is in main     or origin/main, the branch it was cut from, or the branch
                                        checked out in your repository: merged, cherry-picked or squashed
 6  no stash was made on its branch
-7  Beads: its task is closed           no task that is not closed, and at least one that is
+7  store: its task is closed           no task that is not closed, and at least one that is
 8  GitHub: no open PR on its branch    gh pr list --head <branch> --state open is empty
 ```
 
@@ -897,7 +897,7 @@ teamctl finish                     # we are done: every finished lane, then the 
 
 `teamctl finish` (the lead, the founder of a team whose lead stopped, or you) parks every
 lane and takes every lane that passes the gates above. When no lane is left and no task of
-the team is open in Beads, the team goes too: records, state directory, session, with one
+the team is open in the store, the team goes too: records, state directory, session, with one
 `team-destroyed` line in `~/.wolfmux/state/reclaimed.jsonl`. Transcripts are never deleted.
 When something still holds it, the session ends and the team stays, and the next
 `teamctl reclaim --all-teams` finishes it once nothing holds it.
@@ -993,7 +993,7 @@ WOLFMUX_DRY_RUN=1 claude-glm                    # what a launcher would exec —
 WOLFMUX_DRY_RUN=1 claude-kimi                   # any provider name works; shows billing and the metered gate too
 ```
 
-Beads gets slower as its store grows: every bd call reads the journal's index first, and
+On the optional Beads backend, Beads gets slower as its store grows: every bd call reads the journal's index first, and
 calls run one at a time. `teamctl doctor` shows the store's size and one call's time, and
 past 1 GB of journal, 20 MB of index or 1.5 s a call it prints the command to compact it:
 `cd <project> && bd gc --skip-decay --full --force` (about 4-5 s, every bd call waits
@@ -1051,7 +1051,7 @@ the same name wins for a launcher you start by hand.
 | `WOLFMUX_WAKE_FAIL_BACKOFF` | `60` | after a turn that ended on an API error: how long, in seconds, the lead's (or front door's) waiter waits before it hands notices over; doubled for each further failed turn in a row, at most 1800 |
 | `WOLFMUX_AUTO_RECLAIM` | `on` | the default of the `auto-reclaim` policy: take a parked lane off the books by itself (worktree, branch, record) once its task is closed, its content is in main, nothing is uncommitted or stashed and no PR is open. `off`: nothing is removed unless you run `teamctl reclaim`. A value that is neither word is read as `off`: this one deletes a checkout and a branch, so an unreadable setting must never read as yes. A team's own policy wins over it, and `teamctl keep <role>` protects one lane ([Disk](#disk)) |
 | `WOLFMUX_OFFLOAD` | `on` | `off`: no Bash output is shortened and, for agents started with it, no hook entry of the feature is written (ADR-0036). `WOLFMUX_OFFLOAD_MIN` (default `4000`): an output longer than this many characters is shortened; `WOLFMUX_OFFLOAD_LOG_MAX` (bytes, default `52428800`): a log over it keeps its head and tail when the command ends, and the summary says how many bytes were left out; `WOLFMUX_OFFLOAD_BACKSTOP` (default `16000`): the CLI's own cap on a Bash result for those agents. `WOLFMUX_OUTPUT_OFFLOAD` is the default of the `output-offload` policy |
-| `WOLFMUX_HUMAN` | `human` | your own name in Beads. Agents write to you with `bd create "Subject" -t message -a human`; the 📨 number next to the wolf counts those still unread, and `prefix N` or a click on the number opens them (Enter reads one, `r` marks it read). Letters, digits, `.`, `_`, `-` |
+| `WOLFMUX_HUMAN` | `human` | your own name in the store. Agents write to you with `teamctl send human "Subject"`; the 📨 number next to the wolf counts those still unread, and `prefix N` or a click on the number opens them (Enter reads one, `r` marks it read). Letters, digits, `.`, `_`, `-` |
 | `WOLFMUX_LAYOUT` | `lead-left` | pane arrangement: `lead-left`, `lead-top`, `tiled` (`teamctl layout` per team) |
 | `WOLFMUX_SPLASH` | on | `off` removes the wolf popup when a team opens |
 | `WOLFMUX_NOTIFY` | `all` | whose finished turns notify you: `all`, `lead`, `off`. A team founded by a lead is announced in every case |
@@ -1174,7 +1174,7 @@ claude update                 # native installer; launchers resolve `claude` at 
 # Codex: update the ChatGPT desktop app (its bundled CLI is what ~/bin/codex starts).
 #        A standalone install (curl -fsSL https://chatgpt.com/codex/install.sh | sh) lands in
 #        ~/.local/bin, which precedes ~/bin, so it takes over automatically.
-bd export --all > beads-backup.jsonl   # then replace ~/.local/bin/bd with a verified release; see Beads upgrade guide
+bd export --all > beads-backup.jsonl   # Beads backend only: then replace ~/.local/bin/bd with a verified release; see Beads upgrade guide
 teamctl doctor                # after any update
 ```
 
@@ -1253,9 +1253,9 @@ ls ~/.wolfmux/state ~/.wolfmux/worktrees    # per-project state and worktrees
 
 - Notifications are typed into a pane. If an agent is mid-turn its CLI queues the line;
   if a CLI is showing a modal dialog (first-run folder trust), answer the dialog first.
-- Beads runs in embedded mode (no daemon): writes are serialized by a file lock.
+- On the optional Beads backend, Beads runs in embedded mode (no daemon): writes are serialized by a file lock.
   16 parallel writers were tested clean, but each waits its turn. Heavy swarms should
   switch the project to Beads server mode (`bd init --server`, needs the `dolt` CLI).
-- Comments on beads notify nobody; send a message when someone must act.
+- Comments on a task notify nobody; send a message when someone must act.
 - Workers share your `~/.claude` (plugins, hooks, skills, permissions). That is
   deliberate, and it means hooks you add there also run inside GLM workers.

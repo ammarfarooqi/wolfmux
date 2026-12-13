@@ -16,7 +16,7 @@ Wolfmux runs on macOS only. This page covers what you need first, what `install.
 | Claude Code, signed in with a Claude subscription | `claude auth status` | Must show `"authMethod": "claude.ai"`. Tested with 2.1.278. |
 | Codex CLI, signed in with ChatGPT | `codex login status` | Must show `Logged in using ChatGPT`. The copy inside ChatGPT.app is enough. |
 | Another model provider (optional) | see the keys step | Not needed. Your Claude and ChatGPT plans cover the lead and the workers. Add a provider key only for models you want beyond them, for example the Z.ai GLM Coding Plan. |
-| Beads (optional) | `bd version` | Only for a project you keep on the Beads backend. Tested with 1.3.0. |
+| Beads (optional) | `bd version` | Only for the [optional Beads backend](/docs/usage/#optional-beads-backend). Tested with 1.3.0. |
 | Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
 
 No Node, Docker, database server or daemon is needed.
@@ -126,7 +126,7 @@ For where each provider issues its key, see [Models and providers](/wiki/models-
 | Wolfmux | `git pull && tests/smoke.sh && ./install.sh` |
 | Claude Code | `claude update` |
 | Codex | Update the ChatGPT desktop app. |
-| Beads | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
+| Beads (optional backend only) | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
 | After any update | `teamctl doctor` |
 
 **Already have a clone from before 2026-12-08?** The repository history was rewritten on that day, so `git pull` reports divergent branches. Do not merge. Run `git fetch origin && git reset --hard origin/<your branch>` (this drops local commits and uncommitted changes, so keep a copy of any you want), or clone again. Then run `./install.sh`. `install.sh` refuses such a tree (an open merge, a conflict marker, or the old history) and prints these steps.

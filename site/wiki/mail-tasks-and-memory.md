@@ -83,19 +83,13 @@ The hand-over is a file wolfmux writes: the task, the agent's own checkpoint tex
 
 ## Where it is stored
 
-Tasks, messages and shared notes sit behind one `teamctl store` interface with two backends:
-
-- **native**: a `sqlite3` file per project. It is the default for a project with nothing on disk yet.
-- **Beads**: kept for a project already on it. A project that has agent state and no `store` file (started before v1.24.0) stays on Beads until you migrate it.
+Tasks, messages and shared notes sit behind one `teamctl store` interface. The default is a native `sqlite3` file per project. It needs only `sqlite3`.
 
 ```bash
 teamctl store                      # which backend this project uses, and its counts
-teamctl store native               # switch a Beads project to native (no migration)
-teamctl store native --migrate     # also move open tasks, unread messages and memories over
-teamctl store beads                # switch back, if a Beads workspace exists here
 ```
 
-`--migrate` deletes nothing from Beads. An agent started before a switch was taught the other store's commands, so restart it with `teamctl restart <role>`. Beads is optional: the native backend needs only `sqlite3`. On a Beads project the raw `bd` commands are available, but every `teamctl` verb above works on either backend.
+Beads is an optional second backend. How to select it, and how to go back to native, is in [Optional: Beads backend](/docs/usage/#optional-beads-backend).
 
 ## How a message reaches an agent
 

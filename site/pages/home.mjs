@@ -206,7 +206,7 @@ function quickStart(site) {
   return `<section class="section" id="quick-start" aria-labelledby="quick-start-title">
   <div class="section__intro">
     <h2 id="quick-start-title">From clone to a working team</h2>
-    <p>About ten minutes on a Mac that already has its subscriptions signed in. Wolfmux needs macOS, tmux, git, jq, Claude Code and the Codex CLI. Beads is optional. It needs no Node, Docker, database server or daemon.</p>
+    <p>About ten minutes on a Mac that already has its subscriptions signed in. Wolfmux needs macOS, tmux, git, jq, Claude Code and the Codex CLI. It needs no Node, Docker, database server or daemon.</p>
   </div>
   <ol class="steps">
 ${steps}
