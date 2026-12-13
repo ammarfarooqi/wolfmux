@@ -6,14 +6,14 @@ order: 30
 
 `teamctl` is the one command that runs a Wolfmux team. You run it inside your project, and `teamctl help` prints the same list. This page groups every command, keeps the full option syntax, and describes each in one sentence. With several teams in one project, add `--team <name>` to any command (before or after it). With one team you never need it.
 
-Tasks, messages and shared team notes are also `teamctl` commands. They live in a native sqlite store by default, or in Beads for a project already on it.
+Tasks, messages and shared team notes are also `teamctl` commands. They live in a native sqlite store. Beads is an [optional backend](/docs/usage/#optional-beads-backend).
 
 ## Teams
 
 | Command | What it does |
 |---------|--------------|
 | `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>]` | Starts a team and opens it; a new lead runs Opus unless you name a model, and a lead that quit is brought back by the same command. |
-| `teamctl start … [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions skip\|ask] [--worker-permissions skip\|lead\|ask] [--worker-spawn on\|off]` | Sets the team's default ticket key, answers the first-start Beads question, and sets team policy at any start. |
+| `teamctl start … [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions skip\|ask] [--worker-permissions skip\|lead\|ask] [--worker-spawn on\|off]` | Sets the team's default ticket key, sets team policy; `--init-beads` and `--skip-beads` only matter for the optional Beads backend at any start. |
 | `teamctl start <model> --team <new> --handover <bead-id>` | Founds a fresh team whose lead starts by reading that bead. |
 | `teamctl status [--json]` (alias `workers`) | Shows every team as a tree with each agent's model, state, branch, commits ahead, uncommitted files and context use. |
 | `teamctl teams [--json]` | Lists teams with state, lead, number of agents, worktree disk use and founder. |
@@ -194,7 +194,7 @@ See [Mail, tasks and memory](/wiki/mail-tasks-and-memory/). `teamctl store` show
 | `teamctl models [--json] [--refresh]` | Shows what `fable`, `opus`, `sonnet` and `haiku` mean today and which model each agent runs. |
 | `teamctl version` · `teamctl help` | Print the version and the command list. |
 
-`teamctl destroy --purge` never touches your checkout, other branches, Beads, other teams or the lead's own conversations. The lead's memory folder stays unless you pass `--memory`, which is yours alone.
+`teamctl destroy --purge` never touches your checkout, other branches, the store, other teams or the lead's own conversations. The lead's memory folder stays unless you pass `--memory`, which is yours alone.
 
 ## Tab completion
 

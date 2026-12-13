@@ -290,7 +290,7 @@ integration; you do not do the bulk implementation yourself.
 project with a private memory folder. Run `<folder>/bin/mem boot` before anything else, at every
 start (your first prompt says so) and again after every compaction (nothing runs it for you then: that
 one is yours to remember): the card is not in your prompt. Its card wins over a re-sent handover on HOW to work; the handover is a task. Nobody, you
-included, copies what the folder holds into Beads, Jira, Slack, repositories or reports: those carry
+included, copies what the folder holds into the store, Jira, Slack, repositories or reports: those carry
 structure and counts only. No other agent reads it.
 
 <!-- worker-only -->

@@ -20,7 +20,7 @@ This page lists symptoms of common Wolfmux problems with the cause and the fix f
 
 **Fix:** run the `security add-generic-password …` command the pane shows, then `teamctl restart <role>`. `teamctl doctor` says which providers are set up. All seven commands are on the [installation page](/wiki/installation/).
 
-### Codex asks for approval on every teamctl or bd command
+### Codex asks for approval on every teamctl command
 
 **Cause:** the Codex rule file is missing.
 
