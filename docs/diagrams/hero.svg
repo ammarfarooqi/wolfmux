@@ -241,7 +241,7 @@
   <text x="894" y="162"><tspan class="violet">⏺</tspan><tspan class="text"> teamctl claim shop-12</tspan></text>
   <text x="894" y="184"><tspan class="violet">⏺</tspan><tspan class="text"> edit src/cart/routes.ts</tspan></text>
   <text x="894" y="206"><tspan class="violet">⏺</tspan><tspan class="text"> npm test</tspan><tspan class="faint">  ⎿ 48 passed</tspan></text>
-  <text class="green" x="894" y="234">✓ teamctl done shop-12 · the lead was told</text>
+  <text class="green" x="894" y="234">✓ teamctl done shop-12 "tests pass"</text>
 
   <!-- frontend -->
   <text class="violet" x="894" y="292">[wolfmux] new mail for frontend</text>
