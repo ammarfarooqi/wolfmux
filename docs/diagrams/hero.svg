@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title desc">
 <title id="title">Wolfmux: the lead on the left, three teammates stacked on the right</title>
-<desc id="desc">On the left the Wolfmux wolf, wordmark and four properties. On the right four panels: the lead, marked with a wolf and an amber border, fills the left side; a backend, a frontend and a QA teammate, each marked with a dog and working on a Beads task, are stacked on the right.</desc>
+<desc id="desc">On the left the Wolfmux wolf, wordmark and four properties. On the right four panels: the lead, marked with a wolf and an amber border, fills the left side; a backend, a frontend and a QA teammate, each marked with a dog and working on a task, are stacked on the right.</desc>
 <style>
   .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12.5px; }
@@ -222,12 +222,12 @@
 
   <!-- lead -->
   <text class="text" x="470" y="142">› Ship the cart API. Split it across the pack.</text>
-  <text x="470" y="172"><tspan class="amber">⏺</tspan><tspan class="ice"> bd create "API: cart" -a backend</tspan></text>
-  <text x="470" y="194"><tspan class="amber">⏺</tspan><tspan class="ice"> bd create "Cart UI" -a frontend --deps shop-12</tspan></text>
+  <text x="470" y="172"><tspan class="amber">⏺</tspan><tspan class="ice"> teamctl task backend "API: cart"</tspan></text>
+  <text x="470" y="194"><tspan class="amber">⏺</tspan><tspan class="ice"> teamctl task frontend "Cart UI" --after shop-12</tspan></text>
   <text x="470" y="216"><tspan class="amber">⏺</tspan><tspan class="ice"> teamctl spawn qa flash</tspan></text>
   <text class="faint" x="486" y="238">⎿ qa · GLM-5.3 Flash · ai/qa-0920-1402</text>
-  <text class="muted" x="470" y="276">[wolfmux] Beads update for lead (shop-12)</text>
-  <text x="470" y="306"><tspan class="amber">⏺</tspan><tspan class="ice"> bd show shop-12</tspan></text>
+  <text class="muted" x="470" y="276">[wolfmux] new mail for lead (shop-12)</text>
+  <text x="470" y="306"><tspan class="amber">⏺</tspan><tspan class="ice"> teamctl show shop-12</tspan></text>
   <text class="faint" x="486" y="328">⎿ closed by backend · commit 3f9c1e2 · tests pass</text>
   <text x="470" y="358"><tspan class="amber">⏺</tspan><tspan class="ice"> teamctl diff backend --stat</tspan></text>
   <text class="faint" x="486" y="380">⎿ 6 files changed, 212 insertions(+)</text>
@@ -237,24 +237,24 @@
   <text class="muted" x="470" y="526">⏵⏵ bypass permissions on</text>
 
   <!-- backend -->
-  <text class="violet" x="894" y="140">[wolfmux] Beads update for backend</text>
-  <text x="894" y="162"><tspan class="violet">⏺</tspan><tspan class="text"> bd update shop-12 --claim</tspan></text>
+  <text class="violet" x="894" y="140">[wolfmux] new mail for backend</text>
+  <text x="894" y="162"><tspan class="violet">⏺</tspan><tspan class="text"> teamctl claim shop-12</tspan></text>
   <text x="894" y="184"><tspan class="violet">⏺</tspan><tspan class="text"> edit src/cart/routes.ts</tspan></text>
   <text x="894" y="206"><tspan class="violet">⏺</tspan><tspan class="text"> npm test</tspan><tspan class="faint">  ⎿ 48 passed</tspan></text>
-  <text class="green" x="894" y="234">✓ bd close shop-12 · the lead was told</text>
+  <text class="green" x="894" y="234">✓ teamctl done shop-12 · the lead was told</text>
 
   <!-- frontend -->
-  <text class="violet" x="894" y="292">[wolfmux] Beads update for frontend</text>
-  <text x="894" y="314"><tspan class="violet">⏺</tspan><tspan class="text"> bd show shop-13</tspan></text>
+  <text class="violet" x="894" y="292">[wolfmux] new mail for frontend</text>
+  <text x="894" y="314"><tspan class="violet">⏺</tspan><tspan class="text"> teamctl show shop-13</tspan></text>
   <text class="faint" x="910" y="336">⎿ blocked by shop-12 · waiting</text>
   <text x="894" y="358"><tspan class="violet">⏺</tspan><tspan class="text"> edit app/cart/CartDrawer.tsx</tspan></text>
   <text class="muted" x="894" y="386">✳ Working… (42s)</text>
 
   <!-- qa -->
-  <text class="violet" x="894" y="444">[wolfmux] Beads update for qa</text>
+  <text class="violet" x="894" y="444">[wolfmux] new mail for qa</text>
   <text x="894" y="466"><tspan class="violet">⏺</tspan><tspan class="text"> npx playwright test cart.spec.ts</tspan></text>
   <text class="faint" x="910" y="488">⎿ 12 passed · 1 flaky</text>
-  <text x="894" y="510"><tspan class="violet">⏺</tspan><tspan class="text"> bd create "Flaky: coupon" -a lead</tspan></text>
+  <text x="894" y="510"><tspan class="violet">⏺</tspan><tspan class="text"> teamctl send lead "Flaky: coupon"</tspan></text>
   <text class="green" x="894" y="538">✓ reported to the lead</text>
 </g>
 </svg>

@@ -7,15 +7,16 @@
 | Control | `teamctl` | tmux panes, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics | — |
 | Data | `teamctl`'s store interface (`lib/store.sh`, `store_*`) | tasks, dependencies, messages, shared team notes, history, who-did-what | tmux, worktrees |
 
-The glue between them is a three-line Beads event hook that calls
-`teamctl nudge <role>`, and one question going the other way. Beads does not know tmux
-exists; `teamctl` never writes a bead, and it reads Beads in exactly one place: before a
+The glue between them is a write to the store that files a notice and calls
+`teamctl nudge <role>`, and one question going the other way. The store does not know tmux
+exists, and `teamctl` reads it for the work in exactly one place: before a
 finished lane is taken off the books, `lib/reclaim.sh` asks which tasks are closed
-(`bd list`, once per run, read-only). Until v1.17.0 it read nothing at all; the question is
+(once per run, read-only). Until v1.17.0 it read nothing at all; the question is
 the price of not deleting a lane whose task is still open.
 Tasks, messages and memory sit behind one interface with two backends: a native
-`sqlite3` file per project (the default for one with nothing on disk yet) or Beads
-(`bd`), kept for a project already on it (`teamctl store`, [ADR-0035](adr/0035-a-store-of-our-own.md)).
+`sqlite3` file per project (the default for one with nothing on disk yet) or the
+optional Beads backend (`teamctl store`, [ADR-0035](adr/0035-a-store-of-our-own.md);
+[Optional: Beads backend](USAGE.md#optional-beads-backend)).
 Every module above the interface (`mail.sh`, `tasks.sh`, `memory.sh`) calls `store_*`
 only, so neither they nor an agent's commands differ by backend. On the native
 backend, a write that should notify someone calls `mail_announce` itself; on the
@@ -25,7 +26,7 @@ straight into its conversation ([ADR-0032](adr/0032-mail-through-the-clis-hooks.
 a role with no running pane, or a Codex-family agent (no such hooks), still gets the
 one-line notice v1.23.0 gave it, typed only where the typing gates allow.
 
-![Two tools, two planes: teamctl, the tmux server with lead and workers, Beads, and the hook between them](diagrams/architecture.svg)
+![Two tools, two planes: teamctl, the team session with lead and workers, the store, and the step between them](diagrams/architecture.svg)
 
 ## Components
 
@@ -74,8 +75,7 @@ backend, or to switch to it with `teamctl store beads`).
 | `tmuxctl.sh` | every tmux call, including "is a human typing in this pane" |
 | `worktree.sh` | worktree and branch creation, `worktrees`, `diff` |
 | `disk.sh` | the build-output allowlist and its safety rules, `prune`, free-disk reading, the spawn guard, shared `node_modules` |
-| `reclaim.sh` | taking a finished lane off the books by itself: the eight gates (parked, not kept, nothing uncommitted, HEAD on its branch, content in main, no stash on its branch, task closed in Beads, no open PR), the removal, `reclaim`, what a kept lane is holding, and the ledger line every removed lane gets. The one module that asks Beads and GitHub a question, each with a time limit |
-| `beads.sh` | Beads bootstrap (stealth init) and hook installation |
+| `reclaim.sh` | taking a finished lane off the books by itself: the eight gates (parked, not kept, nothing uncommitted, HEAD on its branch, content in main, no stash on its branch, task closed in the store, no open PR), the removal, `reclaim`, what a kept lane is holding, and the ledger line every removed lane gets. The one module that asks Beads and GitHub a question, each with a time limit |
 | `policy.sh` | who is calling (`caller_role`), manager-only commands, the policy keys |
 | `beads.sh` | Beads bootstrap (stealth init) and hook installation, for a project on that backend |
 | `policy.sh` | who is calling (`caller_role`), manager-only commands, the policy keys (`POLICY_KEYS`) |
@@ -663,9 +663,9 @@ needed no team logic of their own.
 | state | `~/.wolfmux/state/<project>/` | `…/<project>/teams/<team>/` |
 | worktrees | `~/.wolfmux/worktrees/<project>/<role>-<stamp>` | `…/<project>/teams/<team>/<role>-<stamp>` |
 | branches | `ai/<role>-<stamp>` | `ai/<team>/<role>-<stamp>` |   (the default template; `teamctl policy branch-template` sets another)
-| Beads name | `<role>` | `<team>.<role>` |
+| Name in the store | `<role>` | `<team>.<role>` |
 
-The Beads hook reads the team out of the assignee's name (`review.backend`) and the lead to
+The notice step reads the team out of the assignee's name (`review.backend`) and the lead to
 tell out of the actor's (`review.lead`); `teamctl nudge` accepts the same names. For an agent
 of a named team the protocol's examples are rewritten at launch (`-a lead` → `-a review.lead`).
 

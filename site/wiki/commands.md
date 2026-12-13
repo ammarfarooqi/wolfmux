@@ -6,7 +6,7 @@ order: 30
 
 `teamctl` is the one command that runs a Wolfmux team. You run it inside your project, and `teamctl help` prints the same list. This page groups every command, keeps the full option syntax, and describes each in one sentence. With several teams in one project, add `--team <name>` to any command (before or after it). With one team you never need it.
 
-Tasks, messages and shared team notes are also `teamctl` commands. They live in a native sqlite store by default, or in Beads for a project already on it.
+Tasks, messages and shared team notes are also `teamctl` commands. They live in a native sqlite store. Beads is an [optional backend](/docs/usage/#optional-beads-backend).
 
 ## Teams
 
@@ -194,7 +194,7 @@ See [Mail, tasks and memory](/wiki/mail-tasks-and-memory/). `teamctl store` show
 | `teamctl models [--json] [--refresh]` | Shows what `fable`, `opus`, `sonnet` and `haiku` mean today and which model each agent runs. |
 | `teamctl version` · `teamctl help` | Print the version and the command list. |
 
-`teamctl destroy --purge` never touches your checkout, other branches, Beads, other teams or the lead's own conversations. The lead's memory folder stays unless you pass `--memory`, which is yours alone.
+`teamctl destroy --purge` never touches your checkout, other branches, the store, other teams or the lead's own conversations. The lead's memory folder stays unless you pass `--memory`, which is yours alone.
 
 ## Tab completion
 

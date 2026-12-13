@@ -43,7 +43,7 @@ teamctl doctor
 teamctl doctor --probe
 ```
 
-`doctor` checks launchers, provider variables inherited by the current shell (names only), `env` overrides and `apiKeyHelper` in user and project Claude settings, provider exports in shell profiles, which credential `claude-fable` would really use, `codex login status`, the Keychain items (existence only), key delivery mode, the guard and overlay, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` relocations, and Beads. It prints names and paths, never values. Exit 0 is clean, 2 is billing or routing warnings, 1 is a missing requirement.
+`doctor` checks launchers, provider variables inherited by the current shell (names only), `env` overrides and `apiKeyHelper` in user and project Claude settings, provider exports in shell profiles, which credential `claude-fable` would really use, `codex login status`, the Keychain items (existence only), key delivery mode, the guard and overlay, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` relocations, and the optional Beads backend. It prints names and paths, never values. Exit 0 is clean, 2 is billing or routing warnings, 1 is a missing requirement.
 
 `--probe` is the one mode that reads a key value, and only for providers whose Keychain item exists. It sends one incomplete request per provider (`POST /v1/messages`, body `{}`), so nothing is generated or billed, to the endpoint in the provider table, over https only. It prints only the HTTP status. The key goes to curl on its stdin, never in an argument, environment variable, file or the screen. It follows no redirect.
 

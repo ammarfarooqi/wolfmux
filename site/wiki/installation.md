@@ -16,7 +16,7 @@ Wolfmux runs on macOS only. This page covers what you need first, what `install.
 | Claude Code, signed in with a Claude subscription | `claude auth status` | Must show `"authMethod": "claude.ai"`. Tested with 2.1.278. |
 | Codex CLI, signed in with ChatGPT | `codex login status` | Must show `Logged in using ChatGPT`. The copy inside ChatGPT.app is enough. |
 | Z.ai GLM Coding Plan and an API key (optional; needed only when a lead or worker uses glm53 or flash) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | The key goes into the Keychain in the keys step below. |
-| Beads (optional) | `bd version` | Only for a project you keep on the Beads backend. Tested with 1.3.0. |
+| Beads (optional) | `bd version` | Only for the [optional Beads backend](/docs/usage/#optional-beads-backend). Tested with 1.3.0. |
 | Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
 
 No Node, Docker, database server or daemon is needed.
@@ -124,7 +124,7 @@ If a worker reports 401 or an authentication error, run `teamctl doctor --probe`
 | Wolfmux | `git pull && tests/smoke.sh && ./install.sh` |
 | Claude Code | `claude update` |
 | Codex | Update the ChatGPT desktop app. |
-| Beads | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
+| Beads (optional backend only) | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
 | After any update | `teamctl doctor` |
 
 Do not run `codex login --with-api-key`. Do not export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` globally. Do not paste a Z.ai block into `~/.claude/settings.json`.
