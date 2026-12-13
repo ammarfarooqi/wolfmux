@@ -196,7 +196,7 @@ done
   echo "install.sh: install these first (e.g. with Homebrew):$missing" >&2
   exit 1
 }
-for tool in claude bd; do
+for tool in claude; do
   if command -v "$tool" >/dev/null 2>&1; then note "ok       $tool"; else note "not found (needed before the first team starts): $tool"; fi
 done
 

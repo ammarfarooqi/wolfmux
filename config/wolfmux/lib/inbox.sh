@@ -1009,7 +1009,7 @@ inbox_hook_body() {
     more="$3 more waiting; they come with your next turn, or see them all now: teamctl inbox"
   fi
   if [ "$uncovered" != "0" ]; then
-    if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then
+    if [ "$(store_kind 2>/dev/null || printf native)" = "native" ]; then
       tail="Read it now: teamctl mail"
     else
       tail="$(printf 'Read it now: bd list --assignee %s --status open,in_progress,blocked --include-infra' "$1")"
@@ -1589,7 +1589,7 @@ cmd_inbox() {
       done <"$(inbox_file "$role")"
       shown=1
     done
-    if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then
+    if [ "$(store_kind 2>/dev/null || printf native)" = "native" ]; then
       if [ "$shown" -eq 0 ]; then
         say "no notices for ${roles% *}. (Tasks and messages themselves: teamctl mail)"
       else

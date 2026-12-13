@@ -513,25 +513,20 @@ _doc_beads_store() {
 
 _doc_beads() {
   local dir kind=""
-  _head "Beads — tasks and messages (the second backend; native is the default)"
   if [ -n "${ROOT:-}" ]; then
     PROJECT_KEY="$(project_key "$ROOT")"
     PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
     kind="$(store_kind)"
   fi
+  # t148: Beads is an option, not a default. A native project, or no project at all, prints
+  # nothing about bd: not the section header, not a note whether bd is installed or not.
+  [ "$kind" = "beads" ] || return 0
+  _head "Beads — tasks and messages (this project's store)"
   if [ -n "$BD_BIN" ]; then
     _ok "bd        $BD_BIN  ($("$BD_BIN" version 2>/dev/null | head -1))"
     if grep -qE 'disabled:[[:space:]]*true' "$HOME/.config/bd/config.yaml" 2>/dev/null; then _ok "bd usage metrics are off"; else _note "bd usage metrics are on (anonymous command names). Turn off: bd metrics off"; fi
-  elif [ "$kind" = "beads" ]; then
-    _fail "bd not found, but this project's store is beads. Install: https://github.com/gastownhall/beads#-installation (or switch it: teamctl store native)"
-    return 0
   else
-    _note "bd not found; not needed ($([ -n "$kind" ] && printf 'this project'"'"'s store is native' || printf 'no project is loaded here'))"
-    return 0
-  fi
-  [ -n "${ROOT:-}" ] || { _note "not inside a git repository: project checks skipped"; return 0; }
-  if [ "$kind" != "beads" ]; then
-    _note "this project's store is native; bd is installed but unused here (teamctl store beads switches it)"
+    _fail "bd not found, but this project's store is beads. Install: https://github.com/gastownhall/beads#-installation (or switch it: teamctl store native)"
     return 0
   fi
   if dir="$(beads_dir)"; then

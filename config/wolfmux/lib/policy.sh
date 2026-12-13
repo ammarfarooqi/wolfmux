@@ -1060,7 +1060,7 @@ require_manager() { # <command name> [<role>]
   if team_orphaned; then
     die "'teamctl $1' is reserved for the lead of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}', and that lead is not running, so a message to it would wait unread. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")'$hint. May act on it: $(team_may_act_list "$1" "${2:-}"). $(_policy_orphan_ask)" 77
   fi
-  if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then
+  if [ "$(store_kind 2>/dev/null || printf native)" = "native" ]; then
     ask="teamctl send $lead \"<what you need>\" \"<why>\""
   else
     ask="bd create \"<what you need>\" -t message -a $lead -d \"<why>\""

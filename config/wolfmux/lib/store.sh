@@ -40,7 +40,7 @@ store_kind() {
 # store_label — the store's name for a message that serves both backends: "Beads" on a
 # Beads project, "the native store" otherwise. Text only; it selects nothing.
 store_label() {
-  if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then printf 'the native store'; else printf 'Beads'; fi
+  if [ "$(store_kind 2>/dev/null || printf native)" = "native" ]; then printf 'the native store'; else printf 'Beads'; fi
 }
 
 # store_set_kind <native|beads> — the file, written atomically (two processes may run at once)
