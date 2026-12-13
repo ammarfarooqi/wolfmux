@@ -6,9 +6,11 @@ export const SITE = Object.freeze({
   base: process.env.SITE_BASE ?? '/wolfmux',
   repoUrl: 'https://github.com/ammarfarooqi/wolfmux',
   branch: 'main',
-  homeTitle: 'Wolfmux: a local multi-model AI dev team in tmux',
+  author: 'Ammar Farooqi',
+  license: 'Apache-2.0',
+  homeTitle: 'Wolfmux: the operating system for AI engineering teams',
   description:
-    'Wolfmux runs a team of AI coding agents on your Mac: one lead, parallel workers, each a real Claude Code or Codex CLI in its own tmux pane and git worktree.',
+    'Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews every delivery; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.',
   socialImage: '/assets/img/og.png',
   socialImageAlt: 'The Wolfmux wolf beside a terminal with one lead pane and three worker panes',
 });
