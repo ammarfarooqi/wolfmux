@@ -167,7 +167,7 @@ _doc_astra() {
   if grep -qE '^[[:space:]]*model_provider[[:space:]]*=' "$CODEX_DIR/config.toml" 2>/dev/null; then
     _note "~/.codex/config.toml sets model_provider; codex-astra overrides it with the built-in 'openai' provider"
   fi
-  if [ -f "$CODEX_DIR/rules/wolfmux.rules" ]; then _ok "Codex rule file lets Astra run teamctl and bd: $(short_path "$CODEX_DIR/rules/wolfmux.rules")"; else _note "no ~/.codex/rules/wolfmux.rules: Astra will ask before each teamctl / bd command"; fi
+  if [ -f "$CODEX_DIR/rules/wolfmux.rules" ]; then _ok "Codex rule file lets Astra run teamctl: $(short_path "$CODEX_DIR/rules/wolfmux.rules")"; else _note "no ~/.codex/rules/wolfmux.rules: Astra will ask before each teamctl / bd command"; fi
   _note "Configured for subscription authentication; verify account status in the CLI (/status)."
 }
 

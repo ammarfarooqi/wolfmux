@@ -40,11 +40,43 @@ beads_dir() {
   (cd "$ROOT" && "$BD_BIN" where 2>/dev/null | head -1) | grep -E '^/' || return 1
 }
 
+# beads_enable_extras — what a default install leaves out, put in place for a project that uses
+# Beads (t148): the pane-notification hook, and the bd permission rule for Claude Code and Codex.
+# The sources are the inert files install.sh keeps in ~/.config/wolfmux/beads-optional/. Only adds,
+# never removes; each step is skipped when it is already done, when its source is missing, or when
+# install was told not to touch that tool's rules (--no-claude-permissions, --no-codex-rules).
+# A failure here never stops a start. Called by teamctl start (Beads) and teamctl store beads.
+beads_enable_extras() {
+  local opt="$WOLFMUX_HOME/beads-optional" hook="$WOLFMUX_HOME/hooks/beads-nudge" settings="$HOME/.claude/settings.json" merged rules
+  if [ -r "$opt/beads-nudge" ] && ! /usr/bin/cmp -s "$opt/beads-nudge" "$hook" 2>/dev/null; then
+    /bin/mkdir -p "$WOLFMUX_HOME/hooks" && /bin/cp "$opt/beads-nudge" "$hook" && /bin/chmod 755 "$hook" \
+      && info "Beads: pane-notification hook installed ($(short_path "$hook"))" || true
+  fi
+  if [ -r "$opt/permissions-beads.json" ] && [ ! -e "$opt/skip-claude" ] && [ -f "$settings" ] && [ -n "${JQ_BIN:-}" ]; then
+    merged="$("$JQ_BIN" --slurpfile p "$opt/permissions-beads.json" '
+      .permissions = (.permissions // {})
+      | .permissions.allow = (reduce $p[0].allow[] as $rule ((.permissions.allow // []); if index($rule) then . else . + [$rule] end))' "$settings" 2>/dev/null || true)"
+    if [ -n "$merged" ] && [ "$("$JQ_BIN" -S . "$settings" 2>/dev/null)" != "$(printf '%s' "$merged" | "$JQ_BIN" -S . 2>/dev/null)" ]; then
+      /bin/cp "$settings" "$settings.backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+      printf '%s\n' "$merged" >"$settings.tmp.$$" && /bin/mv -f "$settings.tmp.$$" "$settings" \
+        && info "Beads: Claude Code rule Bash(bd *) added to ~/.claude/settings.json" || /bin/rm -f "$settings.tmp.$$"
+    fi
+  fi
+  rules="$HOME/.codex/rules"
+  if [ -r "$opt/wolfmux-beads.rules.template" ] && [ ! -e "$opt/skip-codex" ] && [ -d "$rules" ] \
+    && ! grep -qs 'pattern = \[\["bd"' "$rules"/wolfmux.rules "$rules"/wolfmux-beads.rules; then
+    sed "s|__HOME__|$HOME|g" "$opt/wolfmux-beads.rules.template" >"$rules/wolfmux-beads.rules" \
+      && info "Beads: Codex rule for bd written to ~/.codex/rules/wolfmux-beads.rules" || true
+  fi
+  return 0
+}
+
 # beads_ensure <ask|yes|skip>
 beads_ensure() {
   local mode="$1" dir prefix
   [ "$mode" = "skip" ] && return 0
   [ -n "$BD_BIN" ] || die "Beads (bd) is not installed; the team uses it for tasks and messages. See: teamctl doctor"
+  beads_enable_extras
   if dir="$(beads_dir)"; then
     beads_install_hooks "$dir"
     return 0

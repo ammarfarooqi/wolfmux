@@ -39,7 +39,12 @@ none_unsafe() { jq -e --arg unsafe "$UNSAFE" '($unsafe | split("|")) as $u | [(.
 echo "== a fresh install"
 # shellcheck disable=SC2086
 "$REPO/install.sh" $FLAGS >"$WORK/install-1.log" 2>&1
-check "install: teamctl and bd are allowed, destroy always asks" 'allowed "Bash(teamctl *)" && allowed "Bash(bd *)" && jq -e ".permissions.ask | index(\"Bash(teamctl destroy *)\") != null" "$SETTINGS"'
+check "install: teamctl is allowed, destroy always asks" 'allowed "Bash(teamctl *)" && jq -e ".permissions.ask | index(\"Bash(teamctl destroy *)\") != null" "$SETTINGS"'
+# t148: Beads is an option. A default install adds no bd rule and no hook, and says nothing about bd.
+check "t148 install: no bd rule, no beads hook in hooks/, no word about bd in the output" '! allowed "Bash(bd *)" && [ ! -e "$HOME/.config/wolfmux/hooks/beads-nudge" ] && ! grep -qiw "bd" "$WORK/install-1.log"'
+check "t148 install: the Beads extras are kept inert in beads-optional/" '[ -x "$HOME/.config/wolfmux/beads-optional/beads-nudge" ] && [ -f "$HOME/.config/wolfmux/beads-optional/permissions-beads.json" ] && [ -f "$HOME/.config/wolfmux/beads-optional/wolfmux-beads.rules.template" ]'
+beads_extras() { bash -c '. "$REPO/config/wolfmux/lib/common.sh"; . "$REPO/config/wolfmux/lib/beads.sh"; WOLFMUX_HOME="$HOME/.config/wolfmux"; JQ_BIN="$(command -v jq)"; beads_enable_extras; beads_enable_extras' 2>&1; }
+check "t148 a project set to Beads adds the hook and the bd rule, once" 'out="$(REPO="$REPO" beads_extras)"; [ -x "$HOME/.config/wolfmux/hooks/beads-nudge" ] && allowed "Bash(bd *)" && [ "$(jq -r ".permissions.allow | map(select(. == \"Bash(bd *)\")) | length" "$SETTINGS")" = 1 ] && printf "%s" "$out" | grep -q "Beads: Claude Code rule"'
 check "install: no rule that can write a file or run a command through its arguments" 'none_unsafe'
 check "install: the rules file names what it retired, and adds none of it" 'jq -e "(.retired | length) >= 5 and ((.allow - .retired) == .allow)" "$REPO/claude/permissions.json"'
 
@@ -53,6 +58,11 @@ check "upgrade: your own rules and every other setting are untouched" 'allowed "
 # shellcheck disable=SC2086
 "$REPO/install.sh" $FLAGS >"$WORK/install-3.log" 2>&1
 check "upgrade: a second run changes nothing" 'grep -q "rules already present" "$WORK/install-3.log"'
+# t148: nothing already on the machine is taken away on upgrade
+jq '.permissions.allow += ["Bash(bd *)"]' "$SETTINGS" >"$SETTINGS.tmp" && /bin/mv -f "$SETTINGS.tmp" "$SETTINGS"
+# shellcheck disable=SC2086
+"$REPO/install.sh" $FLAGS >"$WORK/install-4.log" 2>&1
+check "t148 upgrade: a bd rule and the hook an earlier install put there are still there, and the hook is refreshed" 'allowed "Bash(bd *)" && [ -x "$HOME/.config/wolfmux/hooks/beads-nudge" ] && cmp -s "$HOME/.config/wolfmux/hooks/beads-nudge" "$REPO/config/wolfmux/hooks/beads-nudge"'
 
 echo "== uninstall"
 check "uninstall: an option it does not know is refused (exit 64) before anything is touched" '"$REPO/uninstall.sh" --purg; [ $? -eq 64 ] && [ -x "$HOME/bin/teamctl" ] && allowed "Bash(teamctl *)"'
@@ -72,6 +82,17 @@ check "uninstall --purge: the empty teams/ folder a named team leaves behind is 
 "$REPO/uninstall.sh" --purge >"$WORK/uninstall-purge-3.log" 2>&1
 PURGE_STATUS=$?
 check "uninstall --purge: without a worktrees/ folder it still finishes, and removes ~/.wolfmux" '[ "$PURGE_STATUS" -eq 0 ] && [ ! -e "$HOME/.wolfmux" ] && grep -q "removed: ~/.wolfmux" "$WORK/uninstall-purge-3.log"'
+
+echo "== t148: Codex rules"
+/bin/mkdir -p "$HOME/.codex"
+"$REPO/install.sh" --no-path --no-notifier-app --no-claude-permissions --no-claude-commands >"$WORK/install-codex-1.log" 2>&1
+check "t148 codex: a default install writes the teamctl rules and no bd rule" '[ -f "$HOME/.codex/rules/wolfmux.rules" ] && grep -q teamctl "$HOME/.codex/rules/wolfmux.rules" && ! grep -q "\"bd\"" "$HOME/.codex/rules/wolfmux.rules"'
+out="$(REPO="$REPO" beads_extras)"
+check "t148 codex: a project set to Beads adds the bd rule in its own file" 'grep -q "\"bd\"" "$HOME/.codex/rules/wolfmux-beads.rules" && ! grep -q "\"bd\"" "$HOME/.codex/rules/wolfmux.rules"'
+/bin/rm -f "$HOME/.codex/rules/wolfmux-beads.rules"
+sed "s|__HOME__|$HOME|g" "$REPO/codex/wolfmux.rules.template" >"$HOME/.codex/rules/wolfmux.rules"; sed "s|__HOME__|$HOME|g" "$REPO/codex/wolfmux-beads.rules.template" >>"$HOME/.codex/rules/wolfmux.rules"
+"$REPO/install.sh" --no-path --no-notifier-app --no-claude-permissions --no-claude-commands >"$WORK/install-codex-2.log" 2>&1
+check "t148 codex upgrade: a rule file that already holds the bd rule keeps it" 'grep -q "\"bd\"" "$HOME/.codex/rules/wolfmux.rules"'
 
 echo
 echo "result: $passed passed, $failed failed"

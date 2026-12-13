@@ -1958,6 +1958,7 @@ cmd_store() {
       [ -n "$BD_BIN" ] || die "store: cannot switch to beads: bd is not installed"
       beads_dir >/dev/null 2>&1 || die "store: cannot switch to beads: no Beads workspace in $(short_path "$ROOT") (teamctl start --init-beads)"
       _store_left_behind beads
+      beads_enable_extras
       store_set_kind beads
       say "store: switched to beads. Agents started before the switch were taught the other store's commands and should be restarted."
       ;;
