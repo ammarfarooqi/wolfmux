@@ -15,7 +15,7 @@ Wolfmux runs on macOS only. This page covers what you need first, what `install.
 | sqlite3 3.38 or newer | `sqlite3 -version` | Holds tasks, mail and memory in the default (native) store. It ships with macOS. `teamctl doctor` checks it. |
 | Claude Code, signed in with a Claude subscription | `claude auth status` | Must show `"authMethod": "claude.ai"`. Tested with 2.1.278. |
 | Codex CLI, signed in with ChatGPT | `codex login status` | Must show `Logged in using ChatGPT`. The copy inside ChatGPT.app is enough. |
-| Z.ai GLM Coding Plan and an API key (optional, GLM workers only) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | The key goes into the Keychain in the keys step below. |
+| Z.ai GLM Coding Plan and an API key (optional; needed only when a lead or worker uses glm53 or flash) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | The key goes into the Keychain in the keys step below. |
 | Beads (optional) | `bd version` | Only for a project you keep on the Beads backend. Tested with 1.3.0. |
 | Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
 
