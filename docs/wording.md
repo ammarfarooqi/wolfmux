@@ -13,11 +13,11 @@ The operating system for AI engineering teams.
 
 **Sub-line** (under the site headline, second README line):
 
-A lead plans, delegates and reviews every delivery. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
+A lead plans, delegates and reviews the work. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
 
 **GitHub description** (201 characters, limit 350):
 
-Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews every delivery; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.
+Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews the work; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.
 
 **Opening** (three sentences):
 

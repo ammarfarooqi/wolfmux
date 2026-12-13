@@ -129,7 +129,7 @@ function hero(site) {
     <div class="pane pane--lead">
       <p class="pane__title"><span aria-hidden="true">🐺</span> lead <span class="pane__model">opus</span></p>
       <h1 id="hero-title">The operating system for AI engineering teams.</h1>
-      <p class="hero__lede">A lead plans, delegates and reviews every delivery. Workers build in isolated branches. Any mix of models, on the plans you already pay for.</p>
+      <p class="hero__lede">A lead plans, delegates and reviews the work. Workers build in isolated branches. Any mix of models, on the plans you already pay for.</p>
       <p class="hero__actions">
         <a class="button button--primary" href="${base}/wiki/quick-start/">Start your first team</a>
         <a class="button" href="${site.repoUrl}" rel="noopener">View the source on GitHub</a>

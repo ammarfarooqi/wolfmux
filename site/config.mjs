@@ -10,7 +10,7 @@ export const SITE = Object.freeze({
   license: 'Apache-2.0',
   homeTitle: 'Wolfmux: the operating system for AI engineering teams',
   description:
-    'Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews every delivery; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.',
+    'Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews the work; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.',
   socialImage: '/assets/img/og.png',
   socialImageAlt: 'The Wolfmux wolf beside a terminal with one lead pane and three worker panes',
 });
