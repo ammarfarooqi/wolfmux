@@ -6,7 +6,7 @@ look the same in GitHub's light and dark themes, and each carries a `<title>` an
 
 ## The pack at work
 
-![The wolf, and a terminal with one lead and three workers in tiled tmux panes](hero.svg)
+![The wolf, with one lead agent and three worker agents](hero.svg)
 
 ## Architecture — two tools, two planes
 
