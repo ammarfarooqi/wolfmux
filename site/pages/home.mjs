@@ -133,8 +133,8 @@ function hero(site) {
   <div class="tmux">
     <div class="pane pane--lead">
       <p class="pane__title"><span aria-hidden="true">🐺</span> lead <span class="pane__model">opus</span></p>
-      <h1 id="hero-title">Wolfmux runs a multi-model AI dev team in tmux, on your Mac.</h1>
-      <p class="hero__lede">One lead agent plans, delegates and reviews. Worker agents build in parallel. Each is a real Claude Code or Codex CLI in its own visible pane, on its own git branch and worktree, paid for by the subscriptions you already have.</p>
+      <h1 id="hero-title">The operating system for AI engineering teams.</h1>
+      <p class="hero__lede">A lead plans, delegates and reviews every delivery. Workers build in isolated branches. Any mix of models, on the plans you already pay for.</p>
       <p class="hero__actions">
         <a class="button button--primary" href="${base}/wiki/quick-start/">Start your first team</a>
         <a class="button" href="${site.repoUrl}" rel="noopener">View the source on GitHub</a>

@@ -85,7 +85,7 @@ function footer({ site, nav }) {
   <div class="site-footer__grid">
     <div class="site-footer__about">
       <p class="site-footer__name">wolfmux</p>
-      <p>A local, multi-model AI development team on one Mac. One lead, any number of workers, every agent in its own tmux pane.</p>
+      <p>The operating system for AI engineering teams. A lead plans, delegates and reviews; workers build in isolated git branches. Any mix of models, on one Mac.</p>
       <ul class="site-footer__links">
         <li><a href="${site.repoUrl}" rel="noopener">Source on GitHub</a></li>
         <li><a href="${site.repoUrl}/releases" rel="noopener">Releases</a></li>

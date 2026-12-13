@@ -16,7 +16,8 @@ export function softwareJsonLd(site, version) {
     codeRepository: site.repoUrl,
     downloadUrl: site.repoUrl,
     image: absolute(site, site.socialImage),
-    softwareRequirements: 'tmux, git, jq, Claude Code, Codex CLI',
+    license: `${site.repoUrl}/blob/${site.branch}/LICENSE`,
+    author: { '@type': 'Person', name: site.author },
   };
 }
 
