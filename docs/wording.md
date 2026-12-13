@@ -13,15 +13,15 @@ The operating system for AI engineering teams.
 
 **Sub-line** (under the site headline, second README line):
 
-A lead plans and reviews, workers build in isolated branches, and nothing merges unreviewed. Any mix of models, on the plans you already pay for.
+A lead plans, delegates and reviews every delivery. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
 
-**GitHub description** (202 characters, limit 350):
+**GitHub description** (201 characters, limit 350):
 
-Wolfmux: the operating system for AI engineering teams. A lead plans and reviews, workers build in isolated git worktrees, nothing merges unreviewed. Any mix of models, on the plans you already pay for.
+Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews every delivery; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.
 
 **Opening** (three sentences):
 
-Wolfmux is the operating system for AI engineering teams: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
+Wolfmux is the operating system for AI engineering teams: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, optional review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
 
 **GitHub topics** (a setting, applied by the owner): `ai-agents`, `claude-code`, `codex-cli`, `multi-agent`, `git-worktrees`, `code-review`.
 
