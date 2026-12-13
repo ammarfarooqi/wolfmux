@@ -25,6 +25,11 @@
 #                                one check each fails (a 6 s timing limit that took
 #                                7 s; lock, HOME and summary-length checks); the
 #                                cause is not yet shown, to be looked at.
+#   migration.sh                 needs the v1.1.0 commit deff83a, which is no longer in
+#                                the repository history (fails on a full local clone too).
+#   smoke.sh                     376 of 383 checks pass on the runner; 7 need a live
+#                                agent pane or a real client (pane titles, wolf border,
+#                                nudge typing, team notification, SIGPIPE exit 141).
 # The scripts use stubs for claude, codex, bd, gh, security and osascript; a
 # script that fails here only because a runner lacks something is listed in the
 # pull request, not hidden.
@@ -83,7 +88,6 @@ jobs:
           - measure.sh
           - memory-skeleton.sh
           - metrics.sh
-          - migration.sh
           - models.sh
           - native-callsites.sh
           - nudge-typing.sh
@@ -100,7 +104,6 @@ jobs:
           - review.sh
           - rotate.sh
           - sec3.sh
-          - smoke.sh
           - stall-wedged.sh
           - store.sh
           - tasks.sh
@@ -114,7 +117,7 @@ jobs:
       - name: Tools the scripts need
         run: |
           brew install tmux jq
-          # tests/models.sh and tests/smoke.sh only dry-run the claude launchers;
+          # tests/models.sh only dry-run the claude launchers;
           # they need some executable called claude, not a model.
           mkdir -p "$RUNNER_TEMP/stub"
           printf '#!/bin/sh\nexit 0\n' > "$RUNNER_TEMP/stub/claude"
