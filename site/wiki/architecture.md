@@ -15,7 +15,7 @@ Wolfmux is a set of bash scripts that run a team of AI coding agents on one Mac.
 | Control | `teamctl` | tmux panes, which model runs where, git worktrees and branches, start, stop, restart, destroy, diagnostics |
 | Data | `teamctl`'s store interface | tasks, dependencies, messages, shared team notes, history, who did what |
 
-`teamctl` runs processes. The store carries the work. The store is a native `sqlite3` file per project by default, or Beads for a project already on it ([ADR 0035](/docs/adr/0035-a-store-of-our-own/)). Every module above the store calls one interface, so neither the commands nor the agents differ by backend.
+`teamctl` runs processes. The store carries the work. The store is a native `sqlite3` file per project by default, or the optional Beads backend ([ADR 0035](/docs/adr/0035-a-store-of-our-own/); [Optional: Beads backend](/docs/usage/#optional-beads-backend)). Every module above the store calls one interface, so neither the commands nor the agents differ by backend.
 
 One hook connects the two planes. When a message or task is written, a hook calls `teamctl` to tell the recipient. In the other direction, `teamctl` reads the store in exactly one place: before a finished lane is taken off the books, it asks which tasks are closed. It reads only, once per run.
 
@@ -71,7 +71,6 @@ When an agent finishes a turn, a hook sends a desktop notification through the t
                                 events.jsonl, store (which backend), store.db (native store),
                                 run/<role>/ (call counter, turn state, mail spool, checkpoint)
 ~/.wolfmux/worktrees/<project>/ one directory per teammate
-<project>/.beads/               tasks and messages, for a project kept on Beads
 macOS Keychain                  one service per provider
 ```
 

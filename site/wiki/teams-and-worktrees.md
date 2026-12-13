@@ -67,7 +67,7 @@ teamctl destroy --team review --worktrees
 | Names | lowercase letters, digits and `-`, 50 characters at most. `--team <name>` may stand before or after the command. |
 | Which team a command means | Inside a pane: the agent's own team. At your terminal: the only team there is. With several, the command lists them and asks. |
 | Roles | Per team. Two teams can each have a `backend`. |
-| Beads and mail | All teams share the project's store. The first team's agents are `lead`, `backend`; a named team's are `review.lead`, `review.backend`. Hand work over with `-a review.lead`. |
+| Store and mail | All teams share the project's store. The first team's agents are `lead`, `backend`; a named team's are `review.lead`, `review.backend`. Hand work over with `teamctl send review.lead …`. |
 | Management | A lead manages its own team only. You manage all of them. |
 | Your checkout | Teammates are apart in worktrees. Leads are not: every lead works in your checkout, so let one lead integrate at a time. |
 
@@ -76,7 +76,7 @@ teamctl destroy --team review --worktrees
 A lead can found a team and hand work over without you relaying anything. It writes the handover as a message, then starts the team:
 
 ```bash
-bd create "Handover: payments" -t message -a next.lead --body-file handover.md    # prints an id, e.g. shop-41
+teamctl send next.lead "Handover: payments" --body-file handover.md    # prints an id, e.g. shop-41
 teamctl start fable --team next --no-attach --handover shop-41
 ```
 

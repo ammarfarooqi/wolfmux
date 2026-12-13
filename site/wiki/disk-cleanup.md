@@ -120,7 +120,7 @@ jq -r 'select(.event == "lane-removed") | "\(.ts) \(.team)/\(.role) \(.trigger):
 - A name that is not on the build-output list, and any path git tracks.
 - A worktree with uncommitted changes, or untracked files that are not build output.
 - A running lane, your own checkout, or anything outside the worktree directory wolfmux made for that lane.
-- Other branches, Beads data, other teams, and the lead's own conversations.
+- Other branches, store data, other teams, and the lead's own conversations.
 
 Removal never passes `--force` to git and never falls back to `rm -rf`. A worktree git will not remove is a lane that stays.
 

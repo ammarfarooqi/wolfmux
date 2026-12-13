@@ -48,7 +48,7 @@ test('parseFrontMatter returns the source when there is none', () => {
 
 test('a relative link to a rendered doc becomes a site link and keeps its anchor', () => {
   const { resolveLink } = resolverFor('docs/SETUP.md');
-  assert.equal(resolveLink('USAGE.md#beads-cheat-sheet'), '/wolfmux/docs/usage/#beads-cheat-sheet');
+  assert.equal(resolveLink('USAGE.md#optional-beads-backend'), '/wolfmux/docs/usage/#optional-beads-backend');
   assert.equal(resolveLink('adr/0016-worktree-guard.md'), '/wolfmux/docs/adr/0016-worktree-guard/');
   assert.equal(resolveLink('adr/'), '/wolfmux/docs/adr/');
 });

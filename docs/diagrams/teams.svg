@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1002" width="1280" height="1002" role="img" aria-labelledby="title desc">
 <title id="title">Wolfmux teams: several teams in one project</title>
-<desc id="desc">One project holds three teams. Each team is its own tmux session with one lead, marked with a wolf, and teammates, marked with a dog, each teammate on its own branch and worktree. The first team is called default and is led by GPT-6 Astra; a second team called review was started by the user and is led by Fable 5.2; a third team called next was founded by the lead of team review with a handover bead. All teams share the project's Beads database, where agents of the first team are addressed by role and agents of a named team by team dot role, so teams can message each other. A terminal shows teamctl status listing every team as a tree of lead and teammates.</desc>
+<desc id="desc">One project holds three teams. Each team is its own tmux session with one lead, marked with a wolf, and teammates, marked with a dog, each teammate on its own branch and worktree. The first team is called default and is led by GPT-6 Astra; a second team called review was started by the user and is led by Fable 5.2; a third team called next was founded by the lead of team review with a handover message. All teams share the project's store, where agents of the first team are addressed by role and agents of a named team by team dot role, so teams can message each other. A terminal shows teamctl status listing every team as a tree of lead and teammates.</desc>
 <style>
   .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
@@ -20,7 +20,7 @@
 <!-- header -->
 <text class="sans amber" x="48" y="58" font-size="13" font-weight="700" letter-spacing="3">WOLFMUX · TEAMS</text>
 <text class="sans text" x="48" y="94" font-size="28" font-weight="700">Several teams, one project</text>
-<text class="sans muted" x="48" y="122" font-size="15">Each team is its own tmux session with its own lead and worktrees. All of them share the project's Beads, so they talk and hand work over.</text>
+<text class="sans muted" x="48" y="122" font-size="15">Each team is its own tmux session with its own lead and worktrees. All of them share the project's store, so they talk and hand work over.</text>
 
 <!-- team: default -->
 <rect class="card" x="48" y="150" width="376" height="330" rx="16"/>
@@ -32,7 +32,7 @@
 <rect class="inner" x="68" y="290" width="336" height="58" rx="12" stroke="#f5b942"/>
 <text class="sans amber" x="86" y="315" font-size="16" font-weight="700">🐺 lead</text>
 <text class="sans muted" x="168" y="315" font-size="12.5">GPT-6 Astra · works in your checkout</text>
-<text class="sans faint" x="86" y="336" font-size="11.5">name in Beads</text><text class="mono green" x="388" y="336" text-anchor="end" font-size="11.5">lead</text>
+<text class="sans faint" x="86" y="336" font-size="11.5">name in the store</text><text class="mono green" x="388" y="336" text-anchor="end" font-size="11.5">lead</text>
 <rect class="inner" x="68" y="358" width="336" height="52" rx="12" stroke="#b69cff"/>
 <text class="sans violet" x="86" y="381" font-size="14.5" font-weight="700">🐶 backend</text>
 <text class="sans muted" x="196" y="381" font-size="12.5">GLM-5.3</text><text class="mono green" x="388" y="381" text-anchor="end" font-size="11.5">backend</text>
@@ -52,7 +52,7 @@
 <rect class="inner" x="472" y="290" width="336" height="58" rx="12" stroke="#f5b942"/>
 <text class="sans amber" x="490" y="315" font-size="16" font-weight="700">🐺 lead</text>
 <text class="sans muted" x="572" y="315" font-size="12.5">Fable 5.2 · works in your checkout</text>
-<text class="sans faint" x="490" y="336" font-size="11.5">name in Beads</text><text class="mono green" x="792" y="336" text-anchor="end" font-size="11.5">review.lead</text>
+<text class="sans faint" x="490" y="336" font-size="11.5">name in the store</text><text class="mono green" x="792" y="336" text-anchor="end" font-size="11.5">review.lead</text>
 <rect class="inner" x="472" y="358" width="336" height="52" rx="12" stroke="#b69cff"/>
 <text class="sans violet" x="490" y="381" font-size="14.5" font-weight="700">🐶 fe-check</text>
 <text class="sans muted" x="600" y="381" font-size="12.5">Sonnet 5</text><text class="mono green" x="792" y="381" text-anchor="end" font-size="11.5">review.fe-check</text>
@@ -72,7 +72,7 @@
 <rect class="inner" x="876" y="290" width="336" height="58" rx="12" stroke="#f5b942"/>
 <text class="sans amber" x="894" y="315" font-size="16" font-weight="700">🐺 lead</text>
 <text class="sans muted" x="976" y="315" font-size="12.5">Fable 5.2 · first words: read shop-41</text>
-<text class="sans faint" x="894" y="336" font-size="11.5">name in Beads</text><text class="mono green" x="1196" y="336" text-anchor="end" font-size="11.5">next.lead</text>
+<text class="sans faint" x="894" y="336" font-size="11.5">name in the store</text><text class="mono green" x="1196" y="336" text-anchor="end" font-size="11.5">next.lead</text>
 <g class="sans muted" font-size="12.5">
   <text x="894" y="378">staffs itself with <tspan class="mono text" font-size="12">teamctl spawn</tspan> as the work needs</text>
   <text x="894" y="402">you get a notification when a lead founds a team</text>
@@ -84,19 +84,19 @@
 <path class="flow" d="M808 319 H874" stroke="#f5b942" stroke-dasharray="5 4" marker-end="url(#t-amber)"/>
 <text class="sans amber" x="842" y="308" text-anchor="middle" font-size="11" font-weight="700">handover</text>
 
-<!-- everyone talks through Beads -->
+<!-- everyone talks through the store -->
 <path class="flow" d="M236 484 V516" stroke="#6ee7a8" marker-start="url(#t-green)" marker-end="url(#t-green)"/>
 <path class="flow" d="M640 484 V516" stroke="#6ee7a8" marker-start="url(#t-green)" marker-end="url(#t-green)"/>
 <path class="flow" d="M1044 484 V516" stroke="#6ee7a8" marker-start="url(#t-green)" marker-end="url(#t-green)"/>
 
 <rect class="card" x="48" y="520" width="1184" height="108" rx="16"/>
 <rect x="48" y="520" width="1184" height="6" rx="3" fill="#6ee7a8"/>
-<text class="sans green" x="72" y="556" font-size="12" font-weight="700" letter-spacing="2.5">ONE BEADS FOR THE WHOLE PROJECT</text>
+<text class="sans green" x="72" y="556" font-size="12" font-weight="700" letter-spacing="2.5">ONE STORE FOR THE WHOLE PROJECT</text>
 <text class="sans muted" x="416" y="556" font-size="13">tasks, messages and history of every team · an agent's name says which team it is in</text>
-<text class="mono text" x="236" y="590" text-anchor="middle" font-size="13">-a lead  ·  -a backend</text>
-<text class="mono text" x="640" y="590" text-anchor="middle" font-size="13">-a review.lead  ·  -a review.fe-check</text>
-<text class="mono text" x="1044" y="590" text-anchor="middle" font-size="13">-a next.lead</text>
-<text class="sans faint" x="640" y="612" text-anchor="middle" font-size="12">a message across teams is an ordinary bead:  bd create "Need a second opinion" -t message -a review.lead</text>
+<text class="mono text" x="236" y="590" text-anchor="middle" font-size="13">lead  ·  backend</text>
+<text class="mono text" x="640" y="590" text-anchor="middle" font-size="13">review.lead  ·  review.fe-check</text>
+<text class="mono text" x="1044" y="590" text-anchor="middle" font-size="13">next.lead</text>
+<text class="sans faint" x="640" y="612" text-anchor="middle" font-size="12">a message across teams: teamctl send review.lead "Need a second opinion"</text>
 
 <!-- what you see -->
 <rect class="card" x="48" y="656" width="760" height="308" rx="16"/>

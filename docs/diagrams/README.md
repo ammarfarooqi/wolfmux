@@ -10,7 +10,7 @@ look the same in GitHub's light and dark themes, and each carries a `<title>` an
 
 ## Architecture — two tools, two planes
 
-`teamctl` runs processes; Beads carries the work; one hook connects them.
+`teamctl` runs processes; the store carries the work; one small step connects them.
 Details: [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ![Architecture](architecture.svg)
@@ -18,7 +18,7 @@ Details: [ARCHITECTURE.md](../ARCHITECTURE.md).
 ## Several teams, one project
 
 Each team is its own tmux session with its own lead, teammates and worktrees; all of them
-share the project's Beads, which is how teams talk and how a lead hands work to a team it
+share the project's store, which is how teams talk and how a lead hands work to a team it
 founded. Details: [USAGE.md](../USAGE.md#several-teams-in-one-project),
 [ADR-0018](../adr/0018-several-teams-per-project.md),
 [ADR-0019](../adr/0019-deleting-a-team-and-founding-one.md).
@@ -68,5 +68,5 @@ Why clicking a Wolfmux notification opens your terminal and not Script Editor.
 
 Palette: night `#0b1020`, panel `#111a2e`, line `#26365a`, text `#e6edf7`, muted
 `#8fa3c2`; amber `#f5b942` is the lead, violet `#b69cff` the workers, ice `#7cc4ff`
-`teamctl`, green `#6ee7a8` Beads and subscriptions, coral `#ff7a90` what never happens.
+`teamctl`, green `#6ee7a8` the store and subscriptions, coral `#ff7a90` what never happens.
 System font stacks only: an SVG shown through `<img>` cannot load a web font.
