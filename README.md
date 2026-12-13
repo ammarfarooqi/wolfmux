@@ -5,7 +5,7 @@
 <!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->
 **The operating system for AI engineering teams.**
 
-A lead plans, delegates and reviews every delivery. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
+A lead plans, delegates and reviews the work. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
 
 Wolfmux is the operating system for AI engineering teams: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, optional review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
 
