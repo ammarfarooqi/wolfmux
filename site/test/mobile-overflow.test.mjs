@@ -34,16 +34,14 @@ test('no page is wider than the screen on a phone', async (t) => {
     t.skip(`SKIPPED, mobile overflow not checked: ${skip}`);
     return;
   }
-  // Build with no base path so the server can serve dist from its root.
-  const dist = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'wolfmux-site-'));
-  execFileSync(process.execPath, ['build.mjs'], {
-    cwd: siteDir,
-    env: { ...process.env, SITE_BASE: '', SITE_OUT: dist },
-    stdio: 'pipe',
-  });
-  const root = fs.existsSync(path.join(dist, 'index.html')) ? dist : path.join(siteDir, 'dist');
+  // Build as the site is published (base /wolfmux) into the normal site/dist, then serve it under that path.
+  execFileSync(process.execPath, ['build.mjs'], { cwd: siteDir, stdio: 'pipe' });
+  const root = path.join(siteDir, 'dist');
+  const BASE = '/wolfmux';
   const server = http.createServer((req, res) => {
-    let f = path.join(root, decodeURIComponent(req.url.split('?')[0]));
+    const urlPath = decodeURIComponent(req.url.split('?')[0]);
+    if (!urlPath.startsWith(BASE)) { res.writeHead(404); return res.end(); }
+    let f = path.join(root, urlPath.slice(BASE.length));
     if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
     if (!f.startsWith(root) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
@@ -57,7 +55,7 @@ test('no page is wider than the screen on a phone', async (t) => {
       const ctx = await browser.newContext({ viewport: { width, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
       for (const [name, url] of Object.entries(PAGES)) {
         const page = await ctx.newPage();
-        await page.goto(base + url, { waitUntil: 'load' });
+        await page.goto(base + BASE + url, { waitUntil: 'load' });
         const sw = await page.evaluate(() => document.documentElement.scrollWidth);
         if (sw > page.viewportSize().width) failures.push(`${name} at ${width}px: scrollWidth ${sw}`);
         await page.close();
@@ -67,7 +65,6 @@ test('no page is wider than the screen on a phone', async (t) => {
   } finally {
     await browser.close();
     server.close();
-    fs.rmSync(dist, { recursive: true, force: true });
   }
   assert.deepEqual(failures, [], `pages wider than the screen:\n${failures.join('\n')}`);
 });

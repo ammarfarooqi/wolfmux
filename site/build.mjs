@@ -24,7 +24,7 @@ import { renderIndexBody, renderNotFoundBody } from './pages/listing.mjs';
 
 const SITE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = path.resolve(SITE_DIR, '..');
-const DIST_DIR = process.env.SITE_OUT ?? path.join(SITE_DIR, 'dist');
+const DIST_DIR = path.join(SITE_DIR, 'dist');
 const WIKI_DIR = path.join(SITE_DIR, 'wiki');
 const CSS_FILES = ['tokens.css', 'base.css', 'chrome.css', 'home.css', 'docs.css'];
 const FONT_FILES = [
