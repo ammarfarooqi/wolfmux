@@ -1140,12 +1140,10 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl contract <id>` · `teamctl verify <id>` · `teamctl accept <id> [--override "<reason>"]` | [contract, review, acceptance](#contract-review-acceptance) |
 | `teamctl ask <role> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]` | a [question](#questions) that does not stop the work |
 | `teamctl cto start\|grant\|revoke\|request\|projects\|ledger\|digest\|page\|tidy\|attach` | [the CTO team](#the-cto-team) |
-| `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. No model named: keep an existing lead's recorded model, or use policy `lead-model` for a new lead (default Opus). Fable only when asked: `teamctl start fable`. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
+| `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. No model named: keep an existing lead's recorded model, or use policy `lead-model` for a new lead (default Opus). Fable only when asked: `teamctl start fable`. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). A fresh project's first start creates its native store; `--init-beads` and `--skip-beads` only matter for the optional [Beads backend](#optional-beads-backend). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
 | `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
 | `teamctl start <model> --team <new> --handover-file <path>` | the same, from a file: it becomes a message from you to the new lead, in that team's store. A new team only ([teams working together](#teams-working-together)) |
 | `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `browser-writes` (ask\|allow, DEFAULT ask: allow writes an explicit `permissions.allow` rule for `mcp__claude-in-chrome__*` into every agent's settings — lead and workers alike — so a Chrome write resolves before Claude Code's auto-mode classifier runs on it), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)), `human-pane-typing` (off\|idle, DEFAULT off: never type a notice into a pane you are watching; only you may change it), `lead-wake` (unwatched\|on\|off, DEFAULT unwatched: an idle lead wakes itself for a notice while you are not using its pane; on: also while you watch, 30 s after your last key; only you may change it: [idle leads](#an-idle-lead-wakes-itself)), `mail-front` (<role>\|off, DEFAULT off: the teammate that gets the messages other teams send this team's lead; only you may change it: [front door](#an-idle-lead-wakes-itself)), `orphan-steward` (a team of the project, or off; DEFAULT off; one value for the whole project: whose lead may restart or stop a team you founded while its lead is not running; only you may change it: [the orphan steward](#when-the-lead-of-a-founded-team-is-gone)), `disk-guard` (refuse\|warn\|off), `disk-min-gb` (a whole number of GB, 0 = no limit), `link-node-modules` (on\|off), `auto-prune` (on\|off, DEFAULT on: sweep a lane's build output as soon as the lane is parked — `teamctl keep <role>` protects one lane), `auto-reclaim` (on\|off, DEFAULT on: take a parked lane off the books by itself once its task is closed and its work is all in main — `teamctl keep <role>` protects one lane; a value that is neither on nor off counts as off: [a finished lane](#a-finished-lane-takes-itself-off-the-books)) |
-| `teamctl start <model> [--team <name>] [--no-attach] [--continue] [--resume <session-id>] [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions …] [--worker-permissions …] [--worker-spawn …]` | create the session and the lead pane; attach. `--ticket` sets the team's default ticket key ([branch names](#branch-names-that-fit-your-repository)). A fresh project's first start creates its store, native by default; `--init-beads` chooses Beads instead, `--skip-beads` skips that question for a project already on the Beads backend ([teamctl store](#mail-tasks-and-memory)). Any model can lead (table below). `--team` names a further team; `--continue` resumes the lead's own conversation (the id stored with it), `--resume` reopens the one you name ([which conversation comes back](#finding-the-manager-and-being-told-when-someone-finishes)). With a team already there: see [closing and coming back](#finding-the-manager-and-being-told-when-someone-finishes) |
-| `teamctl start <model> --team <new> --handover <bead-id>` | found a fresh team whose lead starts by reading that bead ([teams working together](#teams-working-together)) |
 | `teamctl policy [<key> <value>]` | show or change, per team: `lead-permissions` (skip\|ask), `worker-permissions` (skip\|lead\|ask), `worker-spawn` (on\|off), `worker-isolation` (on\|off: the worktree guard), `worker-context` (full\|trim\|lean: what of `~/.claude` a worker's conversation starts with, default `trim`), `lead-context` (full\|trim: the same reductions for the lead, default `full`), `context-exclude` (globs of instruction files a trimmed agent does not load, default none), `lead-teams` (on\|off: may the lead found teams), `branch-template` (how workers' branches are named: [branch names](#branch-names-that-fit-your-repository)) |
 | `teamctl approvals [--all]`, `teamctl approve <id>…\|--all`, `teamctl deny <id> "<reason>"` | the lead decides workers' permission requests (`worker-permissions lead`) |
 | `teamctl spawn <role> <model> [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> \| --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]` | new worker: branch + worktree + pane. Any model, whoever leads (table below). Refused when free disk is under `disk-min-gb`. `--branch` / `--ticket`: [branch names](#branch-names-that-fit-your-repository) · `--repo`: [a worker in another repository](#a-worker-in-another-repository). `--from-worktree <role>` starts the fresh worker in a stopped worker's built worktree, on a new branch (the old branch and commits stay): node_modules and build output survive, so install and build are not repeated — **if that lane was protected before it was parked**, because from v1.17.0 `teamctl stop` sweeps a lane's build output. `teamctl keep <role>` before stopping it, and the flag travels with the worktree. Refuses a running worker, and a worktree with uncommitted changes (lists them) (`--repo` does not combine with it: the worktree stays in its own repository). Only the lead, or you, may hand a worktree over; a worker is refused (exit 77) even with worker-spawn on. `--resume <session-id>` puts it into an existing conversation instead of a new one (and sends no kickoff). `--link-node-modules`: a brand-new lane shares its repository's `node_modules` instead of installing its own ([disk](#disk-what-a-lane-costs-and-how-it-is-given-back)) |
@@ -1340,24 +1338,31 @@ Wolfmux keeps tasks, messages and shared notes in a native `sqlite3` file per pr
 `teamctl doctor` only notes "bd not found; not needed" on a native project.
 
 [Beads](https://github.com/gastownhall/beads) is an optional second backend, for a project
-that already runs on it. A project is on Beads when `teamctl store` says `beads`.
+that already runs on it. `teamctl store` prints `store: <kind> (<where>)` and the counts of
+open tasks and unread messages; the kind is `native` or `beads`.
 
 **Pick it**
 
 - `teamctl start --init-beads` on a new project (needs `bd` installed), or
-- `teamctl store beads` on a project that has a Beads workspace. It needs `bd` on the PATH
-  and is a lead or human command. Restart agents started before the switch
-  (`teamctl restart <role>`), so they learn the other store's commands.
+- `teamctl store beads` on a project that has a Beads workspace. It needs `bd` (on the PATH,
+  or in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`) and is a lead or human
+  command. Restart agents started before the switch (`teamctl restart <role>`), so they learn
+  the other store's commands.
 - The choice is kept in the file `<state>/store` (`native` or `beads`). With no such file,
   `WOLFMUX_STORE=native|beads` is read. With neither, a project that already has agent state
-  (started before v1.24.0) stays on Beads, and a new project is native.
+  or a `meta.json` in its state folder (started before v1.24.0) stays on Beads, and a new
+  project is native.
 
 **Go back to native**
 
-- `teamctl store native --migrate` copies open tasks, unread messages and notes into the
-  native store, then switches. It deletes nothing from Beads. If an item cannot be copied it is
-  named, the store stays on Beads, and a rerun continues without duplicates.
-- `teamctl store native` only switches. It moves nothing.
+- `teamctl store native --migrate` needs `bd`. It copies open, in-progress and blocked
+  tasks with their dependencies, unread messages and shared notes into the native store,
+  then switches. It deletes nothing from Beads. If an item cannot be copied it is named and
+  the store stays on Beads. Run it again after fixing that. A rerun skips what was recorded
+  as copied; if the copy was written but its record failed, that one item can appear twice,
+  so check the counts it prints.
+- `teamctl store native` alone creates `store.db` if needed and switches. It moves nothing,
+  and prints how many open tasks and unread messages stay behind in the Beads store.
 
 **On Beads**, `bd` must be installed: `teamctl doctor` fails with "bd not found, but this
 project's store is beads" otherwise. The `teamctl` commands (`send`, `task`, `mail`, `claim`,
@@ -1365,9 +1370,11 @@ project's store is beads" otherwise. The `teamctl` commands (`send`, `task`, `ma
 
 ```bash
 bd list --assignee $BEADS_ACTOR --status open,in_progress,blocked --include-infra   # your tasks and unread messages
-bd show <id>                  bd show <id> --thread           # read; whole conversation
-bd ready                      bd list --status in_progress,blocked
-bd list --type message --all                                  # message history
+bd show <id>
+bd show <id> --thread           # the whole conversation
+bd ready
+bd list --status in_progress,blocked
+bd list --type message --all    # message history
 ```
 
 `bd comment` notifies nobody; send a message when someone must act.

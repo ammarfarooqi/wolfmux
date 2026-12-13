@@ -13,7 +13,7 @@ Tasks, messages and shared team notes are also `teamctl` commands. They live in 
 | Command | What it does |
 |---------|--------------|
 | `teamctl start [<model>] [--team <name>] [--no-attach] [--continue] [--resume <session-id>]` | Starts a team and opens it; a new lead runs Opus unless you name a model, and a lead that quit is brought back by the same command. |
-| `teamctl start … [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions skip\|ask] [--worker-permissions skip\|lead\|ask] [--worker-spawn on\|off]` | Sets the team's default ticket key, answers the first-start Beads question, and sets team policy at any start. |
+| `teamctl start … [--ticket <KEY>] [--init-beads\|--skip-beads] [--lead-permissions skip\|ask] [--worker-permissions skip\|lead\|ask] [--worker-spawn on\|off]` | Sets the team's default ticket key, sets team policy; `--init-beads` and `--skip-beads` only matter for the optional Beads backend at any start. |
 | `teamctl start <model> --team <new> --handover <bead-id>` | Founds a fresh team whose lead starts by reading that bead. |
 | `teamctl status [--json]` (alias `workers`) | Shows every team as a tree with each agent's model, state, branch, commits ahead, uncommitted files and context use. |
 | `teamctl teams [--json]` | Lists teams with state, lead, number of agents, worktree disk use and founder. |

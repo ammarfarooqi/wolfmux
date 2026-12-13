@@ -165,7 +165,6 @@ an interrupted cleanup leaves recognizable trash rather than a half-deleted
 the commands that change the lanes leave the number in `~/.wolfmux/state/<project>/disk-kb`
 and status reads it.
 
-### Beads
 ### The store (`lib/store.sh`)
 
 `store_kind` picks the backend: the file `$PROJECT_STATE/store` wins if one exists;
@@ -312,7 +311,7 @@ role looks again every `WOLFMUX_NUDGE_RETRY` (3 s, floored at 1) for up to the m
 cap — `WOLFMUX_NUDGE_DEFER_MAX` (600 s), or `WOLFMUX_NUDGE_APPROVAL_DEFER_MAX` (60 s) for
 an approval notice, which is worthless once the worker has stopped waiting for the
 decision. It looks once BEFORE its first sleep, so an already-idle pane is notified at
-once. Beads nudges that pile up while it waits **collapse into one line** (two different
+once. Nudges that pile up while it waits **collapse into one line** (two different
 bead ids, or an empty id beside a real one, give the generic line, which names the whole
 inbox anyway); spawn, approval and policy notices each name their own event, so they
 queue instead, and the pane is asked again before EVERY queued line, each line leaving
@@ -347,7 +346,7 @@ and none was lost.
 
 The message body never travels through tmux, so there is nothing to quote, escape
 or truncate. The same hook tells the lead when a worker closes a task or marks
-one blocked. Comments fire no hook, by Beads' design.
+one blocked. On the Beads backend, comments fire no hook, by Beads' design.
 
 ### The notice inbox (v1.15.0)
 
@@ -390,14 +389,14 @@ first. Everything the v1.14.0 fix built is kept and only narrowed — the human-
 heartbeat, the stale takeover, the per-marker caps, the reap, and `trap '' HUP INT TERM`
 — because the typed paths above still go through all of it.
 
-**How the agent learns about the bead**, with nothing typed. `write_agent_settings`
+**How the agent learns about the message**, with nothing typed. `write_agent_settings`
 writes a per-agent Claude Code settings file at run time, and that is where the hooks
 go; nothing is added to `~/.claude/settings.json`.
 
 - `teamctl _inbox-stop` is a **second entry in the Stop array**, beside the notification
   hook rather than instead of it. When the role's inbox holds undelivered notices it
-  answers `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"<the notices + the agent's own Beads command>"}}`,
-  so the agent carries straight on and reads its beads. Claude Code shows that as
+  answers `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"<the notices + the command to run>"}}`,
+  so the agent carries straight on and reads its mail. Claude Code shows that as
   `Stop hook feedback`; v1.22.1 replaced `{"decision":"block","reason":…}`, which it shows
   as `Stop hook error`, and both go through the same loop protections (`stop_hook_active`,
   the 8-continuation cap). A loop is impossible here for two reasons and both are needed:
@@ -454,7 +453,7 @@ this design: a bead landing for an idle lead with a client attached waited for t
   **collapses** — one banner per role per `WOLFMUX_INBOX_STALL_NOTIFY_DEBOUNCE` (120 s,
   deliberately not the 3 s nudge debounce: a banner with a sound is the one channel that
   interrupts whatever the human is doing, and this machine runs dozens of teams whose
-  Beads events fire on create, update and close) — and it carries the **count** from the
+  store writes fire on create, update and close) — and it carries the **count** from the
   file, "team/lead: 4 notices waiting", rather than the one notice that triggered it.
   Inside the window the notice still lands in the file and the badge still rises.
   `WOLFMUX_INBOX_STALL_NOTIFY=off`, or `WOLFMUX_NOTIFY=off`, drops it.
@@ -462,7 +461,7 @@ this design: a bead landing for an idle lead with a client attached waited for t
 What is left: a lead whose pane the human IS using (focused, or a key lately) waits for
 his next prompt, by design; and a terminal that never reports focus reads focused for
 ever, so its lead waits too (`WOLFMUX_WATCH_FOCUS_MAX` caps that). Nothing is lost — the
-bead is in Beads and the notice is in the file.
+message or task is in the store and the notice is in the file.
 
 **Approvals may not get slower than they were.** A permission request blocks a worker
 until the lead decides, which is why its deferral cap is 60 s rather than 600. So: a
@@ -490,20 +489,23 @@ human expands it, when the desktop notification is noticed, or when the lead is 
 prompted** — plus the 20 s grace above. The worker's own 10-minute fallback prompt still
 covers the case underneath. No new timer was invented for it.
 
-**v1.20.0: the count is the human's Beads messages, not the notices.** Since v1.20.0 the
-`<count>` above is the number of open Beads messages assigned to the human (`human`, or
-`WOLFMUX_HUMAN`) in the project, and pane notices are not counted at all. The Beads hook
-hands every message bead to `teamctl _human-inbox-hook` in the background, which keeps
+**v1.20.0: the count is the human's messages, not the notices.** Since v1.20.0 the
+`<count>` above is the number of open messages assigned to the human (`human`, or
+`WOLFMUX_HUMAN`) in the project, and pane notices are not counted at all. On the native
+store, the write that files a message for the human also updates
 `~/.wolfmux/state/<project>/human-inbox` (id, sender, subject, created; `\037` between
 fields; whole-file rewrite, temp file and `mv`, under a mkdir lock): an open message for
-the human is added, one closed or reassigned is dropped. The badge counts that file's
-rows and never runs bd. `prefix N`, and a click on the badge (`#[range=user|inbox]` in
-`status-left`; on tmux 3.7c a click on a user range fires `MouseDown1Status` with
-`#{mouse_status_range}` = `inbox`), open `teamctl _human-inbox`: it draws the file at
-once, makes ONE targeted `bd list --assignee human --type message --status open`,
-rewrites the file and draws again, so an index that drifted is put right whenever the
-human looks. Marking read runs `bd close` as the human (`BEADS_ACTOR=human`), because bd
-refuses to close a bead assigned to somebody other than the actor.
+the human is added, one closed or reassigned is dropped. On the Beads backend the Beads
+hook hands every message to `teamctl _human-inbox-hook` in the background, which keeps the
+same file. The badge counts that file's rows and never queries the store. `prefix N`, and
+a click on the badge (`#[range=user|inbox]` in `status-left`; on tmux 3.7c a click on a
+user range fires `MouseDown1Status` with `#{mouse_status_range}` = `inbox`), open
+`teamctl _human-inbox`: it draws the file at once, asks the store for the human's open
+messages, rewrites the file and draws again, so an index that drifted is put right whenever
+the human looks. On the Beads backend that question is one `bd list --assignee human
+--type message --status open`, and marking read runs `bd close` as the human
+(`BEADS_ACTOR=human`), because bd refuses to close a bead assigned to somebody other than
+the actor.
 
 `teamctl inbox [<role>] [--all] [--json] [--keep]` (alias `notices`) shows the pane
 notices, for debugging. Reading marks the notices not-new and leaves the delivered
