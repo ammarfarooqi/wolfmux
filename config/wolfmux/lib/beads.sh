@@ -47,7 +47,7 @@ beads_dir() {
 # install was told not to touch that tool's rules (--no-claude-permissions, --no-codex-rules).
 # A failure here never stops a start. Called by teamctl start (Beads) and teamctl store beads.
 beads_enable_extras() {
-  local opt="$WOLFMUX_HOME/beads-optional" hook="$WOLFMUX_HOME/hooks/beads-nudge" settings="$HOME/.claude/settings.json" merged rules mode target link
+  local opt="$WOLFMUX_HOME/beads-optional" hook="$WOLFMUX_HOME/hooks/beads-nudge" settings="$HOME/.claude/settings.json" merged rules mode target link tmp
   if [ -r "$opt/beads-nudge" ]; then
     if [ ! -e "$hook" ]; then
       /bin/mkdir -p "$WOLFMUX_HOME/hooks" && /bin/cp "$opt/beads-nudge" "$hook" && /bin/chmod 755 "$hook" \
@@ -72,9 +72,12 @@ beads_enable_extras() {
       mode="$(/usr/bin/stat -f %Lp "$target" 2>/dev/null || stat -c %a "$target" 2>/dev/null || true)"
       case "$mode" in *[!0-7]* | "") mode=600 ;; esac
       [ $((8#$mode & 8#077)) -eq 0 ] || mode=600
-      ( umask 077; printf '%s\n' "$merged" >"$target.tmp.$$" ) && /bin/chmod "$mode" "$target.tmp.$$" \
-        && /bin/mv -f "$target.tmp.$$" "$target" \
-        && info "Beads: Claude Code rule Bash(bd *) added to ~/.claude/settings.json" || /bin/rm -f "$target.tmp.$$"
+      tmp="$(/usr/bin/mktemp "$target.tmp.XXXXXX" 2>/dev/null || true)" # unique, created 600
+      if [ -n "$tmp" ] && printf '%s\n' "$merged" >"$tmp" && /bin/chmod "$mode" "$tmp" && /bin/mv -f "$tmp" "$target"; then
+        info "Beads: Claude Code rule Bash(bd *) added to ~/.claude/settings.json"
+      else
+        [ -z "$tmp" ] || /bin/rm -f "$tmp"
+      fi
     fi
   fi
   rules="$HOME/.codex/rules"
@@ -155,15 +158,17 @@ cmd_refresh_hooks() {
 beads_install_hooks() {
   local dir="$1/hooks" name path
   [ -n "$1" ] || { warn "Beads hooks: no workspace directory; nothing installed"; return 1; }
-  /bin/mkdir -p "$dir"
+  /bin/mkdir -p "$dir" || { warn "Beads hooks: cannot create $(short_path "$dir")"; return 1; }
   for name in $WOLFMUX_BEADS_HOOKS; do
     path="$dir/$name"
     if [ -e "$path" ] && ! grep -qE "$WOLFMUX_HOOK_MARKER|$WOLFMUX_LEGACY_HOOK_MARKER" "$path" 2>/dev/null; then
       warn "$(short_path "$path") exists and is not ours; left untouched. Pane notifications for '$name' are off until it calls: ~/.config/wolfmux/hooks/beads-nudge \"\$@\""
       continue
     fi
-    _beads_hook_body >"$path"
-    /bin/chmod 755 "$path"
+    if ! { _beads_hook_body >"$path" && /bin/chmod 755 "$path"; }; then
+      warn "Beads hooks: cannot write $(short_path "$path")"
+      return 1
+    fi
   done
 }
 

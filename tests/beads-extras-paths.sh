@@ -107,13 +107,36 @@ reset_extras; /bin/chmod 400 "$SETTINGS"
 out="$(ens yes)"
 check "a stricter settings file (400) keeps its own mode" '[ "$(mode_of "$SETTINGS")" = 400 ]'
 /bin/chmod 600 "$SETTINGS"
-HK2="$(env REPO="$REPO" bash -c '. "$REPO/config/wolfmux/lib/common.sh"; . "$REPO/config/wolfmux/lib/beads.sh"; beads_install_hooks ""; echo "rc=$?"' 2>&1)"
-check "beads_install_hooks refuses an empty workspace dir (no /hooks)" 'printf "%s" "$HK2" | grep -q "rc=1" && printf "%s" "$HK2" | grep -q "no workspace directory" && [ ! -e /hooks ]'
-# a bd that answers `where` once, then nothing: the old code looked twice and then targeted /hooks
+# The negative tests below must never reach the real /hooks: in the installed copy of beads.sh (inside
+# the test HOME) the mkdir of a hooks folder goes through a guard that refuses "/hooks" and logs it.
+IB="$HOME/.config/wolfmux/lib/beads.sh"
+sed 's|/bin/mkdir -p "\$dir"|_t_mkdir "$dir"|' "$IB" >"$IB.t" && /bin/mv "$IB.t" "$IB"
+cat >>"$IB" <<'GUARD'
+_t_mkdir() { case "$1" in /hooks | /hooks/*) echo "$1" >>"$HOME/.rooted-hooks"; return 1 ;; esac; /bin/mkdir -p "$1"; }
+GUARD
+check "the test guard is in place (the installed beads.sh routes the hooks mkdir through it)" 'grep -q "_t_mkdir \"\$dir\"" "$IB"'
+HK2="$(env REPO="$REPO" HOME="$HOME" bash -c '. "$HOME/.config/wolfmux/lib/common.sh"; . "$HOME/.config/wolfmux/lib/beads.sh"; beads_install_hooks ""; echo "rc=$?"' 2>&1)"
+check "beads_install_hooks refuses an empty workspace dir: says so, returns 1, never reaches /hooks" 'printf "%s" "$HK2" | grep -q "rc=1" && printf "%s" "$HK2" | grep -q "no workspace directory" && [ ! -e "$HOME/.rooted-hooks" ]'
+# a bd that answers `where` once, then nothing: a second lookup would be empty and aim at /hooks
 printf '#!/bin/bash\nif [ "$1" = where ]; then [ -e "%s/seen" ] && exit 0; : >"%s/seen"; echo "%s/proj/.beads"; fi\nexit 0\n' "$WORK" "$WORK" "$WORK" >"$WORK/fb/bd"
 /bin/rm -f "$WORK/seen"; reset_extras
 (cd "$WORK/proj" && PATH="$WORK/fb:$HOME/bin:$PATH" "$HOME/bin/teamctl" store beads >"$WORK/store2.log" 2>&1); rc=$?
-check "store beads looks the workspace up once: it succeeds and the hooks go into the workspace, not /hooks" '[ "$rc" -eq 0 ] && [ -x "$HOOKS/on_create" ] && [ ! -e /hooks ]'
+check "store beads looks the workspace up once: it succeeds and the hooks go into the workspace" '[ "$rc" -eq 0 ] && [ -x "$HOOKS/on_create" ] && [ ! -e "$HOME/.rooted-hooks" ]'
+
+echo "== round 3: a failed hook write fails the switch; the settings temp file is unique"
+printf '#!/bin/bash\n[ "$1" = where ] && echo "%s/proj/.beads"\nexit 0\n' "$WORK" >"$WORK/fb/bd"
+reset_extras; echo native >"$(ls -d "$HOME"/.wolfmux/state/*/ | head -1)store" 2>/dev/null
+/bin/mkdir -p "$HOOKS"; ln -s "$WORK/no-such-dir/on_create" "$HOOKS/on_create" # the first hook cannot be written, the others can
+(cd "$WORK/proj" && PATH="$WORK/fb:$HOME/bin:$PATH" "$HOME/bin/teamctl" store beads >"$WORK/store3.log" 2>&1); rc=$?
+check "one hook that cannot be written makes 'store beads' fail with a message (a later success must not hide it), and the store is not switched" '[ "$rc" -ne 0 ] && grep -q "cannot write\|could not be installed" "$WORK/store3.log" && ! grep -q "switched to beads" "$WORK/store3.log"'
+/bin/rm -rf "$HOOKS"
+reset_extras
+LEFT="$(env REPO="$REPO" bash -c '
+  . "$REPO/config/wolfmux/lib/common.sh"; . "$REPO/config/wolfmux/lib/beads.sh"
+  WOLFMUX_HOME="$HOME/.config/wolfmux"; JQ_BIN="$(command -v jq)"
+  : >"$HOME/.claude/settings.json.tmp.$$"; echo "$HOME/.claude/settings.json.tmp.$$"; beads_enable_extras >/dev/null 2>&1')"
+check "the settings temp is not named after the PID: a file with that name is neither reused nor removed, and the rule is added" '[ -e "$LEFT" ] && allowed "Bash(bd *)"'
+/bin/rm -f "$LEFT"
 
 echo
 echo "result: $passed passed, $failed failed"
