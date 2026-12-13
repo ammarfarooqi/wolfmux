@@ -3,9 +3,11 @@
 ![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
 
 <!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->
-**A whole system for running AI engineering teams.**
+**The operating system for AI engineering teams.**
 
-Wolfmux runs a whole AI engineering team for you: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
+A lead plans and reviews, workers build in isolated branches, and nothing merges unreviewed. Any mix of models, on the plans you already pay for.
+
+Wolfmux is the operating system for AI engineering teams: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
 
 **Who it is for:** developers on a Mac who already pay for model plans (Claude, ChatGPT and
 others) and want a lead agent to plan, delegate and review while several workers build in

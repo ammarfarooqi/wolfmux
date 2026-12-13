@@ -181,7 +181,7 @@
 </g>
 <!-- wolf:end -->
 <text class="sans text" x="220" y="392" text-anchor="middle" font-size="40" font-weight="700" letter-spacing="10">WOLFMUX</text>
-<text class="sans muted" x="220" y="424" text-anchor="middle" font-size="17">a pack of AI agents</text>
+<text class="sans muted" x="220" y="424" text-anchor="middle" font-size="15">The operating system for AI engineering teams</text>
 
 <g class="sans" font-size="13">
   <rect class="chip" x="64" y="456" width="146" height="30" rx="15"/><text class="amber" x="137" y="476" text-anchor="middle">one manager</text>

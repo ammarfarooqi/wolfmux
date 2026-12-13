@@ -362,6 +362,28 @@ has "$banner" '^teamctl — run your AI engineering team' || out="$out starts-wi
 has "$banner" 'tmux|multiplexer' && out="$out names-tmux-or-multiplexer"
 report "the teamctl help banner states what teamctl is for and does not lead with tmux" "$out"
 
+# the tagline is the same in docs/wording.md, site/positioning.mjs, the README bold line and hero.svg;
+# the old phrase is gone; no headline surface names tmux, multiplexer, terminal or pane
+TAG='The operating system for AI engineering teams.'
+out=""
+/usr/bin/grep -qF -- "$TAG" "$REPO/docs/wording.md" || out="$out wording.md"
+/usr/bin/grep -qF -- "tagline: '$TAG'" "$REPO/site/positioning.mjs" || out="$out positioning.mjs"
+/usr/bin/grep -qxF -- "**$TAG**" "$REPO/README.md" || out="$out README-bold-line"
+/usr/bin/grep -qF -- "${TAG%.}" "$REPO/docs/diagrams/hero.svg" || out="$out hero.svg"
+report "the tagline is the same in wording.md, positioning.mjs, the README and hero.svg" "$out"
+out=""
+for f in README.md docs/wording.md docs/demo-script.md config/wolfmux/README.md site/positioning.mjs docs/diagrams/hero.svg; do
+  /usr/bin/grep -qiE 'whole system|a whole AI|whole AI engineering' "$REPO/$f" && out="$out $f"
+done
+report "the old 'whole system' wording is gone from the wording surfaces" "$out"
+out=""
+for f in docs/diagrams/hero.svg; do
+  /usr/bin/grep -iE '<(title|desc)' "$REPO/$f" | /usr/bin/grep -qiE 'tmux|multiplexer|terminal|\bpane\b' && out="$out $f"
+done
+/usr/bin/sed -n '/^const POSITIONING/,/^});/p;/^export const POSITIONING/,/^});/p' "$REPO/site/positioning.mjs" | /usr/bin/grep -qiE 'tmux|multiplexer|terminal|\bpane\b' && out="$out positioning.mjs"
+/usr/bin/sed -n '1,8p' "$REPO/README.md" | /usr/bin/grep -qiE 'tmux|multiplexer|terminal|\bpane\b' && out="$out README-first-screen"
+report "no tmux, multiplexer, terminal or pane in the tagline, description, opening or alt text" "$out"
+
 echo
 echo "result: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

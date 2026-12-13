@@ -1,7 +1,7 @@
 # Wolfmux 60-second demo script
 
 Length: about 60 seconds. About 150 spoken words, read at an easy pace.
-Based on positioning wording 1 ("the whole system"). The recording is made by the owner, in the demo recording slot.
+Based on Ammar's pick (13 Dec): "The operating system for AI engineering teams". The recording is made by the owner, in the demo recording slot.
 
 Rules for this script:
 - Plain words. No hype.
@@ -16,7 +16,7 @@ Rules for this script:
 
 | Time | On screen | Say |
 |------|-----------|-----|
-| 0:00-0:07 | Title card: **Wolfmux**, then the line "A whole system for running AI engineering teams." | "This is Wolfmux. It is a whole system for running AI engineering teams." |
+| 0:00-0:07 | Title card: **Wolfmux**, then the line "The operating system for AI engineering teams." | "This is Wolfmux. It is the operating system for AI engineering teams." |
 | 0:07-0:17 | Lead's window. Type one task and send it to the lead. Hold on the task text. | "I give one task to the lead. The lead plans the work and splits it up. I don't have to manage each worker." |
 | 0:17-0:30 | The task list, then the workers working side by side. Point at the branch name next to each worker. | "Each worker builds in its own git branch. They work at the same time, and they never step on each other's files." |
 | 0:30-0:46 | A worker reports "done" with its summary and test result. The lead reviews the diff and runs the tests. Show the accept step, then the merge. | "When a worker finishes, it reports with proof: what changed, and which tests passed. The lead reviews it first. Nothing is merged on a worker's word alone. If a check fails, the work goes back." |
@@ -25,7 +25,7 @@ Rules for this script:
 
 ## Full words, to read in one go
 
-This is Wolfmux. It is a whole system for running AI engineering teams.
+This is Wolfmux. It is the operating system for AI engineering teams.
 
 I give one task to the lead. The lead plans the work and splits it up. I don't have to manage each worker.
 

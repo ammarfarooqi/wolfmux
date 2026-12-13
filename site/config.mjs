@@ -8,7 +8,7 @@ export const SITE = Object.freeze({
   base: process.env.SITE_BASE ?? '/wolfmux',
   repoUrl: 'https://github.com/ammarfarooqi/wolfmux',
   branch: 'main',
-  homeTitle: `Wolfmux: ${POSITIONING.tagline.replace(/\.$/, '').replace(/^A/, 'a')}`,
+  homeTitle: `Wolfmux: ${POSITIONING.tagline.replace(/\.$/, '').replace(/^./, (ch) => ch.toLowerCase())}`,
   description: POSITIONING.description,
   socialImage: '/assets/img/og.png',
   socialImageAlt: 'The Wolfmux wolf with one lead agent and three worker agents',

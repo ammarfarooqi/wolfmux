@@ -135,7 +135,7 @@ function hero(site) {
     <div class="pane pane--lead">
       <p class="pane__title"><span aria-hidden="true">🐺</span> lead <span class="pane__model">opus</span></p>
       <h1 id="hero-title">${escapeHtml(POSITIONING.headline)}</h1>
-      <p class="hero__lede">${escapeHtml(POSITIONING.opening)}</p>
+      <p class="hero__lede">${escapeHtml(POSITIONING.subline)}</p>
       <p class="hero__actions">
         <a class="button button--primary" href="${base}/wiki/quick-start/">Start your first team</a>
         <a class="button" href="${site.repoUrl}" rel="noopener">View the source on GitHub</a>

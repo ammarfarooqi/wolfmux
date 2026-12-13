@@ -1,4 +1,4 @@
-# Wolfmux — a whole system for running AI engineering teams
+# Wolfmux — the operating system for AI engineering teams
 
 One lead plus any number of teammates, every agent visible in its own pane. The
 default seats run on the three subscriptions (Claude, ChatGPT/Codex, Z.ai), with no API
