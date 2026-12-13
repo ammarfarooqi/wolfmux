@@ -86,6 +86,35 @@ check "doctor on a native project: no bd word in the Codex rule-file note" 'prin
 BDS="$(WOLFMUX_STORE=beads doc "$WORK/proj")"
 check "doctor on a Beads project: the note still names bd" 'printf "%s" "$BDS" | grep "wolfmux.rules" | grep -qw bd'
 
+echo "== round 2: private temp file, symlinked settings, empty workspace lookup, start path"
+ens() { env REPO="$REPO" W="$WORK" PATH="$WORK/fb:$PATH" bash -c '
+  . "$REPO/config/wolfmux/lib/common.sh"; . "$REPO/config/wolfmux/lib/beads.sh"
+  WOLFMUX_HOME="$HOME/.config/wolfmux"; JQ_BIN="$(command -v jq)"; BD_BIN="$W/fb/bd"; ROOT="$W/proj"
+  beads_ensure "$1"; echo "rc=$?"' _ "$1" 2>&1; }
+reset_extras() {
+  /bin/rm -rf "$HOOKS" "$HOME/.config/wolfmux/hooks/beads-nudge" "$HOME/.codex/rules/wolfmux-beads.rules"
+  echo '{}' >"$SETTINGS"
+}
+reset_extras; /bin/chmod 644 "$SETTINGS"
+out="$(ens yes)"
+check "start path (beads_ensure yes, workspace exists): extras + hooks added, a 644 settings file ends 600" 'printf "%s" "$out" | grep -q "rc=0" && allowed "Bash(bd *)" && [ -x "$HOOKS/on_close" ] && [ "$(mode_of "$SETTINGS")" = 600 ]'
+check "no temp or stray file is left next to settings.json" '! /bin/ls "$HOME/.claude" | grep -q "tmp\."'
+reset_extras; /bin/mv "$SETTINGS" "$WORK/real-settings.json"; /bin/chmod 755 "$WORK/real-settings.json"; ln -s "$WORK/real-settings.json" "$SETTINGS"
+out="$(ens ask)"
+check "symlinked settings.json: still a symlink, the target got the rule and is 600" '[ -L "$SETTINGS" ] && jq -e ".permissions.allow | index(\"Bash(bd *)\")" "$WORK/real-settings.json" && [ "$(mode_of "$WORK/real-settings.json")" = 600 ]'
+/bin/rm -f "$SETTINGS"; /bin/mv "$WORK/real-settings.json" "$SETTINGS"
+reset_extras; /bin/chmod 400 "$SETTINGS"
+out="$(ens yes)"
+check "a stricter settings file (400) keeps its own mode" '[ "$(mode_of "$SETTINGS")" = 400 ]'
+/bin/chmod 600 "$SETTINGS"
+HK2="$(env REPO="$REPO" bash -c '. "$REPO/config/wolfmux/lib/common.sh"; . "$REPO/config/wolfmux/lib/beads.sh"; beads_install_hooks ""; echo "rc=$?"' 2>&1)"
+check "beads_install_hooks refuses an empty workspace dir (no /hooks)" 'printf "%s" "$HK2" | grep -q "rc=1" && [ ! -e /hooks ]'
+printf '#!/bin/bash\nexit 0\n' >"$WORK/fb/bd-empty"; /bin/chmod +x "$WORK/fb/bd-empty"
+/bin/mkdir -p "$WORK/fb2" && /bin/cp "$WORK/fb-empty-placeholder" /dev/null 2>/dev/null
+/bin/mkdir -p "$WORK/fb2" && /bin/cp "$WORK/fb/bd-empty" "$WORK/fb2/bd"
+(cd "$WORK/proj" && PATH="$WORK/fb2:$HOME/bin:$PATH" "$HOME/bin/teamctl" store beads >"$WORK/store2.log" 2>&1); rc=$?
+check "store beads with a bd that finds no workspace: refused with a message, no stray hooks dir" '[ "$rc" -ne 0 ] && grep -q "no Beads workspace" "$WORK/store2.log" && [ ! -e /hooks ]'
+
 echo
 echo "result: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

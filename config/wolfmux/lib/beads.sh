@@ -47,7 +47,7 @@ beads_dir() {
 # install was told not to touch that tool's rules (--no-claude-permissions, --no-codex-rules).
 # A failure here never stops a start. Called by teamctl start (Beads) and teamctl store beads.
 beads_enable_extras() {
-  local opt="$WOLFMUX_HOME/beads-optional" hook="$WOLFMUX_HOME/hooks/beads-nudge" settings="$HOME/.claude/settings.json" merged rules mode
+  local opt="$WOLFMUX_HOME/beads-optional" hook="$WOLFMUX_HOME/hooks/beads-nudge" settings="$HOME/.claude/settings.json" merged rules mode target link
   if [ -r "$opt/beads-nudge" ]; then
     if [ ! -e "$hook" ]; then
       /bin/mkdir -p "$WOLFMUX_HOME/hooks" && /bin/cp "$opt/beads-nudge" "$hook" && /bin/chmod 755 "$hook" \
@@ -62,11 +62,19 @@ beads_enable_extras() {
       | .permissions.allow = (reduce $p[0].allow[] as $rule ((.permissions.allow // []); if index($rule) then . else . + [$rule] end))' "$settings" 2>/dev/null || true)"
     if [ -n "$merged" ] && [ "$("$JQ_BIN" -S . "$settings" 2>/dev/null)" != "$(printf '%s' "$merged" | "$JQ_BIN" -S . 2>/dev/null)" ]; then
       /bin/cp "$settings" "$settings.backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-      # keep the file's own mode (a 600 settings file must not become 644)
-      mode="$(/usr/bin/stat -f %Lp "$settings" 2>/dev/null || stat -c %a "$settings" 2>/dev/null || true)"
-      printf '%s\n' "$merged" >"$settings.tmp.$$" && { [ -z "$mode" ] || /bin/chmod "$mode" "$settings.tmp.$$"; } \
-        && /bin/mv -f "$settings.tmp.$$" "$settings" \
-        && info "Beads: Claude Code rule Bash(bd *) added to ~/.claude/settings.json" || /bin/rm -f "$settings.tmp.$$"
+      # write to the real file (a symlinked settings.json stays a symlink); the temp file is private
+      # from the first byte (umask 077), and the result is 600 unless the target is already stricter
+      target="$settings"
+      while [ -L "$target" ]; do
+        link="$(/usr/bin/readlink "$target")"
+        case "$link" in /*) target="$link" ;; *) target="$(dirname "$target")/$link" ;; esac
+      done
+      mode="$(/usr/bin/stat -f %Lp "$target" 2>/dev/null || stat -c %a "$target" 2>/dev/null || true)"
+      case "$mode" in *[!0-7]* | "") mode=600 ;; esac
+      [ $((8#$mode & 8#077)) -eq 0 ] || mode=600
+      ( umask 077; printf '%s\n' "$merged" >"$target.tmp.$$" ) && /bin/chmod "$mode" "$target.tmp.$$" \
+        && /bin/mv -f "$target.tmp.$$" "$target" \
+        && info "Beads: Claude Code rule Bash(bd *) added to ~/.claude/settings.json" || /bin/rm -f "$target.tmp.$$"
     fi
   fi
   rules="$HOME/.codex/rules"
@@ -146,6 +154,7 @@ cmd_refresh_hooks() {
 # beads_install_hooks <beads-dir> — never overwrites a hook it did not write
 beads_install_hooks() {
   local dir="$1/hooks" name path
+  [ -n "$1" ] || { warn "Beads hooks: no workspace directory; nothing installed"; return 1; }
   /bin/mkdir -p "$dir"
   for name in $WOLFMUX_BEADS_HOOKS; do
     path="$dir/$name"
