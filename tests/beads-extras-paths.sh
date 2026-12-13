@@ -108,12 +108,12 @@ out="$(ens yes)"
 check "a stricter settings file (400) keeps its own mode" '[ "$(mode_of "$SETTINGS")" = 400 ]'
 /bin/chmod 600 "$SETTINGS"
 HK2="$(env REPO="$REPO" bash -c '. "$REPO/config/wolfmux/lib/common.sh"; . "$REPO/config/wolfmux/lib/beads.sh"; beads_install_hooks ""; echo "rc=$?"' 2>&1)"
-check "beads_install_hooks refuses an empty workspace dir (no /hooks)" 'printf "%s" "$HK2" | grep -q "rc=1" && [ ! -e /hooks ]'
-printf '#!/bin/bash\nexit 0\n' >"$WORK/fb/bd-empty"; /bin/chmod +x "$WORK/fb/bd-empty"
-/bin/mkdir -p "$WORK/fb2" && /bin/cp "$WORK/fb-empty-placeholder" /dev/null 2>/dev/null
-/bin/mkdir -p "$WORK/fb2" && /bin/cp "$WORK/fb/bd-empty" "$WORK/fb2/bd"
-(cd "$WORK/proj" && PATH="$WORK/fb2:$HOME/bin:$PATH" "$HOME/bin/teamctl" store beads >"$WORK/store2.log" 2>&1); rc=$?
-check "store beads with a bd that finds no workspace: refused with a message, no stray hooks dir" '[ "$rc" -ne 0 ] && grep -q "no Beads workspace" "$WORK/store2.log" && [ ! -e /hooks ]'
+check "beads_install_hooks refuses an empty workspace dir (no /hooks)" 'printf "%s" "$HK2" | grep -q "rc=1" && printf "%s" "$HK2" | grep -q "no workspace directory" && [ ! -e /hooks ]'
+# a bd that answers `where` once, then nothing: the old code looked twice and then targeted /hooks
+printf '#!/bin/bash\nif [ "$1" = where ]; then [ -e "%s/seen" ] && exit 0; : >"%s/seen"; echo "%s/proj/.beads"; fi\nexit 0\n' "$WORK" "$WORK" "$WORK" >"$WORK/fb/bd"
+/bin/rm -f "$WORK/seen"; reset_extras
+(cd "$WORK/proj" && PATH="$WORK/fb:$HOME/bin:$PATH" "$HOME/bin/teamctl" store beads >"$WORK/store2.log" 2>&1); rc=$?
+check "store beads looks the workspace up once: it succeeds and the hooks go into the workspace, not /hooks" '[ "$rc" -eq 0 ] && [ -x "$HOOKS/on_create" ] && [ ! -e /hooks ]'
 
 echo
 echo "result: $passed passed, $failed failed"
