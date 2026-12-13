@@ -29,6 +29,37 @@ Next: the [Quick start](#quick-start), the [documentation](#documentation), the
 [website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
+**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work. See [Works with](#works-with).
+
+## Is it ready?
+
+Wolfmux is a young project. Here is what you can check yourself:
+
+- **Releases:** 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
+- **History:** 1097 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
+- **Tests:** the test scripts are in [tests/](tests/). Run them with `tests/smoke.sh` ([docs/SETUP.md](docs/SETUP.md)); the site has its own tests in [site/test](site/test). There is no CI, and the suite is not run by any release step.
+- **Use:** developed and used since 2026-09-20. Right now, on the author's Mac, it runs 5 projects and 45 teams, with 9 running at once (counted from `teamctl dashboard`).
+- **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
+- **Help:** [GitHub issues](https://github.com/ammarfarooqi/wolfmux/issues). Short answers are in the [FAQ](#frequently-asked-questions); fixes for known symptoms are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## Works with
+
+Any model can lead a team and any model can work in one. No code limits which model leads: a Codex lead only gets a warning about team memory. The keys are in the [Models](#models) table; this is the short version.
+
+| Family | Keys | What you need |
+|---|---|---|
+| Claude | `fable`, `opus`, `sonnet`, `haiku` (and `claude:<id>`) | Claude Code signed in with a Claude plan |
+| GPT | `sol`, `astra` (and `codex:<id>`) | Codex CLI signed in with ChatGPT |
+| Z.ai GLM | `glm53`, `flash` | a Z.ai GLM Coding Plan key |
+| Kimi | `kimi` | a Kimi for Coding plan key |
+| MiniMax | `minimax` | a MiniMax Coding Plan key |
+| Qwen | `qwen` | an Alibaba Model Studio coding plan key |
+| Moonshot | `moonshot` | its own API key; billed per request, off until you set `WOLFMUX_METERED=on` |
+| DeepSeek | `deepseek` | its own API key; billed per request, same switch |
+| OpenRouter | `openrouter` | its own key and prepaid credits; billed per request, same switch |
+
+Provider keys are optional. Add one when you want that family's workers.
+
 ## Overview
 
 ![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
@@ -387,11 +418,19 @@ was not run against a real lead. Both were tested with stand-ins.
 
 ## Quick start
 
+You need: a Mac, `tmux`, `git`, `jq`, and Claude Code and the Codex CLI signed in
+([Requirements](#requirements)). Time to first team: not measured.
+
+1. Clone and install: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh` (safe to run again; it backs up what it edits).
+2. Open a new terminal, then run `teamctl doctor`. No `!! WARNING !!` or FAIL lines means ready.
+3. In your project folder, run `teamctl start`. That is your first team: talk to the lead.
+
+What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and tmux setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
+
+More commands, once you are running:
+
 ```bash
-git clone <this repo> ~/Documents/wolfmux && cd ~/Documents/wolfmux
-./install.sh                                  # idempotent; backs up what it edits
-security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
-teamctl doctor                                # no "!! WARNING !!" lines = ready
+security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w   # only for GLM workers
 
 cd ~/code/your-project
 teamctl start                                 # a new lead runs Opus; Fable only when asked: teamctl start fable
@@ -1000,12 +1039,27 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 ## Requirements
 
 macOS (uses the login Keychain and `/bin/bash` 3.2), `tmux`, `git`, `jq`,
+`sqlite3` 3.38 or newer (ships with macOS), and
 [Claude Code](https://code.claude.com/docs/en/setup) signed in with a Claude
-subscription, the Codex CLI signed in with ChatGPT (the copy bundled in ChatGPT.app
-works), [Beads](https://github.com/gastownhall/beads) (`bd`), and a Z.ai GLM Coding
-Plan. The other providers (Kimi, Moonshot, DeepSeek, MiniMax, Qwen, OpenRouter) are optional:
+subscription. The Codex CLI signed in with ChatGPT (the copy bundled in ChatGPT.app
+works) is checked by `teamctl doctor` and counted as a failure when missing today,
+so install it too. [Beads](https://github.com/gastownhall/beads) (`bd`) is optional:
+it is needed only for a project that uses the Beads store. A Z.ai GLM Coding Plan key is needed only
+for GLM workers (`doctor` warns without it). The other providers (Kimi, Moonshot,
+DeepSeek, MiniMax, Qwen, OpenRouter) are optional:
 add a key when you want their workers ([SETUP.md](docs/SETUP.md#3-the-keys)). No
 Node, Docker, database server or daemon.
+
+## Frequently asked questions
+
+Short answers; the full set is in the [FAQ](site/wiki/faq.md).
+
+- **Is it production ready?** It is young: fast releases, no CI. See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
+- **Do I need to know tmux?** Not to start. [Answer](site/wiki/faq.md#do-i-need-to-know-tmux).
+- **Am I locked to certain models?** No. [Answer](site/wiki/faq.md#am-i-locked-to-certain-models).
+- **How is it different from Claude Code alone, Claude Squad, Cursor or Aider?** [Answer](site/wiki/faq.md#how-is-wolfmux-different-from-claude-code-claude-squad-cursor-and-aider).
+- **What if an agent gets stuck?** [Answer](site/wiki/faq.md#what-happens-when-an-agent-gets-stuck).
+- **Where do I get help?** [GitHub issues](https://github.com/ammarfarooqi/wolfmux/issues) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Changing it
 
