@@ -12,7 +12,7 @@ About 10 minutes on a machine that already has the three subscriptions signed in
 | Claude Code, signed in with a Claude subscription | `claude auth status` → `"authMethod": "claude.ai"` | tested with 2.1.278 |
 | Codex CLI, signed in with ChatGPT | `codex login status` → `Logged in using ChatGPT` | the copy inside ChatGPT.app is enough; the installer links it as `~/bin/codex` when no `codex` is on PATH |
 | Beads (optional) | `bd version` | only to keep a project on the Beads backend, or to switch one to it (`teamctl store beads`); tested with 1.3.0; see below |
-| Z.ai GLM Coding Plan + an API key | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | the key goes into the Keychain in step 3 |
+| Z.ai GLM Coding Plan + an API key (optional, GLM workers only) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | the key goes into the Keychain in step 3 |
 | other providers (optional) | see step 3 | Kimi, Moonshot, DeepSeek, MiniMax, Qwen, OpenRouter: add a key only for the ones you want |
 
 ### Installing Beads without Homebrew

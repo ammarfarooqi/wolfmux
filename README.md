@@ -29,7 +29,7 @@ Next: the [Quick start](#quick-start), the [documentation](#documentation), the
 [website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
-**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work. See [Works with](#works-with).
+**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
 
 ## Is it ready?
 
@@ -43,7 +43,7 @@ Wolfmux is a young project. Here is what you can check yourself:
 
 ## Works with
 
-Any model can lead a team and any model can work in one. No code limits which model leads. A Codex lead gets no automatic team memory (Wolfmux warns) and is woken differently from a Claude lead. The keys are in the [Models](#models) table; this is the short version.
+Any model can lead a team and any model can work in one. The one exception: the metered providers (`moonshot`, `deepseek`, `openrouter`) refuse to start until the owner turns them on in their config. A Codex lead gets no automatic team memory (Wolfmux warns) and is woken differently from a Claude lead. The keys are in the [Models](#models) table; this is the short version.
 
 | Family | Keys | What you need |
 |---|---|---|
@@ -421,7 +421,7 @@ You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checke
 ([Requirements](#requirements)). Time to first team: not measured.
 
 1. Clone and install: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh` (safe to run again; it backs up what it edits).
-2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing optional key is a `!! WARNING !!` line. `teamctl doctor --probe` also asks each stored key's provider whether it accepts it.
+2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
 3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 
 What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and tmux setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.

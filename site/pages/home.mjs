@@ -66,7 +66,7 @@ const QUICK_START = [
   },
   {
     title: 'Check the setup',
-    note: 'A clean run ends with "result: all checks passed". It checks locally that your logins and keys are present; a missing Codex CLI is a FAIL line, a missing optional key a warning. teamctl doctor --probe also tests each stored key.',
+    note: 'A clean run ends with "result: all checks passed". It checks locally that your logins and keys are present; a missing Codex CLI is a FAIL line, a missing GLM key is a warning and another missing provider key an info note. teamctl doctor --probe tries an auth check for the keys it recognises and skips unreadable, empty or malformed values.',
     code: 'teamctl doctor',
   },
   {
