@@ -30,7 +30,7 @@
 #                          (not checked in their own logs).
 #   inbox.sh               3 checks draw the status badge through a real tmux client on a tty.
 #   operator.sh            hung until cancelled (no terminal on the runner).
-#   context.sh             1 check fails: "the report arrives within 6 s of a wedged bd" took
+#   context.sh             "stall: the report arrives within 6 s of a wedged bd" took
 #                          longer than its 6 s limit on the runner.
 #   stall-wedged.sh        a helper of context.sh with no checks of its own.
 #   ledger.sh, memory.sh, memory-map.sh
