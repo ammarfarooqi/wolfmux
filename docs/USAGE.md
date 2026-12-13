@@ -1362,7 +1362,7 @@ A change applies to agents started or restarted from then on.
 
 Wolfmux keeps tasks, messages and shared notes in a native `sqlite3` file per project
 (`<state>/store.db`). That is the default. You do not need Beads or `bd` for it, and
-`teamctl doctor` only notes "bd not found; not needed" on a native project.
+`teamctl doctor` and `install.sh` say nothing about `bd` on a native project.
 
 [Beads](https://github.com/gastownhall/beads) is an optional second backend, for a project
 that already runs on it. `teamctl store` prints `store: <kind> (<where>)` and the counts of
@@ -1375,6 +1375,16 @@ open tasks and unread messages; the kind is `native` or `beads`.
   or in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`) and is a lead or human
   command. Restart agents started before the switch (`teamctl restart <role>`), so they learn
   the other store's commands.
+- A default install adds no `bd` permission rule and no Beads pane-notification hook. When a
+  project is set to Beads (`teamctl start --init-beads`, `teamctl store beads`, or a start of a
+  project that already runs on it), teamctl adds the hook (`~/.config/wolfmux/hooks/beads-nudge`),
+  the Claude Code rule `Bash(bd *)` in `~/.claude/settings.json` and a Codex rule file
+  `~/.codex/rules/wolfmux-beads.rules`. It skips a rule for a tool whose rules `install.sh` was
+  told to leave alone (`--no-claude-permissions`, `--no-codex-rules`). Nothing is ever removed on
+  upgrade: a hook or rule an earlier install added stays. To take them out by hand after
+  leaving Beads: delete `~/.config/wolfmux/hooks/beads-nudge` and `~/.codex/rules/wolfmux-beads.rules`
+  (and the bd rule in `~/.codex/rules/wolfmux.rules` if an earlier install wrote it), and remove
+  `"Bash(bd *)"` from `permissions.allow` in `~/.claude/settings.json`.
 - The choice is kept in the file `<state>/store` (`native` or `beads`). With no such file,
   `WOLFMUX_STORE=native|beads` is read. With neither, a project that already has agent state
   or a `meta.json` in its state folder (started before v1.24.0) stays on Beads, and a new
