@@ -1,6 +1,6 @@
 # Wolfmux
 
-![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
+![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
 
 <!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->
 **The operating system for AI engineering teams.**
