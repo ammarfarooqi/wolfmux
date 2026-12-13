@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "preview": "node build.mjs && node preview.mjs",
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "devDependencies": {
     "marked": "^15.0.0",
