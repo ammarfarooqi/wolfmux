@@ -465,7 +465,6 @@ teamctl rotate $1 : to retry" >/dev/null 2>&1 || true
 # rotate later (rotate-fired goes), and the lead gets the context message the crossing held back,
 # once per conversation (rotate-declined; both go at startup and clear).
 _rotate_declined() {
-  sleep 3
   local lead percent=""
   /bin/rm -f "$2/memory/rotate-fired" "$2/memory/rotate-due" 2>/dev/null || true
   [ ! -e "$2/memory/rotate-declined" ] || return 0
