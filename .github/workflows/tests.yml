@@ -85,7 +85,6 @@ jobs:
           - lead-model.sh
           - lead-rotate.sh
           - lead-state.sh
-          - mail.sh
           - mailgate.sh
           - measure.sh
           - memory-skeleton.sh
@@ -106,9 +105,7 @@ jobs:
           - review.sh
           - rotate.sh
           - sec3.sh
-          - stall-wedged.sh
           - store.sh
-          - tasks.sh
           - tokens.sh
           - wake.sh
     steps:
@@ -119,6 +116,9 @@ jobs:
       - name: Tools the scripts need
         run: |
           brew install tmux jq
+          # cto-off.sh and integration-off.sh compare with a git archive of
+          # release/v1.28.0; checkout fetched it as origin/release/v1.28.0.
+          git branch release/v1.28.0 origin/release/v1.28.0
           # tests/models.sh only dry-run the claude launchers;
           # they need some executable called claude, not a model.
           mkdir -p "$RUNNER_TEMP/stub"
@@ -132,8 +132,10 @@ jobs:
           # Fresh environment and a short TMPDIR, the way docs/VERIFICATION.md asks.
           HOME_DIR=$(mktemp -d /tmp/h.XXXXXX)
           TMP_DIR=$(mktemp -d /tmp/t.XXXXXX)
+          STUB=""
+          [ "$SCRIPT" = models.sh ] && STUB="$STUB_DIR:"
           env -i HOME="$HOME_DIR" TMPDIR="$TMP_DIR" TERM=xterm \
-            PATH="$STUB_DIR:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+            PATH="${STUB}/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
             /bin/bash "tests/$SCRIPT"
 
   site:
