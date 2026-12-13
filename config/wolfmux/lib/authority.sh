@@ -48,7 +48,7 @@ authority_policy_check() {
         "nothing to set: if the team should ask less or more, tell the human"
       ;;
     clocks)
-      if [ "$2" = "on" ] && [ "$(store_kind 2>/dev/null || printf beads)" != "native" ]; then
+      if [ "$2" = "on" ] && [ "$(store_kind 2>/dev/null || printf native)" != "native" ]; then
         die "clocks need the native store; this project keeps its tasks in Beads. Move it first: teamctl store native --migrate" 78
       fi
       ;;

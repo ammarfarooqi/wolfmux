@@ -1,7 +1,6 @@
 {
   "allow": [
     "Bash(teamctl *)",
-    "Bash(bd *)",
     "Bash(git status *)",
     "Bash(git worktree list *)"
   ],

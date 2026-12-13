@@ -189,8 +189,8 @@ guard_deny() {
   # The command that reaches the lead on this project's store (v1.24.0, D8): bd on Beads, as v1.23.0 said.
   # The guard loads no project (PROJECT_STATE is unset here), so it reads the store every agent is
   # started with (WOLFMUX_STORE, lib/agents.sh); asked only on this deny path, never on an allow.
-  local kind="${WOLFMUX_STORE:-beads}"
-  if [ -n "${PROJECT_STATE:-}" ]; then kind="$(store_kind 2>/dev/null || printf beads)"; fi
+  local kind="${WOLFMUX_STORE:-native}"
+  if [ -n "${PROJECT_STATE:-}" ]; then kind="$(store_kind 2>/dev/null || printf native)"; fi
   if [ "$kind" = "native" ]; then
     ask="teamctl send $lead \"<what and why>\""
   else

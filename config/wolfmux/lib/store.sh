@@ -40,7 +40,7 @@ store_kind() {
 # store_label — the store's name for a message that serves both backends: "Beads" on a
 # Beads project, "the native store" otherwise. Text only; it selects nothing.
 store_label() {
-  if [ "$(store_kind 2>/dev/null || printf beads)" = "native" ]; then printf 'the native store'; else printf 'Beads'; fi
+  if [ "$(store_kind 2>/dev/null || printf native)" = "native" ]; then printf 'the native store'; else printf 'Beads'; fi
 }
 
 # store_set_kind <native|beads> — the file, written atomically (two processes may run at once)
@@ -1939,6 +1939,7 @@ _store_left_behind() {
 # bootstrap itself; this only switches which backend wolfmux reads and writes). Reading the
 # status is open to everyone; switching is the lead's or the human's (Riley 7).
 cmd_store() {
+  local bdir
   load_project
   case "${1:-}" in
     "") _store_cmd_status ;;
@@ -1956,8 +1957,11 @@ cmd_store() {
     beads)
       require_manager store
       [ -n "$BD_BIN" ] || die "store: cannot switch to beads: bd is not installed"
-      beads_dir >/dev/null 2>&1 || die "store: cannot switch to beads: no Beads workspace in $(short_path "$ROOT") (teamctl start --init-beads)"
+      bdir="$(beads_dir 2>/dev/null || true)"
+      [ -n "$bdir" ] || die "store: cannot switch to beads: no Beads workspace in $(short_path "$ROOT") (teamctl start --init-beads)"
       _store_left_behind beads
+      beads_enable_extras
+      beads_install_hooks "$bdir" || die "store: cannot switch to beads: hooks could not be installed"
       store_set_kind beads
       say "store: switched to beads. Agents started before the switch were taught the other store's commands and should be restarted."
       ;;

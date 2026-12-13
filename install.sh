@@ -196,7 +196,7 @@ done
   echo "install.sh: install these first (e.g. with Homebrew):$missing" >&2
   exit 1
 }
-for tool in claude bd; do
+for tool in claude; do
   if command -v "$tool" >/dev/null 2>&1; then note "ok       $tool"; else note "not found (needed before the first team starts): $tool"; fi
 done
 
@@ -223,7 +223,21 @@ if [ -d "$REPO/config/wolfmux/help" ]; then
     install_file "$path" "$CONF_DIR/help/$(basename "$path")" 644
   done
 fi
-install_file "$REPO/config/wolfmux/hooks/beads-nudge" "$CONF_DIR/hooks/beads-nudge" 755
+# Beads is an optional backend. A default install does not put its hook in hooks/ and adds no
+# bd rule anywhere; the three files below are kept inert in beads-optional/ and teamctl copies
+# them into place when a project is set to Beads (teamctl start --init-beads, teamctl store
+# beads; lib/beads.sh beads_enable_extras). A hook an earlier install already put in hooks/ is
+# kept and refreshed: nothing is taken away from a machine on upgrade.
+/bin/mkdir -p "$CONF_DIR/beads-optional"
+install_file "$REPO/config/wolfmux/hooks/beads-nudge" "$CONF_DIR/beads-optional/beads-nudge" 755
+install_file "$REPO/claude/permissions-beads.json" "$CONF_DIR/beads-optional/permissions-beads.json" 644
+install_file "$REPO/codex/wolfmux-beads.rules.template" "$CONF_DIR/beads-optional/wolfmux-beads.rules.template" 644
+# --no-claude-permissions / --no-codex-rules are remembered, so the later Beads step respects them.
+if [ "$DO_CLAUDE" -eq 1 ]; then /bin/rm -f "$CONF_DIR/beads-optional/skip-claude"; else : >"$CONF_DIR/beads-optional/skip-claude"; fi
+if [ "$DO_CODEX" -eq 1 ]; then /bin/rm -f "$CONF_DIR/beads-optional/skip-codex"; else : >"$CONF_DIR/beads-optional/skip-codex"; fi
+if [ -e "$CONF_DIR/hooks/beads-nudge" ]; then
+  install_file "$REPO/config/wolfmux/hooks/beads-nudge" "$CONF_DIR/hooks/beads-nudge" 755
+fi
 # The memory skeleton (team memory, lib/memory.sh): what `teamctl memory enable` copies into a lead's
 # new memory folder. Only into ~/.config/wolfmux: a memory folder that exists is never touched here.
 # A checkout without it (a partial one) still installs everything else.
@@ -439,6 +453,11 @@ if [ "$DO_CODEX" -eq 1 ]; then
   if [ -d "$HOME/.codex" ]; then
     /bin/mkdir -p "$HOME/.codex/rules"
     sed "s|__HOME__|$HOME|g" "$REPO/codex/wolfmux.rules.template" >"$HOME/.codex/rules/wolfmux.rules.tmp.$$"
+    # A rule file an earlier install wrote holds the bd rule: it stays (no silent removal on upgrade).
+    if [ -f "$HOME/.codex/rules/wolfmux.rules" ] && grep -q 'pattern = \[\["bd"' "$HOME/.codex/rules/wolfmux.rules"; then
+      printf '\n' >>"$HOME/.codex/rules/wolfmux.rules.tmp.$$"
+      sed "s|__HOME__|$HOME|g" "$REPO/codex/wolfmux-beads.rules.template" >>"$HOME/.codex/rules/wolfmux.rules.tmp.$$"
+    fi
     if [ -f "$HOME/.codex/rules/wolfmux.rules" ] && /usr/bin/cmp -s "$HOME/.codex/rules/wolfmux.rules.tmp.$$" "$HOME/.codex/rules/wolfmux.rules"; then
       /bin/rm -f "$HOME/.codex/rules/wolfmux.rules.tmp.$$"
       note "rule file already current"
