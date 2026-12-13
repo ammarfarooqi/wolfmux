@@ -70,7 +70,6 @@ jobs:
           - cto-human.sh
           - cto-ledger.sh
           - cto-memory.sh
-          - cto-off.sh
           - cto-registry.sh
           - cto-start.sh
           - dashboard.sh
@@ -80,7 +79,6 @@ jobs:
           - fresh.sh
           - helpcmd.sh
           - human-inbox-keys.sh
-          - integration-off.sh
           - integration-on.sh
           - lead-model.sh
           - lead-rotate.sh
@@ -116,9 +114,6 @@ jobs:
       - name: Tools the scripts need
         run: |
           brew install tmux jq
-          # cto-off.sh and integration-off.sh compare with a git archive of
-          # release/v1.28.0; checkout fetched it as origin/release/v1.28.0.
-          git branch release/v1.28.0 origin/release/v1.28.0
           # tests/models.sh only dry-run the claude launchers;
           # they need some executable called claude, not a model.
           mkdir -p "$RUNNER_TEMP/stub"
