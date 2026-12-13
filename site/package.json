@@ -10,8 +10,9 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "marked": "^15.0.0",
+    "@fontsource-variable/ibm-plex-sans": "^5.0.0",
     "@fontsource-variable/pixelify-sans": "^5.0.0",
-    "@fontsource-variable/ibm-plex-sans": "^5.0.0"
+    "marked": "^15.0.0",
+    "playwright-core": "^1.66.0"
   }
 }
