@@ -1,17 +1,48 @@
 # Wolfmux
 
-![Wolfmux: the wolf, and a terminal with one lead and three workers in tiled tmux panes](docs/diagrams/hero.svg)
+![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
+
+<!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->
+**The operating system for AI engineering teams.**
+
+A lead plans, delegates and reviews every delivery. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
+
+Wolfmux is the operating system for AI engineering teams: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, optional review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
+
+**Who it is for:** developers on a Mac who already pay for model plans (Claude, ChatGPT and
+others) and want a lead agent to plan, delegate and review while several workers build in
+parallel, each on its own git branch. Plans by default, metered providers opt-in.
+
+<!-- DEMO SLOT: replace the next line with the 60-second demo recording (demo recording slot) -->
+*Demo: coming soon.*
+
+**Install** (macOS; see [Requirements](#requirements)):
+
+```bash
+git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
+./install.sh                                  # then open a new shell (it adds ~/bin to PATH)
+teamctl doctor                                # no "!! WARNING !!" lines = ready
+cd ~/code/your-project && teamctl start       # then talk to the lead
+```
+
+Next: the [Quick start](#quick-start), the [documentation](#documentation), the
+[website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
+Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
+
+## Overview
+
+![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
 
 A local, multi-model AI development team on one Mac. One **lead** agent plans,
 delegates and reviews; any number of **worker** agents implement in parallel. Every
-agent is a real CLI in its own visible tmux pane, on its own git branch and worktree.
+agent is a real CLI in its own visible pane, on its own git branch and worktree.
 The lead is the wolf — 🐺 in its pane border, an amber frame, the large pane on the left —
 and every teammate is a dog of the pack (🐶), so you can always tell the manager from the rest.
 
-**Inference runs on subscriptions: the Claude, ChatGPT and coding-plan keys you
-already have. Three providers are pay-as-you-go APIs (Moonshot's platform, DeepSeek, OpenRouter);
-they refuse to run until you store their key and set `WOLFMUX_METERED=on` yourself.
-No metered proxy, ever.**
+**Plans by default, metered providers opt-in. Inference runs on the plans you
+already pay for: Claude, ChatGPT and coding plans. Three providers are pay-as-you-go APIs
+(Moonshot's platform, DeepSeek, OpenRouter); they refuse to run until you store their key and
+set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 ![Architecture: teamctl is the control plane, Beads the data plane, one hook connects them](docs/diagrams/architecture.svg)
 
@@ -960,6 +991,8 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | what was tested, how, and the results |
 | [docs/BUILD-LOG.md](docs/BUILD-LOG.md) | the steps this system was built in, including what went wrong |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | symptoms and fixes |
+| [docs/demo-script.md](docs/demo-script.md) | the demo script: what to show and say, step by step |
+| [docs/wording.md](docs/wording.md) | the tagline, GitHub description and opening, kept in one place |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | known limits and what a V2 could be |
 | [docs/adr/](docs/adr/README.md) | the architecture decisions, each with alternatives and consequences |
 | [config/wolfmux/TEAM_PROTOCOL.md](config/wolfmux/TEAM_PROTOCOL.md) | the rules every agent receives at launch |
