@@ -41,7 +41,7 @@ Tasks, messages and shared team notes are also `teamctl` commands. They live in 
 
 Spawn refuses when free disk is under `disk-min-gb`. `--branch` names the branch exactly. `--repo` puts the worktree in another git repository with the guard still on. `--from-worktree <role>` gives the new teammate a stopped worker's built worktree on a new branch, so `node_modules` and build output survive (run `teamctl keep <role>` first). `--link-node-modules` points a new lane's `node_modules` at the repository's copy.
 
-Models for `<model>`: `fable`, `opus`, `sonnet`, `haiku`, `astra`, `claude:<id>`, `codex:<id>`, and the provider names `glm53`, `flash`, `kimi`, `moonshot`, `deepseek`, `minimax`, `qwen`, `openrouter`. See [Models and providers](/wiki/models-and-providers/).
+Models for `<model>`: `fable`, `opus`, `sonnet`, `haiku`, `astra`, `claude:<id>`, `codex:<id>`, and the provider names `glm53`, `flash`, `kimi`, `moonshot`, `deepseek`, `byteplus`, `minimax`, `qwen`, `openrouter`. See [Models and providers](/wiki/models-and-providers/).
 
 `start`, `stop`, `restart`, `model`, `remove`, `destroy`, `approve`, `deny` and changing the `policy` are for you and the team's lead. A teammate that tries them is refused with exit 77.
 

@@ -40,8 +40,8 @@ The lead is the wolf — 🐺 in its pane border, an amber frame, the large pane
 and every teammate is a dog of the pack (🐶), so you can always tell the manager from the rest.
 
 **Plans by default, metered providers opt-in. Inference runs on the plans you
-already pay for: Claude, ChatGPT and coding plans. Three providers are pay-as-you-go APIs
-(Moonshot's platform, DeepSeek, OpenRouter); they refuse to run until you store their key and
+already pay for: Claude, ChatGPT and coding plans. Four providers are pay-as-you-go APIs
+(Moonshot's platform, DeepSeek, BytePlus, OpenRouter); they refuse to run until you store their key and
 set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 ![Architecture: teamctl is the control plane, the store the data plane, one small step connects them](docs/diagrams/architecture.svg)
@@ -1014,7 +1014,7 @@ macOS (uses the login Keychain and `/bin/bash` 3.2), `tmux`, `git`, `jq`,
 [Claude Code](https://code.claude.com/docs/en/setup) signed in with a Claude
 subscription, the Codex CLI signed in with ChatGPT (the copy bundled in ChatGPT.app
 works), and optionally [Beads](https://github.com/gastownhall/beads) (`bd`, only for the [optional Beads backend](docs/USAGE.md#optional-beads-backend)). Provider keys
-(Z.ai GLM Coding Plan, Kimi, Moonshot, DeepSeek, MiniMax, Qwen, OpenRouter) are optional:
+(Z.ai GLM Coding Plan, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen, OpenRouter) are optional:
 add a key when you want their workers ([SETUP.md](docs/SETUP.md#3-the-keys)). No
 Node, Docker, database server or daemon.
 

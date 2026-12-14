@@ -36,11 +36,11 @@ Outside your project, under `~/.wolfmux/worktrees/<project>/`, so nothing is nes
 
 ### Does Wolfmux use API billing?
 
-Not by default. Inference runs on subscriptions: Claude, ChatGPT and the coding plans of Z.ai, Kimi, MiniMax and Alibaba. Three providers are pay-as-you-go APIs (Moonshot's platform, DeepSeek and OpenRouter). They refuse to run until you store their key and set `WOLFMUX_METERED=on` yourself. Wolfmux never uses Anthropic API billing, OpenAI API billing, LiteLLM or any metered proxy. See [Security and billing](/wiki/security-and-billing/).
+Not by default. Inference runs on subscriptions: Claude, ChatGPT and the coding plans of Z.ai, Kimi, MiniMax and Alibaba. Four providers are pay-as-you-go APIs (Moonshot's platform, DeepSeek, BytePlus and OpenRouter). They refuse to run until you store their key and set `WOLFMUX_METERED=on` yourself. Wolfmux never uses Anthropic API billing, OpenAI API billing, LiteLLM or any metered proxy. See [Security and billing](/wiki/security-and-billing/).
 
 ### Which AI models can I use?
 
-You can use Fable, Opus, Sonnet and Haiku (Claude Code), GPT-6.2 Astra and Sol (Codex CLI), GLM-5.3 and GLM-5.3 Flash, and the provider keys `kimi`, `moonshot`, `deepseek`, `minimax`, `qwen` and `openrouter`. `claude:<model-id>` and `codex:<model-id>` reach any other model of those two subscriptions. See [Models and providers](/wiki/models-and-providers/).
+You can use Fable, Opus, Sonnet and Haiku (Claude Code), GPT-6.2 Astra and Sol (Codex CLI), GLM-5.3 and GLM-5.3 Flash, and the provider keys `kimi`, `moonshot`, `deepseek`, `byteplus`, `minimax`, `qwen` and `openrouter`. `claude:<model-id>` and `codex:<model-id>` reach any other model of those two subscriptions. See [Models and providers](/wiki/models-and-providers/).
 
 ### Can Claude and GPT work in the same team?
 
