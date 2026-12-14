@@ -500,6 +500,34 @@ check "openrouter: the endpoint is exported only inside the launcher, and the do
   '[ -z "${ANTHROPIC_BASE_URL:-}" ] && ! /usr/bin/grep -rn "openrouter.ai" "$REPO/bin" "$REPO/config/wolfmux/lib" | /usr/bin/grep -v "providers.sh" | /usr/bin/grep -q .'
 
 echo
+echo "== byteplus: BytePlus ModelArk, metered, GLM 5.4 and DeepSeek 4.1 Flash"
+check "byteplus row: /api/compatible, its own Keychain item and label, metered, token variable, no key prefix, the two ids" \
+  'wolfmux_provider_info byteplus &&
+   [ "$PROVIDER_BASE_URL" = "https://ark.ap-southeast.bytepluses.com/api/compatible" ] &&
+   [ "$PROVIDER_KEYCHAIN" = "wolfmux-byteplus" ] && [ "$PROVIDER_KEY_LABEL" = "BytePlus ModelArk" ] &&
+   [ "$PROVIDER_BILLING" = metered ] && [ "$PROVIDER_AUTH_VAR" = ANTHROPIC_AUTH_TOKEN ] && [ "$PROVIDER_PINNABLE" = 1 ] &&
+   [ -z "$PROVIDER_KEY_PREFIX" ] &&
+   [ "$PROVIDER_MAIN_MODEL" = "glm-5-4-261123" ] && [ "$PROVIDER_FAST_MODEL" = "deepseek-v4-1-flash-261017" ] &&
+   case " $WOLFMUX_PROVIDERS " in *" byteplus "*) ;; *) exit 1 ;; esac'
+check "byteplus: spawn keys byteplus and byteplus:<id> resolve to the provider, metered, like deepseek" \
+  '[ "$(wolfmux_provider_of_model byteplus)" = byteplus ] &&
+   [ "$(wolfmux_provider_of_model byteplus:glm-5-4-261123)" = byteplus ] &&
+   model_info byteplus:deepseek-v4-1-flash-261017 && [ "$MODEL_ID" = "deepseek-v4-1-flash-261017" ] && [ "$MODEL_BILLING" = metered ] &&
+   model_info byteplus && [ -z "$MODEL_ID" ] && [ "$MODEL_BILLING" = metered ] &&
+   [ "$(wolfmux_provider_of_launcher claude-byteplus)" = "byteplus main" ] &&
+   case " $WOLFMUX_MODEL_KEYS " in *" byteplus "*" byteplus:<model-id> "*) ;; *) exit 1 ;; esac'
+check "byteplus: the default dry run names the endpoint, both ids, the metered billing and a closed gate" \
+  'D="$(dry claude-byteplus)"
+   [ "$(field "$D" endpoint)" = "https://ark.ap-southeast.bytepluses.com/api/compatible" ] &&
+   [ "$(field "$D" model)" = "glm-5-4-261123   (haiku/background tier: deepseek-v4-1-flash-261017)" ] &&
+   case "$(field "$D" billing)" in METERED*) ;; *) exit 1 ;; esac'
+check "byteplus: WOLFMUX_BYTEPLUS_MODEL, WOLFMUX_BYTEPLUS_FAST_MODEL and --model override the ids" \
+  'P="$(dry claude-byteplus WOLFMUX_BYTEPLUS_MODEL=glm-5-5-300101 WOLFMUX_BYTEPLUS_FAST_MODEL=other-fast-1)"
+   [ "$(field "$P" model)" = "glm-5-5-300101   (haiku/background tier: other-fast-1)" ] || exit 1
+   A="$(dry_args claude-byteplus --model glm-5-5-300101)"
+   [ "$(field "$A" model)" = "glm-5-5-300101   (haiku/background tier: deepseek-v4-1-flash-261017)" ]'
+
+echo
 echo "== teamctl doctor --probe: one incomplete request per key, only the status shown"
 # Nothing here touches your Keychain or the network. The Keychain is a function that answers a
 # fake key (bash lets a function be called /usr/bin/security, as the checks above did for
@@ -584,7 +612,7 @@ check "probe: qwen wants sk-sp-, every provider without a prefix in the table ge
    case "$R" in *"does not start with ${SQ}sk-sp-$SQ"*) ;; *) exit 1 ;; esac
    R="$(probe qwen "sk-sp-abcdefghijkl0123456789" 400)"
    case "$R" in *"does not start with"*) exit 1 ;; esac
-   for p in glm moonshot deepseek minimax; do
+   for p in glm moonshot deepseek byteplus minimax; do
      R="$(probe "$p" "whatever-shape-0123456789" 400)"
      case "$R" in *"does not start with"*) exit 1 ;; esac
      [ "$(counts "$R")" = "warn=0 fail=0" ] || exit 1
@@ -675,6 +703,10 @@ if [ -n "$PROBE_MOCK_PID" ] && [ -s "$WORK/mock.port" ]; then
        "\"same_value\": true" "\"content_type\": \"application/json\"" "\"anthropic_version\": \"2023-06-01\"" "\"body\": \"{}\""; do
        /usr/bin/head -1 "$WORK/mock.log" | /usr/bin/grep -qF "$frag" || exit 1
      done'
+  check "real curl: a byteplus-shaped path (/api/compatible/v1/messages) reaches the mock as given" \
+    '/bin/rm -f "$WORK/mock.log"
+     [ "$(mock_status /api/compatible/v1/messages sk-good-0123456789abcdef)" = 400 ] &&
+     /usr/bin/head -1 "$WORK/mock.log" | /usr/bin/grep -qF "\"path\": \"/api/compatible/v1/messages\""'
   check "real curl: a redirect is not followed, so the key goes to one address and no other" \
     '/bin/rm -f "$WORK/mock.log"
      [ "$(mock_status /redirect/v1/messages sk-good-0123456789abcdef)" = 302 ] &&

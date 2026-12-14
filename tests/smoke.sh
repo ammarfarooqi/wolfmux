@@ -306,6 +306,7 @@ check "providers: status --json says how each one is billed (a plan for Kimi Cod
 check "providers: the status table marks nothing while nothing is metered" '! teamctl status | grep -q "metered"'
 # the metered gate: a provider that bills per token is off until the owner says otherwise
 closed_check "metered: spawn refuses a metered provider by default (exit 77), says how the owner switches it on, and creates nothing" 'out="$(teamctl spawn m1 moonshot --no-kickoff 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "WOLFMUX_METERED=on" && printf "%s" "$out" | grep -qi "owner" && [ -z "$(git branch --list "ai/m1-*")" ] && ! teamctl status --json | jq -e ".agents[] | select(.role == \"m1\")"'
+closed_check "metered: byteplus is refused by the gate like deepseek: spawn byteplus and byteplus:<id> exit 77, naming WOLFMUX_METERED=on, and create nothing" 'out="$(teamctl spawn bp1 byteplus --no-kickoff 2>&1)"; [ $? -eq 77 ] && printf "%s" "$out" | grep -q "WOLFMUX_METERED=on" && teamctl spawn bp1 byteplus:glm-5-4-261123 --no-kickoff >/dev/null 2>&1; [ $? -eq 77 ] && [ -z "$(git branch --list "ai/bp1-*")" ]'
 closed_check "metered: the environment alone never opens the gate (WOLFMUX_METERED=on on the command line), for a plain key, a pinned model id and a lead" 'WOLFMUX_METERED=on teamctl spawn m1 moonshot --no-kickoff; [ $? -eq 77 ] && WOLFMUX_METERED=on teamctl spawn m1 deepseek:deepseek-v4-flash --no-kickoff; [ $? -eq 77 ] && WOLFMUX_METERED=on teamctl start deepseek --team gated --no-attach --skip-beads; [ $? -eq 77 ] && ! teamctl teams | grep -q "^gated " && [ -z "$(git branch --list "ai/m1-*")" ]'
 closed_check "metered: WOLFMUX_HOME pointed at a folder whose config says on does not open it either: spawn, spawn <p>:<id>, start (exit 77 each) and doctor" 'WOLFMUX_HOME="$REDIRECTED_HOME" teamctl spawn gate-probe moonshot --no-kickoff; [ $? -eq 77 ] && WOLFMUX_HOME="$REDIRECTED_HOME" teamctl spawn gate-probe deepseek:deepseek-v4-flash --no-kickoff; [ $? -eq 77 ] && WOLFMUX_HOME="$REDIRECTED_HOME" teamctl start deepseek --team gated --no-attach --skip-beads; [ $? -eq 77 ] && [ -z "$(git branch --list "ai/gate-probe-*")" ] && ! teamctl teams | grep -q "^gated " && WOLFMUX_HOME="$REDIRECTED_HOME" doctor_utf8 | grep -q "teamctl refuses"'
 # if a gate that is not closed let anything through, do not leave it around for the checks below
@@ -334,7 +335,7 @@ check "providers: teamctl help, the usage line and the unknown-model error list 
   # Omitting the model is valid for start; an unknown model must still be a usage error.
   start_error="$(teamctl start nosuchmodel 2>&1)"
   [ $? -eq 64 ] || exit 1
-  for k in kimi moonshot deepseek minimax qwen openrouter kimi:\<model-id\> moonshot:\<model-id\> deepseek:\<model-id\> minimax:\<model-id\> qwen:\<model-id\> openrouter:\<model-id\>; do
+  for k in kimi moonshot deepseek byteplus minimax qwen openrouter kimi:\<model-id\> moonshot:\<model-id\> deepseek:\<model-id\> byteplus:\<model-id\> minimax:\<model-id\> qwen:\<model-id\> openrouter:\<model-id\>; do
     teamctl help | grep -qF -- "$k" || exit 1
     teamctl spawn 2>&1 | grep -qF -- "$k" || exit 1
     teamctl spawn x nosuchmodel 2>&1 | grep -qF -- "$k" || exit 1
