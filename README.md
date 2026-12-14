@@ -40,8 +40,8 @@ The lead is the wolf — 🐺 in its pane border, an amber frame, the large pane
 and every teammate is a dog of the pack (🐶), so you can always tell the manager from the rest.
 
 **Plans by default, metered providers opt-in. Inference runs on the plans you
-already pay for: Claude, ChatGPT and coding plans. Three providers are pay-as-you-go APIs
-(Moonshot's platform, DeepSeek, OpenRouter); they refuse to run until you store their key and
+already pay for: Claude, ChatGPT and coding plans. Four providers are pay-as-you-go APIs
+(Moonshot's platform, DeepSeek, BytePlus, OpenRouter); they refuse to run until you store their key and
 set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 ![Architecture: teamctl is the control plane, the store the data plane, one small step connects them](docs/diagrams/architecture.svg)
@@ -50,7 +50,7 @@ set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 | | |
 |---|---|
-| **Any model in any seat** | Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra, GPT-6.2 Sol, GLM-5.3 and GLM-5.3 Flash, plus the provider keys `kimi`, `moonshot`, `deepseek`, `minimax`, `qwen`, `openrouter`, as lead or as teammate, mixed freely in one team ([models](#models)) |
+| **Any model in any seat** | Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra, GPT-6.2 Sol, GLM-5.3 and GLM-5.3 Flash, plus the provider keys `kimi`, `moonshot`, `deepseek`, `byteplus`, `minimax`, `qwen`, `openrouter`, as lead or as teammate, mixed freely in one team ([models](#models)) |
 | **Several teams per project** | the first is called `default`, every further one is named by you; each has its own session, lead and teammates; `teamctl status` shows them as a tree. Teams message each other through the project's store, and a lead can found a fresh team and hand work over to it, and recover or delete it if its lead dies ([diagram](docs/diagrams/teams.svg)) |
 | **One worktree per teammate** | its own branch and checkout, outside your project. A guard refuses a teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux (Claude Code teammates; Codex has no such hook) |
 | **You always find the manager** | the 🐺 lead is the amber pane on the left, 🐶 teammates are stacked on the right. A desktop notification tells you when an agent finishes, and clicking it opens the team |
@@ -400,7 +400,7 @@ teamctl spawn backend sonnet                  # name the model every time: the c
 teamctl spawn qa haiku                        # mechanical work
 teamctl start --team review                   # a further team in the same project, named by you; teamctl status shows them all
 teamctl spawn fe-review sol                   # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
-teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · minimax · qwen · openrouter
+teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · byteplus · minimax · qwen · openrouter
 ```
 
 Then talk to the lead. It creates tasks and messages, spawns workers,
@@ -829,12 +829,13 @@ For `teamctl start` and `teamctl spawn`:
 | `qwen` | Claude Code + Qwen 3.7 Plus | Alibaba Model Studio coding plan; the key starts `sk-sp-` |
 | `moonshot` | Claude Code + Kimi K3 API | Moonshot platform API: metered, refuses to run until the owner sets `WOLFMUX_METERED=on`; the key comes from platform.kimi.ai |
 | `deepseek` | Claude Code + DeepSeek V4 | DeepSeek API: metered, refuses to run until the owner sets `WOLFMUX_METERED=on` |
+| `byteplus` | Claude Code + GLM 5.4 (fast tier DeepSeek 4.1 Flash) through BytePlus ModelArk | BytePlus ModelArk API: metered, same gate; Anthropic Messages endpoint `ark.ap-southeast.bytepluses.com/api/compatible`; Keychain item `wolfmux-byteplus`. Mechanical work only, never security, money, auth or customer data |
 | `openrouter` | Claude Code + DeepSeek V4 through OpenRouter (default `deepseek/deepseek-v4-pro`) | OpenRouter prepaid credits: metered, same gate; the key comes from [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) and starts `sk-or-`. Any OpenRouter model: `openrouter:<vendor/model>` |
 | `fable` · `opus` · `sonnet` · `haiku` | Claude Code + that Claude model | Claude subscription |
 | `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT subscription |
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT subscription |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
-| `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
+| `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `byteplus:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
 
 **Which one to use:** the cheapest model that can do the job. `haiku` for mechanical work,
 `sonnet` for normal implementation and ordinary reviews, `opus` only for hard code, security,
@@ -934,7 +935,7 @@ used/limit against exactly that limit ([ADR-0038](docs/adr/0038-one-context-numb
 
 Behind the keys are launchers you can also run by hand: `claude-fable`, `claude-opus`,
 `claude-sonnet`, `claude-haiku`, `codex-astra`, `claude-glm`, `claude-glm-flash`,
-`claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter`.
+`claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-byteplus`, `claude-minimax`, `claude-qwen`, `claude-openrouter`.
 Each one first removes every inherited API key and endpoint override from its own
 process; `claude-glm` then sets that provider's endpoint and model ids, for that
 process only. Plain `claude` and `codex` keep their login, endpoint and model:
@@ -957,7 +958,7 @@ each team that has a memory folder; it puts in the new `bin/mem` (the old one is
 
 | Path | What |
 |------|------|
-| `bin/` | `teamctl` and the three launchers (`claude-glm-flash`, `claude-opus`, `claude-sonnet`, `claude-haiku` and the provider names `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter` are symlinks the installer creates) |
+| `bin/` | `teamctl` and the three launchers (`claude-glm-flash`, `claude-opus`, `claude-sonnet`, `claude-haiku` and the provider names `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-byteplus`, `claude-minimax`, `claude-qwen`, `claude-openrouter` are symlinks the installer creates) |
 | `config/wolfmux/notifier/` | source and icon of `Wolfmux.app`, the application `install.sh` builds so that clicking a notification opens the team |
 | `config/wolfmux/` | everything installed to `~/.config/wolfmux/`: `lib/*.sh`, the notice hook, the team tmux config, the agent protocol, the user manual, launcher settings |
 | `claude/permissions.json` | the narrow allow/ask rules merged into `~/.claude/settings.json` |
@@ -1013,7 +1014,7 @@ macOS (uses the login Keychain and `/bin/bash` 3.2), `tmux`, `git`, `jq`,
 [Claude Code](https://code.claude.com/docs/en/setup) signed in with a Claude
 subscription, the Codex CLI signed in with ChatGPT (the copy bundled in ChatGPT.app
 works), and optionally [Beads](https://github.com/gastownhall/beads) (`bd`, only for the [optional Beads backend](docs/USAGE.md#optional-beads-backend)). Provider keys
-(Z.ai GLM Coding Plan, Kimi, Moonshot, DeepSeek, MiniMax, Qwen, OpenRouter) are optional:
+(Z.ai GLM Coding Plan, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen, OpenRouter) are optional:
 add a key when you want their workers ([SETUP.md](docs/SETUP.md#3-the-keys)). No
 Node, Docker, database server or daemon.
 

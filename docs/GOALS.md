@@ -21,7 +21,7 @@ These are requirements, not preferences. Each one maps to a mechanism described 
 
 1. **Metered inference is never reached by accident.** The subscriptions are the
    default: Claude, ChatGPT/Codex, and the coding plans of Z.ai, Kimi, MiniMax and
-   Alibaba. Three providers in the table (Moonshot's platform, DeepSeek, OpenRouter) are
+   Alibaba. Four providers in the table (Moonshot's platform, DeepSeek, BytePlus, OpenRouter) are
    pay-as-you-go APIs: they refuse to run until the owner has stored their key and
    set `WOLFMUX_METERED=on` (`teamctl` and the launcher both refuse without it).
    Never Anthropic API billing, OpenAI API billing, LiteLLM or any

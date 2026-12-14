@@ -7,6 +7,7 @@
 #   claude-kimi       -> Kimi Code        claude-moonshot  -> Kimi K3 (open platform)
 #   claude-deepseek   -> DeepSeek V4      claude-minimax   -> MiniMax M3
 #   claude-qwen       -> Qwen 3.7 Plus    claude-openrouter -> OpenRouter (DeepSeek V4)
+#   claude-byteplus   -> BytePlus ModelArk (GLM 5.4, metered)
 #
 # The endpoint, the key and the model mapping exist ONLY inside this process. Nothing is
 # written to ~/.claude/settings.json, the shell profile, or any file, so plain `claude`
@@ -227,12 +228,80 @@ OVERLAY="$WOLFMUX_HOME/glm-worker-settings.json"
 # generated for this pane (they win), plus the key helper in helper mode.
 HELPER=""
 if [ "$AUTH_MODE" = "helper" ]; then HELPER="$KEY_CMD"; fi
-SETTINGS_JSON="$(wolfmux_merge_settings "$HELPER" "$OVERLAY" "${WOLFMUX_EXTRA_SETTINGS:-}")" || exit 78
+SETTINGS_JSON="$(wolfmux_merge_settings "" "$OVERLAY" "${WOLFMUX_EXTRA_SETTINGS:-}")" || exit 78
 
-CMD=("$CLAUDE_BIN")
-if [ "$SETTINGS_JSON" != "{}" ]; then
-  CMD+=(--settings "$SETTINGS_JSON")
+# A --settings the caller passed is folded in here, not passed on: Claude Code takes one
+# --settings value, so a second one after the pinned one would replace the whole pin
+# (PR #136 review, round 2). Folded in, it goes through the same pin and the same check
+# as every other layer. It may be inline JSON or a file, as Claude Code allows.
+JQ_BIN="$(command -v jq 2>/dev/null || true)"
+[ -n "$JQ_BIN" ] || JQ_BIN="/usr/bin/jq"
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) ARGS+=("$@"); break ;;
+    --settings | --settings=*)
+      if [ "$1" = "--settings" ]; then
+        [ $# -ge 2 ] || { echo "$SELF: --settings needs a value" >&2; exit 64; }
+        CALLER_SETTINGS="$2"
+        shift 2
+      else
+        CALLER_SETTINGS="${1#--settings=}"
+        shift
+      fi
+      case "$CALLER_SETTINGS" in
+        "{"*) CALLER_JSON="$CALLER_SETTINGS" ;;
+        *)
+          [ -r "$CALLER_SETTINGS" ] || { echo "$SELF: --settings file $CALLER_SETTINGS cannot be read" >&2; exit 78; }
+          CALLER_JSON="$(cat "$CALLER_SETTINGS")"
+          ;;
+      esac
+      SETTINGS_JSON="$("$JQ_BIN" -c -n --argjson a "$SETTINGS_JSON" --argjson b "$CALLER_JSON" '$a * $b' 2>/dev/null)" || {
+        echo "$SELF: the --settings value passed to this launcher is not a JSON object: refusing to launch" >&2
+        exit 78
+      }
+      ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+if [ -n "$HELPER" ]; then
+  SETTINGS_JSON="$(printf '%s' "$SETTINGS_JSON" | "$JQ_BIN" -c --arg helper "$HELPER" '. + {apiKeyHelper: $helper}')" || exit 78
 fi
+
+# Pin the routing at the layer Claude Code reads last. Claude Code applies the env block
+# of its settings over the environment it starts with, so the exports above can be
+# replaced by ~/.claude/settings.json or a project's .claude/settings(.local).json, and
+# the key would then go to another host. --settings outranks every one of those
+# (code.claude.com/docs/en/settings#settings-precedence: managed > --settings > local
+# > project > user), so the same names go into its env block too. No credential is
+# pinned: argv can be read by other processes.
+PINNED_NAMES="ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL"
+PINNED_NAMES="$PINNED_NAMES ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL"
+PINNED_NAMES="$PINNED_NAMES CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS API_TIMEOUT_MS"
+PINNED_NAMES="$PINNED_NAMES CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_OAUTH_TOKEN"
+for pair in $PROVIDER_EXTRA_ENV; do PINNED_NAMES="$PINNED_NAMES ${pair%%=*}"; done
+# Only names that hold a value are pinned (a row leaves one context name unset), and only
+# those count as pinned for the check below: an unset one stays a routing name that a
+# lower layer must not set.
+PINNED_SET=""
+for name in $PINNED_NAMES; do
+  [ -z "${!name+x}" ] || PINNED_SET="$PINNED_SET $name"
+done
+PINNED_SET="${PINNED_SET# }"
+# shellcheck disable=SC2086
+SETTINGS_JSON="$(wolfmux_pin_settings_env "$SETTINGS_JSON" $PINNED_SET)" || exit 78
+
+# What the pin cannot overrule: managed settings outrank --settings; a routing variable
+# this launcher scrubbed (another endpoint, Bedrock, Vertex, extra headers, a second
+# credential) has no value to pin; a proxy or TLS variable in a repository's or an
+# agent's settings can read the request on the way. Any of these in an active settings
+# layer: refuse, naming the file and the variable, never its value.
+HELPER_PINNED=0
+[ -z "$HELPER" ] || HELPER_PINNED=1
+ROUTE_CONFLICTS="$(wolfmux_settings_route_conflicts "$SETTINGS_JSON" "$PINNED_SET" "$HELPER_PINNED")"
+
+CMD=("$CLAUDE_BIN" --settings "$SETTINGS_JSON")
 if ! wolfmux_args_have_model "$@"; then
   CMD+=(--model "$PRIMARY")
 fi
@@ -272,11 +341,30 @@ if [ "${WOLFMUX_DRY_RUN:-}" = "1" ]; then
   if [ -r "$OVERLAY" ]; then echo "overlay:         $OVERLAY"; else echo "overlay:         none"; fi
   echo "agent settings:  ${WOLFMUX_EXTRA_SETTINGS:-none (not started by teamctl)}"
   echo "scrubbed vars:   ${SCRUBBED:-(none were set)}"
-  printf 'would exec:     '
-  printf ' %q' "${CMD[@]}"
-  echo
+  if [ -n "$ROUTE_CONFLICTS" ]; then
+    while IFS= read -r line; do echo "route conflict:  $line"; done <<<"$ROUTE_CONFLICTS"
+  fi
+  if [ -n "$ROUTE_CONFLICTS" ]; then
+    # The refused --settings can hold what a caller passed in (a key, a token): the
+    # command line is not shown, so no value of a refused layer reaches the output.
+    echo "would exec:      nothing: refused for the route conflict above (the command line is not shown)"
+  else
+    printf 'would exec:     '
+    printf ' %q' "${CMD[@]}"
+    echo
+  fi
   [ "$GUARD_NOTE" != "OFF" ] || exit 78
+  [ -z "$ROUTE_CONFLICTS" ] || exit 78
   exit 0
+fi
+
+if [ -n "$ROUTE_CONFLICTS" ]; then
+  {
+    echo "$SELF: a Claude Code settings file sets a routing variable this launcher cannot overrule: refusing to launch (the $PROVIDER key could go to another host)."
+    printf "%s\n" "$ROUTE_CONFLICTS" | sed "s/^/  /"
+    echo "Remove the variable from that file's \"env\" block, or start this provider from a directory without it."
+  } >&2
+  exit 78
 fi
 
 if [ "$GUARD_NOTE" = "OFF" ]; then

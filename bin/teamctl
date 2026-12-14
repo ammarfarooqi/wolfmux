@@ -218,12 +218,12 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
         of its own. One directory for every lane: an install in any lane changes them all.
         A spawn is refused under disk-min-gb free disk (policy disk-guard)
         models: glm53 · flash (Z.ai) · fable · opus · sonnet · haiku (Claude: always the newest of that family, teamctl models) · astra (GPT-6.2 Astra) · sol (GPT-6.2 Sol) (ChatGPT)
-                kimi · moonshot · deepseek · minimax · qwen · openrouter      other providers, through Claude Code (each needs its own Keychain key)
-                claude:<model-id> · codex:<model-id> · kimi:<model-id> · moonshot:<model-id> · deepseek:<model-id>
+                kimi · moonshot · deepseek · byteplus · minimax · qwen · openrouter      other providers, through Claude Code (each needs its own Keychain key)
+                claude:<model-id> · codex:<model-id> · kimi:<model-id> · moonshot:<model-id> · deepseek:<model-id> · byteplus:<model-id>
                 minimax:<model-id> · qwen:<model-id> · openrouter:<model-id>      any model (openrouter ids are vendor/model) in any team, whoever leads
                 pick the cheapest that can do the job: haiku mechanical · sonnet normal · opus hard or security ·
                 sol GPT code and code reviews · fable, astra only when the human asks (protocol, Staff step)
-                moonshot, deepseek and openrouter bill every token (metered): refused unless the owner's config file says WOLFMUX_METERED=on;
+                moonshot, deepseek, byteplus and openrouter bill every token (metered): refused unless the owner's config file says WOLFMUX_METERED=on;
                 teamctl status marks them with $
         --from-worktree <role>: a fresh conversation for a NEW role in that stopped worker's worktree,
                 on a new branch (the old branch and commits stay). What git ignores (node_modules,
