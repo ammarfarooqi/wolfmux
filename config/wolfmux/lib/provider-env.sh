@@ -270,6 +270,84 @@ wolfmux_merge_settings() {
   printf '%s\n' "$merged"
 }
 
+# wolfmux_pin_settings_env <settings-json> <NAME>... — the settings with env.<NAME> set
+# to this process's value of each NAME (names that are unset are skipped).
+# Why: Claude Code applies the env block of its settings over the environment it was
+# started with, and --settings is the highest layer below managed settings
+# (code.claude.com/docs/en/settings#settings-precedence: managed, command line,
+# local, project, user). A launcher's export alone can be replaced by any user,
+# project or local settings file; the same value in the --settings env block cannot.
+# Only routing names go here: never a credential (argv is readable by other processes).
+wolfmux_pin_settings_env() {
+  local json="$1" jq_bin pins="{}" name
+  shift
+  jq_bin="$(command -v jq 2>/dev/null || true)"
+  [ -n "$jq_bin" ] || jq_bin="/usr/bin/jq"
+  for name in "$@"; do
+    [ -n "${!name+x}" ] || continue
+    pins="$("$jq_bin" -c -n --argjson p "$pins" --arg k "$name" --arg v "${!name}" '$p + {($k): $v}')" || return 1
+  done
+  printf '%s' "$json" | "$jq_bin" -c --argjson p "$pins" '.env = ((.env // {}) + $p)'
+}
+
+# wolfmux_claude_settings_files — the settings files Claude Code reads for a session
+# started here, managed first: managed, user, then project and local settings of the
+# working directory and of its git top level. Missing files are listed too; the
+# caller skips them.
+wolfmux_claude_settings_files() {
+  local top
+  printf '%s\n' "/Library/Application Support/ClaudeCode/managed-settings.json"
+  printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+  printf '%s\n' "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"
+  top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$top" ] && [ "$top" != "$PWD" ]; then
+    printf '%s\n' "$top/.claude/settings.json" "$top/.claude/settings.local.json"
+  fi
+}
+
+# wolfmux_settings_route_conflicts <settings-json> <pinned names> — one line
+# "<where>: <NAME>" for every routing variable (WOLFMUX_CLAUDE_PROVIDER_VARS, or a name
+# with one of WOLFMUX_CLAUDE_PROVIDER_PREFIXES) that a settings layer sets in its env
+# block and the pin cannot overrule: in managed settings any such name (nothing
+# outranks managed settings), anywhere else a name that is not pinned. <settings-json>
+# is the --settings value itself, checked as "--settings". Prints nothing when clean;
+# a file that is not valid JSON is listed as "<file>: not valid JSON" (fail closed).
+# Names only: a value is never printed.
+wolfmux_settings_route_conflicts() {
+  local json="$1" pinned=" $2 " jq_bin names name where
+  jq_bin="$(command -v jq 2>/dev/null || true)"
+  [ -n "$jq_bin" ] || jq_bin="/usr/bin/jq"
+  _wolfmux_is_routing_name() {
+    local n="$1" p
+    case " $(printf '%s' "$WOLFMUX_CLAUDE_PROVIDER_VARS" | tr '\n' ' ') " in *" $n "*) return 0 ;; esac
+    for p in $WOLFMUX_CLAUDE_PROVIDER_PREFIXES; do
+      case "$n" in "$p"*) return 0 ;; esac
+    done
+    return 1
+  }
+  {
+    printf '%s\n' "--settings"
+    wolfmux_claude_settings_files
+  } | while IFS= read -r where; do
+    if [ "$where" = "--settings" ]; then
+      names="$(printf '%s' "$json" | "$jq_bin" -r '(.env // {}) | keys[]' 2>/dev/null)" || names=""
+    else
+      [ -r "$where" ] || continue
+      names="$("$jq_bin" -r '(.env // {}) | if type == "object" then keys[] else empty end' "$where" 2>/dev/null)" || {
+        printf '%s: not valid JSON\n' "$where"
+        continue
+      }
+    fi
+    for name in $names; do
+      _wolfmux_is_routing_name "$name" || continue
+      case "$where" in
+        */managed-settings.json) printf '%s: %s\n' "$where" "$name" ;;
+        *) case "$pinned" in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;
+      esac
+    done
+  done
+}
+
 # Resolve the real Claude Code binary. Never resolves to one of our launchers,
 # because none of them is named `claude`.
 wolfmux_resolve_claude() {

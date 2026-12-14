@@ -230,10 +230,28 @@ HELPER=""
 if [ "$AUTH_MODE" = "helper" ]; then HELPER="$KEY_CMD"; fi
 SETTINGS_JSON="$(wolfmux_merge_settings "$HELPER" "$OVERLAY" "${WOLFMUX_EXTRA_SETTINGS:-}")" || exit 78
 
-CMD=("$CLAUDE_BIN")
-if [ "$SETTINGS_JSON" != "{}" ]; then
-  CMD+=(--settings "$SETTINGS_JSON")
-fi
+# Pin the routing at the layer Claude Code reads last. Claude Code applies the env block
+# of its settings over the environment it starts with, so the exports above can be
+# replaced by ~/.claude/settings.json or a project's .claude/settings(.local).json, and
+# the key would then go to another host. --settings outranks every one of those
+# (code.claude.com/docs/en/settings#settings-precedence: managed > --settings > local
+# > project > user), so the same names go into its env block too. No credential is
+# pinned: argv can be read by other processes.
+PINNED_NAMES="ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL"
+PINNED_NAMES="$PINNED_NAMES ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL"
+PINNED_NAMES="$PINNED_NAMES CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS API_TIMEOUT_MS"
+PINNED_NAMES="$PINNED_NAMES CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_OAUTH_TOKEN"
+for pair in $PROVIDER_EXTRA_ENV; do PINNED_NAMES="$PINNED_NAMES ${pair%%=*}"; done
+# shellcheck disable=SC2086
+SETTINGS_JSON="$(wolfmux_pin_settings_env "$SETTINGS_JSON" $PINNED_NAMES)" || exit 78
+
+# What the pin cannot overrule: managed settings outrank --settings, and a routing
+# variable this launcher scrubbed (another endpoint, Bedrock, Vertex, extra headers, a
+# second credential) has no value to pin. Either one in an active settings file:
+# refuse, naming the file and the variable, never its value.
+ROUTE_CONFLICTS="$(wolfmux_settings_route_conflicts "$SETTINGS_JSON" "$PINNED_NAMES")"
+
+CMD=("$CLAUDE_BIN" --settings "$SETTINGS_JSON")
 if ! wolfmux_args_have_model "$@"; then
   CMD+=(--model "$PRIMARY")
 fi
@@ -273,11 +291,24 @@ if [ "${WOLFMUX_DRY_RUN:-}" = "1" ]; then
   if [ -r "$OVERLAY" ]; then echo "overlay:         $OVERLAY"; else echo "overlay:         none"; fi
   echo "agent settings:  ${WOLFMUX_EXTRA_SETTINGS:-none (not started by teamctl)}"
   echo "scrubbed vars:   ${SCRUBBED:-(none were set)}"
+  if [ -n "$ROUTE_CONFLICTS" ]; then
+    while IFS= read -r line; do echo "route conflict:  $line"; done <<<"$ROUTE_CONFLICTS"
+  fi
   printf 'would exec:     '
   printf ' %q' "${CMD[@]}"
   echo
   [ "$GUARD_NOTE" != "OFF" ] || exit 78
+  [ -z "$ROUTE_CONFLICTS" ] || exit 78
   exit 0
+fi
+
+if [ -n "$ROUTE_CONFLICTS" ]; then
+  {
+    echo "$SELF: a Claude Code settings file sets a routing variable this launcher cannot overrule: refusing to launch (the $PROVIDER key could go to another host)."
+    printf "%s\n" "$ROUTE_CONFLICTS" | sed "s/^/  /"
+    echo "Remove the variable from that file's \"env\" block, or start this provider from a directory without it."
+  } >&2
+  exit 78
 fi
 
 if [ "$GUARD_NOTE" = "OFF" ]; then

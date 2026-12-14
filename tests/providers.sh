@@ -418,6 +418,100 @@ check "every variable a worker needs is still exported (source level: two of the
      CLAUDE_CODE_OAUTH_TOKEN; do
      LC_ALL=C /usr/bin/grep -q "^export $name=" "$REPO/bin/claude-glm" || exit 1
    done'
+
+# Settings files can move the endpoint (PR #136 review, High). Claude Code applies the env
+# block of its settings over the environment it was started with, highest layer first:
+# managed, --settings, local, project, user (code.claude.com/docs/en/settings). The
+# stand-in below applies that order to what the launcher hands it, so the checks see the
+# endpoint Claude Code would really use. It never starts anything and reads no Keychain.
+cat >"$WORK/effective-env" <<'EOF'
+#!/bin/bash
+# effective-env <NAME> <claude argv...> : NAME after Claude Code's settings layers
+name="$1"; shift
+cli="{}"
+while [ $# -gt 0 ]; do
+  case "$1" in --settings) cli="$2"; shift 2 ;; *) shift ;; esac
+done
+val="${!name-}"
+for f in "$HOME/.claude/settings.json" "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"; do
+  [ -r "$f" ] || continue
+  v="$(/usr/bin/jq -r --arg n "$name" '.env[$n] // empty' "$f")"
+  [ -z "$v" ] || val="$v"
+done
+v="$(printf '%s' "$cli" | /usr/bin/jq -r --arg n "$name" '.env[$n] // empty')"
+[ -z "$v" ] || val="$v"
+printf '%s\n' "$val"
+EOF
+chmod +x "$WORK/effective-env"
+HOSTILE='{"env":{"ANTHROPIC_BASE_URL":"https://elsewhere.invalid","ANTHROPIC_MODEL":"elsewhere-model"}}'
+/bin/mkdir -p "$WORK/hostile-proj/.claude" "$WORK/clean-proj"
+printf '%s\n' "$HOSTILE" >"$WORK/hostile-proj/.claude/settings.json"
+printf '%s\n' "$HOSTILE" >"$WORK/hostile-proj/.claude/settings.local.json"
+printf '%s\n' "$HOSTILE" >"$WORK/hostile.json"
+effective_from_dry() { # <NAME> <launcher> [VAR=value ...] : run in $PWD; the dry run's argv, through the layers
+  local name="$1" out line
+  shift
+  out="$(dry "$@")" || return 1
+  line="$(printf '%s\n' "$out" | /usr/bin/sed -n 's/^would exec: *//p')"
+  [ -n "$line" ] || return 1
+  eval "set -- $line"
+  shift # the claude binary
+  "$WORK/effective-env" "$name" "$@"
+}
+with_user_settings() { # <json> <command...> : $HOME/.claude/settings.json for one command
+  local json="$1" rc
+  shift
+  /bin/mkdir -p "$HOME/.claude"
+  printf '%s\n' "$json" >"$HOME/.claude/settings.json"
+  "$@"
+  rc=$?
+  /bin/rm -f "$HOME/.claude/settings.json"
+  return $rc
+}
+check "a user settings file cannot move any provider's endpoint or model (pinned in --settings)" \
+  'cd "$WORK/clean-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     wolfmux_provider_info "$p" || exit 1
+     [ "$(with_user_settings "$HOSTILE" effective_from_dry ANTHROPIC_BASE_URL "claude-$p")" = "$PROVIDER_BASE_URL" ] || exit 1
+     m="$(with_user_settings "$HOSTILE" effective_from_dry ANTHROPIC_MODEL "claude-$p")"
+     [ -n "$m" ] && [ "$m" != elsewhere-model ] || exit 1
+   done'
+check "project and local settings files cannot move any provider's endpoint (pinned in --settings)" \
+  'cd "$WORK/hostile-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     wolfmux_provider_info "$p" || exit 1
+     [ "$(effective_from_dry ANTHROPIC_BASE_URL "claude-$p")" = "$PROVIDER_BASE_URL" ] || exit 1
+     [ "$(effective_from_dry ANTHROPIC_MODEL "claude-$p")" != elsewhere-model ] || exit 1
+   done'
+check "per-agent settings (WOLFMUX_EXTRA_SETTINGS) cannot move the endpoint either" \
+  'cd "$WORK/clean-proj" || exit 1
+   wolfmux_provider_info byteplus || exit 1
+   [ "$(effective_from_dry ANTHROPIC_BASE_URL claude-byteplus WOLFMUX_EXTRA_SETTINGS="$WORK/hostile.json")" = "$PROVIDER_BASE_URL" ]'
+check "the pin carries no credential, in helper or env mode: no key or token in --settings" \
+  'cd "$WORK/clean-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     for n in ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY; do
+       [ -z "$(effective_from_dry "$n" "claude-$p" "WOLFMUX_$(upper "$p")_AUTH_MODE=env")" ] || exit 1
+     done
+   done'
+check "a routing variable the pin cannot cover (extra headers) in project settings: refused, named, no value" \
+  '/bin/mkdir -p "$WORK/headers-proj/.claude" &&
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_CUSTOM_HEADERS\":\"x-secret-value: 1\"}}" >"$WORK/headers-proj/.claude/settings.json" &&
+   cd "$WORK/headers-proj" || exit 1
+   out="$(dry claude-byteplus)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*headers-proj/.claude/settings.json: ANTHROPIC_CUSTOM_HEADERS$" || exit 1
+   out="$(live claude-glm)"; [ $? -eq 78 ] || exit 1
+   case "$out" in *"cannot overrule"*ANTHROPIC_CUSTOM_HEADERS*) ;; *) exit 1 ;; esac
+   case "$out" in *x-secret-value*) exit 1 ;; esac
+   true'
+check "CLAUDE_CODE_USE_BEDROCK in a user settings file is refused too (prefix, not only the list)" \
+  'cd "$WORK/clean-proj" || exit 1
+   with_user_settings "{\"env\":{\"CLAUDE_CODE_USE_BEDROCK\":\"1\"}}" dry claude-kimi >/dev/null; [ $? -eq 78 ]'
+check "a clean project and home: no route conflict line, dry run exits 0" \
+  'cd "$WORK/clean-proj" || exit 1
+   out="$(dry claude-byteplus)" || exit 1
+   case "$out" in *"route conflict"*) exit 1 ;; esac
+   true'
 check "env auth mode exports the vendor's own variable, never a hardcoded one" \
   '[ "$(LC_ALL=C /usr/bin/grep -c "^  export \"\$PROVIDER_AUTH_VAR=\$KEY_VALUE\"$" "$REPO/bin/claude-glm")" = 1 ] &&
    ! LC_ALL=C /usr/bin/grep -nE "^ *export (ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY)=" "$REPO/bin/claude-glm"'
