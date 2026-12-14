@@ -582,6 +582,94 @@ check "project settings at the git top level: endpoint still pinned, an unpinned
    printf "%s\n" "{\"env\":{\"CLAUDE_CODE_USE_VERTEX\":\"1\"}}" >"$WORK/gitproj/.claude/settings.local.json"
    out="$(dry claude-qwen)"; [ $? -eq 78 ] || exit 1
    printf "%s\n" "$out" | grep -q "^route conflict: .*gitproj/.claude/settings.local.json: CLAUDE_CODE_USE_VERTEX$"'
+# A settings file that sets a credential cannot swap or redirect the provider key
+# (t190, the CTO's merge condition for PR #136): every row, helper and env auth mode,
+# user, project and local settings. The launcher pins (its own apiKeyHelper in helper
+# mode outranks the lower layers) or refuses (exit 78). No value ever reaches the output.
+cat >"$WORK/effective-top" <<'EOF'
+#!/bin/bash
+# effective-top <key> <claude argv...> : a top-level settings key after the layers
+key="$1"; shift
+cli="{}"
+while [ $# -gt 0 ]; do
+  case "$1" in --settings) cli="$2"; shift 2 ;; *) shift ;; esac
+done
+val=""
+for f in "$HOME/.claude/settings.json" "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"; do
+  [ -r "$f" ] || continue
+  v="$(/usr/bin/jq -r --arg k "$key" '.[$k] // empty' "$f")"
+  [ -z "$v" ] || val="$v"
+done
+v="$(printf '%s' "$cli" | /usr/bin/jq -r --arg k "$key" '.[$k] // empty')"
+[ -z "$v" ] || val="$v"
+printf '%s\n' "$val"
+EOF
+chmod +x "$WORK/effective-top"
+/bin/mkdir -p "$WORK/auth-proj/.claude"
+AUTH_VALUE="sk-t190-hostile-credential-value"
+auth_layer_run() { # <layer user|project|local> <json> <provider> <auth mode> : dry run in auth-proj; sets AUTH_OUT, AUTH_RC
+  local layer="$1" json="$2" p="$3" mode="$4"
+  /bin/rm -f "$HOME/.claude/settings.json" "$WORK/auth-proj/.claude/settings.json" "$WORK/auth-proj/.claude/settings.local.json"
+  case "$layer" in
+    user) /bin/mkdir -p "$HOME/.claude"; printf '%s\n' "$json" >"$HOME/.claude/settings.json" ;;
+    project) printf '%s\n' "$json" >"$WORK/auth-proj/.claude/settings.json" ;;
+    local) printf '%s\n' "$json" >"$WORK/auth-proj/.claude/settings.local.json" ;;
+  esac
+  AUTH_OUT="$(cd "$WORK/auth-proj" && dry "claude-$p" "WOLFMUX_$(upper "$p")_AUTH_MODE=$mode")"
+  AUTH_RC=$?
+}
+auth_layer_file() { # <layer> : the file auth_layer_run wrote
+  case "$1" in
+    user) printf '%s\n' "$HOME/.claude/settings.json" ;;
+    project) printf '%s\n' "$WORK/auth-proj/.claude/settings.json" ;;
+    local) printf '%s\n' "$WORK/auth-proj/.claude/settings.local.json" ;;
+  esac
+}
+auth_env_refused_every_row() { # <NAME> : refused everywhere, named, the value never shown
+  local name="$1" p mode layer rc=0
+  for p in $WOLFMUX_PROVIDERS; do
+    for mode in helper env; do
+      for layer in user project local; do
+        auth_layer_run "$layer" "{\"env\":{\"$name\":\"$AUTH_VALUE\"}}" "$p" "$mode"
+        [ "$AUTH_RC" -eq 78 ] || { echo "$p $mode $layer: exit $AUTH_RC"; rc=1; }
+        printf '%s\n' "$AUTH_OUT" | grep -qxF "route conflict:  $(auth_layer_file "$layer"): $name" || { echo "$p $mode $layer: not named"; rc=1; }
+        case "$AUTH_OUT" in *"$AUTH_VALUE"*) echo "$p $mode $layer: VALUE SHOWN"; rc=1 ;; esac
+      done
+    done
+  done
+  /bin/rm -f "$HOME/.claude/settings.json" "$WORK/auth-proj/.claude/settings.json" "$WORK/auth-proj/.claude/settings.local.json"
+  return $rc
+}
+check "every row, helper and env mode: ANTHROPIC_AUTH_TOKEN in user, project or local settings is refused, never shown" \
+  'auth_env_refused_every_row ANTHROPIC_AUTH_TOKEN'
+check "every row, helper and env mode: ANTHROPIC_API_KEY in user, project or local settings is refused, never shown" \
+  'auth_env_refused_every_row ANTHROPIC_API_KEY'
+check "every row: apiKeyHelper in user, project or local settings is outranked in helper mode, refused in env mode" \
+  'rc=0
+   for p in $WOLFMUX_PROVIDERS; do
+     wolfmux_provider_info "$p" || exit 1
+     for layer in user project local; do
+       auth_layer_run "$layer" "{\"apiKeyHelper\":\"/bin/echo $AUTH_VALUE\"}" "$p" helper
+       [ "$AUTH_RC" -eq 0 ] || { echo "$p helper $layer: exit $AUTH_RC"; rc=1; }
+       case "$AUTH_OUT" in *"$AUTH_VALUE"*) echo "$p helper $layer: VALUE SHOWN"; rc=1 ;; esac
+       line="$(printf "%s\n" "$AUTH_OUT" | sed -n "s/^would exec: *//p")"
+       eval "set -- $line"; shift
+       eff="$(cd "$WORK/auth-proj" && "$WORK/effective-top" apiKeyHelper "$@")"
+       [ "$eff" = "/usr/bin/security find-generic-password -s $PROVIDER_KEYCHAIN -w" ] || { echo "$p helper $layer: helper not pinned"; rc=1; }
+       auth_layer_run "$layer" "{\"apiKeyHelper\":\"/bin/echo $AUTH_VALUE\"}" "$p" env
+       [ "$AUTH_RC" -eq 78 ] || { echo "$p env $layer: exit $AUTH_RC"; rc=1; }
+       printf "%s\n" "$AUTH_OUT" | grep -qxF "route conflict:  $(auth_layer_file "$layer"): apiKeyHelper" || { echo "$p env $layer: not named"; rc=1; }
+       case "$AUTH_OUT" in *"$AUTH_VALUE"*) echo "$p env $layer: VALUE SHOWN"; rc=1 ;; esac
+     done
+   done
+   /bin/rm -f "$HOME/.claude/settings.json" "$WORK/auth-proj/.claude/settings.json" "$WORK/auth-proj/.claude/settings.local.json"
+   exit $rc'
+check "a caller --settings carrying a key is refused, and the dry run shows neither the key nor the command line" \
+  'cd "$WORK/clean-proj" || exit 1
+   out="$(env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-byteplus" --settings "{\"env\":{\"ANTHROPIC_AUTH_TOKEN\":\"$AUTH_VALUE\"}}" 2>&1)"
+   [ $? -eq 78 ] || exit 1
+   case "$out" in *"$AUTH_VALUE"*) exit 1 ;; esac
+   printf "%s\n" "$out" | grep -q "^would exec: *nothing: refused"'
 check "env auth mode exports the vendor's own variable, never a hardcoded one" \
   '[ "$(LC_ALL=C /usr/bin/grep -c "^  export \"\$PROVIDER_AUTH_VAR=\$KEY_VALUE\"$" "$REPO/bin/claude-glm")" = 1 ] &&
    ! LC_ALL=C /usr/bin/grep -nE "^ *export (ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY)=" "$REPO/bin/claude-glm"'

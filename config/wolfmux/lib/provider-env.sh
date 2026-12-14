@@ -341,7 +341,7 @@ _wolfmux_is_transport_name() {
   return 1
 }
 
-# wolfmux_settings_route_conflicts <settings-json> <pinned names> — one line
+# wolfmux_settings_route_conflicts <settings-json> <pinned names> [<helper pinned>] — one line
 # "<where>: <NAME>" for every variable a settings layer sets in its env block that the
 # pin cannot overrule:
 #   managed    any routing name (nothing outranks managed settings);
@@ -350,10 +350,14 @@ _wolfmux_is_transport_name() {
 #   --settings the same as project: it carries the overlay, the per-agent settings and
 #              any --settings the caller passed, checked as "--settings".
 # <pinned names> must be the names really written into the --settings env block.
+# The top-level apiKeyHelper (a command whose output becomes the key) is checked as
+# "<where>: apiKeyHelper": with <helper pinned> 1 (helper mode: the launcher writes its
+# own into --settings, which outranks user, project and local) only managed settings
+# conflict; with 0 (env mode) every layer does, the --settings layer included.
 # Prints nothing when clean. A layer that cannot be read as JSON is listed as
 # "<where>: not valid JSON" (fail closed). Names only: a value is never printed.
 wolfmux_settings_route_conflicts() {
-  local json="$1" pinned=" $2 " jq_bin names name where layer line
+  local json="$1" pinned=" $2 " helper_pinned="${3:-0}" jq_bin names name where layer line
   jq_bin="$(command -v jq 2>/dev/null || true)"
   [ -n "$jq_bin" ] || jq_bin="/usr/bin/jq"
   {
@@ -363,20 +367,25 @@ wolfmux_settings_route_conflicts() {
     layer="${line%%	*}"
     where="${line#*	}"
     if [ "$layer" = cli ]; then
-      names="$(printf '%s' "$json" | "$jq_bin" -r '(.env // {}) | if type == "object" then keys[] else error("env") end' 2>/dev/null)" || {
+      names="$(printf '%s' "$json" | "$jq_bin" -r '((.env // {}) | if type == "object" then keys[] else error("env") end), (if has("apiKeyHelper") then "@apiKeyHelper" else empty end)' 2>/dev/null)" || {
         printf '%s: not valid JSON\n' "$where"
         continue
       }
     else
       [ -r "$where" ] || continue
-      names="$("$jq_bin" -r '(.env // {}) | if type == "object" then keys[] else error("env") end' "$where" 2>/dev/null)" || {
+      names="$("$jq_bin" -r '((.env // {}) | if type == "object" then keys[] else error("env") end), (if has("apiKeyHelper") then "@apiKeyHelper" else empty end)' "$where" 2>/dev/null)" || {
         printf '%s: not valid JSON\n' "$where"
         continue
       }
     fi
     while IFS= read -r name; do
       [ -n "$name" ] || continue
-      if _wolfmux_is_routing_name "$name"; then
+      if [ "$name" = "@apiKeyHelper" ]; then
+        case "$layer" in
+          managed) printf '%s: apiKeyHelper\n' "$where" ;;
+          *) [ "$helper_pinned" = 1 ] || printf '%s: apiKeyHelper\n' "$where" ;;
+        esac
+      elif _wolfmux_is_routing_name "$name"; then
         case "$layer" in
           managed) printf '%s: %s\n' "$where" "$name" ;;
           *) case "$pinned" in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;

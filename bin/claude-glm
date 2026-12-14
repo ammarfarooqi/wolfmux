@@ -297,7 +297,9 @@ SETTINGS_JSON="$(wolfmux_pin_settings_env "$SETTINGS_JSON" $PINNED_SET)" || exit
 # credential) has no value to pin; a proxy or TLS variable in a repository's or an
 # agent's settings can read the request on the way. Any of these in an active settings
 # layer: refuse, naming the file and the variable, never its value.
-ROUTE_CONFLICTS="$(wolfmux_settings_route_conflicts "$SETTINGS_JSON" "$PINNED_SET")"
+HELPER_PINNED=0
+[ -z "$HELPER" ] || HELPER_PINNED=1
+ROUTE_CONFLICTS="$(wolfmux_settings_route_conflicts "$SETTINGS_JSON" "$PINNED_SET" "$HELPER_PINNED")"
 
 CMD=("$CLAUDE_BIN" --settings "$SETTINGS_JSON")
 if ! wolfmux_args_have_model "$@"; then
@@ -342,9 +344,15 @@ if [ "${WOLFMUX_DRY_RUN:-}" = "1" ]; then
   if [ -n "$ROUTE_CONFLICTS" ]; then
     while IFS= read -r line; do echo "route conflict:  $line"; done <<<"$ROUTE_CONFLICTS"
   fi
-  printf 'would exec:     '
-  printf ' %q' "${CMD[@]}"
-  echo
+  if [ -n "$ROUTE_CONFLICTS" ]; then
+    # The refused --settings can hold what a caller passed in (a key, a token): the
+    # command line is not shown, so no value of a refused layer reaches the output.
+    echo "would exec:      nothing: refused for the route conflict above (the command line is not shown)"
+  else
+    printf 'would exec:     '
+    printf ' %q' "${CMD[@]}"
+    echo
+  fi
   [ "$GUARD_NOTE" != "OFF" ] || exit 78
   [ -z "$ROUTE_CONFLICTS" ] || exit 78
   exit 0
