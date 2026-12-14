@@ -300,6 +300,12 @@ WOLFMUX_CLAUDE_MANAGED_DIR="/Library/Application Support/ClaudeCode"
 # options that can load code or another CA store. Matched without regard to case.
 # A company proxy is legitimate in managed or user settings; in a repository's or
 # an agent's settings it can read the Authorization header (PR #136 review, round 2).
+# Context limits: not an endpoint, not a credential. teamctl writes
+# CLAUDE_CODE_AUTO_COMPACT_WINDOW into every agent's own settings (its compaction
+# window), so in the --settings layer these are taken, not refused; in user, project
+# and local settings an unpinned one is still refused (t190).
+WOLFMUX_CLAUDE_LIMIT_VARS="CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS"
+
 WOLFMUX_CLAUDE_TRANSPORT_VARS="HTTP_PROXY HTTPS_PROXY ALL_PROXY NODE_TLS_REJECT_UNAUTHORIZED NODE_EXTRA_CA_CERTS NODE_OPTIONS SSL_CERT_FILE SSL_CERT_DIR"
 
 # wolfmux_claude_settings_files — "<layer><TAB><file>" for each settings file Claude
@@ -388,6 +394,10 @@ wolfmux_settings_route_conflicts() {
       elif _wolfmux_is_routing_name "$name"; then
         case "$layer" in
           managed) printf '%s: %s\n' "$where" "$name" ;;
+          cli)
+            case "$pinned" in *" $name "*) ;; *)
+              case " $WOLFMUX_CLAUDE_LIMIT_VARS " in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;
+            esac ;;
           *) case "$pinned" in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;
         esac
       elif _wolfmux_is_transport_name "$name"; then

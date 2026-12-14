@@ -621,10 +621,13 @@ auth_layer_run() { # <layer user|project|local> <json> <provider> <auth mode> : 
 auth_layer_file() { # <layer> : the file auth_layer_run wrote
   case "$1" in
     user) printf '%s\n' "$HOME/.claude/settings.json" ;;
-    project) printf '%s\n' "$WORK/auth-proj/.claude/settings.json" ;;
-    local) printf '%s\n' "$WORK/auth-proj/.claude/settings.local.json" ;;
+    project) printf '%s\n' "$(cd "$WORK/auth-proj" && pwd)/.claude/settings.json" ;;
+    local) printf '%s\n' "$(cd "$WORK/auth-proj" && pwd)/.claude/settings.local.json" ;;
   esac
 }
+# The launcher names a project file by its $PWD, which cd has tidied: the default macOS
+# TMPDIR ends in a slash, so "$WORK" itself can hold "//" (t190 round 2: the cause of
+# 3 failures there; not a launcher gap, see the symlinked-project check below).
 auth_env_refused_every_row() { # <NAME> : refused everywhere, named, the value never shown
   local name="$1" p mode layer rc=0
   for p in $WOLFMUX_PROVIDERS; do
@@ -670,6 +673,26 @@ check "a caller --settings carrying a key is refused, and the dry run shows neit
    [ $? -eq 78 ] || exit 1
    case "$out" in *"$AUTH_VALUE"*) exit 1 ;; esac
    printf "%s\n" "$out" | grep -q "^would exec: *nothing: refused"'
+check "a project reached through a symlinked folder: its settings are still read (refused, endpoint pinned)" \
+  '/bin/mkdir -p "$WORK/real-proj/.claude" &&
+   /bin/ln -s "$WORK/real-proj" "$WORK/link-proj" &&
+   cd "$WORK/link-proj" || exit 1
+   printf "%s\n" "$HOSTILE" >"$WORK/real-proj/.claude/settings.json"
+   wolfmux_provider_info kimi || exit 1
+   [ "$(effective_from_dry ANTHROPIC_BASE_URL claude-kimi)" = "$PROVIDER_BASE_URL" ] || exit 1
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_AUTH_TOKEN\":\"$AUTH_VALUE\"}}" >"$WORK/real-proj/.claude/settings.local.json"
+   out="$(dry claude-kimi)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*-proj/.claude/settings.local.json: ANTHROPIC_AUTH_TOKEN$" || exit 1
+   case "$out" in *"$AUTH_VALUE"*) exit 1 ;; esac
+   cd -P "$WORK/link-proj" || exit 1
+   out="$(dry claude-kimi)"; [ $? -eq 78 ]'
+check "teamctl's own per-agent compaction window does not refuse a provider worker (only a lower layer's does)" \
+  'printf "%s\n" "{\"env\":{\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"180000\",\"CLAUDE_CODE_SUBAGENT_MODEL\":\"x\"}}" >"$WORK/agent-compact.json" &&
+   cd "$WORK/clean-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     dry "claude-$p" WOLFMUX_EXTRA_SETTINGS="$WORK/agent-compact.json" >/dev/null || exit 1
+   done
+   with_user_settings "{\"env\":{\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"5\"}}" dry claude-glm >/dev/null; [ $? -eq 78 ]'
 check "env auth mode exports the vendor's own variable, never a hardcoded one" \
   '[ "$(LC_ALL=C /usr/bin/grep -c "^  export \"\$PROVIDER_AUTH_VAR=\$KEY_VALUE\"$" "$REPO/bin/claude-glm")" = 1 ] &&
    ! LC_ALL=C /usr/bin/grep -nE "^ *export (ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY)=" "$REPO/bin/claude-glm"'
