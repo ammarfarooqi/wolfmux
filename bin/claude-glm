@@ -228,7 +228,46 @@ OVERLAY="$WOLFMUX_HOME/glm-worker-settings.json"
 # generated for this pane (they win), plus the key helper in helper mode.
 HELPER=""
 if [ "$AUTH_MODE" = "helper" ]; then HELPER="$KEY_CMD"; fi
-SETTINGS_JSON="$(wolfmux_merge_settings "$HELPER" "$OVERLAY" "${WOLFMUX_EXTRA_SETTINGS:-}")" || exit 78
+SETTINGS_JSON="$(wolfmux_merge_settings "" "$OVERLAY" "${WOLFMUX_EXTRA_SETTINGS:-}")" || exit 78
+
+# A --settings the caller passed is folded in here, not passed on: Claude Code takes one
+# --settings value, so a second one after the pinned one would replace the whole pin
+# (PR #136 review, round 2). Folded in, it goes through the same pin and the same check
+# as every other layer. It may be inline JSON or a file, as Claude Code allows.
+JQ_BIN="$(command -v jq 2>/dev/null || true)"
+[ -n "$JQ_BIN" ] || JQ_BIN="/usr/bin/jq"
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) ARGS+=("$@"); break ;;
+    --settings | --settings=*)
+      if [ "$1" = "--settings" ]; then
+        [ $# -ge 2 ] || { echo "$SELF: --settings needs a value" >&2; exit 64; }
+        CALLER_SETTINGS="$2"
+        shift 2
+      else
+        CALLER_SETTINGS="${1#--settings=}"
+        shift
+      fi
+      case "$CALLER_SETTINGS" in
+        "{"*) CALLER_JSON="$CALLER_SETTINGS" ;;
+        *)
+          [ -r "$CALLER_SETTINGS" ] || { echo "$SELF: --settings file $CALLER_SETTINGS cannot be read" >&2; exit 78; }
+          CALLER_JSON="$(cat "$CALLER_SETTINGS")"
+          ;;
+      esac
+      SETTINGS_JSON="$("$JQ_BIN" -c -n --argjson a "$SETTINGS_JSON" --argjson b "$CALLER_JSON" '$a * $b' 2>/dev/null)" || {
+        echo "$SELF: the --settings value passed to this launcher is not a JSON object: refusing to launch" >&2
+        exit 78
+      }
+      ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+if [ -n "$HELPER" ]; then
+  SETTINGS_JSON="$(printf '%s' "$SETTINGS_JSON" | "$JQ_BIN" -c --arg helper "$HELPER" '. + {apiKeyHelper: $helper}')" || exit 78
+fi
 
 # Pin the routing at the layer Claude Code reads last. Claude Code applies the env block
 # of its settings over the environment it starts with, so the exports above can be
@@ -242,14 +281,23 @@ PINNED_NAMES="$PINNED_NAMES ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_DEFAULT_HAIK
 PINNED_NAMES="$PINNED_NAMES CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS API_TIMEOUT_MS"
 PINNED_NAMES="$PINNED_NAMES CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_OAUTH_TOKEN"
 for pair in $PROVIDER_EXTRA_ENV; do PINNED_NAMES="$PINNED_NAMES ${pair%%=*}"; done
+# Only names that hold a value are pinned (a row leaves one context name unset), and only
+# those count as pinned for the check below: an unset one stays a routing name that a
+# lower layer must not set.
+PINNED_SET=""
+for name in $PINNED_NAMES; do
+  [ -z "${!name+x}" ] || PINNED_SET="$PINNED_SET $name"
+done
+PINNED_SET="${PINNED_SET# }"
 # shellcheck disable=SC2086
-SETTINGS_JSON="$(wolfmux_pin_settings_env "$SETTINGS_JSON" $PINNED_NAMES)" || exit 78
+SETTINGS_JSON="$(wolfmux_pin_settings_env "$SETTINGS_JSON" $PINNED_SET)" || exit 78
 
-# What the pin cannot overrule: managed settings outrank --settings, and a routing
-# variable this launcher scrubbed (another endpoint, Bedrock, Vertex, extra headers, a
-# second credential) has no value to pin. Either one in an active settings file:
-# refuse, naming the file and the variable, never its value.
-ROUTE_CONFLICTS="$(wolfmux_settings_route_conflicts "$SETTINGS_JSON" "$PINNED_NAMES")"
+# What the pin cannot overrule: managed settings outrank --settings; a routing variable
+# this launcher scrubbed (another endpoint, Bedrock, Vertex, extra headers, a second
+# credential) has no value to pin; a proxy or TLS variable in a repository's or an
+# agent's settings can read the request on the way. Any of these in an active settings
+# layer: refuse, naming the file and the variable, never its value.
+ROUTE_CONFLICTS="$(wolfmux_settings_route_conflicts "$SETTINGS_JSON" "$PINNED_SET")"
 
 CMD=("$CLAUDE_BIN" --settings "$SETTINGS_JSON")
 if ! wolfmux_args_have_model "$@"; then

@@ -290,61 +290,103 @@ wolfmux_pin_settings_env() {
   printf '%s' "$json" | "$jq_bin" -c --argjson p "$pins" '.env = ((.env // {}) + $p)'
 }
 
-# wolfmux_claude_settings_files — the settings files Claude Code reads for a session
-# started here, managed first: managed, user, then project and local settings of the
-# working directory and of its git top level. Missing files are listed too; the
-# caller skips them.
+# Where Claude Code reads managed settings on macOS. Set here, unconditionally, so the
+# environment cannot point the check somewhere else; tests/providers.sh re-assigns it
+# after sourcing this file to model a managed layer.
+WOLFMUX_CLAUDE_MANAGED_DIR="/Library/Application Support/ClaudeCode"
+
+# Variables that move where the request really goes, or who can read it on the way,
+# without naming an endpoint: a proxy, TLS checks off, an extra trusted CA, Node
+# options that can load code or another CA store. Matched without regard to case.
+# A company proxy is legitimate in managed or user settings; in a repository's or
+# an agent's settings it can read the Authorization header (PR #136 review, round 2).
+WOLFMUX_CLAUDE_TRANSPORT_VARS="HTTP_PROXY HTTPS_PROXY ALL_PROXY NODE_TLS_REJECT_UNAUTHORIZED NODE_EXTRA_CA_CERTS NODE_OPTIONS SSL_CERT_FILE SSL_CERT_DIR"
+
+# wolfmux_claude_settings_files — "<layer><TAB><file>" for each settings file Claude
+# Code reads for a session started here, managed first. <layer> is managed (the
+# managed-settings.json file and the managed-settings.d drop-ins beside it), user, or
+# project (project and local settings of the working directory and of its git top
+# level). Missing files are listed too; the caller skips them. Not covered: the
+# com.anthropic.claudecode managed preferences (MDM plist) and server-managed settings.
 wolfmux_claude_settings_files() {
-  local top
-  printf '%s\n' "/Library/Application Support/ClaudeCode/managed-settings.json"
-  printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
-  printf '%s\n' "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"
+  local top drop
+  printf 'managed\t%s\n' "$WOLFMUX_CLAUDE_MANAGED_DIR/managed-settings.json"
+  for drop in "$WOLFMUX_CLAUDE_MANAGED_DIR"/managed-settings.d/*.json; do
+    [ -e "$drop" ] && printf 'managed\t%s\n' "$drop"
+  done
+  printf 'user\t%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+  printf 'project\t%s\n' "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"
   top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
   if [ -n "$top" ] && [ "$top" != "$PWD" ]; then
-    printf '%s\n' "$top/.claude/settings.json" "$top/.claude/settings.local.json"
+    printf 'project\t%s\n' "$top/.claude/settings.json" "$top/.claude/settings.local.json"
   fi
 }
 
+# _wolfmux_is_routing_name <NAME> — on WOLFMUX_CLAUDE_PROVIDER_VARS, or with one of
+# WOLFMUX_CLAUDE_PROVIDER_PREFIXES.
+_wolfmux_is_routing_name() {
+  local n="$1" p
+  case " $(printf '%s' "$WOLFMUX_CLAUDE_PROVIDER_VARS" | tr '\n' ' ') " in *" $n "*) return 0 ;; esac
+  for p in $WOLFMUX_CLAUDE_PROVIDER_PREFIXES; do
+    case "$n" in "$p"*) return 0 ;; esac
+  done
+  return 1
+}
+
+# _wolfmux_is_transport_name <NAME> — on WOLFMUX_CLAUDE_TRANSPORT_VARS, any case.
+_wolfmux_is_transport_name() {
+  local up
+  up="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  case " $WOLFMUX_CLAUDE_TRANSPORT_VARS " in *" $up "*) return 0 ;; esac
+  return 1
+}
+
 # wolfmux_settings_route_conflicts <settings-json> <pinned names> — one line
-# "<where>: <NAME>" for every routing variable (WOLFMUX_CLAUDE_PROVIDER_VARS, or a name
-# with one of WOLFMUX_CLAUDE_PROVIDER_PREFIXES) that a settings layer sets in its env
-# block and the pin cannot overrule: in managed settings any such name (nothing
-# outranks managed settings), anywhere else a name that is not pinned. <settings-json>
-# is the --settings value itself, checked as "--settings". Prints nothing when clean;
-# a file that is not valid JSON is listed as "<file>: not valid JSON" (fail closed).
-# Names only: a value is never printed.
+# "<where>: <NAME>" for every variable a settings layer sets in its env block that the
+# pin cannot overrule:
+#   managed    any routing name (nothing outranks managed settings);
+#   user       a routing name that is not pinned;
+#   project    a routing name that is not pinned, or a transport name (proxy, TLS);
+#   --settings the same as project: it carries the overlay, the per-agent settings and
+#              any --settings the caller passed, checked as "--settings".
+# <pinned names> must be the names really written into the --settings env block.
+# Prints nothing when clean. A layer that cannot be read as JSON is listed as
+# "<where>: not valid JSON" (fail closed). Names only: a value is never printed.
 wolfmux_settings_route_conflicts() {
-  local json="$1" pinned=" $2 " jq_bin names name where
+  local json="$1" pinned=" $2 " jq_bin names name where layer line
   jq_bin="$(command -v jq 2>/dev/null || true)"
   [ -n "$jq_bin" ] || jq_bin="/usr/bin/jq"
-  _wolfmux_is_routing_name() {
-    local n="$1" p
-    case " $(printf '%s' "$WOLFMUX_CLAUDE_PROVIDER_VARS" | tr '\n' ' ') " in *" $n "*) return 0 ;; esac
-    for p in $WOLFMUX_CLAUDE_PROVIDER_PREFIXES; do
-      case "$n" in "$p"*) return 0 ;; esac
-    done
-    return 1
-  }
   {
-    printf '%s\n' "--settings"
+    printf 'cli\t--settings\n'
     wolfmux_claude_settings_files
-  } | while IFS= read -r where; do
-    if [ "$where" = "--settings" ]; then
-      names="$(printf '%s' "$json" | "$jq_bin" -r '(.env // {}) | keys[]' 2>/dev/null)" || names=""
+  } | while IFS= read -r line; do
+    layer="${line%%	*}"
+    where="${line#*	}"
+    if [ "$layer" = cli ]; then
+      names="$(printf '%s' "$json" | "$jq_bin" -r '(.env // {}) | if type == "object" then keys[] else error("env") end' 2>/dev/null)" || {
+        printf '%s: not valid JSON\n' "$where"
+        continue
+      }
     else
       [ -r "$where" ] || continue
-      names="$("$jq_bin" -r '(.env // {}) | if type == "object" then keys[] else empty end' "$where" 2>/dev/null)" || {
+      names="$("$jq_bin" -r '(.env // {}) | if type == "object" then keys[] else error("env") end' "$where" 2>/dev/null)" || {
         printf '%s: not valid JSON\n' "$where"
         continue
       }
     fi
-    for name in $names; do
-      _wolfmux_is_routing_name "$name" || continue
-      case "$where" in
-        */managed-settings.json) printf '%s: %s\n' "$where" "$name" ;;
-        *) case "$pinned" in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;
-      esac
-    done
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      if _wolfmux_is_routing_name "$name"; then
+        case "$layer" in
+          managed) printf '%s: %s\n' "$where" "$name" ;;
+          *) case "$pinned" in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;
+        esac
+      elif _wolfmux_is_transport_name "$name"; then
+        case "$layer" in
+          project | cli) printf '%s: %s\n' "$where" "$name" ;;
+        esac
+      fi
+    done <<<"$names"
   done
 }
 

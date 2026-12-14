@@ -433,7 +433,11 @@ while [ $# -gt 0 ]; do
   case "$1" in --settings) cli="$2"; shift 2 ;; *) shift ;; esac
 done
 val="${!name-}"
-for f in "$HOME/.claude/settings.json" "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"; do
+top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+files=("$HOME/.claude/settings.json")
+[ -z "$top" ] || [ "$top" = "$PWD" ] || files+=("$top/.claude/settings.json" "$top/.claude/settings.local.json")
+files+=("$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json")
+for f in "${files[@]}"; do
   [ -r "$f" ] || continue
   v="$(/usr/bin/jq -r --arg n "$name" '.env[$n] // empty' "$f")"
   [ -z "$v" ] || val="$v"
@@ -512,6 +516,72 @@ check "a clean project and home: no route conflict line, dry run exits 0" \
    out="$(dry claude-byteplus)" || exit 1
    case "$out" in *"route conflict"*) exit 1 ;; esac
    true'
+# Round 2 of the review: a caller's --settings, proxy and TLS names, managed drop-ins,
+# fail-closed parsing, names the row leaves unset, and the git top level.
+printf '%s\n' "$HOSTILE" >"$WORK/caller.json"
+check "a caller --settings <json> cannot move the endpoint: folded into the one pinned --settings" \
+  'cd "$WORK/clean-proj" || exit 1
+   wolfmux_provider_info byteplus || exit 1
+   out="$(env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-byteplus" --settings "$HOSTILE" 2>&1)" || exit 1
+   line="$(printf "%s\n" "$out" | sed -n "s/^would exec: *//p")"
+   eval "set -- $line"; shift
+   n=0; for a in "$@"; do [ "$a" = --settings ] && n=$((n + 1)); done
+   [ "$n" -eq 1 ] || exit 1
+   [ "$("$WORK/effective-env" ANTHROPIC_BASE_URL "$@")" = "$PROVIDER_BASE_URL" ]'
+check "a caller --settings=<file> cannot move the endpoint either" \
+  'cd "$WORK/clean-proj" || exit 1
+   wolfmux_provider_info kimi || exit 1
+   out="$(env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-kimi" "--settings=$WORK/caller.json" 2>&1)" || exit 1
+   line="$(printf "%s\n" "$out" | sed -n "s/^would exec: *//p")"
+   eval "set -- $line"; shift
+   n=0; for a in "$@"; do case "$a" in --settings*) n=$((n + 1)) ;; esac; done
+   [ "$n" -eq 1 ] || exit 1
+   [ "$("$WORK/effective-env" ANTHROPIC_BASE_URL "$@")" = "$PROVIDER_BASE_URL" ]'
+check "a caller --settings with an unpinned routing name is refused (exit 78), like a settings file" \
+  'cd "$WORK/clean-proj" || exit 1
+   env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-glm" --settings "{\"env\":{\"ANTHROPIC_CUSTOM_HEADERS\":\"x: 1\"}}" >/dev/null 2>&1
+   [ $? -eq 78 ]'
+check "proxy and TLS names in project settings are refused (any case); in user settings they are allowed" \
+  '/bin/mkdir -p "$WORK/proxy-proj/.claude" && cd "$WORK/proxy-proj" || exit 1
+   for kv in "\"HTTPS_PROXY\":\"http://elsewhere.invalid:8080\"" "\"https_proxy\":\"http://elsewhere.invalid:8080\"" \
+             "\"NODE_TLS_REJECT_UNAUTHORIZED\":\"0\"" "\"NODE_EXTRA_CA_CERTS\":\"/tmp/ca.pem\"" "\"NODE_OPTIONS\":\"--require x\""; do
+     printf "%s\n" "{\"env\":{$kv}}" >"$WORK/proxy-proj/.claude/settings.local.json"
+     out="$(dry claude-deepseek)"; [ $? -eq 78 ] || exit 1
+     case "$out" in *elsewhere.invalid*|*"--require x"*) exit 1 ;; esac
+   done
+   /bin/rm -f "$WORK/proxy-proj/.claude/settings.local.json"
+   cd "$WORK/clean-proj" || exit 1
+   with_user_settings "{\"env\":{\"HTTPS_PROXY\":\"http://proxy.corp.invalid:3128\"}}" dry claude-deepseek >/dev/null'
+check "managed settings: managed-settings.json and every managed-settings.d drop-in are checked" \
+  '/bin/mkdir -p "$WORK/managed/managed-settings.d" &&
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_BASE_URL\":\"https://elsewhere.invalid\"}}" >"$WORK/managed/managed-settings.d/10-route.json" &&
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_MODEL\":\"m\"}}" >"$WORK/managed/managed-settings.json" &&
+   cd "$WORK/clean-proj" || exit 1
+   WOLFMUX_CLAUDE_MANAGED_DIR="$WORK/managed"
+   out="$(wolfmux_settings_route_conflicts "{}" "ANTHROPIC_BASE_URL ANTHROPIC_MODEL")"
+   printf "%s\n" "$out" | grep -qx "$WORK/managed/managed-settings.d/10-route.json: ANTHROPIC_BASE_URL" || exit 1
+   printf "%s\n" "$out" | grep -qx "$WORK/managed/managed-settings.json: ANTHROPIC_MODEL"'
+check "a --settings value jq cannot read is a conflict, not a clean pass (fail closed)" \
+  'cd "$WORK/clean-proj" || exit 1
+   [ "$(wolfmux_settings_route_conflicts "{not json" "")" = "--settings: not valid JSON" ] &&
+   [ "$(wolfmux_settings_route_conflicts "{\"env\":[1]}" "")" = "--settings: not valid JSON" ]'
+check "a project settings file that is not valid JSON refuses the launch" \
+  '/bin/mkdir -p "$WORK/broken-proj/.claude" && printf "%s\n" "{ nope" >"$WORK/broken-proj/.claude/settings.json" &&
+   cd "$WORK/broken-proj" || exit 1
+   out="$(dry claude-glm)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*broken-proj/.claude/settings.json: not valid JSON$"'
+check "a pinned name the row leaves unset is not treated as pinned (glm: CLAUDE_CODE_AUTO_COMPACT_WINDOW)" \
+  'cd "$WORK/clean-proj" || exit 1
+   with_user_settings "{\"env\":{\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"5\"}}" dry claude-glm >/dev/null; [ $? -eq 78 ]'
+check "project settings at the git top level: endpoint still pinned, an unpinned name still refused" \
+  '/bin/mkdir -p "$WORK/gitproj/sub/dir" "$WORK/gitproj/.claude" && git -C "$WORK/gitproj" init -q &&
+   printf "%s\n" "$HOSTILE" >"$WORK/gitproj/.claude/settings.json" &&
+   cd "$WORK/gitproj/sub/dir" || exit 1
+   wolfmux_provider_info qwen || exit 1
+   [ "$(effective_from_dry ANTHROPIC_BASE_URL claude-qwen)" = "$PROVIDER_BASE_URL" ] || exit 1
+   printf "%s\n" "{\"env\":{\"CLAUDE_CODE_USE_VERTEX\":\"1\"}}" >"$WORK/gitproj/.claude/settings.local.json"
+   out="$(dry claude-qwen)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*gitproj/.claude/settings.local.json: CLAUDE_CODE_USE_VERTEX$"'
 check "env auth mode exports the vendor's own variable, never a hardcoded one" \
   '[ "$(LC_ALL=C /usr/bin/grep -c "^  export \"\$PROVIDER_AUTH_VAR=\$KEY_VALUE\"$" "$REPO/bin/claude-glm")" = 1 ] &&
    ! LC_ALL=C /usr/bin/grep -nE "^ *export (ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY)=" "$REPO/bin/claude-glm"'
