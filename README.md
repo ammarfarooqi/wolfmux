@@ -1,17 +1,12 @@
-# Wolfmux
+# A lead agent that won't let your Claude Code workers ship unverified code.
 
-![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
+Coding agents say "done" when the code was never checked.
+**Wolfmux** gives you one lead agent that plans and reviews, and workers that build on their own git branches.
+`teamctl verify` runs a task's checks again on a clean copy of the worker's commit.
+If they fail, the lead sends the work back.
+It is for developers on a Mac who run several Claude Code agents at once.
 
-<!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->
-**The operating system for AI engineering teams.**
-
-A lead plans, delegates and reviews the work. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
-
-Wolfmux is the operating system for AI engineering teams: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, optional review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
-
-**Who it is for:** developers on a Mac who already pay for model plans (Claude, ChatGPT and
-others) and want a lead agent to plan, delegate and review while several workers build in
-parallel, each on its own git branch. Plans by default, metered providers opt-in.
+This gate is off by default. Turn it on with `teamctl policy preset delivery`, and give each task a `--check`.
 
 <!-- DEMO SLOT: replace the next line with the 60-second demo recording (demo recording slot) -->
 *Demo: coming soon.*
@@ -30,6 +25,13 @@ Next: the [Quick start](#quick-start), the [documentation](#documentation), the
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
 ## Overview
+
+![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
+
+<!-- Wording: edit docs/wording.md, then copy the tagline here. -->
+**The operating system for AI engineering teams.**
+
+Wolfmux can also mix models in one team, such as Claude and Codex, on the plans you already pay for. Some guards are Claude Code hooks, so Codex workers do not get them.
 
 ![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
 
