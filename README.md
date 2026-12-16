@@ -3,7 +3,7 @@
 Coding agents say "done" when the code was never checked.
 **Wolfmux** gives you one lead agent that plans and reviews, and workers that build on their own git branches.
 `teamctl verify` runs a task's checks again on a clean copy of the worker's commit.
-If they fail, the lead sends the work back.
+If they fail, the task cannot be accepted without an override, and the lead sends it back.
 It is for developers on a Mac who run several Claude Code agents at once.
 
 This gate is off by default. Turn it on with `teamctl policy preset delivery`, and give each task a `--check`.
