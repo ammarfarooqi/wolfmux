@@ -189,6 +189,12 @@ sample_ok() { # every destroy passes through here: folder, marker, session, proj
   printf '%s' "$j" | jq -e --arg s "team-$CURNAME" '[.. | objects | select(has("session"))] | length == 1 and .[0].session == $s' >/dev/null 2>&1 || return 1
   local r; r="$(tcs "$CUR" status --json 2>/dev/null | jq -r '[.. | objects | .root? // empty] | first // empty' 2>/dev/null)"
   [ -z "$r" ] || [ "$r" = "$CUR" ] || return 1
+  # no worker may work outside the sample folder (or this team's own worktree folder): purge would delete it
+  local st bad; st="$(tcs "$CUR" status --json 2>/dev/null)" || return 1
+  bad="$(printf '%s' "$st" | jq -r --arg c "$CUR" --arg w "$REAL_HOME/.wolfmux/worktrees/${CURNAME}-" \
+    '[.. | objects | select(has("workdir") or has("repo")) | (.workdir // empty), (.repo // empty) | select(. != "")
+      | select((. == $c or (startswith($c + "/")) or startswith($w)) | not)] | first // empty' 2>/dev/null)" || return 1
+  if [ -n "$bad" ]; then echo "a worker path is outside the sample folder: $bad"; return 1; fi
   return 0
 }
 teardown() { # returns 0 only when the sample team is proven gone
@@ -214,7 +220,8 @@ teardown() { # returns 0 only when the sample team is proven gone
         rc=1; HALT=1
       fi
     else
-      say "  WARNING: the sample team does not look like the one this script made; I did NOT destroy anything. See $lg"
+      say "  WARNING: the sample team does not look like the one this script made, or a worker path is outside the sample folder; I did NOT destroy or purge anything (only the demo tmux server is ended). See $lg"
+      say "  Look first, then by hand if it is right: cd $CUR && teamctl status"
       rc=1; HALT=1
     fi
   fi
@@ -258,6 +265,7 @@ make_app() { # n
   [ ! -e "$CUR" ] || die "$CUR exists. Not touching it."
   mkdir -p "$CUR"; echo "$CUR" >>"$MADE"
   cp "$HERE/sample/greet.py" "$HERE/sample/test_greet.py" "$CUR/" && cp "$HERE/sample/gitignore" "$CUR/.gitignore"
+  mkdir -p "$CUR/.claude" && cp "$HERE/sample/claude-settings.json" "$CUR/.claude/settings.json"   # deny rules: a seatbelt, not a wall (see README)
   (cd "$CUR" && git init -q -b main && git add -A && git -c user.name=demo -c user.email=demo@example.invalid commit -qm "greet: plain greeting")
 }
 pane_of() { tmux -L "$SOCK" list-panes -a -F '#{pane_id}|#{@ai_role}' 2>/dev/null | awk -F'|' -v r="$1" '$2 == r {print $1; exit}'; }

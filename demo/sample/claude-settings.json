@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(*teamctl spawn*)",
+      "Bash(*teamctl start*)",
+      "Bash(*teamctl policy*)",
+      "Bash(*teamctl destroy*)",
+      "Bash(*--spawn*)",
+      "Bash(*--repo*)"
+    ]
+  }
+}
