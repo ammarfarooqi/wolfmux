@@ -18,8 +18,13 @@ jobs:
       matrix:
         side:
           - { name: head-fix, ref: adcd0b91845d3908549c26718f1e924d8def422f }
-        script: [inbox.sh]
-        rep: [1, 2, 3]
+          - { name: 56fcf87, ref: 56fcf87e03fe9743ac651d7dc46b0f7e567de05d }
+          - { name: e460045p, ref: 120cabba3824e7f1767d82db698b3ec21a411bd0 }
+          - { name: e460045, ref: e460045c9e5f371cec6e20e98f5d7f5b848a0be2 }
+          - { name: b790874, ref: b7908743fea9b1f4e2f141180af2b4f2bb1caa4f }
+          - { name: ab28788, ref: ab28788b48077490c76d7a07e4449a7e2bcae345 }
+        script: [migration.sh]
+        rep: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
