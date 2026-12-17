@@ -1987,6 +1987,7 @@ echo "== v1.23.0 (issue #93): what the sender is told, the lead-wake policy, and
   . "$WOLFMUX_HOME/lib/brand.sh"
   . "$WOLFMUX_HOME/lib/inbox.sh"
   . "$WOLFMUX_HOME/lib/agents.sh"
+  store_kind() { printf 'beads\n'; } # this unit models a Beads project; the libs sourced here have no store.sh, so the fallback (native since t148) would change the typed words
   STATE_DIR="$WORK/held-words"
   /bin/mkdir -p "$STATE_DIR/inbox"
   TEAM=default SESSION=irrelevant WOLFMUX_INBOX_STALL_NOTIFY=off WOLFMUX_NUDGE_TYPE=detached-lead WOLFMUX_WAKE_POLL=15
@@ -2099,6 +2100,7 @@ echo "== v1.23.0 (issue #93): the wake waiter, teamctl _inbox-wake"
   . "$WOLFMUX_HOME/lib/brand.sh"
   . "$WOLFMUX_HOME/lib/inbox.sh"
   . "$WOLFMUX_HOME/lib/agents.sh"
+  store_kind() { printf 'beads\n'; } # this unit models a Beads project; the libs sourced here have no store.sh, so the fallback (native since t148) would change the typed words
   STATE_DIR="$WORK/wake-unit"
   /bin/mkdir -p "$STATE_DIR/inbox"
   TEAM=default SESSION=irrelevant WOLFMUX_WAKE_POLL=15 WOLFMUX_WAKE_TIMEOUT=600
