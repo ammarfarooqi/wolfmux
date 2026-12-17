@@ -140,7 +140,7 @@ check "prompt assembly is byte-identical (the old tree was given this tree's pro
 # the mail read gate and `teamctl wait` text (t83), "team message" for "Beads message" (t96),
 # `teamctl unblock` (t105), and "the CTO team is the one voice to the human" with `teamctl cto attach`
 # (v1.29.2).
-PROTOCOL_SHA256=4b3cd423997a440ef1863991c4040f4532ad6c021174445b8e2b6954d7ef451a
+PROTOCOL_SHA256=281da391f912b3c0c4fa4e0bee77c170ca4a03646f5258eb65d1bbb72d99fb68
 check "TEAM_PROTOCOL.md is the pinned one (changed? check that it holds no CTO-only wording outside a condition, then update PROTOCOL_SHA256 in tests/cto-off.sh)" '[ "$(/usr/bin/shasum -a 256 "$REPO/config/wolfmux/TEAM_PROTOCOL.md" | cut -d" " -f1)" = "$PROTOCOL_SHA256" ]'
 check "no CTO directory was created" '[ ! -e "$WORK/new/data/cto" ]'
 check "no CTO policy or state was stored" '! grep -rqE "policy_memory_tidy|policy_autonomy" "$WORK/new/data/state"'
