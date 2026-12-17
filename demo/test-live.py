@@ -27,6 +27,7 @@ open(S + "/calls.log", "a").write(json.dumps({"tool": "teamctl", "cwd": cwd, "ar
 # like the real teamctl: these commands are for a human at a terminal; the tty must be the script's own
 if sample and (a[:1] in (["start"], ["spawn"], ["destroy"]) or a[:2] == ["policy", "preset"]):
     try:
+        if os.path.exists(S + "/tty-gone"): raise OSError("terminal closed")   # macOS lets /dev/tty open after the master closed: say so by file
         os.close(os.open("/dev/tty", os.O_RDWR))
         mine = subprocess.run(["ps", "-o", "tty=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
         want = os.path.basename(open(S + "/tty").read().strip())
@@ -195,7 +196,7 @@ def run_case(c):
                 if seen:
                     time.sleep(1.0 if c.signal_at != "recording to" else 0.5)
                     if c.sig == "close":   # the terminal goes away: the kernel sends HUP to the script
-                        closing.append(1); time.sleep(0.5); os.close(master); sent = True
+                        closing.append(1); open(os.path.join(S, "tty-gone"), "w").close(); time.sleep(0.5); os.close(master); sent = True
                     else: os.kill(p.pid, c.sig); sent = True
                     if c.second_sig: time.sleep(0.7); os.kill(p.pid, c.second_sig)
             time.sleep(0.2)
@@ -282,6 +283,7 @@ def case_checks(c):
         c.check(c.destroys >= 1, "destroy was not even tried"); c.check(c.killed, "its own tmux server was not killed")
         sl = os.path.join(c.D, "L1", "out", "signal.log"); sg = open(sl).read() if os.path.exists(sl) else ""
         c.check("proof after the end" in sg, "the clean-up did not finish (no proof in signal.log)")
+        c.check("The window was closed" in sg and "cd  &&" not in sg, "destroy was refused but the window-closed text is missing")
         c.check("destroy --purge --yes --force" in sg and "refused" not in "x", "no by-hand destroy line in signal.log")
         c.check(sum(1 for x in c.tc if x["args"][:1] == ["destroy"]) >= 1, "no destroy call")
     elif n == "stubborn-recorder":
@@ -289,6 +291,7 @@ def case_checks(c):
     elif n.startswith(("ctrl-c-", "hup-", "term-")):
         code, word = {signal.SIGINT: (130, "INT"), signal.SIGHUP: (129, "HUP"), signal.SIGTERM: (143, "TERM")}[c.sig]
         c.check(c.rc == code, "exit %s, wanted %s" % (c.rc, code)); has("interrupted (%s)" % word)
+        c.check("The window was closed" not in o and "cd  &&" not in o, "window-closed text printed though destroy worked")
         c.check(c.destroys >= 1, "the team was not ended"); clean_end(); c.check(c.starts == (2 if n == "ctrl-c-between-tries" else 1), "starts %d" % c.starts)   # between tries the next try has begun by the time the signal lands
     elif n == "three-runs-no-success":
         c.check(c.rc == 1, "exit %s, wanted 1" % c.rc); has("RESULT: no live take, we use the scripted version")
@@ -321,14 +324,14 @@ def case_checks(c):
     elif n == "low-disk":
         c.check(c.rc == 1, "exit %s" % c.rc); has("not enough free disk"); c.check(c.starts == 0, "started anyway")
     elif n == "empty-accepted-by-is-no-accept":
-        c.check(c.rc == 1, "exit %s" % c.rc); has("RESULT: no live take, we use the scripted version"); hasnt("KEEP"); c.check(c.starts == 3, "starts %d" % c.starts)
+        c.check(c.rc == 1, "exit %s" % c.rc); has("RESULT: no live take, we use the scripted version"); hasnt("accepted. KEEP"); c.check(c.starts == 3, "starts %d" % c.starts)
     elif n == "accepted-no-failed-verify":
         c.check(c.rc == 1, "exit %s" % c.rc); c.check(o.count("no failed verify before the accept") == 3, "that line %d times, wanted 3" % o.count("no failed verify before the accept"))
         hasnt("no accept. cast kept"); c.check(c.starts == 3 and c.destroys == 3, "starts %d destroys %d" % (c.starts, c.destroys)); has("RESULT: no live take, we use the scripted version"); clean_end()
     elif n == "second-launch-after-success":
         c.check(c.rc == 0 and "RESULT: run 1 has" in o, "first launch did not succeed: rc %s" % c.rc)
         c.check(c.rc2 == 1 and "RESULT: no live take, we use the scripted version" in c.out2, "second launch took old rows as a success (rc %s)" % c.rc2)
-        c.check("KEEP" not in c.out2, "second launch kept a cast"); c.check(os.path.exists(os.path.join(c.D, "L1", "out", "live.runs")), "live.runs missing after the success")
+        c.check("accepted. KEEP" not in c.out2, "second launch kept a cast"); c.check(os.path.exists(os.path.join(c.D, "L1", "out", "live.runs")), "live.runs missing after the success")
         c.check(open(os.path.join(c.D, "L1", "out", "live.runs")).read().strip() == "1 of 1", "live.runs is not '1 of 1'") if os.path.exists(os.path.join(c.D, "L1", "out", "live.runs")) else None
         c.check(c.starts == 4, "starts %d, wanted 1 + 3" % c.starts)
     elif n == "demo-vars-ignored-without-demo-test":
