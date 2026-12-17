@@ -2827,7 +2827,7 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - **Tests (t89).** `offload.sh` ignores the caller's `WOLFMUX_OFFLOAD_SAFETY`; `smoke.sh`
   expects the GPT-6.2 Astra label.
 
-## 58. License (v1.29.6)
+## 58. Optional Beads, BytePlus, safer install, license (v1.29.6)
 
 - **Apache-2.0 (t109).** `LICENSE` is the Apache-2.0 text, byte for byte from apache.org.
   `NOTICE` names the holder, Ammar Farooqi, and the credit line. The README ends with a
@@ -2839,6 +2839,13 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
   merge, rebase or cherry-pick or unmerged paths, on a `<<<<<<< ` or `>>>>>>> ` line in `bin/`, `config/`, `claude/` or `codex/`,
   or when the pre-rewrite v1.29.4 commit is below HEAD. It prints the reset steps. No git, no `.git`, or a folder that is not itself the top of a work tree (a tarball unpacked
   inside another repository): only the marker check. `WOLFMUX_INSTALL_FORCE=1` skips it. Suite: `tests/install-guard.sh`.
+- **Beads is optional (t143 t148 t158).** Tasks, mail and notes use the native store by default. Beads is used only when a project asks for it, and install no longer mentions `bd`. Messages on a native project say "team message", not "Beads message" (t96 t144).
+- **New provider: BytePlus ModelArk (#136).** It is metered, so it stays off until the owner sets `WOLFMUX_METERED=on`.
+- **Lead rotation (t100 t113 t114).** The old chat is kept and `teamctl history` shows it. The hand-over says session crons are gone and lists each one's schedule and prompt.
+- **`teamctl unblock` (t105).** Clears a blocked claim. The claim message says how.
+- **`teamctl policy check-path` (t104 t106).** A lead can add folders to the fixed check PATH. Unsafe ones (home, /tmp, TMPDIR, ~/.claude) are refused, and the human is told of each change. A check that ends with exit 127 says which tool was not found.
+- **Clock escalations (t102 t103).** A stage-2 clock message to the CTO team goes through the CTO route, and falls back to the team lead with a note if that fails.
+- **Docs and site (t125 t128 t131 t137 t140 t153 t160).** New launch pitch and tagline, answers to common objections with checkable facts, GLM marked optional, narrower doctor warning, a phone-friendly home page and a new social preview.
 
 ## Footprint on the machine
 
