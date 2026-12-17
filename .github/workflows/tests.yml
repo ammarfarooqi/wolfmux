@@ -71,6 +71,8 @@ jobs:
           - ask.sh
           - authority.sh
           - authz.sh
+          - beads-extras-paths.sh
+          - beads-optional.sh
           - beads-hotpath.sh
           - budget.sh
           - checks.sh
@@ -92,6 +94,7 @@ jobs:
           - fresh.sh
           - helpcmd.sh
           - human-inbox-keys.sh
+          - install-guard.sh
           - integration-on.sh
           - lead-model.sh
           - lead-rotate.sh
@@ -111,6 +114,7 @@ jobs:
           - providers.sh
           - reader.sh
           - reclaim.sh
+          - runner.sh
           - restore.sh
           - review-metrics.sh
           - review.sh
