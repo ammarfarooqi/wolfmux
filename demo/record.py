@@ -54,7 +54,24 @@ def main():
             os.kill(pid, signal.SIGTERM)
         except OSError:
             pass
-    _, status = os.waitpid(pid, 0)
+    try:
+        os.close(fd)   # the viewer gets SIGHUP / EIO; nobody reads the pty any more
+    except OSError:
+        pass
+    deadline, status = time.time() + 3, 1
+    while True:
+        r, st = os.waitpid(pid, os.WNOHANG)
+        if r:
+            status = st
+            break
+        if time.time() > deadline:   # a viewer that will not end: kill it, the cast is already written
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+            _, status = os.waitpid(pid, 0)
+            break
+        time.sleep(0.1)
     sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 
 

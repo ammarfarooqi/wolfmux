@@ -10,6 +10,8 @@
 # DEMO_DIR, DEMO_RUN_LIMIT, DEMO_START_LIMIT, DEMO_END_LIMIT and DEMO_POLL exist for the stub test
 # (demo/test-live.py) only. The cap of 5 runs is a constant.
 set -u
+ORIG_TMUX="${TMUX:-}"   # remembered for the human check: the unset loop below clears it
+trap '' PIPE      # a '| tee' that ends must not kill the clean-up
 
 # ---------------------------------------------------------------- environment: nothing inherited
 for v in $(env | cut -d= -f1 | grep -E '^(WOLFMUX|TEAM|BEADS|TMUX)[A-Za-z0-9_]*$') TMUX TMUX_PANE; do unset "$v"; done
@@ -46,9 +48,9 @@ LEAD_PROMPT="You lead a one-person team on this project. Give the worker this ta
 
 say() { printf '%s\n' "$*"; }
 die() { say "STOP: $*"; exit 1; }
-tcs() { # dir args...: teamctl in that folder with the demo socket for this one command only
+tcs() { # dir args...: teamctl in that folder with the demo socket, with a time limit (reads: output is captured by the caller)
   local d="$1"; shift
-  (cd "$d" && WOLFMUX_TMUX_SOCKET=$SOCK teamctl "$@")
+  tmo "$READ_LIMIT" "$d" "$@"
 }
 # killgrp PGID: TERM, then KILL, the whole process group; returns 0 only when nothing of it is left
 killgrp() {
@@ -60,12 +62,18 @@ killgrp() {
   if kill -0 -- "-$g" 2>/dev/null; then return 1; fi
   return 0
 }
-RUNPG=""; GROUP_LEFT=""
+RUNPG=""; GROUP_LEFT=""; READ_LIMIT="${DEMO_READ_LIMIT:-20}"   # seconds for each read-only teamctl call
 # tmo SECONDS DIR teamctl-args...: teamctl in DIR (demo socket, this command only), in its OWN process group,
 # killed with all its children after the limit (exit 124). Callers redirect the output of tmo itself.
-tmo() {
+tmo() { TSOCK=$SOCK _tmo "$@"; }          # the demo socket for this one command
+tmo_plain() { TSOCK="" _tmo "$@"; }        # no WOLFMUX_* at all (reads in the start folder)
+_tmo() {
   local s="$1" d="$2" p i=0 rc; shift 2
-  ( cd "$d" && WOLFMUX_TMUX_SOCKET=$SOCK exec python3 -I -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' teamctl "$@" ) & p=$!
+  # set -m: the child is its own process group at once (no gap for a signal) and keeps the terminal,
+  # which teamctl's human check needs. stdin is /dev/null; teamctl reads the tty itself.
+  set -m
+  ( cd "$d" && { [ -z "$TSOCK" ] || export WOLFMUX_TMUX_SOCKET=$TSOCK; } && exec teamctl "$@" ) </dev/null & p=$!
+  set +m
   RUNPG=$p
   while kill -0 "$p" 2>/dev/null; do
     if [ $i -ge $((s * 2)) ]; then
@@ -99,7 +107,7 @@ NEED_GB="${DEMO_NEED_GB:-21}"
 if [ "${FREE_GB:-0}" -lt "$NEED_GB" ]; then die "not enough free disk: ${FREE_GB} GB free, need about ${NEED_GB} GB (teamctl spawn refuses below 20 GB). Missing about $((NEED_GB - FREE_GB)) GB."; fi
 
 teams_names() { # team and session names only: state and counts change by themselves
-  local j; j="$(cd "$START_DIR" && teamctl teams --json 2>/dev/null)" || { echo "UNREADABLE"; return; }
+  local j; j="$(tmo_plain "$READ_LIMIT" "$START_DIR" teams --json 2>/dev/null)" || { echo "UNREADABLE"; return; }
   printf '%s' "$j" | jq -cS '[.. | objects | select(has("team") and has("session")) | {team,session}] | sort' 2>/dev/null || echo "UNREADABLE"
 }
 hash_of() { shasum | cut -c1-12; }
@@ -108,7 +116,7 @@ hline() { # name, then a command: its output hashed, or UNREADABLE when the comm
   if o="$("$@" 2>/dev/null)"; then echo "$n $(printf '%s' "$o" | hash_of)"; else echo "$n UNREADABLE"; fi
 }
 wcfg() { [ -d "$REAL_HOME/.config/wolfmux" ] && find "$REAL_HOME/.config/wolfmux" -maxdepth 1 -type f | sort | xargs shasum; }
-spol() { (cd "$START_DIR" && git rev-parse --show-toplevel >/dev/null 2>&1 && teamctl policy); }
+spol() { (cd "$START_DIR" && git rev-parse --show-toplevel >/dev/null 2>&1 && tmo_plain "$READ_LIMIT" "$START_DIR" policy); }
 sstate() { ls "$REAL_HOME/.wolfmux/state" | grep -vE '^app[1-5]-' || [ $? = 1 ]; }
 snapshot() { # one line per thing that must not change; "UNREADABLE" = could not check
   hline claude-settings shasum "$REAL_HOME/.claude/settings.json"
@@ -123,6 +131,26 @@ snapshot() { # one line per thing that must not change; "UNREADABLE" = could not
 claude_json_entries() { local c; c="$(grep -c 'demo/[^/]*/app[1-5]' "$REAL_HOME/.claude.json" 2>/dev/null)"; echo "${c:-0}"; }
 BEFORE="$(snapshot)"
 CJ_BEFORE="$(claude_json_entries)"
+
+# ---------------------------------------------------------------- the human check (teamctl refuses 'policy preset' and 'destroy' with exit 77 otherwise)
+human_ok() { # read-only; the installed teamctl's own test when it can be loaded, else a plain look
+  [ -z "$ORIG_TMUX" ] || return 1
+  [ -t 0 ] && [ -t 1 ] || return 1
+  local lib="${DEMO_OPLIB:-$REAL_HOME/.config/wolfmux/lib/operator.sh}"
+  if [ -r "$lib" ]; then ( . "$lib" && operator_is_human ) >/dev/null 2>&1; return $?; fi
+  local pid=$$ i=0 c   # no library: a login process must be in the parent chain
+  while [ $i -lt 30 ] && [ "${pid:-0}" -gt 1 ]; do
+    c="$(ps -o comm= -p "$pid" 2>/dev/null)"; case "$c" in */login|login) return 0 ;; esac
+    pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"; i=$((i + 1))
+  done
+  return 1
+}
+if human_ok; then HUMAN_LINE="human check: ok (this terminal is accepted by teamctl for policy preset and destroy)"
+else
+  HUMAN_LINE="human check: FAILED"
+  if [ "$DRY" = 1 ]; then say "$HUMAN_LINE. Open Terminal or iTerm (not tmux, VS Code or an agent) and run this again; a real run stops here."
+  else die "teamctl would refuse 'policy preset' and 'destroy' here (human check failed). Open Terminal or iTerm, not inside tmux, VS Code or an agent, and run it again. Nothing was started or changed."; fi
+fi
 
 # ---------------------------------------------------------------- the opening text
 TRY_NEED=$((5 * START_LIMIT + MINWORK + END_LIMIT + 40))   # least time a new try needs, clean-up included
@@ -167,6 +195,7 @@ only says if entries appeared. The agents on this Mac load your own Claude rules
 show names. The leak check throws such a run away.
 
 Disk free: ${FREE_GB} GB (teamctl spawn refuses below 20).
+$HUMAN_LINE
 EOF
 if [ "$DRY" = 1 ]; then
   say ""; say "--- state now (it must be the same after a real run; UNREADABLE = could not check) ---"; echo "$BEFORE"
@@ -188,20 +217,28 @@ sample_ok() { # every destroy passes through here: folder, marker, session, proj
   local j; j="$(tcs "$CUR" teams --json 2>/dev/null)" || return 1
   printf '%s' "$j" | jq -e --arg s "team-$CURNAME" '[.. | objects | select(has("session"))] | length == 1 and .[0].session == $s' >/dev/null 2>&1 || return 1
   local r; r="$(tcs "$CUR" status --json 2>/dev/null | jq -r '[.. | objects | .root? // empty] | first // empty' 2>/dev/null)"
-  [ -z "$r" ] || [ "$r" = "$CUR" ] || return 1
+  [ -n "$r" ] && [ "$r" = "$CUR" ] || return 1   # empty or other: not proven
   # no worker may work outside the sample folder (or this team's own worktree folder): purge would delete it
   local st bad; st="$(tcs "$CUR" status --json 2>/dev/null)" || return 1
+  [ -n "$st" ] || return 1
   bad="$(printf '%s' "$st" | jq -r --arg c "$CUR" --arg w "$REAL_HOME/.wolfmux/worktrees/${CURNAME}-" \
     '[.. | objects | select(has("workdir") or has("repo")) | (.workdir // empty), (.repo // empty) | select(. != "")
       | select((. == $c or (startswith($c + "/")) or startswith($w)) | not)] | first // empty' 2>/dev/null)" || return 1
   if [ -n "$bad" ]; then echo "a worker path is outside the sample folder: $bad"; return 1; fi
   return 0
 }
+stoprec() { # TERM the recorder, give it 5 s, then kill -9 (a viewer that never ends must not hang the clean-up)
+  [ -n "$RECPID" ] || return 0
+  local i=0; kill "$RECPID" >/dev/null 2>&1
+  while kill -0 "$RECPID" 2>/dev/null && [ $i -lt 10 ]; do sleep 0.5; i=$((i + 1)); done
+  if kill -0 "$RECPID" 2>/dev/null; then pkill -KILL -P "$RECPID" >/dev/null 2>&1; kill -KILL "$RECPID" >/dev/null 2>&1; fi
+  wait "$RECPID" 2>/dev/null; RECPID=""
+}
 teardown() { # returns 0 only when the sample team is proven gone
   [ "$DRY" = 1 ] && return 0   # a dry run started nothing
   local lg="$OUT/teardown-${CURNAME:-none}.log" rc=0
   mkdir -p "$OUT" 2>/dev/null
-  if [ -n "$RECPID" ]; then kill "$RECPID" >/dev/null 2>&1; wait "$RECPID" 2>/dev/null; RECPID=""; fi
+  stoprec
   if [ -n "$RUNPG" ]; then   # a guarded command is still running (a signal came): kill its whole group first
     if ! killgrp "$RUNPG"; then GROUP_LEFT="$RUNPG"; fi
     [ -z "$GROUP_LEFT" ] && RUNPG=""
@@ -264,8 +301,8 @@ make_app() { # n
   [ "$(dirname "$CUR")" = "$LD" ] || die "internal: bad folder"
   [ ! -e "$CUR" ] || die "$CUR exists. Not touching it."
   mkdir -p "$CUR"; echo "$CUR" >>"$MADE"
-  cp "$HERE/sample/greet.py" "$HERE/sample/test_greet.py" "$CUR/" && cp "$HERE/sample/gitignore" "$CUR/.gitignore"
-  mkdir -p "$CUR/.claude" && cp "$HERE/sample/claude-settings.json" "$CUR/.claude/settings.json"   # deny rules: a seatbelt, not a wall (see README)
+  cp "$HERE/sample/greet.py" "$HERE/sample/test_greet.py" "$CUR/" && cp "$HERE/sample/gitignore" "$CUR/.gitignore" || return 1
+  mkdir -p "$CUR/.claude" && cp "$HERE/sample/claude-settings.json" "$CUR/.claude/settings.json" || return 1   # deny rules: a seatbelt, not a wall (see README)
   (cd "$CUR" && git init -q -b main && git add -A && git -c user.name=demo -c user.email=demo@example.invalid commit -qm "greet: plain greeting")
 }
 pane_of() { tmux -L "$SOCK" list-panes -a -F '#{pane_id}|#{@ai_role}' 2>/dev/null | awk -F'|' -v r="$1" '$2 == r {print $1; exit}'; }
@@ -315,7 +352,7 @@ one_run() {
     say "  [dry-run] would end the team: teamctl destroy --purge --yes --force (after the folder, session and project check), then tmux -L $SOCK kill-server"
     return 0
   fi
-  make_app "$n"
+  make_app "$n" || { say "  could not make the sample folder; no start"; HALT=1; return 2; }
   state_list >"$LD/state-before-$CURNAME.txt"
   # before the first start: the project teamctl resolves here must be the sample folder
   local r0; r0="$(tcs "$CUR" status --json 2>/dev/null | jq -r '[.. | objects | .root? // empty] | first // empty' 2>/dev/null)"
@@ -354,7 +391,7 @@ one_run() {
   done
   sleep 8
   scroll "$lead" | sed "s#$REAL_HOME#/Users/demo#g" >"$LD/pane-lead-$n.txt"; scroll "$worker" | sed "s#$REAL_HOME#/Users/demo#g" >"$LD/pane-worker-$n.txt"
-  kill "$RECPID" >/dev/null 2>&1; wait "$RECPID" 2>/dev/null; RECPID=""
+  stoprec
   teardown || return 2
   say "  checking the cast and each pane's own text for private names"
   if ! python3 -I "$HERE/leakcheck.py" "$cast" "$LD/pane-lead-$n.txt" "$LD/pane-worker-$n.txt"; then rm -f "$cast" "$LD/pane-lead-$n.txt" "$LD/pane-worker-$n.txt"; say "  run $n: thrown away (leak or empty cast)"; return 3; fi

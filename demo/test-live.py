@@ -12,18 +12,27 @@ tmux server, only the sample folder's calls carry WOLFMUX_TMUX_SOCKET, and no WO
 TEAM_ROLE / BEADS_DIR value reached any call even though the test sets them.
 Time limits are shortened here, through the DEMO_* variables, and only here.
 """
-import json, os, shutil, signal, subprocess, sys, tempfile, threading, time
+import fcntl, pty, termios, json, os, shutil, signal, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORD = "zzprivatezz"
 
 STUB_TEAMCTL = r'''#!/usr/bin/env python3
-import os, sys, json, sqlite3, time
+import os, sys, json, sqlite3, time, subprocess
 S = os.environ["STUB_DIR"]; modes = set(os.environ.get("STUB_MODE", "").split(","))
 cwd = os.getcwd(); a = sys.argv[1:]; base = os.path.basename(cwd)
 sample = base.startswith("app") and os.path.basename(os.path.dirname(os.path.dirname(cwd))) == "demo"
 env = {k: os.environ[k] for k in os.environ if k.startswith(("WOLFMUX", "TEAM", "BEADS", "TMUX"))}
 open(S + "/calls.log", "a").write(json.dumps({"tool": "teamctl", "cwd": cwd, "args": a, "env": env}) + "\n")
+# like the real teamctl: these commands are for a human at a terminal; the tty must be the script's own
+if sample and (a[:1] in (["start"], ["spawn"], ["destroy"]) or a[:2] == ["policy", "preset"]):
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR))
+        mine = subprocess.run(["ps", "-o", "tty=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
+        want = os.path.basename(open(S + "/tty").read().strip())
+        if mine != want: raise OSError("other tty %s, not %s" % (mine, want))
+    except OSError as e:
+        sys.stderr.write("teamctl: refused: not a human terminal (%s)\n" % e); sys.exit(77)
 import hashlib
 def sdir(c): return os.path.join(os.environ["HOME"], ".wolfmux/state", os.path.basename(c) + "-" + hashlib.md5(c.encode()).hexdigest()[:6])
 import subprocess
@@ -97,7 +106,7 @@ elif cmd == "kill-server":
 STUB_RECORD = r'''#!/usr/bin/env python3
 import os, sys, json, time, signal
 out = sys.argv[1]; modes = set(os.environ.get("STUB_MODE", "").split(","))
-signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+signal.signal(signal.SIGTERM, signal.SIG_IGN if "stubborn" in modes else (lambda *a: sys.exit(0)))
 f = open(out, "w")
 if "emptycast" not in modes:
     f.write(json.dumps({"version": 2, "width": 100, "height": 32}) + "\n"); f.flush()
@@ -108,8 +117,8 @@ while True: time.sleep(0.2)
 
 
 class Case:
-    def __init__(self, name, modes="", env=None, flags=(), limits=None, signal_at=None, sig=None, expect_rc=None, second=None, group="", second_sig=None):
-        self.second_sig = second_sig
+    def __init__(self, name, modes="", env=None, flags=(), limits=None, signal_at=None, sig=None, expect_rc=None, second=None, group="", second_sig=None, signal_ms=None):
+        self.second_sig = second_sig; self.signal_ms = signal_ms
         self.name, self.modes, self.env, self.flags = name, modes, env or {}, list(flags)
         self.limits, self.signal_at, self.sig, self.expect_rc = limits or {}, signal_at, sig, expect_rc
         self.second, self.group, self.out2, self.rc2 = second, group, "", None
@@ -130,6 +139,7 @@ def run_case(c):
     shutil.copy(os.path.join(HERE, "viewer.sh"), code); shutil.copytree(os.path.join(HERE, "sample"), os.path.join(code, "sample"))
     open(os.path.join(code, "record.py"), "w").write(STUB_RECORD)
     open(os.path.join(t, "words.txt"), "w").write(WORD + "\n")
+    open(os.path.join(t, "oplib.sh"), "w").write('operator_is_human() { case ",$STUB_MODE," in *,nothuman,*) return 1;; esac; return 0; }\n')
     D = os.path.join(t, "demo"); S = os.path.join(t, "stub")
     if c.name == "foreign-folder":
         os.makedirs(os.path.join(D, "L0", "app1"))
@@ -138,24 +148,41 @@ def run_case(c):
     env = {"PATH": os.path.join(t, "bin") + ":" + os.environ["PATH"], "HOME": os.path.join(t, "home"),
            "STUB_DIR": S, "STUB_MODE": c.modes, "STUB_WORD": WORD, "LEAKWORDS_FILE": os.path.join(t, "words.txt"),
            "DEMO_DIR": D, "DEMO_RUN_LIMIT": "4", "DEMO_START_LIMIT": "3", "DEMO_END_LIMIT": "3", "DEMO_POLL": "1",
-           "DEMO_NEED_GB": "0", "DEMO_TEST": "1", "TERM": "dumb", "DEMO_LAUNCH_ID": "L1",
+           "DEMO_NEED_GB": "0", "DEMO_OPLIB": os.path.join(t, "oplib.sh"), "DEMO_TEST": "1", "TERM": "dumb", "DEMO_LAUNCH_ID": "L1",
            # values that must never reach a call (the script unsets them):
-           "WOLFMUX_ROOT": "/nonexistent/real-project", "WOLFMUX_DATA": "/nonexistent/data", "TMUX": "/nonexistent/tmux,1,0",
+           "WOLFMUX_ROOT": "/nonexistent/real-project", "WOLFMUX_DATA": "/nonexistent/data",
            "TMUX_PANE": "%9", "GIT_DIR": "/nonexistent/gitdir", "GIT_WORK_TREE": "/nonexistent/work", "TEAM_ROLE": "lead", "BEADS_DIR": "/nonexistent/beads", "BEADS_ACTOR": "lead"}
     env.update({k: str(v) for k, v in c.limits.items()}); env.update(c.env)
     def launch(modes, lid):
         env["STUB_MODE"] = modes; env["DEMO_LAUNCH_ID"] = lid
+        master, slave = pty.openpty()   # the script runs on a real terminal, as for Ammar: the stub teamctl refuses (exit 77) without it
+        open(os.path.join(S, "tty"), "w").write(os.ttyname(slave))
+        def ctty():
+            os.setsid(); fcntl.ioctl(0, termios.TIOCSCTTY, 0)
         p = subprocess.Popen(["/bin/bash"] + (["-x"] if os.environ.get("TL_DEBUG") == "2" else []) + [os.path.join(code, "live.sh")] + c.flags, cwd=os.path.join(t, "start"), env=env,
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+                             stdin=slave, stdout=slave, stderr=slave, preexec_fn=ctty)
+        os.close(slave)
         lines, lock = [], threading.Lock()
         def reader():
-            for l in iter(p.stdout.readline, b""):
-                with lock: lines.append(l.decode("utf-8", "replace"))
+            buf = b""
+            while True:
+                try: d = os.read(master, 4096)
+                except OSError: break
+                if not d: break
+                buf += d
+                while b"\n" in buf:
+                    l, buf = buf.split(b"\n", 1)
+                    with lock: lines.append(l.decode("utf-8", "replace").replace("\r", "") + "\n")
+            if buf:
+                with lock: lines.append(buf.decode("utf-8", "replace"))
         th = threading.Thread(target=reader, daemon=True); th.start()
-        try: p.stdin.write(b"\n"); p.stdin.flush()
-        except OSError: pass
+        os.write(master, b"\n")   # Enter
         t0, sent = time.time(), False
         while p.poll() is None and time.time() - t0 < 240:
+            if c.signal_ms is not None and not sent:   # a signal a few ms after the script's own status call (the start follows at once)
+                lp = os.path.join(S, "calls.log")
+                if os.path.exists(lp) and any('"status"' in l and "/app" in l for l in open(lp)):
+                    time.sleep(c.signal_ms / 1000.0); os.kill(p.pid, c.sig); sent = True
             if c.signal_at and not sent:
                 with lock: seen = any(c.signal_at in l for l in lines)
                 if seen:
@@ -173,6 +200,7 @@ def run_case(c):
             try: os.kill(int(l), 0); c.fails.append("a stub process (%s) was still running after the script ended" % l); os.kill(int(l), signal.SIGKILL)
             except OSError: pass
         c.check(not timed_out, "timed out (240 s)"); open("/tmp/tl-debug-" + c.name, "w").write(out) if os.environ.get("TL_DEBUG") else None
+        if c.signal_ms is not None: c.check(sent, "no status call seen, so no early signal was sent")
         if c.signal_at: c.check(sent, "never saw the marker %r, so no signal was sent" % c.signal_at)
         return out, rc, sent
     c.out, c.rc, sent = launch(c.modes, "L1")
@@ -228,6 +256,10 @@ def case_checks(c):
         c.check(c.rc == 1, "exit %s, wanted 1" % c.rc); has("ERROR: teamctl destroy failed"); has("To remove it by hand"); has("STOPPED after run 1")
         c.check(c.starts == 1 and c.destroys == 1, "starts %d destroys %d" % (c.starts, c.destroys))
         c.check(c.killed, "its own tmux server was not killed"); c.check(os.path.isdir(os.path.join(c.D, "L1", "app1")), "the folder was removed")
+    elif n.startswith("early-"):
+        c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); has("interrupted (INT)"); clean_end()   # no stub process may be left (checked for every case)
+    elif n == "stubborn-recorder":
+        c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); c.check(c.destroys >= 1, "the team was not ended"); clean_end()
     elif n.startswith(("ctrl-c-", "hup-", "term-")):
         code, word = {signal.SIGINT: (130, "INT"), signal.SIGHUP: (129, "HUP"), signal.SIGTERM: (143, "TERM")}[c.sig]
         c.check(c.rc == code, "exit %s, wanted %s" % (c.rc, code)); has("interrupted (%s)" % word)
@@ -278,6 +310,10 @@ def case_checks(c):
         c.check(c.starts == 0, "started")
     elif n == "wrong-project-before-start":
         c.check(c.rc == 1, "exit %s" % c.rc); has("Nothing was started"); c.check(c.starts == 0 and c.destroys == 0, "started or destroyed anyway")
+    elif n in ("not-human-no-start", "inside-tmux-no-start"):
+        c.check(c.rc == 1, "exit %s" % c.rc); has("human check failed"); has("Terminal or iTerm"); c.check(c.starts == 0, "started anyway"); c.check(not os.path.exists(os.path.join(c.D, "L1")), "made a folder")
+    elif n == "not-human-dry-run":
+        c.check(c.rc == 0, "exit %s" % c.rc); has("human check: FAILED"); has("dry run done"); c.check(c.starts == 0, "started")
     elif n == "foreign-worker-path":
         c.check(c.rc == 1, "exit %s" % c.rc); has("did NOT destroy or purge anything"); c.check(c.destroys == 0, "destroy ran with a worker outside the sample folder")
         c.check(c.killed, "its own tmux server was not killed")
@@ -302,6 +338,8 @@ CASES = [
     Case("hup-ready", "noready", limits={"DEMO_START_LIMIT": 60}, signal_at="waiting for the Claude prompt", sig=signal.SIGHUP),
     Case("ctrl-c-between-tries", "nosuccess", signal_at="runs used so far", sig=signal.SIGINT),
     Case("ctrl-c-twice-ending", "hangdestroy", limits={"DEMO_END_LIMIT": 8}, signal_at="ending the sample team", sig=signal.SIGINT, second_sig=signal.SIGINT),
+    *[Case("early-%dms" % ms, "hangstart", limits={"DEMO_START_LIMIT": 60}, sig=signal.SIGINT, signal_ms=ms) for ms in (0, 10, 20, 40)],
+    Case("stubborn-recorder", "stubborn", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGINT),
     Case("hup-start", "hangstart", limits={"DEMO_START_LIMIT": 60}, signal_at="=== run 1", sig=signal.SIGHUP),
     Case("hup-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGHUP),
     Case("term-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGTERM),
@@ -322,6 +360,9 @@ CASES = [
     Case("empty-accepted-by-is-no-accept", "emptyaccept"),
     Case("wrong-session", "wrongsession"),
     Case("foreign-worker-path", "foreignwork"),
+    Case("not-human-no-start", "nothuman"),
+    Case("not-human-dry-run", "nothuman", flags=["--dry-run"]),
+    Case("inside-tmux-no-start", env={"TMUX": "/nonexistent/tmux,1,0"}),
     Case("wrong-project-before-start", "wrongroot"),
 ]
 
@@ -329,9 +370,9 @@ CASES = [
 GROUP = {}
 for _n in ("normal", "second-launch-after-success", "wolfmux-root-set"): GROUP[_n] = "launch"
 for _n in ("failed-start", "failed-spawn", "failed-destroy", "hung-start", "hung-destroy"): GROUP[_n] = "stop"
-for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting", "hup-start", "ctrl-c-preset", "term-spawn", "hup-ready", "ctrl-c-between-tries", "ctrl-c-twice-ending"): GROUP[_n] = "signals"
+for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting", "hup-start", "early-0ms", "early-10ms", "early-20ms", "early-40ms", "stubborn-recorder", "ctrl-c-preset", "term-spawn", "hup-ready", "ctrl-c-between-tries", "ctrl-c-twice-ending"): GROUP[_n] = "signals"
 for _n in ("three-runs-no-success", "total-cap-no-second-try", "cap-ends-running-try", "leak-thrown-away", "empty-cast-fails-the-check", "accepted-no-failed-verify", "empty-accepted-by-is-no-accept"): GROUP[_n] = "runs"
-for _n in ("dry-run", "demo-vars-ignored-without-demo-test", "server-already-running", "foreign-folder", "launch-folder-exists", "low-disk", "wrong-session", "foreign-worker-path", "wrong-project-before-start"): GROUP[_n] = "refuse"
+for _n in ("dry-run", "demo-vars-ignored-without-demo-test", "server-already-running", "foreign-folder", "launch-folder-exists", "low-disk", "wrong-session", "foreign-worker-path", "not-human-no-start", "not-human-dry-run", "inside-tmux-no-start", "wrong-project-before-start"): GROUP[_n] = "refuse"
 
 
 def main():
