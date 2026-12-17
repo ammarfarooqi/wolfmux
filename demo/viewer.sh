@@ -41,7 +41,7 @@ while :; do
     printf '%s[H' "$esc"
     printf '%s[1mLive agents.%s[0m The sample project uses GitHub'"'"'s standard Python .gitignore, unchanged.%s[K\n' "$esc" "$esc" "$esc"
     printf 'It ignores lib/, and our task asks for a file there, so this mistake is easy to make.%s[K\n' "$esc"
-    printf 'Shown: run %s of %s.%s[K\n' "${DEMO_RUN:-?}" "${DEMO_RUNS:-?}" "$esc"
+    printf 'Home shown as /Users/demo. Start banner hidden.%s[K\n' "$esc"
     printf '%s[36m== lead ==%s[0m%s[K\n' "$esc" "$esc" "$esc"
     body "$L"
     printf '%s[33m== worker ==%s[0m%s[K\n' "$esc" "$esc" "$esc"

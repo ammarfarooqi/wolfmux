@@ -15,13 +15,20 @@ set -u
 for v in $(env | cut -d= -f1 | grep -E '^(WOLFMUX|TEAM|BEADS|TMUX)[A-Za-z0-9_]*$') TMUX TMUX_PANE; do unset "$v"; done
 unset WOLFMUX_ROOT
 
+# The DEMO_* settings exist for the stub test only. Without DEMO_TEST=1 every inherited DEMO_* variable
+# is cleared here, before the first use, and the built-in values are used.
+if [ "${DEMO_TEST:-}" != 1 ]; then for v in $(env | cut -d= -f1 | grep '^DEMO_'); do unset "$v"; done; fi
+
 MAX_RUNS=5          # fixed: not an option
 RUN_LIMIT="${DEMO_RUN_LIMIT:-720}"       # seconds from the prompt to the accept
 START_LIMIT="${DEMO_START_LIMIT:-150}"   # seconds for each of start, spawn, "ready"
 END_LIMIT="${DEMO_END_LIMIT:-150}"       # seconds for destroy
 POLL="${DEMO_POLL:-5}"
-D="${DEMO_DIR:-$(cd /tmp && pwd -P)/demo}"   # the real path (/tmp is a link to /private/tmp)
-OUT=$D/out
+REALTMP="$(cd /tmp && pwd -P)"   # the real path (/tmp is a link to /private/tmp)
+D="${DEMO_DIR:-$REALTMP/demo}"
+LID="${DEMO_LAUNCH_ID:-$(date +%Y%m%d-%H%M%S)-$$}"   # made by this run (a given id is the stub test only)   # one new folder per launch: a second launch never meets an old store
+LD=$D/$LID
+OUT=$LD/out
 MADE=$D/made.txt    # the folders this script made
 SOCK=demo           # its own tmux server; the real team's server is never touched
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -56,10 +63,13 @@ STARTED=0; CUR=""; CURNAME=""; RECPID=""; CLEANED=0; RUNS_DONE=0; HALT=0
 
 # ---------------------------------------------------------------- checks, snapshots
 for t in tmux git jq python3 teamctl shasum sqlite3 df; do command -v "$t" >/dev/null 2>&1 || die "$t is not installed"; done
-case "$D" in */demo | */demo-test*) ;; *) die "internal: the demo folder must end in /demo" ;; esac
+case "$D" in */demo) ;; *) die "internal: the demo folder must end in /demo" ;; esac
+[ "${DEMO_TEST:-}" = 1 ] || [ "$D" = "$REALTMP/demo" ] || die "internal: the demo folder must be exactly $REALTMP/demo"
+case "$LID" in ""|*[!A-Za-z0-9-]*) die "internal: bad launch id" ;; esac
+[ ! -e "$LD" ] || die "the launch folder $LD already exists. Not touching it."
 if [ "$DRY" = 0 ] && tmux -L "$SOCK" list-sessions >/dev/null 2>&1; then die "a tmux server named '$SOCK' is already running. Not touching it."; fi
 for i in 1 2 3 4 5; do
-  if [ -e "$D/app$i" ] && ! grep -qxF "$D/app$i" "$MADE" 2>/dev/null; then die "$D/app$i exists and this script did not make it. Not touching it."; fi
+  if [ -e "$LD/app$i" ] && ! grep -qxF "$LD/app$i" "$MADE" 2>/dev/null; then die "$LD/app$i exists and this script did not make it. Not touching it."; fi
 done
 # the disk limit: teamctl spawn refuses below 20 GB free (WOLFMUX_DISK_MIN_GB)
 FREE_GB="$(df -k "$REAL_HOME" | awk 'NR==2 {print int($4/1048576)}')"
@@ -85,7 +95,7 @@ snapshot() { # one line per thing that must not change; "UNREADABLE" = could not
   echo "teams-names $(printf '%s' "$v" | hash_of) $u"
   echo "state-folders $(ls "$REAL_HOME/.wolfmux/state" 2>/dev/null | grep -vE '^app[1-5]-' | hash_of)"
 }
-claude_json_entries() { local c; c="$(grep -c 'demo/app[1-5]' "$REAL_HOME/.claude.json" 2>/dev/null)"; echo "${c:-0}"; }
+claude_json_entries() { local c; c="$(grep -c 'demo/[^/]*/app[1-5]' "$REAL_HOME/.claude.json" 2>/dev/null)"; echo "${c:-0}"; }
 BEFORE="$(snapshot)"
 CJ_BEFORE="$(claude_json_entries)"
 
@@ -95,7 +105,7 @@ cat <<EOF
 === Wolfmux live demo recording $LABEL===
 
 What this will do:
-  * Make a tiny Python sample project in a new folder $D/app1 (then app2 ... for later runs),
+  * Make a tiny Python sample project in a new folder $LD/app1 (then app2 ... for later runs),
     with GitHub's standard Python .gitignore, unchanged. That file ignores lib/.
   * Start a team there with its own tmux server (socket '$SOCK'): a lead and a worker, both
     Sonnet, live Claude Code. Review gate on for the sample project only (teamctl policy preset delivery).
@@ -114,7 +124,7 @@ What this will do:
     and then prints proof that no pane is left and that your other teams and settings are unchanged.
   * Casts and prompts are saved in $OUT. Nothing is rendered or uploaded here.
 
-What stays on disk (this script deletes none of it): the folders $D/app1.. , the sample teams'
+What stays on disk (this script deletes none of it): the folders $LD/app1.. , the sample teams'
 state folders and task stores under ~/.wolfmux/state (names app1-xxxxxx ...), and the Claude
 transcripts of the two agents. teamctl destroy removes the teams' worktrees and branches.
 
@@ -132,12 +142,13 @@ if [ "$DRY" = 1 ]; then
 else
   printf '\nPress Enter to start, Ctrl-C to stop (nothing has been changed yet): '
   read -r _ || exit 1
-  mkdir -p "$D" "$OUT" && : >>"$MADE"
+  mkdir -p "$D" "$LD" "$OUT" && : >>"$MADE"
 fi
 
 # ---------------------------------------------------------------- teardown
 sample_ok() { # every destroy passes through here: folder, marker, session, project
   [ "$STARTED" = 1 ] && [ -n "$CUR" ] || return 1
+  case "$CUR" in "$D/$LID"/app[1-5]) ;; *) return 1 ;; esac   # the only place this script acts: <real /tmp>/demo/<this launch>/appN
   [ "$(cd "$CUR" 2>/dev/null && pwd -P)" = "$CUR" ] || return 1
   grep -qxF "$CUR" "$MADE" 2>/dev/null || return 1
   [ "$(git -C "$CUR" rev-parse --show-toplevel 2>/dev/null)" = "$CUR" ] || return 1
@@ -199,8 +210,8 @@ trap 'finish' EXIT
 
 # ---------------------------------------------------------------- one run
 make_app() { # n
-  CURNAME="app$1"; CUR="$D/$CURNAME"
-  [ "$(dirname "$CUR")" = "$D" ] || die "internal: bad folder"
+  CURNAME="app$1"; CUR="$LD/$CURNAME"
+  [ "$(dirname "$CUR")" = "$LD" ] || die "internal: bad folder"
   [ ! -e "$CUR" ] || die "$CUR exists. Not touching it."
   mkdir -p "$CUR"; echo "$CUR" >>"$MADE"
   cp "$HERE/sample/greet.py" "$HERE/sample/test_greet.py" "$CUR/" && cp "$HERE/sample/gitignore" "$CUR/.gitignore"
@@ -220,20 +231,25 @@ wait_ready() { # pane name
   done
   return 1
 }
-store_db() { local f; f="$(ls -d "$REAL_HOME/.wolfmux/state/${CURNAME}-"*/store.db 2>/dev/null)"; [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] && printf '%s' "$f"; }
-store_success() { # a true failed verify, then a pass, then accepted: read from the store, read-only
-  local db tid rows; db="$(store_db)"; [ -n "$db" ] || return 1
+state_list() { ls "$REAL_HOME/.wolfmux/state" 2>/dev/null | grep "^${CURNAME}-" | sort; }
+store_db() { # the one state folder that appeared after this run's start (never a wildcard over old ones)
+  local f; f="$(state_list | grep -vxFf "$LD/state-before-$CURNAME.txt" 2>/dev/null)"
+  [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] && [ -f "$REAL_HOME/.wolfmux/state/$f/store.db" ] && printf '%s' "$REAL_HOME/.wolfmux/state/$f/store.db"
+}
+# prints "pass" (a failed verify, then a passed one, then accepted), "nofail" (accepted, no failed verify), or "wait"
+store_state() {
+  local db tid rows st=wait; db="$(store_db)"; [ -n "$db" ] || { echo wait; return; }
   for tid in $(sqlite3 -readonly "$db" "select id from task where accepted_by is not null and status='closed'" 2>/dev/null); do
     rows="$(sqlite3 -readonly "$db" "select passed from check_run where kind='verify' and task_id='$tid' order by id" 2>/dev/null | tr '\n' ' ')"
-    case "$rows" in *"0 "*"1 "*) return 0 ;; esac
+    case "$rows" in *"0 "*"1 "*) echo pass; return ;; *"0 "*) st=wait ;; *) [ "$st" = wait ] && st=nofail ;; esac
   done
-  return 1
+  echo "$st"
 }
 one_run() {
-  local n="$1" cast="$OUT/run$n.cast" ok=0 waited=0 lead worker base_l base_w
+  local n="$1" cast="$OUT/run$n.cast" ok=0 nofail=0 waited=0 lead worker base_l base_w
   say ""; say "=== run $n of $MAX_RUNS ==="
   if [ "$DRY" = 1 ]; then
-    CURNAME="app$n"; CUR="$D/$CURNAME"
+    CURNAME="app$n"; CUR="$LD/$CURNAME"
     say "  [dry-run] would make $CUR from $HERE/sample (git init, one commit by 'demo')"
     say "  [dry-run] would run in $CUR, each with WOLFMUX_TMUX_SOCKET=$SOCK for that command only, each under a ${START_LIMIT}s watchdog:"
     say "    teamctl start sonnet --no-attach"
@@ -249,6 +265,7 @@ one_run() {
     return 0
   fi
   make_app "$n"
+  state_list >"$LD/state-before-$CURNAME.txt"
   # before the first start: the project teamctl resolves here must be the sample folder
   local r0; r0="$(tcs "$CUR" status --json 2>/dev/null | jq -r '[.. | objects | .root? // empty] | first // empty' 2>/dev/null)"
   if [ -n "$r0" ] && [ "$r0" != "$CUR" ]; then say "  STOP: teamctl resolves the project $r0 here, not $CUR. Nothing was started."; HALT=1; return 2; fi
@@ -267,7 +284,7 @@ one_run() {
   wait_ready "$lead" lead || { say "  lead never showed its prompt"; teardown; return 2; }
   wait_ready "$worker" worker || say "  (worker prompt not seen yet; going on)"
   # the start banner (it can show account details) is not recorded: lines already on screen now are hidden
-  base_l="$D/base-lead.txt"; base_w="$D/base-worker.txt"
+  base_l="$LD/base-lead.txt"; base_w="$LD/base-worker.txt"
   tmux -L "$SOCK" capture-pane -p -t "$lead" >"$base_l" 2>/dev/null; tmux -L "$SOCK" capture-pane -p -t "$worker" >"$base_w" 2>/dev/null
   say "  recording to $cast"
   DEMO_SOCK=$SOCK LEAD_PANE=$lead WORKER_PANE=$worker DEMO_HOME_REAL=$REAL_HOME DEMO_TMP_REAL="$(cd /tmp && pwd -P)" \
@@ -279,19 +296,19 @@ one_run() {
   say "  prompt sent; waiting (limit ${RUN_LIMIT}s)"
   while [ $waited -lt "$RUN_LIMIT" ]; do
     sleep "$POLL"; waited=$((waited + POLL))
-    if store_success; then ok=1; break; fi
+    case "$(store_state)" in pass) ok=1; break ;; nofail) nofail=1; break ;; esac
     [ $((waited % 60)) -lt "$POLL" ] && say "  ... ${waited}s"
   done
   sleep 8
-  scroll "$lead" | sed "s#$REAL_HOME#/Users/demo#g" >"$D/pane-lead-$n.txt"; scroll "$worker" | sed "s#$REAL_HOME#/Users/demo#g" >"$D/pane-worker-$n.txt"
+  scroll "$lead" | sed "s#$REAL_HOME#/Users/demo#g" >"$LD/pane-lead-$n.txt"; scroll "$worker" | sed "s#$REAL_HOME#/Users/demo#g" >"$LD/pane-worker-$n.txt"
   kill "$RECPID" >/dev/null 2>&1; wait "$RECPID" 2>/dev/null; RECPID=""
   teardown || return 2
   say "  checking the cast and each pane's own text for private names"
-  if ! python3 -I "$HERE/leakcheck.py" "$cast" "$D/pane-lead-$n.txt" "$D/pane-worker-$n.txt"; then rm -f "$cast" "$D/pane-lead-$n.txt" "$D/pane-worker-$n.txt"; say "  run $n: thrown away (leak or empty cast)"; return 3; fi
-  rm -f "$D/pane-lead-$n.txt" "$D/pane-worker-$n.txt"
+  if ! python3 -I "$HERE/leakcheck.py" "$cast" "$LD/pane-lead-$n.txt" "$LD/pane-worker-$n.txt"; then rm -f "$cast" "$LD/pane-lead-$n.txt" "$LD/pane-worker-$n.txt"; say "  run $n: thrown away (leak or empty cast)"; return 3; fi
+  rm -f "$LD/pane-lead-$n.txt" "$LD/pane-worker-$n.txt"
   printf '%s\n' "$LEAD_PROMPT" >"$OUT/run$n.prompt.txt"
   if [ $ok = 1 ]; then say "  run $n: verify failed, was fixed, passed, accepted. KEEP $cast"; return 0; fi
-  if [ $waited -ge "$RUN_LIMIT" ]; then say "  run $n: time limit, no accept. cast kept as $cast (not the one)"; return 4; fi
+  if [ $nofail = 0 ] && [ $waited -ge "$RUN_LIMIT" ]; then say "  run $n: time limit, no accept. cast kept as $cast (not the one)"; return 4; fi
   say "  run $n: no failed verify before the accept (nothing to show). cast kept as $cast"; return 5
 }
 
@@ -317,6 +334,6 @@ if [ "$DRY" = 1 ]; then
 fi
 prove
 say ""
-if [ $found = 1 ]; then say "RESULT: run $RUNS_DONE has a true failed verify, a fix and an accept. Runs used: $RUNS_DONE. Cast: $OUT/run$RUNS_DONE.cast"
+if [ $found = 1 ]; then printf '%s of %s\n' "$RUNS_DONE" "$RUNS_DONE" >"$OUT/live.runs"; say "RESULT: run $RUNS_DONE has a true failed verify, a fix and an accept. Runs used: $RUNS_DONE. Cast: $OUT/run$RUNS_DONE.cast"
 else say "RESULT: no run failed and then passed by itself in $RUNS_DONE run(s). Use the scripted demo. Casts are in $OUT."; fi
 [ $found = 1 ]
