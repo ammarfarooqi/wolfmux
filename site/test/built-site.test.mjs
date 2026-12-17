@@ -50,7 +50,7 @@ test('home page JSON-LD is a SoftwareApplication with the credibility fields', (
   assert.equal(app.operatingSystem, 'macOS');
   assert.equal(app.applicationCategory, 'DeveloperApplication');
   assert.match(app.license, /\/LICENSE$/);
-  assert.deepEqual(app.author, { '@type': 'Person', name: 'Ammar Farooqi' });
+  assert.deepEqual(app.author, { '@type': 'Person', name: 'Ammar Farooqi', url: 'https://github.com/ammarfarooqi' });
   assert.equal(app.codeRepository, undefined);
   assert.ok(source, 'no SoftwareSourceCode block');
   assert.equal(source.codeRepository, 'https://github.com/ammarfarooqi/wolfmux');
