@@ -26,6 +26,10 @@ env = {k: os.environ[k] for k in os.environ if k.startswith(("WOLFMUX", "TEAM", 
 open(S + "/calls.log", "a").write(json.dumps({"tool": "teamctl", "cwd": cwd, "args": a, "env": env}) + "\n")
 import hashlib
 def sdir(c): return os.path.join(os.environ["HOME"], ".wolfmux/state", os.path.basename(c) + "-" + hashlib.md5(c.encode()).hexdigest()[:6])
+import subprocess
+def child():
+    ch = subprocess.Popen(["sleep", "30"])
+    open(S + "/pids", "a").write("%d\n%d\n" % (os.getpid(), ch.pid))
 def mark(): open(S + "/started-" + base, "w").write(cwd); open(S + "/panes", "w").close()
 def db():
     d = sdir(cwd); os.makedirs(d, exist_ok=True)
@@ -42,12 +46,12 @@ elif a[:2] == ["status", "--json"]: print(json.dumps({"project": {"root": "/none
 elif a[:1] == ["policy"]: print("policy-v1")
 elif a[:1] == ["start"]:
     if "failstart" in modes: mark(); db(); sys.exit(1)
-    if "hangstart" in modes: mark(); db(); time.sleep(30); sys.exit(0)
+    if "hangstart" in modes: mark(); db(); child(); time.sleep(30); sys.exit(0)
     mark(); db()
 elif a[:1] == ["spawn"]:
     if "failspawn" in modes: sys.exit(1)
 elif a[:1] == ["destroy"]:
-    if "hangdestroy" in modes: time.sleep(30); sys.exit(0)
+    if "hangdestroy" in modes: child(); time.sleep(30); sys.exit(0)
     if "faildestroy" in modes: sys.exit(1)
     try: os.remove(S + "/started-" + base)
     except OSError: pass
@@ -78,7 +82,7 @@ elif cmd == "send-keys":
             cw = started[0]; d = os.path.join(os.environ["HOME"], ".wolfmux/state", os.path.basename(cw) + "-" + hashlib.md5(cw.encode()).hexdigest()[:6])
             code = ("import sqlite3,time;time.sleep(1);"
                     "c=sqlite3.connect(%r);" % (d + "/store.db") +
-                    "c.execute(\"insert into task values('t1','closed','lead')\");" +
+                    "c.execute(\"insert into task values('t1','closed','%s')\");" % ("" if "emptyaccept" in modes else "lead") +
                     ("" if "nofail" in modes else "c.execute(\"insert into check_run(task_id,kind,passed) values('t1','verify',0)\");") +
                     "c.execute(\"insert into check_run(task_id,kind,passed) values('t1','verify',1)\");c.commit()")
             subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
@@ -124,14 +128,16 @@ def run_case(c):
     open(os.path.join(t, "words.txt"), "w").write(WORD + "\n")
     D = os.path.join(t, "demo"); S = os.path.join(t, "stub")
     if c.name == "foreign-folder":
-        os.makedirs(os.path.join(D, "L1", "app1"))
+        os.makedirs(os.path.join(D, "L0", "app1"))
+    if c.name == "launch-folder-exists":
+        os.makedirs(os.path.join(D, "L1"))
     env = {"PATH": os.path.join(t, "bin") + ":" + os.environ["PATH"], "HOME": os.path.join(t, "home"),
            "STUB_DIR": S, "STUB_MODE": c.modes, "STUB_WORD": WORD, "LEAKWORDS_FILE": os.path.join(t, "words.txt"),
            "DEMO_DIR": D, "DEMO_RUN_LIMIT": "4", "DEMO_START_LIMIT": "3", "DEMO_END_LIMIT": "3", "DEMO_POLL": "1",
            "DEMO_NEED_GB": "0", "DEMO_TEST": "1", "TERM": "dumb", "DEMO_LAUNCH_ID": "L1",
            # values that must never reach a call (the script unsets them):
            "WOLFMUX_ROOT": "/nonexistent/real-project", "WOLFMUX_DATA": "/nonexistent/data", "TMUX": "/nonexistent/tmux,1,0",
-           "TMUX_PANE": "%9", "TEAM_ROLE": "lead", "BEADS_DIR": "/nonexistent/beads", "BEADS_ACTOR": "lead"}
+           "TMUX_PANE": "%9", "GIT_DIR": "/nonexistent/gitdir", "GIT_WORK_TREE": "/nonexistent/work", "TEAM_ROLE": "lead", "BEADS_DIR": "/nonexistent/beads", "BEADS_ACTOR": "lead"}
     env.update({k: str(v) for k, v in c.limits.items()}); env.update(c.env)
     def launch(modes, lid):
         env["STUB_MODE"] = modes; env["DEMO_LAUNCH_ID"] = lid
@@ -157,6 +163,10 @@ def run_case(c):
         except OSError: pass
         th.join(3); rc = p.wait(); print(c.name, "rc", rc) if os.environ.get("TL_DEBUG") else None
         out = "".join(lines)
+        pf = os.path.join(S, "pids")
+        for l in (open(pf).read().split() if os.path.exists(pf) else []):
+            try: os.kill(int(l), 0); c.fails.append("a stub process (%s) was still running after the script ended" % l); os.kill(int(l), signal.SIGKILL)
+            except OSError: pass
         c.check(not timed_out, "timed out (240 s)"); open("/tmp/tl-debug-" + c.name, "w").write(out) if os.environ.get("TL_DEBUG") else None
         if c.signal_at: c.check(sent, "never saw the marker %r, so no signal was sent" % c.signal_at)
         return out, rc, sent
@@ -200,7 +210,11 @@ def case_checks(c):
         c.check(c.rc == 0, "exit %s, wanted 0" % c.rc); has("RESULT: run 1 has a true failed verify"); has("KEEP")
         c.check(c.starts == 1 and c.destroys == 1, "starts %d destroys %d" % (c.starts, c.destroys)); clean_end()
         c.check(os.path.exists(os.path.join(c.D, "L1", "out", "run1.cast")), "run1.cast missing")
-        hasnt("DIFFERENT"); print(o) if "same: teams-names" not in o else None
+        hasnt("DIFFERENT"); has("same: teams-names"); has("could not check: policy-of-start-dir"); hasnt("same: policy-of-start-dir")
+        seq = [x["args"][0] + (" " + x["args"][1] if x["args"][0] == "policy" else "") for x in c.tc if os.path.basename(x["cwd"]) == "app1" and x["args"][0] in ("start", "spawn", "policy")]
+        c.check(seq[:3] == ["start", "policy preset", "spawn"], "order of calls: %s" % seq)
+        typed = [x for x in c.tm if x["args"][:1] == ["send-keys"] and "-l" in x["args"]]
+        c.check(len(typed) == 1 and "--done" in " ".join(typed[0]["args"]) and "gitignore" not in " ".join(typed[0]["args"]).lower(), "the typed prompt lacks --done, or hints at .gitignore")
     elif n in ("failed-start", "failed-spawn", "hung-start"):
         c.check(c.rc == 1, "exit %s, wanted 1" % c.rc); has("STOPPED after run 1")
         c.check(c.starts == 1 and c.destroys == 1, "starts %d destroys %d" % (c.starts, c.destroys)); clean_end()
@@ -232,12 +246,16 @@ def case_checks(c):
     elif n == "server-already-running":
         c.check(c.rc == 1, "exit %s" % c.rc); has("already running"); c.check(c.starts == 0, "started anyway")
     elif n == "foreign-folder":
+        c.check(c.rc == 1, "exit %s" % c.rc); has("did not make it"); c.check(c.starts == 0, "started anyway")
+    elif n == "launch-folder-exists":
         c.check(c.rc == 1, "exit %s" % c.rc); has("already exists"); c.check(c.starts == 0, "started anyway")
     elif n == "low-disk":
         c.check(c.rc == 1, "exit %s" % c.rc); has("not enough free disk"); c.check(c.starts == 0, "started anyway")
+    elif n == "empty-accepted-by-is-no-accept":
+        c.check(c.rc == 1, "exit %s" % c.rc); has("RESULT: no run failed"); hasnt("KEEP"); c.check(c.starts == 5, "starts %d" % c.starts)
     elif n == "accepted-no-failed-verify":
         c.check(c.rc == 1, "exit %s" % c.rc); c.check(o.count("no failed verify before the accept") == 5, "that line %d times, wanted 5" % o.count("no failed verify before the accept"))
-        hasnt("time limit"); c.check(c.starts == 5 and c.destroys == 5, "starts %d destroys %d" % (c.starts, c.destroys)); has("RESULT: no run failed"); clean_end()
+        hasnt("no accept. cast kept"); c.check(c.starts == 5 and c.destroys == 5, "starts %d destroys %d" % (c.starts, c.destroys)); has("RESULT: no run failed"); clean_end()
     elif n == "second-launch-after-success":
         c.check(c.rc == 0 and "RESULT: run 1 has" in o, "first launch did not succeed: rc %s" % c.rc)
         c.check(c.rc2 == 1 and "RESULT: no run failed" in c.out2, "second launch took old rows as a success (rc %s)" % c.rc2)
@@ -265,6 +283,7 @@ CASES = [
     Case("ctrl-c-recording", signal_at="recording to", sig=signal.SIGINT),
     Case("ctrl-c-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGINT),
     Case("ctrl-c-ending", "hangdestroy", limits={"DEMO_END_LIMIT": 8}, signal_at="ending the sample team", sig=signal.SIGINT),
+    Case("hup-start", "hangstart", limits={"DEMO_START_LIMIT": 60}, signal_at="=== run 1", sig=signal.SIGHUP),
     Case("hup-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGHUP),
     Case("term-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGTERM),
     Case("five-runs-no-success", "nosuccess"),
@@ -278,6 +297,8 @@ CASES = [
     Case("accepted-no-failed-verify", "nofail", limits={"DEMO_RUN_LIMIT": 60}),
     Case("second-launch-after-success", second="nosuccess"),
     Case("demo-vars-ignored-without-demo-test", flags=["--dry-run"], env={"DEMO_TEST": "", "DEMO_DIR": "/private/tmp/evil/demo", "DEMO_START_LIMIT": "3"}),
+    Case("launch-folder-exists"),
+    Case("empty-accepted-by-is-no-accept", "emptyaccept"),
     Case("wrong-session", "wrongsession"),
     Case("wrong-project-before-start", "wrongroot"),
 ]
@@ -286,9 +307,9 @@ CASES = [
 GROUP = {}
 for _n in ("normal", "second-launch-after-success", "wolfmux-root-set"): GROUP[_n] = "launch"
 for _n in ("failed-start", "failed-spawn", "failed-destroy", "hung-start", "hung-destroy"): GROUP[_n] = "stop"
-for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting"): GROUP[_n] = "signals"
-for _n in ("five-runs-no-success", "leak-thrown-away", "empty-cast-fails-the-check", "accepted-no-failed-verify"): GROUP[_n] = "runs"
-for _n in ("dry-run", "demo-vars-ignored-without-demo-test", "server-already-running", "foreign-folder", "low-disk", "wrong-session", "wrong-project-before-start"): GROUP[_n] = "refuse"
+for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting", "hup-start"): GROUP[_n] = "signals"
+for _n in ("five-runs-no-success", "leak-thrown-away", "empty-cast-fails-the-check", "accepted-no-failed-verify", "empty-accepted-by-is-no-accept"): GROUP[_n] = "runs"
+for _n in ("dry-run", "demo-vars-ignored-without-demo-test", "server-already-running", "foreign-folder", "launch-folder-exists", "low-disk", "wrong-session", "wrong-project-before-start"): GROUP[_n] = "refuse"
 
 
 def main():

@@ -2,7 +2,7 @@
 # viewer.sh: what the recording shows. It redraws two live tmux panes, one above the other:
 # the last lines of the lead's pane and of the worker's pane, as plain text, taken with
 # `tmux capture-pane`. The panes are real Claude Code sessions. This script types nothing.
-# Changes it makes to the text, said on screen: the real home folder is shown as /Users/demo,
+# Changes it makes to the text, all said on screen (3rd header line) and in the README: the real home folder is shown as /Users/demo,
 # /private/tmp as /tmp, and lines that were already on the screen before the recording began
 # (the start banner) are not shown.
 #
@@ -14,7 +14,7 @@ esc=$'\033'
 last=""
 printf '%s[2J%s[?25l' "$esc" "$esc"
 grab() { # pane baseline-file
-  tmux -L "$DEMO_SOCK" capture-pane -p -t "$1" 2>/dev/null |
+  tmux -L "$DEMO_SOCK" capture-pane -p -J -t "$1" 2>/dev/null |
     sed -e 's/[[:space:]]*$//' |
     awk -v base="$2" '
       BEGIN { while ((getline l < base) > 0) { gsub(/[[:space:]]+$/, "", l); if (l ~ /[A-Za-z0-9]/ && l !~ /shortcuts|permissions|esc to|❯|^[[:space:]]*>/) b[l] = 1 } }
@@ -41,7 +41,7 @@ while :; do
     printf '%s[H' "$esc"
     printf '%s[1mLive agents.%s[0m The sample project uses GitHub'"'"'s standard Python .gitignore, unchanged.%s[K\n' "$esc" "$esc" "$esc"
     printf 'It ignores lib/, and our task asks for a file there, so this mistake is easy to make.%s[K\n' "$esc"
-    printf 'Home shown as /Users/demo. Start banner hidden.%s[K\n' "$esc"
+    printf 'Edits: home as /Users/demo, /private/tmp as /tmp, start lines hidden, cut to 100x12.%s[K\n' "$esc"
     printf '%s[36m== lead ==%s[0m%s[K\n' "$esc" "$esc" "$esc"
     body "$L"
     printf '%s[33m== worker ==%s[0m%s[K\n' "$esc" "$esc" "$esc"

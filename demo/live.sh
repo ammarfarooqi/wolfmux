@@ -17,11 +17,14 @@ unset WOLFMUX_ROOT
 
 # The DEMO_* settings exist for the stub test only. Without DEMO_TEST=1 every inherited DEMO_* variable
 # is cleared here, before the first use, and the built-in values are used.
+for v in $(env | cut -d= -f1 | grep '^GIT_'); do unset "$v"; done   # GIT_DIR and friends would send the sample commit to another repo
 if [ "${DEMO_TEST:-}" != 1 ]; then for v in $(env | cut -d= -f1 | grep '^DEMO_'); do unset "$v"; done; fi
 
-MAX_RUNS=5          # fixed: not an option
+MAX_RUNS=3          # fixed: not an option
+TOTAL_LIMIT="${DEMO_TOTAL_LIMIT:-3600}"   # seconds from Enter to the end of the clean-up: fixed 60 minutes
+MINWORK="${DEMO_MINWORK:-300}"            # a try needs at least this much working time
 RUN_LIMIT="${DEMO_RUN_LIMIT:-720}"       # seconds from the prompt to the accept
-START_LIMIT="${DEMO_START_LIMIT:-150}"   # seconds for each of start, spawn, "ready"
+START_LIMIT="${DEMO_START_LIMIT:-120}"   # seconds for each of start, preset, spawn, and for each of the 2 "ready" waits
 END_LIMIT="${DEMO_END_LIMIT:-150}"       # seconds for destroy
 POLL="${DEMO_POLL:-5}"
 REALTMP="$(cd /tmp && pwd -P)"   # the real path (/tmp is a link to /private/tmp)
@@ -39,7 +42,7 @@ REAL_HOME="$HOME"
 LABEL=""; [ "$DRY" = 1 ] && LABEL="(DRY RUN: nothing is started, written or deleted) "
 
 TASK='greet.py: add a --shout flag. `python3 greet.py --shout NAME` prints the greeting in capitals. Keep the shouting code in its own helper module, lib/shout.py, which greet.py imports. Done when `python3 test_greet.py` passes.'
-LEAD_PROMPT="You lead a one-person team on this project. Give the worker this task: ${TASK} with --check 'python3 test_greet.py'. The review gate is on: when the worker reports done, run teamctl verify on the task. If it passes, run teamctl accept. If it fails, send it back with teamctl reopen and say why, then verify again when the worker reports done."
+LEAD_PROMPT="You lead a one-person team on this project. Give the worker this task: ${TASK} with --check 'python3 test_greet.py' and --done 'the --shout flag works and the test passes'. The review gate is on: when the worker reports done, run teamctl verify on the task. If it passes, run teamctl accept. If it fails, send it back with teamctl reopen and say why, then verify again when the worker reports done."
 
 say() { printf '%s\n' "$*"; }
 die() { say "STOP: $*"; exit 1; }
@@ -47,19 +50,35 @@ tcs() { # dir args...: teamctl in that folder with the demo socket for this one 
   local d="$1"; shift
   (cd "$d" && WOLFMUX_TMUX_SOCKET=$SOCK teamctl "$@")
 }
-# tmo SECONDS cmd...: run it, kill it after the limit (exit 124)
+# killgrp PGID: TERM, then KILL, the whole process group; returns 0 only when nothing of it is left
+killgrp() {
+  local g="$1" i=0
+  [ -n "$g" ] || return 0
+  kill -TERM -- "-$g" 2>/dev/null
+  while [ $i -lt 6 ] && kill -0 -- "-$g" 2>/dev/null; do sleep 0.5; i=$((i + 1)); done
+  kill -KILL -- "-$g" 2>/dev/null; sleep 0.5
+  if kill -0 -- "-$g" 2>/dev/null; then return 1; fi
+  return 0
+}
+RUNPG=""; GROUP_LEFT=""
+# tmo SECONDS DIR teamctl-args...: teamctl in DIR (demo socket, this command only), in its OWN process group,
+# killed with all its children after the limit (exit 124). Callers redirect the output of tmo itself.
 tmo() {
-  local s="$1" p i=0; shift
-  "$@" & p=$!
+  local s="$1" d="$2" p i=0 rc; shift 2
+  ( cd "$d" && WOLFMUX_TMUX_SOCKET=$SOCK exec python3 -I -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' teamctl "$@" ) & p=$!
+  RUNPG=$p
   while kill -0 "$p" 2>/dev/null; do
-    if [ $i -ge $((s * 2)) ]; then kill "$p" 2>/dev/null; sleep 1; kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null; return 124; fi
+    if [ $i -ge $((s * 2)) ]; then
+      killgrp "$p" || GROUP_LEFT="$p"
+      wait "$p" 2>/dev/null; [ -z "$GROUP_LEFT" ] && RUNPG=""; return 124
+    fi
     sleep 0.5; i=$((i + 1))
   done
-  wait "$p"
+  wait "$p"; rc=$?; RUNPG=""; return $rc
 }
 
 exec 3>&1   # the screen, kept for the signal handler
-STARTED=0; CUR=""; CURNAME=""; RECPID=""; CLEANED=0; RUNS_DONE=0; HALT=0
+T0=$(date +%s); STARTED=0; CUR=""; CURNAME=""; RECPID=""; CLEANED=0; RUNS_DONE=0; HALT=0
 
 # ---------------------------------------------------------------- checks, snapshots
 for t in tmux git jq python3 teamctl shasum sqlite3 df; do command -v "$t" >/dev/null 2>&1 || die "$t is not installed"; done
@@ -68,8 +87,11 @@ case "$D" in */demo) ;; *) die "internal: the demo folder must end in /demo" ;; 
 case "$LID" in ""|*[!A-Za-z0-9-]*) die "internal: bad launch id" ;; esac
 [ ! -e "$LD" ] || die "the launch folder $LD already exists. Not touching it."
 if [ "$DRY" = 0 ] && tmux -L "$SOCK" list-sessions >/dev/null 2>&1; then die "a tmux server named '$SOCK' is already running. Not touching it."; fi
-for i in 1 2 3 4 5; do
-  if [ -e "$LD/app$i" ] && ! grep -qxF "$LD/app$i" "$MADE" 2>/dev/null; then die "$LD/app$i exists and this script did not make it. Not touching it."; fi
+LEFT=0   # folders of earlier launches: all of them must be ones this script made (listed in made.txt)
+for f in "$D"/*/app[1-5]; do
+  [ -e "$f" ] || continue
+  grep -qxF "$f" "$MADE" 2>/dev/null || die "$f exists and this script did not make it. Not touching it."
+  LEFT=$((LEFT + 1))
 done
 # the disk limit: teamctl spawn refuses below 20 GB free (WOLFMUX_DISK_MIN_GB)
 FREE_GB="$(df -k "$REAL_HOME" | awk 'NR==2 {print int($4/1048576)}')"
@@ -81,25 +103,29 @@ teams_names() { # team and session names only: state and counts change by themse
   printf '%s' "$j" | jq -cS '[.. | objects | select(has("team") and has("session")) | {team,session}] | sort' 2>/dev/null || echo "UNREADABLE"
 }
 hash_of() { shasum | cut -c1-12; }
+hline() { # name, then a command: its output hashed, or UNREADABLE when the command fails ("could not check", never "same")
+  local n="$1" o; shift
+  if o="$("$@" 2>/dev/null)"; then echo "$n $(printf '%s' "$o" | hash_of)"; else echo "$n UNREADABLE"; fi
+}
+wcfg() { [ -d "$REAL_HOME/.config/wolfmux" ] && find "$REAL_HOME/.config/wolfmux" -maxdepth 1 -type f | sort | xargs shasum; }
+spol() { (cd "$START_DIR" && git rev-parse --show-toplevel >/dev/null 2>&1 && teamctl policy); }
+sstate() { ls "$REAL_HOME/.wolfmux/state" | grep -vE '^app[1-5]-' || [ $? = 1 ]; }
 snapshot() { # one line per thing that must not change; "UNREADABLE" = could not check
-  local v
-  v="$(shasum "$REAL_HOME/.claude/settings.json" 2>/dev/null | cut -c1-12)"; echo "claude-settings ${v:-UNREADABLE}"
-  v="$(git config --global -l 2>/dev/null | hash_of)"; echo "global-git-config $v"
-  v="$(find "$REAL_HOME/.config/wolfmux" -maxdepth 1 -type f 2>/dev/null | sort | xargs shasum 2>/dev/null | hash_of)"; echo "wolfmux-config $v"
-  if (cd "$START_DIR" && git rev-parse --show-toplevel >/dev/null 2>&1); then
-    v="$(cd "$START_DIR" && teamctl policy 2>/dev/null | hash_of)"; echo "policy-of-start-dir $v"
-  else echo "policy-of-start-dir UNREADABLE"; fi
-  if [ "$DRY" = 1 ]; then echo "tmux-options UNREADABLE"
-  else v="$(tmux -L wolfmux show-options -g 2>/dev/null | hash_of)"; echo "tmux-options $v"; fi
-  v="$(teams_names)"; local u=""; case "$v" in *UNREADABLE*) u=UNREADABLE ;; esac
-  echo "teams-names $(printf '%s' "$v" | hash_of) $u"
-  echo "state-folders $(ls "$REAL_HOME/.wolfmux/state" 2>/dev/null | grep -vE '^app[1-5]-' | hash_of)"
+  hline claude-settings shasum "$REAL_HOME/.claude/settings.json"
+  hline global-git-config git config --global -l
+  hline wolfmux-config wcfg
+  hline policy-of-start-dir spol
+  if [ "$DRY" = 1 ]; then echo "tmux-options UNREADABLE"; else hline tmux-options tmux -L wolfmux show-options -g; fi
+  local v u=""; v="$(teams_names)"; case "$v" in *UNREADABLE*) u=UNREADABLE ;; esac
+  if [ -n "$u" ]; then echo "teams-names UNREADABLE"; else echo "teams-names $(printf '%s' "$v" | hash_of)"; fi
+  hline state-folders sstate
 }
 claude_json_entries() { local c; c="$(grep -c 'demo/[^/]*/app[1-5]' "$REAL_HOME/.claude.json" 2>/dev/null)"; echo "${c:-0}"; }
 BEFORE="$(snapshot)"
 CJ_BEFORE="$(claude_json_entries)"
 
 # ---------------------------------------------------------------- the opening text
+TRY_NEED=$((5 * START_LIMIT + MINWORK + END_LIMIT + 40))   # least time a new try needs, clean-up included
 cat <<EOF
 
 === Wolfmux live demo recording $LABEL===
@@ -112,11 +138,15 @@ What this will do:
   * Type ONE prompt into the lead. Nothing else is typed. The lead gives the worker a normal task
     that asks for a file in lib/, so this mistake is easy to make. Nothing hints at a failure.
   * Record a text cast of both panes. Home folder shown as /Users/demo (said in the video).
-  * Up to $MAX_RUNS runs (fixed). One run: up to $((START_LIMIT * 3 / 60 + 1)) min to start, up to $((RUN_LIMIT / 60)) min of work,
-    up to $((END_LIMIT / 60 + 1)) min to end: at most $(( (START_LIMIT * 3 + RUN_LIMIT + END_LIMIT) / 60 + 1 )) min a run, so at most about $(( ( (START_LIMIT * 3 + RUN_LIMIT + END_LIMIT) / 60 + 1) * MAX_RUNS )) min in all.
+  * At most $MAX_RUNS tries and at most $((TOTAL_LIMIT / 60)) minutes in all (both fixed in the code). The clock starts at Enter.
+    A new try starts only if $((TRY_NEED / 60 + 1)) min are left (5 start/ready waits of ${START_LIMIT}s, $((MINWORK / 60)) min of work, ${END_LIMIT}s clean-up,
+    about 40s of pauses). At the limit the running try is ended and cleaned up. Then it prints:
+    "no live take, we use the scripted version".
     A typical run is 8-12 min. It stops at the first run where verify truly failed, the worker fixed
     it and the lead accepted (read from the sample project's task store, not from the screen).
-    A run whose cast shows a private name is thrown away and counts as a run.
+    A run whose cast shows a private name is thrown away and counts as a try.
+  * kill -9, a power cut or a crash can not be caught. Then end the sample team by hand:
+      cd $LD/app1 (the folder of the try that was running) && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force ; tmux -L $SOCK kill-server
   * After each run it ends the sample team: teamctl destroy --purge --yes --force, only for that
     folder, only after checking the folder, the session name and the project teamctl resolves.
     --force deletes the sample team's unmerged work (the worker's branch). It then stops its tmux
@@ -125,8 +155,10 @@ What this will do:
   * Casts and prompts are saved in $OUT. Nothing is rendered or uploaded here.
 
 What stays on disk (this script deletes none of it): the folders $LD/app1.. , the sample teams'
-state folders and task stores under ~/.wolfmux/state (names app1-xxxxxx ...), and the Claude
-transcripts of the two agents. teamctl destroy removes the teams' worktrees and branches.
+state folders and task stores under ~/.wolfmux/state (names app1-xxxxxx ...), and the lead's Claude
+transcript. teamctl destroy removes the teams' worktrees and branches and the worker's transcript, and
+it adds one line to ~/.wolfmux/state/reclaimed.jsonl.
+Leftovers of earlier launches in $D (made by this script, kept): $LEFT folder(s).
 
 What it never touches: ~/.claude/settings.json, global git config, wolfmux policies and defaults,
 tmux options, your other teams. Claude Code may add an entry for the sample folder to
@@ -142,6 +174,7 @@ if [ "$DRY" = 1 ]; then
 else
   printf '\nPress Enter to start, Ctrl-C to stop (nothing has been changed yet): '
   read -r _ || exit 1
+  T0=$(date +%s)
   mkdir -p "$D" "$LD" "$OUT" && : >>"$MADE"
 fi
 
@@ -163,10 +196,19 @@ teardown() { # returns 0 only when the sample team is proven gone
   local lg="$OUT/teardown-${CURNAME:-none}.log" rc=0
   mkdir -p "$OUT" 2>/dev/null
   if [ -n "$RECPID" ]; then kill "$RECPID" >/dev/null 2>&1; wait "$RECPID" 2>/dev/null; RECPID=""; fi
+  if [ -n "$RUNPG" ]; then   # a guarded command is still running (a signal came): kill its whole group first
+    if ! killgrp "$RUNPG"; then GROUP_LEFT="$RUNPG"; fi
+    [ -z "$GROUP_LEFT" ] && RUNPG=""
+  fi
+  if [ -n "$GROUP_LEFT" ]; then
+    say "  ERROR: processes of a teamctl command (process group $GROUP_LEFT) could not be stopped. Nothing more is started."
+    say "  By hand: kill -9 -- -$GROUP_LEFT ; then cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force"
+    rc=1; HALT=1
+  fi
   if [ "$STARTED" = 1 ] && [ "$HALT" = 0 ]; then   # after a failed destroy: no second try
     if sample_ok >>"$lg" 2>&1; then
       say "  ending the sample team (folder, session and project checked)"
-      if ! tmo "$END_LIMIT" tcs "$CUR" destroy --purge --yes --force >>"$lg" 2>&1; then
+      if ! tmo "$END_LIMIT" "$CUR" destroy --purge --yes --force >>"$lg" 2>&1; then
         say "  ERROR: teamctl destroy failed or hung. NOTHING more is started. Left: $CUR, the team $CURNAME, state folder ~/.wolfmux/state/${CURNAME}-*."
         say "  To remove it by hand: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force"
         rc=1; HALT=1
@@ -196,11 +238,12 @@ EOF2
 }
 finish() { [ "$CLEANED" = 1 ] && return 0; CLEANED=1; teardown >/dev/null; }
 on_signal() { # name code
+  trap '' INT TERM HUP   # a second Ctrl-C must not break the clean-up
   exec >&3 2>&3   # the trap runs inside the interrupted command, with its redirects: get the screen back
   say ""; say "interrupted ($1)"
   CLEANED=1; mkdir -p "$OUT" 2>/dev/null
   teardown >>"$OUT/signal.log" 2>&1
-  prove >>"$OUT/signal.log" 2>&1; tail -n 10 "$OUT/signal.log" 2>/dev/null
+  prove >>"$OUT/signal.log" 2>&1; cat "$OUT/signal.log" 2>/dev/null
   exit "$2"
 }
 trap 'on_signal INT 130' INT
@@ -219,7 +262,7 @@ make_app() { # n
 }
 pane_of() { tmux -L "$SOCK" list-panes -a -F '#{pane_id}|#{@ai_role}' 2>/dev/null | awk -F'|' -v r="$1" '$2 == r {print $1; exit}'; }
 win_of() { tmux -L "$SOCK" display-message -p -t "$1" '#{window_id}' 2>/dev/null; }
-scroll() { tmux -L "$SOCK" capture-pane -p -S - -t "$1" 2>/dev/null; }
+scroll() { tmux -L "$SOCK" capture-pane -p -J -S - -t "$1" 2>/dev/null; }
 wait_ready() { # pane name
   local i=0 trusted=0 t
   while [ $i -lt $((START_LIMIT / POLL + 1)) ]; do
@@ -239,14 +282,14 @@ store_db() { # the one state folder that appeared after this run's start (never 
 # prints "pass" (a failed verify, then a passed one, then accepted), "nofail" (accepted, no failed verify), or "wait"
 store_state() {
   local db tid rows st=wait; db="$(store_db)"; [ -n "$db" ] || { echo wait; return; }
-  for tid in $(sqlite3 -readonly "$db" "select id from task where accepted_by is not null and status='closed'" 2>/dev/null); do
+  for tid in $(sqlite3 -readonly "$db" "select id from task where accepted_by is not null and accepted_by<>'' and status='closed'" 2>/dev/null); do
     rows="$(sqlite3 -readonly "$db" "select passed from check_run where kind='verify' and task_id='$tid' order by id" 2>/dev/null | tr '\n' ' ')"
     case "$rows" in *"0 "*"1 "*) echo pass; return ;; *"0 "*) st=wait ;; *) [ "$st" = wait ] && st=nofail ;; esac
   done
   echo "$st"
 }
 one_run() {
-  local n="$1" cast="$OUT/run$n.cast" ok=0 nofail=0 waited=0 lead worker base_l base_w
+  local n="$1" cast="$OUT/run$n.cast" ok=0 nofail=0 capped=0 waited=0 lead worker base_l base_w
   say ""; say "=== run $n of $MAX_RUNS ==="
   if [ "$DRY" = 1 ]; then
     CURNAME="app$n"; CUR="$LD/$CURNAME"
@@ -270,9 +313,9 @@ one_run() {
   local r0; r0="$(tcs "$CUR" status --json 2>/dev/null | jq -r '[.. | objects | .root? // empty] | first // empty' 2>/dev/null)"
   if [ -n "$r0" ] && [ "$r0" != "$CUR" ]; then say "  STOP: teamctl resolves the project $r0 here, not $CUR. Nothing was started."; HALT=1; return 2; fi
   STARTED=1
-  tmo "$START_LIMIT" tcs "$CUR" start sonnet --no-attach || { say "  teamctl start failed or hung"; teardown; return 2; }
-  tmo "$START_LIMIT" tcs "$CUR" spawn worker sonnet || { say "  teamctl spawn failed or hung"; teardown; return 2; }
-  tmo "$START_LIMIT" tcs "$CUR" policy preset delivery >/dev/null || { say "  policy preset failed or hung"; teardown; return 2; }
+  tmo "$START_LIMIT" "$CUR" start sonnet --no-attach || { say "  teamctl start failed or hung"; teardown; return 2; }
+  tmo "$START_LIMIT" "$CUR" policy preset delivery >/dev/null || { say "  policy preset failed or hung"; teardown; return 2; }   # before spawn: the worker's role prompt carries the rules
+  tmo "$START_LIMIT" "$CUR" spawn worker sonnet || { say "  teamctl spawn failed or hung"; teardown; return 2; }
   lead="$(pane_of lead)"; worker="$(pane_of worker)"
   [ -n "$lead" ] && [ -n "$worker" ] || { say "  could not find both panes"; teardown; return 2; }
   if [ "$(win_of "$lead")" = "$(win_of "$worker")" ]; then
@@ -281,11 +324,12 @@ one_run() {
     tmux -L "$SOCK" resize-window -t "$lead" -x 100 -y 40 >/dev/null 2>&1
     tmux -L "$SOCK" resize-window -t "$worker" -x 100 -y 40 >/dev/null 2>&1
   fi
+  say "  waiting for the Claude prompt in both panes (up to ${START_LIMIT}s each)"
   wait_ready "$lead" lead || { say "  lead never showed its prompt"; teardown; return 2; }
   wait_ready "$worker" worker || say "  (worker prompt not seen yet; going on)"
   # the start banner (it can show account details) is not recorded: lines already on screen now are hidden
   base_l="$LD/base-lead.txt"; base_w="$LD/base-worker.txt"
-  tmux -L "$SOCK" capture-pane -p -t "$lead" >"$base_l" 2>/dev/null; tmux -L "$SOCK" capture-pane -p -t "$worker" >"$base_w" 2>/dev/null
+  tmux -L "$SOCK" capture-pane -p -J -t "$lead" >"$base_l" 2>/dev/null; tmux -L "$SOCK" capture-pane -p -J -t "$worker" >"$base_w" 2>/dev/null
   say "  recording to $cast"
   DEMO_SOCK=$SOCK LEAD_PANE=$lead WORKER_PANE=$worker DEMO_HOME_REAL=$REAL_HOME DEMO_TMP_REAL="$(cd /tmp && pwd -P)" \
     DEMO_BASE_LEAD="$base_l" DEMO_BASE_WORKER="$base_w" DEMO_RUN="$n" DEMO_RUNS="$MAX_RUNS" \
@@ -295,6 +339,7 @@ one_run() {
   tmux -L "$SOCK" send-keys -t "$lead" -l "$LEAD_PROMPT"; sleep 1; tmux -L "$SOCK" send-keys -t "$lead" Enter
   say "  prompt sent; waiting (limit ${RUN_LIMIT}s)"
   while [ $waited -lt "$RUN_LIMIT" ]; do
+    if [ $(( $(date +%s) - T0 )) -ge $((TOTAL_LIMIT - END_LIMIT - 40)) ]; then capped=1; break; fi
     sleep "$POLL"; waited=$((waited + POLL))
     case "$(store_state)" in pass) ok=1; break ;; nofail) nofail=1; break ;; esac
     [ $((waited % 60)) -lt "$POLL" ] && say "  ... ${waited}s"
@@ -308,6 +353,7 @@ one_run() {
   rm -f "$LD/pane-lead-$n.txt" "$LD/pane-worker-$n.txt"
   printf '%s\n' "$LEAD_PROMPT" >"$OUT/run$n.prompt.txt"
   if [ $ok = 1 ]; then say "  run $n: verify failed, was fixed, passed, accepted. KEEP $cast"; return 0; fi
+  if [ $capped = 1 ]; then say "  run $n: the 60-minute cap was reached; the try was ended and cleaned up. cast kept as $cast (not the one)"; return 6; fi
   if [ $nofail = 0 ] && [ $waited -ge "$RUN_LIMIT" ]; then say "  run $n: time limit, no accept. cast kept as $cast (not the one)"; return 4; fi
   say "  run $n: no failed verify before the accept (nothing to show). cast kept as $cast"; return 5
 }
@@ -319,11 +365,13 @@ python3 -I "$HERE/leakcheck.py" --self-test >/dev/null 2>&1 || die "the leak che
 say ""; say "leak check self-test: ok (planted account name, home path, host names, email, made-up listed words: all found, also when split by colour codes or box borders)"
 n=1; found=0
 while [ $n -le $MAX_RUNS ]; do
+  if [ "$DRY" = 0 ] && [ $((TOTAL_LIMIT - ($(date +%s) - T0))) -lt $TRY_NEED ]; then say "  time cap: not enough time is left for another try with its clean-up. No new try."; break; fi
   one_run "$n"; rc=$?
   RUNS_DONE=$n
   [ "$DRY" = 1 ] && break
   if [ $rc = 2 ] || [ "$HALT" = 1 ]; then say "  STOPPED after run $n: a step failed. No new run is started."; break; fi
   if [ $rc = 0 ]; then found=1; break; fi
+  if [ $rc = 6 ]; then break; fi
   say "  runs used so far: $n of $MAX_RUNS"
   n=$((n+1))
 done
@@ -335,5 +383,5 @@ fi
 prove
 say ""
 if [ $found = 1 ]; then printf '%s of %s\n' "$RUNS_DONE" "$RUNS_DONE" >"$OUT/live.runs"; say "RESULT: run $RUNS_DONE has a true failed verify, a fix and an accept. Runs used: $RUNS_DONE. Cast: $OUT/run$RUNS_DONE.cast"
-else say "RESULT: no run failed and then passed by itself in $RUNS_DONE run(s). Use the scripted demo. Casts are in $OUT."; fi
+else say "RESULT: no live take, we use the scripted version. Tries used: $RUNS_DONE. Casts are in $OUT."; fi
 [ $found = 1 ]
