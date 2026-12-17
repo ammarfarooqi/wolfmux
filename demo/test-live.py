@@ -51,7 +51,9 @@ if a[:2] == ["teams", "--json"]:
     elif os.path.exists(S + "/started-" + base):
         print(json.dumps({"teams": [{"team": base, "session": "team-other-name" if "wrongsession" in modes else "team-" + base}]}))
     else: print(json.dumps({"teams": []}))
-elif a[:2] == ["status", "--json"]: print(json.dumps({"project": {"root": "/nonexistent/other" if "wrongroot" in modes else cwd}, "agents": [{"role": "lead", "workdir": cwd, "repo": ""}, {"role": "worker", "workdir": "/nonexistent/foreign-work" if "foreignwork" in modes else os.environ["HOME"] + "/.wolfmux/worktrees/" + base + "-abc123/worker-1", "repo": ""}]}))
+elif a[:2] == ["status", "--json"]:
+    if "slowread" in modes and sample and sum(1 for l in open(S + "/calls.log") if '"args": ["status"' in l and cwd in l) == 2: time.sleep(7)   # the 2nd status call (the first read before destroy) is slow
+    print(json.dumps({"project": {"root": "/nonexistent/other" if "wrongroot" in modes else cwd}, "agents": [{"role": "lead", "workdir": cwd, "repo": ""}, {"role": "worker", "workdir": "/nonexistent/foreign-work" if "foreignwork" in modes else os.environ["HOME"] + "/.wolfmux/worktrees/" + base + "-abc123/worker-1", "repo": ""}]}))
 elif a[:1] == ["policy"]:
     if a[1:2] == ["preset"] and "hangpreset" in modes: child(); time.sleep(30); sys.exit(0)
     print("policy-v1")
@@ -117,8 +119,8 @@ while True: time.sleep(0.2)
 
 
 class Case:
-    def __init__(self, name, modes="", env=None, flags=(), limits=None, signal_at=None, sig=None, expect_rc=None, second=None, group="", second_sig=None, signal_ms=None):
-        self.second_sig = second_sig; self.signal_ms = signal_ms
+    def __init__(self, name, modes="", env=None, flags=(), limits=None, signal_at=None, sig=None, expect_rc=None, second=None, group="", second_sig=None, signal_ms=None, signal_log=None):
+        self.second_sig = second_sig; self.signal_ms = signal_ms; self.signal_log = signal_log
         self.name, self.modes, self.env, self.flags = name, modes, env or {}, list(flags)
         self.limits, self.signal_at, self.sig, self.expect_rc = limits or {}, signal_at, sig, expect_rc
         self.second, self.group, self.out2, self.rc2 = second, group, "", None
@@ -159,6 +161,7 @@ def run_case(c):
         open(os.path.join(S, "tty"), "w").write(os.ttyname(slave))
         def ctty():
             os.setsid(); fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+            for sg in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGPIPE): signal.signal(sg, signal.SIG_DFL)
         p = subprocess.Popen(["/bin/bash"] + (["-x"] if os.environ.get("TL_DEBUG") == "2" else []) + [os.path.join(code, "live.sh")] + c.flags, cwd=os.path.join(t, "start"), env=env,
                              stdin=slave, stdout=slave, stderr=slave, preexec_fn=ctty)
         os.close(slave)
@@ -179,10 +182,10 @@ def run_case(c):
         os.write(master, b"\n")   # Enter
         t0, sent = time.time(), False
         while p.poll() is None and time.time() - t0 < 240:
-            if c.signal_ms is not None and not sent:   # a signal a few ms after the script's own status call (the start follows at once)
+            if c.signal_log and not sent:   # a signal a few ms after the stub logged this teamctl call (so the call is surely forked)
                 lp = os.path.join(S, "calls.log")
-                if os.path.exists(lp) and any('"status"' in l and "/app" in l for l in open(lp)):
-                    time.sleep(c.signal_ms / 1000.0); os.kill(p.pid, c.sig); sent = True
+                if os.path.exists(lp) and any(c.signal_log in l and "/app" in l for l in open(lp)):
+                    time.sleep((c.signal_ms or 0) / 1000.0); os.kill(p.pid, c.sig); sent = True
             if c.signal_at and not sent:
                 with lock: seen = any(c.signal_at in l for l in lines)
                 if seen:
@@ -200,7 +203,7 @@ def run_case(c):
             try: os.kill(int(l), 0); c.fails.append("a stub process (%s) was still running after the script ended" % l); os.kill(int(l), signal.SIGKILL)
             except OSError: pass
         c.check(not timed_out, "timed out (240 s)"); open("/tmp/tl-debug-" + c.name, "w").write(out) if os.environ.get("TL_DEBUG") else None
-        if c.signal_ms is not None: c.check(sent, "no status call seen, so no early signal was sent")
+        if c.signal_log: c.check(sent, "never saw the logged call %r, so no signal was sent" % c.signal_log)
         if c.signal_at: c.check(sent, "never saw the marker %r, so no signal was sent" % c.signal_at)
         return out, rc, sent
     c.out, c.rc, sent = launch(c.modes, "L1")
@@ -258,6 +261,10 @@ def case_checks(c):
         c.check(c.killed, "its own tmux server was not killed"); c.check(os.path.isdir(os.path.join(c.D, "L1", "app1")), "the folder was removed")
     elif n.startswith("early-"):
         c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); has("interrupted (INT)"); clean_end()   # no stub process may be left (checked for every case)
+    elif n == "race-runpg-empty":
+        c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); has("interrupted (INT)"); clean_end()
+    elif n == "slow-first-read":
+        c.check(c.rc == 0, "exit %s" % c.rc); c.check(c.starts == 1 and c.destroys == 1, "starts %d destroys %d: a slow first read must be retried, destroy must run" % (c.starts, c.destroys)); clean_end()
     elif n == "stubborn-recorder":
         c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); c.check(c.destroys >= 1, "the team was not ended"); clean_end()
     elif n.startswith(("ctrl-c-", "hup-", "term-")):
@@ -329,18 +336,20 @@ CASES = [
     Case("failed-destroy", "faildestroy"),
     Case("hung-start", "hangstart"),
     Case("hung-destroy", "hangdestroy"),
-    Case("ctrl-c-start", "hangstart", limits={"DEMO_START_LIMIT": 60}, signal_at="=== run 1", sig=signal.SIGINT),
+    Case("ctrl-c-start", "hangstart", limits={"DEMO_START_LIMIT": 60}, signal_log='"args": ["start"', signal_ms=300, sig=signal.SIGINT),
     Case("ctrl-c-recording", signal_at="recording to", sig=signal.SIGINT),
     Case("ctrl-c-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGINT),
     Case("ctrl-c-ending", "hangdestroy", limits={"DEMO_END_LIMIT": 8}, signal_at="ending the sample team", sig=signal.SIGINT),
-    Case("ctrl-c-preset", "hangpreset", limits={"DEMO_START_LIMIT": 60}, signal_at="=== run 1", sig=signal.SIGINT),
-    Case("term-spawn", "hangspawn", limits={"DEMO_START_LIMIT": 60}, signal_at="=== run 1", sig=signal.SIGTERM),
+    Case("ctrl-c-preset", "hangpreset", limits={"DEMO_START_LIMIT": 60}, signal_log='"args": ["policy", "preset"', signal_ms=300, sig=signal.SIGINT),
+    Case("term-spawn", "hangspawn", limits={"DEMO_START_LIMIT": 60}, signal_log='"args": ["spawn"', signal_ms=300, sig=signal.SIGTERM),
     Case("hup-ready", "noready", limits={"DEMO_START_LIMIT": 60}, signal_at="waiting for the Claude prompt", sig=signal.SIGHUP),
     Case("ctrl-c-between-tries", "nosuccess", signal_at="runs used so far", sig=signal.SIGINT),
     Case("ctrl-c-twice-ending", "hangdestroy", limits={"DEMO_END_LIMIT": 8}, signal_at="ending the sample team", sig=signal.SIGINT, second_sig=signal.SIGINT),
-    *[Case("early-%dms" % ms, "hangstart", limits={"DEMO_START_LIMIT": 60}, sig=signal.SIGINT, signal_ms=ms) for ms in (0, 10, 20, 40)],
+    *[Case("early-%dms" % ms, "hangstart", limits={"DEMO_START_LIMIT": 60}, sig=signal.SIGINT, signal_log='"args": ["start"', signal_ms=ms) for ms in (0, 10, 20, 40)],
+    Case("race-runpg-empty", "hangstart", limits={"DEMO_START_LIMIT": 60}, env={"DEMO_RACE": "2"}, sig=signal.SIGINT, signal_log='"args": ["start"', signal_ms=50),
+    Case("slow-first-read", "slowread", limits={"DEMO_READ_LIMIT": 4}),
     Case("stubborn-recorder", "stubborn", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGINT),
-    Case("hup-start", "hangstart", limits={"DEMO_START_LIMIT": 60}, signal_at="=== run 1", sig=signal.SIGHUP),
+    Case("hup-start", "hangstart", limits={"DEMO_START_LIMIT": 60}, signal_log='"args": ["start"', signal_ms=300, sig=signal.SIGHUP),
     Case("hup-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGHUP),
     Case("term-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGTERM),
     Case("three-runs-no-success", "nosuccess"),
@@ -369,8 +378,9 @@ CASES = [
 
 GROUP = {}
 for _n in ("normal", "second-launch-after-success", "wolfmux-root-set"): GROUP[_n] = "launch"
+for _n in ("slow-first-read",): GROUP[_n] = "launch"
 for _n in ("failed-start", "failed-spawn", "failed-destroy", "hung-start", "hung-destroy"): GROUP[_n] = "stop"
-for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting", "hup-start", "early-0ms", "early-10ms", "early-20ms", "early-40ms", "stubborn-recorder", "ctrl-c-preset", "term-spawn", "hup-ready", "ctrl-c-between-tries", "ctrl-c-twice-ending"): GROUP[_n] = "signals"
+for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting", "hup-start", "early-0ms", "early-10ms", "early-20ms", "early-40ms", "race-runpg-empty", "stubborn-recorder", "ctrl-c-preset", "term-spawn", "hup-ready", "ctrl-c-between-tries", "ctrl-c-twice-ending"): GROUP[_n] = "signals"
 for _n in ("three-runs-no-success", "total-cap-no-second-try", "cap-ends-running-try", "leak-thrown-away", "empty-cast-fails-the-check", "accepted-no-failed-verify", "empty-accepted-by-is-no-accept"): GROUP[_n] = "runs"
 for _n in ("dry-run", "demo-vars-ignored-without-demo-test", "server-already-running", "foreign-folder", "launch-folder-exists", "low-disk", "wrong-session", "foreign-worker-path", "not-human-no-start", "not-human-dry-run", "inside-tmux-no-start", "wrong-project-before-start"): GROUP[_n] = "refuse"
 

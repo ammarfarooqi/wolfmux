@@ -62,7 +62,7 @@ killgrp() {
   if kill -0 -- "-$g" 2>/dev/null; then return 1; fi
   return 0
 }
-RUNPG=""; GROUP_LEFT=""; READ_LIMIT="${DEMO_READ_LIMIT:-20}"   # seconds for each read-only teamctl call
+RUNPG=""; GROUP_LEFT=""; READ_LIMIT="${DEMO_READ_LIMIT:-60}"   # seconds for each read-only teamctl call (one real status took 26 s)
 # tmo SECONDS DIR teamctl-args...: teamctl in DIR (demo socket, this command only), in its OWN process group,
 # killed with all its children after the limit (exit 124). Callers redirect the output of tmo itself.
 tmo() { TSOCK=$SOCK _tmo "$@"; }          # the demo socket for this one command
@@ -74,6 +74,7 @@ _tmo() {
   set -m
   ( cd "$d" && { [ -z "$TSOCK" ] || export WOLFMUX_TMUX_SOCKET=$TSOCK; } && exec teamctl "$@" ) </dev/null & p=$!
   set +m
+  [ "${DEMO_TEST:-}" = 1 ] && [ -n "${DEMO_RACE:-}" ] && sleep "$DEMO_RACE"   # stub test only: widens the gap between & and RUNPG
   RUNPG=$p
   while kill -0 "$p" 2>/dev/null; do
     if [ $i -ge $((s * 2)) ]; then
@@ -107,7 +108,7 @@ NEED_GB="${DEMO_NEED_GB:-21}"
 if [ "${FREE_GB:-0}" -lt "$NEED_GB" ]; then die "not enough free disk: ${FREE_GB} GB free, need about ${NEED_GB} GB (teamctl spawn refuses below 20 GB). Missing about $((NEED_GB - FREE_GB)) GB."; fi
 
 teams_names() { # team and session names only: state and counts change by themselves
-  local j; j="$(tmo_plain "$READ_LIMIT" "$START_DIR" teams --json 2>/dev/null)" || { echo "UNREADABLE"; return; }
+  local j; j="$(tmo_plain "$READ_LIMIT" "$START_DIR" teams --json 2>/dev/null)" || j="$(tmo_plain "$READ_LIMIT" "$START_DIR" teams --json 2>/dev/null)" || { echo "UNREADABLE"; return; }
   printf '%s' "$j" | jq -cS '[.. | objects | select(has("team") and has("session")) | {team,session}] | sort' 2>/dev/null || echo "UNREADABLE"
 }
 hash_of() { shasum | cut -c1-12; }
@@ -152,6 +153,8 @@ else
   else die "teamctl would refuse 'policy preset' and 'destroy' here (human check failed). Open Terminal or iTerm, not inside tmux, VS Code or an agent, and run it again. Nothing was started or changed."; fi
 fi
 
+POWER_LINE="Power: $(pmset -g batt 2>/dev/null | head -1 | sed 's/^Now drawing from //')."
+case "$POWER_LINE" in *Battery*) POWER_LINE="$POWER_LINE WARNING: on battery. A run needs 8-60 minutes and a lot of power: plug in the charger first." ;; esac
 # ---------------------------------------------------------------- the opening text
 TRY_NEED=$((5 * START_LIMIT + MINWORK + END_LIMIT + 40))   # least time a new try needs, clean-up included
 cat <<EOF
@@ -178,8 +181,12 @@ What this will do:
   * After each run it ends the sample team: teamctl destroy --purge --yes --force, only for that
     folder, only after checking the folder, the session name and the project teamctl resolves.
     --force deletes the sample team's unmerged work (the worker's branch). It then stops its tmux
-    server. It does the same on Ctrl-C, on closing the window, on an error and at the time limit,
-    and then prints proof that no pane is left and that your other teams and settings are unchanged.
+    server. It does the same on Ctrl-C, on an error and at the time limit, and then prints proof that no pane is left and that your other teams and settings are unchanged.
+  * STOP IT WITH Ctrl-C. DO NOT CLOSE THE WINDOW. A closed window leaves the clean-up without a terminal:
+    teamctl then refuses destroy (exit 77). The agents are stopped, but the worktree, branch and records stay.
+    Then remove them by hand from Terminal or iTerm: cd <the folder of the try> && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force
+    (the error is in $OUT/signal.log).
+  * The Mac is kept awake during the run (caffeinate). $POWER_LINE
   * Casts and prompts are saved in $OUT. Nothing is rendered or uploaded here.
 
 What stays on disk (this script deletes none of it): the folders $LD/app1.. , the sample teams'
@@ -204,6 +211,7 @@ else
   printf '\nPress Enter to start, Ctrl-C to stop (nothing has been changed yet): '
   read -r _ || exit 1
   T0=$(date +%s)
+  if command -v caffeinate >/dev/null 2>&1; then caffeinate -i -w $$ >/dev/null 2>&1 & disown; fi   # no sleep while this script runs
   mkdir -p "$D" "$LD" "$OUT" && : >>"$MADE"
 fi
 
@@ -249,7 +257,7 @@ teardown() { # returns 0 only when the sample team is proven gone
     rc=1; HALT=1
   fi
   if [ "$STARTED" = 1 ] && [ "$HALT" = 0 ]; then   # after a failed destroy: no second try
-    if sample_ok >>"$lg" 2>&1; then
+    if sample_ok >>"$lg" 2>&1 || { echo "sample_ok: one retry" >>"$lg"; sleep 2; sample_ok >>"$lg" 2>&1; }; then
       say "  ending the sample team (folder, session and project checked)"
       if ! tmo "$END_LIMIT" "$CUR" destroy --purge --yes --force >>"$lg" 2>&1; then
         say "  ERROR: teamctl destroy failed or hung. NOTHING more is started. Left: $CUR, the team $CURNAME, state folder ~/.wolfmux/state/${CURNAME}-*."
@@ -258,7 +266,7 @@ teardown() { # returns 0 only when the sample team is proven gone
       fi
     else
       say "  WARNING: the sample team does not look like the one this script made, or a worker path is outside the sample folder; I did NOT destroy or purge anything (only the demo tmux server is ended). See $lg"
-      say "  Look first, then by hand if it is right: cd $CUR && teamctl status"
+      say "  Look first, then by hand if it is right: cd $CUR && teamctl status ; then: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force   (from Terminal or iTerm)"
       rc=1; HALT=1
     fi
   fi
@@ -286,8 +294,11 @@ on_signal() { # name code
   exec >&3 2>&3   # the trap runs inside the interrupted command, with its redirects: get the screen back
   say ""; say "interrupted ($1)"
   CLEANED=1; mkdir -p "$OUT" 2>/dev/null
+  local jp; for jp in $(jobs -p 2>/dev/null); do killgrp "$jp"; kill -KILL "$jp" >/dev/null 2>&1; done   # a child started just before RUNPG was set
   teardown >>"$OUT/signal.log" 2>&1
-  prove >>"$OUT/signal.log" 2>&1; cat "$OUT/signal.log" 2>/dev/null
+  prove >>"$OUT/signal.log" 2>&1
+  if [ "$1" = HUP ]; then say "  The window was closed: the clean-up has no terminal, so teamctl may have refused destroy (exit 77). The agents are stopped, but the worktree, branch and records may remain. By hand, from Terminal or iTerm: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force" >>"$OUT/signal.log"; fi
+  cat "$OUT/signal.log" 2>/dev/null
   exit "$2"
 }
 trap 'on_signal INT 130' INT
