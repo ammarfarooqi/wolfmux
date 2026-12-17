@@ -249,6 +249,9 @@ one_run() {
     return 0
   fi
   make_app "$n"
+  # before the first start: the project teamctl resolves here must be the sample folder
+  local r0; r0="$(tcs "$CUR" status --json 2>/dev/null | jq -r '[.. | objects | .root? // empty] | first // empty' 2>/dev/null)"
+  if [ -n "$r0" ] && [ "$r0" != "$CUR" ]; then say "  STOP: teamctl resolves the project $r0 here, not $CUR. Nothing was started."; HALT=1; return 2; fi
   STARTED=1
   tmo "$START_LIMIT" tcs "$CUR" start sonnet --no-attach || { say "  teamctl start failed or hung"; teardown; return 2; }
   tmo "$START_LIMIT" tcs "$CUR" spawn worker sonnet || { say "  teamctl spawn failed or hung"; teardown; return 2; }

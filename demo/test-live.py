@@ -35,7 +35,7 @@ if a[:2] == ["teams", "--json"]:
     elif os.path.exists(S + "/started-" + base):
         print(json.dumps({"teams": [{"team": base, "session": "team-other-name" if "wrongsession" in modes else "team-" + base}]}))
     else: print(json.dumps({"teams": []}))
-elif a[:2] == ["status", "--json"]: print(json.dumps({"project": {"root": cwd}}))
+elif a[:2] == ["status", "--json"]: print(json.dumps({"project": {"root": "/nonexistent/other" if "wrongroot" in modes else cwd}}))
 elif a[:1] == ["policy"]: print("policy-v1")
 elif a[:1] == ["start"]:
     if "failstart" in modes: mark(); db(); sys.exit(1)
@@ -222,6 +222,8 @@ def case_checks(c):
         c.check(c.rc == 1, "exit %s" % c.rc); has("did not make it"); c.check(c.starts == 0, "started anyway")
     elif n == "low-disk":
         c.check(c.rc == 1, "exit %s" % c.rc); has("not enough free disk"); c.check(c.starts == 0, "started anyway")
+    elif n == "wrong-project-before-start":
+        c.check(c.rc == 1, "exit %s" % c.rc); has("Nothing was started"); c.check(c.starts == 0 and c.destroys == 0, "started or destroyed anyway")
     elif n == "wrong-session":
         c.check(c.rc == 1, "exit %s" % c.rc); has("did NOT destroy anything"); c.check(c.destroys == 0, "destroy ran on a team that did not match")
         c.check(c.killed, "its own tmux server was not killed")
@@ -249,6 +251,7 @@ CASES = [
     Case("foreign-folder"),
     Case("low-disk", env={"DEMO_NEED_GB": "99999999"}),
     Case("wrong-session", "wrongsession"),
+    Case("wrong-project-before-start", "wrongroot"),
 ]
 
 
