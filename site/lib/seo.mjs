@@ -7,8 +7,7 @@ const authorJsonLd = { '@type': 'Person', name: CREATOR.name, url: CREATOR.url }
 const absolute = (site, url) => `${site.origin}${site.base}${url}`;
 
 export function softwareJsonLd(site, version) {
-  return {
-    '@context': 'https://schema.org',
+  const app = {
     '@type': 'SoftwareApplication',
     name: site.name,
     description: site.description,
@@ -16,12 +15,22 @@ export function softwareJsonLd(site, version) {
     applicationCategory: 'DeveloperApplication',
     operatingSystem: 'macOS',
     softwareVersion: version,
-    codeRepository: site.repoUrl,
+    sameAs: site.repoUrl,
     downloadUrl: site.repoUrl,
     image: absolute(site, site.socialImage),
     author: authorJsonLd,
     softwareRequirements: 'macOS, git, jq, and at least one model provider',
+    license: `${site.repoUrl}/blob/${site.branch}/LICENSE`,
   };
+  const source = {
+    '@type': 'SoftwareSourceCode',
+    name: `${site.name} source code`,
+    codeRepository: site.repoUrl,
+    programmingLanguage: 'Shell',
+    license: app.license,
+    author: app.author,
+  };
+  return { '@context': 'https://schema.org', '@graph': [app, source] };
 }
 
 export function websiteJsonLd(site) {

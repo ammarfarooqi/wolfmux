@@ -8,6 +8,8 @@ export const SITE = Object.freeze({
   base: process.env.SITE_BASE ?? '/wolfmux',
   repoUrl: 'https://github.com/ammarfarooqi/wolfmux',
   branch: 'main',
+  author: 'Ammar Farooqi',
+  license: 'Apache-2.0',
   homeTitle: `Wolfmux: ${POSITIONING.tagline.replace(/\.$/, '').replace(/^./, (ch) => ch.toLowerCase())}`,
   description: POSITIONING.description,
   socialImage: '/assets/img/og.png',

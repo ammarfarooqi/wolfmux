@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "preview": "node build.mjs && node preview.mjs",
-    "test": "node --test"
+    "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.0.0",

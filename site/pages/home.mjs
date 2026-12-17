@@ -11,7 +11,7 @@ const CAPABILITIES = [
   },
   {
     title: 'One worktree per teammate',
-    text: 'Each teammate gets its own branch and checkout, outside your project. A guard refuses a teammate’s tool calls that change your checkout, read another teammate’s worktree, switch branches, push to main or drive tmux. It covers Claude Code teammates; Codex has no such hook.',
+    text: 'Each teammate gets its own branch and checkout, outside your project. A guard refuses a teammate’s tool calls that change your checkout, read another teammate’s worktree, switch branches, push to main or drive tmux. Wolfmux wires this guard for Claude Code teammates only today.',
     href: '/wiki/teams-and-worktrees/',
     link: 'Teams, workspaces and worktrees',
   },
@@ -62,16 +62,16 @@ const CAPABILITIES = [
 const QUICK_START = [
   {
     title: 'Install',
-    note: 'The installer is idempotent and backs up what it edits. Open a new terminal afterwards so ~/bin is on your PATH.',
+    note: 'The installer is idempotent and backs up what it edits. Open a new shell afterwards: it adds ~/bin to your PATH in .zshrc.',
     code: 'git clone https://github.com/ammarfarooqi/wolfmux.git ~/Documents/wolfmux\ncd ~/Documents/wolfmux && ./install.sh',
   },
   {
     title: 'Check the setup',
-    note: 'No "!! WARNING !!" lines means you are ready.',
+    note: 'A clean run ends with "result: all checks passed". It checks locally that your logins and keys are present; a missing Codex CLI is a FAIL line, a missing GLM key is a warning and another missing provider key an info note. teamctl doctor --probe tries an auth check for the keys it recognises and skips unreadable, empty or malformed values.',
     code: 'teamctl doctor',
   },
   {
-    title: 'Start a team in your project',
+    title: 'Start a team in a git repo with one commit',
     note: 'Name the model every time you spawn: the cheapest that can do the job.',
     code: 'cd ~/code/your-project\nteamctl start                   # a new lead runs Opus\nteamctl spawn backend sonnet    # normal implementation\nteamctl spawn qa haiku          # mechanical work',
   },
@@ -206,7 +206,7 @@ function quickStart(site) {
   return `<section class="section" id="quick-start" aria-labelledby="quick-start-title">
   <div class="section__intro">
     <h2 id="quick-start-title">From clone to a working team</h2>
-    <p>About ten minutes on a Mac that already has its subscriptions signed in. Wolfmux needs macOS, tmux, git, jq, Claude Code and the Codex CLI. It needs no Node, Docker, database server or daemon.</p>
+    <p>Time to first team: not measured. Wolfmux needs macOS, tmux, git, jq and Claude Code signed in; teamctl doctor also expects the Codex CLI. A Z.ai key is only for GLM workers. Beads is optional (tasks use a native store by default). It needs no Node, Docker, database server or daemon.</p>
   </div>
   <ol class="steps">
 ${steps}

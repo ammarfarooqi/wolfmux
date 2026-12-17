@@ -8,6 +8,8 @@ It is for developers on a Mac who run several Claude Code agents at once.
 
 This gate is off by default. Turn it on with `teamctl policy preset delivery`, and give each task a `--check`.
 
+[![tests](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml/badge.svg)](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml)
+
 <!-- DEMO SLOT: replace the next line with the 60-second demo recording (demo recording slot) -->
 *Demo: coming soon.*
 
@@ -15,14 +17,45 @@ This gate is off by default. Turn it on with `teamctl policy preset delivery`, a
 
 ```bash
 git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
-./install.sh                                  # then open a new terminal (it adds ~/bin to PATH)
-teamctl doctor                                # no "!! WARNING !!" lines = ready
-cd ~/code/your-project && teamctl start       # then talk to the lead
+./install.sh                                  # then open a new shell (it adds ~/bin to PATH)
+teamctl doctor                                # clean = "result: all checks passed"
+cd ~/code/your-project && teamctl start       # a git repo with one commit; then talk to the lead
 ```
 
 Next: the [Quick start](#quick-start), the [documentation](#documentation), the
 [website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
+
+**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
+
+## Is it ready?
+
+Wolfmux is a young project. Here is what you can check yourself:
+
+- **Releases:** 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
+- **History:** over 1,000 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
+- **Tests:** 52 of 78 test scripts run their checks on every pull request and on every push to main and release/**, on GitHub Actions ([workflow](.github/workflows/tests.yml)); together with the site build and its tests that is 53 jobs. In the run of 13 Dec 2026 all 52 ran real checks: 4199 passed, 0 failed. The 78 are the 71 in [tests/](tests/) and the 7 in [tests/research/](tests/research/). The other 26 do not run there. In tests/ (19): `dashboard.sh` (flaky on the runner), `mail.sh` and `tasks.sh` (exit 0 without checks, `bd` not installed), `cto-off.sh` and `integration-off.sh` (compare with release/v1.28.0 and fail on the runner), `credential-routing.sh` (real Claude CLI), `recall.sh` (needs `bd`), `stopgate.sh`, `stopgate-hook.sh` and `jobs.sh` (need a terminal; seen in the `stopgate-hook.sh` log, the other two assumed to fail the same way, not checked), `inbox.sh` (real tmux client), `operator.sh` (hangs), `context.sh` ("stall: the report arrives within 6 s of a wedged bd" took longer than its 6 s limit on the runner), `stall-wedged.sh` (a helper of `context.sh` with no checks of its own), `ledger.sh`, `memory.sh` and `memory-map.sh` (checks fail there, cause not found yet), `migration.sh` (needs an old commit) and `smoke.sh` (7 of 383 checks need live panes). In tests/research/ (7): `probe.sh`, `rotate-run.sh`, `rotate-auto-run.sh` and `rotate-self-run.sh` (real Claude CLI or API), `context-settings.sh` (reads the real `~/.claude`), `iso.sh` (a wrapper, not a test) and `run-suite.sh` (a manual runner of the other suites). Run those by hand. `tests/smoke.sh` is the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
+- **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
+- **Help:** [GitHub issues](https://github.com/ammarfarooqi/wolfmux/issues). Short answers are in the [FAQ](#frequently-asked-questions); fixes for known symptoms are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## Works with
+
+Any model can lead a team and any model can work in one. The one exception: the metered providers (`moonshot`, `deepseek`, `byteplus`, `openrouter`) refuse to start until the owner turns them on in their config. A Codex lead gets no automatic team memory (Wolfmux warns) and is woken differently from a Claude lead. The keys are in the [Models](#models) table; this is the short version.
+
+| Family | Keys | What you need |
+|---|---|---|
+| Claude | `fable`, `opus`, `sonnet`, `haiku` (and `claude:<id>`) | Claude Code signed in with a Claude plan |
+| GPT | `sol`, `astra` (and `codex:<id>`) | Codex CLI signed in with ChatGPT |
+| Z.ai GLM | `glm53`, `flash` | a Z.ai GLM Coding Plan key |
+| Kimi | `kimi` | a Kimi for Coding plan key |
+| MiniMax | `minimax` | a MiniMax Coding Plan key |
+| Qwen | `qwen` | an Alibaba Model Studio coding plan key |
+| Moonshot | `moonshot` | its own API key; billed per token, off until the owner turns it on with `WOLFMUX_METERED=on` |
+| DeepSeek | `deepseek` | its own API key; billed per token, off until the owner turns it on |
+| BytePlus | `byteplus` | its own ModelArk API key; billed per token, off until the owner turns it on |
+| OpenRouter | `openrouter` | its own key and prepaid credits; billed per token, off until the owner turns it on |
+
+Provider keys are optional. Add one when you want that family's workers.
 
 ## Overview
 
@@ -391,10 +424,19 @@ was not run against a real lead. Both were tested with stand-ins.
 
 ## Quick start
 
+You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checked too: with no Codex CLI, `teamctl doctor` prints a FAIL line
+([Requirements](#requirements)). Time to first team: not measured.
+
+1. Clone and install: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh` (safe to run again; it backs up what it edits).
+2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
+3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
+
+What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and tmux setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
+
+More commands, once you are running:
+
 ```bash
-git clone <this repo> ~/Documents/wolfmux && cd ~/Documents/wolfmux
-./install.sh                                  # idempotent; backs up what it edits
-teamctl doctor                                # no "!! WARNING !!" lines = ready
+security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w   # only for GLM workers
 
 cd ~/code/your-project
 teamctl start                                 # a new lead runs Opus; Fable only when asked: teamctl start fable
@@ -405,7 +447,7 @@ teamctl spawn fe-review sol                   # any model can join any team (fab
 teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · byteplus · minimax · qwen · openrouter
 ```
 
-Then talk to the lead. It creates tasks and messages, spawns workers,
+Then talk to the lead. It creates tasks and messages in the store, spawns workers,
 reviews their diffs with `teamctl diff <role>` and integrates what it approves.
 
 No provider key is needed to start. Claude Code and Codex, signed in with your plans, are
@@ -1013,12 +1055,27 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 ## Requirements
 
 macOS (uses the login Keychain and `/bin/bash` 3.2), `tmux`, `git`, `jq`,
+`sqlite3` 3.38 or newer (ships with macOS), and
 [Claude Code](https://code.claude.com/docs/en/setup) signed in with a Claude
-subscription, the Codex CLI signed in with ChatGPT (the copy bundled in ChatGPT.app
-works), and optionally [Beads](https://github.com/gastownhall/beads) (`bd`, only for the [optional Beads backend](docs/USAGE.md#optional-beads-backend)). Provider keys
-(Z.ai GLM Coding Plan, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen, OpenRouter) are optional:
+subscription. The Codex CLI signed in with ChatGPT (the copy bundled in ChatGPT.app
+works) is checked by `teamctl doctor` and counted as a failure when missing today,
+so install it too. [Beads](https://github.com/gastownhall/beads) (`bd`) is optional:
+it is needed only for the [optional Beads backend](docs/USAGE.md#optional-beads-backend). A Z.ai GLM Coding Plan key is needed only
+for GLM workers (`doctor` warns without it). The other providers (Kimi, Moonshot,
+DeepSeek, BytePlus, MiniMax, Qwen, OpenRouter) are optional:
 add a key when you want their workers ([SETUP.md](docs/SETUP.md#3-the-keys)). No
 Node, Docker, database server or daemon.
+
+## Frequently asked questions
+
+Short answers; the full set is in the [FAQ](site/wiki/faq.md).
+
+- **Is it production ready?** It is young: fast releases, and 52 of 78 test scripts run their checks on every pull request and on every push to main and release/** (see [Is it ready?](#is-it-ready)). See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
+- **Do I need to know tmux?** Not to start. [Answer](site/wiki/faq.md#do-i-need-to-know-tmux).
+- **Am I locked to certain models?** No. [Answer](site/wiki/faq.md#am-i-locked-to-certain-models).
+- **How is it different from Claude Code alone, Claude Squad, Cursor or Aider?** [Answer](site/wiki/faq.md#how-is-wolfmux-different-from-claude-code-claude-squad-cursor-and-aider).
+- **What if an agent gets stuck?** [Answer](site/wiki/faq.md#what-happens-when-an-agent-gets-stuck).
+- **Where do I get help?** [GitHub issues](https://github.com/ammarfarooqi/wolfmux/issues) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Changing it
 

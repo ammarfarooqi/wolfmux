@@ -48,10 +48,12 @@ function writeDist(relativePath, content) {
   fs.writeFileSync(target, content);
 }
 
+/** The latest RELEASED version: the one line in site/RELEASED_VERSION, changed when a release is published.
+ *  The source tree's own version (common.sh) can be ahead of it, so it is not used. */
 function readVersion() {
-  const match = /WOLFMUX_VERSION="([^"]+)"/.exec(readRepo('config/wolfmux/lib/common.sh'));
-  if (!match) throw new Error('WOLFMUX_VERSION not found in config/wolfmux/lib/common.sh');
-  return match[1];
+  const version = fs.readFileSync(path.join(SITE_DIR, 'RELEASED_VERSION'), 'utf8').trim();
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`site/RELEASED_VERSION is not a version: ${version}`);
+  return version;
 }
 
 /** The last commit date of a file, or null outside git or for an uncommitted file. */

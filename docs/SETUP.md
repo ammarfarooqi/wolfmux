@@ -12,7 +12,7 @@ About 10 minutes on a machine that already has the three subscriptions signed in
 | Claude Code, signed in with a Claude subscription | `claude auth status` → `"authMethod": "claude.ai"` | tested with 2.1.278 |
 | Codex CLI, signed in with ChatGPT | `codex login status` → `Logged in using ChatGPT` | the copy inside ChatGPT.app is enough; the installer links it as `~/bin/codex` when no `codex` is on PATH |
 | Beads (optional) | `bd version` | only to keep a project on the Beads backend, or to switch one to it (`teamctl store beads`); tested with 1.3.0; see below |
-| Z.ai GLM Coding Plan + an API key (optional) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | only for `glm53` and `flash` workers; the key goes into the Keychain in step 3 |
+| Z.ai GLM Coding Plan + an API key (optional; needed only when a lead or worker uses glm53 or flash) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | the key goes into the Keychain in step 3 |
 | other providers (optional) | see step 3 | Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen, OpenRouter: add a key only for the ones you want |
 
 ### Installing Beads without Homebrew
@@ -64,7 +64,7 @@ reaches shell history. One Keychain service per provider, so a key can never be
 pointed at another provider's endpoint:
 
 ```bash
-# Z.ai GLM Coding Plan: required (the default worker model)
+# Z.ai GLM Coding Plan: optional, only for GLM workers (glm53, flash)
 security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
 
 # the other providers: one line each, only for the ones you want

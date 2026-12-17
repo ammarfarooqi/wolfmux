@@ -35,5 +35,3 @@ their key and set `WOLFMUX_METERED=on`.
 
 - Wording 2, tagline: Multi-model AI engineering teams on the plans you already pay for.
 - Wording 3, tagline: AI teams that deliver safely: nothing merges on a worker's word.
-
-Full texts: `~/.wolfmux/evidence/wolfmux-positioning/options.md`.
