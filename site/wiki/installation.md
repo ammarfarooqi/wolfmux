@@ -36,7 +36,7 @@ The installer is idempotent. Every file it edits gets a `<file>.backup-YYYYMMDD-
 - Adds a `~/bin/codex` wrapper, only when no `codex` is on your PATH.
 - Builds `~/.config/wolfmux/Wolfmux.app`, which owns notifications for a team that is not open in front of you. It needs no network and no login item, and puts nothing in `/Applications`.
 - Appends one marked block to `~/.zshrc`. It adds `~/bin` to the end of `PATH` and sources the tab-completion shim.
-- Merges permission rules into `~/.claude/settings.json`: allow `teamctl`, `bd`, `git status` and `git worktree list`, and ask before `teamctl destroy`.
+- Merges permission rules into `~/.claude/settings.json`: allow `teamctl`, `git status` and `git worktree list`, and ask before `teamctl destroy`.
 - Writes `~/.codex/rules/wolfmux.rules`, a separate file, so `default.rules` is not touched.
 - Installs the Claude Code slash commands into `~/.claude/commands/`.
 
@@ -104,6 +104,7 @@ security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding P
 security add-generic-password -U -s wolfmux-kimi       -a "$USER" -l "Kimi for Coding API key"      -w
 security add-generic-password -U -s wolfmux-moonshot   -a "$USER" -l "Moonshot platform API key"    -w
 security add-generic-password -U -s wolfmux-deepseek   -a "$USER" -l "DeepSeek API key"             -w
+security add-generic-password -U -s wolfmux-byteplus   -a "$USER" -l "BytePlus ModelArk API key"     -w
 security add-generic-password -U -s wolfmux-minimax    -a "$USER" -l "MiniMax Coding Plan API key"  -w
 security add-generic-password -U -s wolfmux-qwen       -a "$USER" -l "Alibaba Model Studio API key" -w
 security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter key"               -w

@@ -26,7 +26,7 @@ Next: the [Quick start](#quick-start), the [documentation](#documentation), the
 [website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
-**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
+**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, BytePlus, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
 
 ## Is it ready?
 
@@ -90,7 +90,7 @@ set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 | **One worktree per teammate** | its own branch and checkout, outside your project. A guard refuses a teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux (Claude Code teammates; Codex has no such hook) |
 | **You always find the manager** | the 🐺 lead is the amber pane on the left, 🐶 teammates are stacked on the right. A desktop notification tells you when an agent finishes, and clicking it opens the team |
 | **Nothing is lost by accident** | `stop` and `destroy` keep worktrees, branches and commits. `remove` refuses while a teammate holds uncommitted or unmerged work, and lists it. `destroy --purge` shows each worktree's size, that same list and the total it frees, and asks before it deletes |
-| **Subscriptions by default** | every launcher first removes inherited API keys and endpoint overrides from its own process, then starts its CLI; a provider's endpoint and model mapping exist only inside the launcher it belongs to, for that process only; every provider key lives in the Keychain, one service per provider; the two metered providers refuse to run until the owner sets `WOLFMUX_METERED=on` (`teamctl doctor` reports on all of it) |
+| **Subscriptions by default** | every launcher first removes inherited API keys and endpoint overrides from its own process, then starts its CLI; a provider's endpoint and model mapping exist only inside the launcher it belongs to, for that process only; every provider key lives in the Keychain, one service per provider; the four metered providers refuse to run until the owner sets `WOLFMUX_METERED=on` (`teamctl doctor` reports on all of it) |
 | **Mail, tasks and memory are teamctl's** | `teamctl send`, `teamctl task`, `teamctl checkpoint` and the rest are the commands, kept in a fast native store (`teamctl store`; Beads is an [optional backend](docs/USAGE.md#optional-beads-backend)). A message or task reaches a Claude Code agent through its CLI's hooks, body included, at its next tool call; a Codex agent still gets the typed notice ([below](#mail-tasks-and-memory)) |
 | **A worker's conversation starts lean** | `worker-context` (default `trim`) switches off every plugin in a worker's own `~/.claude`; `lean` drops the rest of it too. Nearing its window it is told once to commit and write a checkpoint, then once to start nothing new and end its turn; at that turn end it is rotated: `teamctl rotate <role>`, a fresh conversation with a hand-over wolfmux writes |
 

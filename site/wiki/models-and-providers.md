@@ -80,6 +80,7 @@ security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding P
 security add-generic-password -U -s wolfmux-kimi     -a "$USER" -l "Kimi for Coding API key"      -w
 security add-generic-password -U -s wolfmux-moonshot -a "$USER" -l "Moonshot platform API key"    -w
 security add-generic-password -U -s wolfmux-deepseek -a "$USER" -l "DeepSeek API key"             -w
+security add-generic-password -U -s wolfmux-byteplus -a "$USER" -l "BytePlus ModelArk API key"     -w
 security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter key"            -w
 security add-generic-password -U -s wolfmux-minimax  -a "$USER" -l "MiniMax Coding Plan API key"  -w
 security add-generic-password -U -s wolfmux-qwen     -a "$USER" -l "Alibaba Model Studio API key" -w

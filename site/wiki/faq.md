@@ -30,7 +30,7 @@ Not to start. `teamctl start` makes the session and panes, `teamctl spawn` makes
 
 ### Am I locked to certain models?
 
-No. Any model can lead a team and any model can work in one, in any mix. The one exception: the metered providers (moonshot, deepseek, openrouter) refuse to start until the owner turns them on in their config. A Codex lead gets no automatic team memory (Wolfmux warns about it) and is woken differently from a Claude lead. Wolfmux names no default worker: you pick the model each time you run `teamctl spawn`. The three metered providers (moonshot, deepseek, openrouter) are billed per token and stay off until the owner turns them on with `WOLFMUX_METERED=on`. See [Models and providers](/wiki/models-and-providers/).
+No. Any model can lead a team and any model can work in one, in any mix. The one exception: the metered providers (moonshot, deepseek, byteplus, openrouter) refuse to start until the owner turns them on in their config. A Codex lead gets no automatic team memory (Wolfmux warns about it) and is woken differently from a Claude lead. Wolfmux names no default worker: you pick the model each time you run `teamctl spawn`. The four metered providers (moonshot, deepseek, byteplus, openrouter) are billed per token and stay off until the owner turns them on with `WOLFMUX_METERED=on`. See [Models and providers](/wiki/models-and-providers/).
 
 ### How is Wolfmux different from Claude Code, Claude Squad, Cursor and Aider?
 

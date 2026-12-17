@@ -58,7 +58,7 @@ This page lists symptoms of common Wolfmux problems with the cause and the fix f
 
 **Fix:** run `teamctl doctor --probe`. It names the slot and the endpoint that rejected the key. Store the right key, then `teamctl restart <role>`. Changing the auth mode does not help against a rejected key.
 
-### teamctl spawn refuses moonshot, deepseek or byteplus, or the launcher exits 78 naming WOLFMUX_METERED
+### teamctl spawn refuses moonshot, deepseek, byteplus or openrouter, or the launcher exits 78 naming WOLFMUX_METERED
 
 **Cause:** the metered gate. These providers bill per request, so they start only when the key is stored and `WOLFMUX_METERED=on` is in `~/.config/wolfmux/config`.
 
