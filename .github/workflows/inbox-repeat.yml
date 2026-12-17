@@ -1,0 +1,52 @@
+name: inbox-repeat
+# Throwaway: runs the suites the normal CI leaves out, on origin/main and on the release head,
+# on the same runner. Triggered by a push to this branch only. Never merge this branch.
+on:
+  push:
+    branches: [ci/inbox-repeat-1.29.6]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.side.name }} ${{ matrix.script }} #${{ matrix.rep }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+          - { name: main, ref: 2ef8a6905b756e795f9158e5dcc30ddaaf4e93f8 }
+          - { name: head, ref: 143833e25c2a25c9363e8cabb1abf6264f1bf0f5 }
+        script: [inbox.sh]
+        rep: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.side.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch release/v1.28.0 (cto-off and integration-off compare with it)
+        run: git fetch origin release/v1.28.0:refs/remotes/origin/release/v1.28.0 && git branch -f release/v1.28.0 origin/release/v1.28.0
+      - name: Tools
+        run: |
+          brew install tmux jq
+          mkdir -p "$RUNNER_TEMP/stub"
+          printf '#!/bin/sh\nexit 0\n' > "$RUNNER_TEMP/stub/claude"
+          chmod +x "$RUNNER_TEMP/stub/claude"
+      - name: Run tests/${{ matrix.script }}
+        env:
+          SCRIPT: ${{ matrix.script }}
+          SIDE: ${{ matrix.side.name }}
+        run: |
+          HOME_DIR=$(mktemp -d /tmp/h.XXXXXX)
+          TMP_DIR=$(mktemp -d /tmp/t.XXXXXX)
+          echo "== side=$SIDE script=$SCRIPT sha=$(git rev-parse HEAD)"
+          set +e
+          env -i HOME="$HOME_DIR" TMPDIR="$TMP_DIR" TERM=xterm \
+            PATH="$RUNNER_TEMP/stub:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+            /usr/bin/script -q /dev/null /bin/bash "tests/$SCRIPT"
+          rc=$?
+          echo "== exit $rc"
+          exit $rc
