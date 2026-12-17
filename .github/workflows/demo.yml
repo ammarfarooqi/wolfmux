@@ -33,7 +33,7 @@ jobs:
         run: |
           if [ -f demo/live.cast ]; then
             runs="$(cat demo/live.runs 2>/dev/null || echo '?')"
-            export DEMO_CARD="Wolfmux, live|Live agents. The sample project uses GitHub's standard Python .gitignore, unchanged.|It ignores lib/, and our task asks for a file there, so this mistake is easy to make.|Shown: run ${runs}. Waiting time is cut where marked. Home shown as /Users/demo."
+            export DEMO_CARD="Wolfmux, live|Live agents. The sample project uses GitHub's standard Python .gitignore, unchanged.|It ignores lib/, and our task asks for a file there, so this mistake is easy to make.|Shown: run ${runs}. Waiting time is cut where marked. Edits: home shown as /Users/demo, /private/tmp as /tmp, wrapped lines joined, start lines hidden."
           fi
           demo/render.sh /tmp/out/demo.cast /tmp/out/r
       - name: Collect
