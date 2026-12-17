@@ -15,6 +15,14 @@ This gate is off by default. Turn it on with `teamctl policy preset delivery`, a
 
 **Install** (macOS; see [Requirements](#requirements)):
 
+One line (`get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
+```
+
+Or clone and install it yourself:
+
 ```bash
 git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
 ./install.sh                                  # then open a new shell (it adds ~/bin to PATH)
@@ -427,7 +435,9 @@ was not run against a real lead. Both were tested with stand-ins.
 You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checked too: with no Codex CLI, `teamctl doctor` prints a FAIL line
 ([Requirements](#requirements)). Time to first team: not measured.
 
-1. Clone and install: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh` (safe to run again; it backs up what it edits).
+1. Install, either way (safe to run again; `install.sh` backs up what it edits):
+   - One line: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash`. It checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo.
+   - Or clone it yourself: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh`.
 2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
 3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 

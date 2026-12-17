@@ -92,6 +92,7 @@ jobs:
           - docs.sh
           - finish.sh
           - fresh.sh
+          - get-sh.sh
           - helpcmd.sh
           - human-inbox-keys.sh
           - install-guard.sh

@@ -60,11 +60,15 @@ check "next steps are printed" 'grep -q "teamctl doctor" "$LOG" && grep -q "team
 check "with --no-path the next steps use ~/bin/teamctl" 'grep -q "^  - ~/bin/teamctl doctor" "$LOG" && ! grep -qx "  - open a new terminal" "$LOG"'
 check "no half-made clone is left" '[ -z "$(ls -d "$H"/.wolfmux/src.new.* 2>/dev/null)" ]'
 
-# 2. run again after a new commit: updates
+check "a fresh install with one tag installs that tag" '[ "$(head_of "$D")" = "$(git -C "$SRC" rev-parse v0.0.1)" ] && grep -q "Installing release v0.0.1" "$LOG"'
+
+# 2. run again after a new commit on main (no new tag): the default stays on the tag; --ref main moves
 (cd "$SRC" && echo two >two.txt && git add -A && git commit -qm two) >/dev/null 2>&1
 get "$H" $FLAGS
 check "re-run exits 0" '[ $RC -eq 0 ]'
-check "re-run moves to the new commit" '[ "$(head_of "$D")" = "$(head_of "$SRC")" ]'
+check "main ahead of the tag: the default stays on the tag" '[ "$(head_of "$D")" = "$(git -C "$SRC" rev-parse v0.0.1)" ] && [ "$(head_of "$D")" != "$(head_of "$SRC")" ]'
+get "$H" --ref main $FLAGS
+check "--ref main moves to the new commit" '[ $RC -eq 0 ] && [ "$(head_of "$D")" = "$(head_of "$SRC")" ]'
 
 # 3. pinned tag, then back to main
 get "$H" --version v0.0.1 $FLAGS
@@ -75,6 +79,46 @@ get "$H" --ref no-such-ref $FLAGS
 check "unknown ref is refused" '[ $RC -eq 66 ] && grep -q "no-such-ref" "$LOG"'
 get "$WORK/home-ref" --ref no-such-ref $FLAGS
 check "unknown ref on a fresh home leaves no clone" '[ $RC -eq 66 ] && [ -z "$(ls -A "$WORK/home-ref/.wolfmux")" ]'
+
+# 3b. the default is the newest vX.Y.Z tag: new clone and update
+HT="$WORK/home-tag"
+/bin/mkdir -p "$HT"
+get "$HT" $FLAGS
+check "new clone, main ahead of the tag: installs the tag, not main" '[ $RC -eq 0 ] && [ "$(head_of "$HT/.wolfmux/src")" = "$(git -C "$SRC" rev-parse v0.0.1)" ]'
+(cd "$SRC" && git tag v1.29.9) >/dev/null 2>&1
+get "$HT" $FLAGS
+check "update: a new tag is picked up" '[ $RC -eq 0 ] && [ "$(head_of "$HT/.wolfmux/src")" = "$(git -C "$SRC" rev-parse v1.29.9)" ] && grep -q "Installing release v1.29.9" "$LOG"'
+(cd "$SRC" && echo ten >ten.txt && git add -A && git commit -qm ten && git tag v1.29.10 &&
+  echo rc >rc.txt && git add -A && git commit -qm rc && git tag v2.0.0-rc1 &&
+  echo more >more.txt && git add -A && git commit -qm more) >/dev/null 2>&1
+get "$HT" $FLAGS
+check "update: v1.29.10 beats v1.29.9 and v2.0.0-rc1 is ignored" '[ $RC -eq 0 ] && [ "$(head_of "$HT/.wolfmux/src")" = "$(git -C "$SRC" rev-parse v1.29.10)" ] && grep -q "Installing release v1.29.10$" "$LOG"'
+HT2="$WORK/home-tag2"
+/bin/mkdir -p "$HT2"
+get "$HT2" $FLAGS
+check "new clone: v1.29.10 beats v1.29.9 and v2.0.0-rc1 is ignored" '[ $RC -eq 0 ] && [ "$(head_of "$HT2/.wolfmux/src")" = "$(git -C "$SRC" rev-parse v1.29.10)" ]'
+get "$HT2" --ref main $FLAGS
+check "--ref main still gives main" '[ $RC -eq 0 ] && [ "$(head_of "$HT2/.wolfmux/src")" = "$(head_of "$SRC")" ]'
+get "$HT2" --version v2.0.0-rc1 $FLAGS
+check "--version can still ask for an -rc tag" '[ $RC -eq 0 ] && [ "$(head_of "$HT2/.wolfmux/src")" = "$(git -C "$SRC" rev-parse v2.0.0-rc1)" ]'
+# no tag at all (only an -rc one): stop, install nothing, do not fall back to main
+NOTAG="$WORK/notag"
+/bin/cp -R "$SRC" "$NOTAG"
+(cd "$NOTAG" && git tag -d v0.0.1 v1.29.9 v1.29.10) >/dev/null 2>&1
+HN="$WORK/home-notag"
+/bin/mkdir -p "$HN"
+env HOME="$HN" WOLFMUX_GET_REPO="file://$NOTAG" $SOCKETS /bin/bash "$REPO/get.sh" $FLAGS >"$LOG" 2>&1
+RC=$?
+check "no release tag: stops, says so, installs nothing, leaves no clone" '[ $RC -eq 66 ] && grep -q "no release tag" "$LOG" && [ -z "$(ls -A "$HN/.wolfmux")" ] && [ ! -e "$HN/bin" ]'
+env HOME="$HN" WOLFMUX_GET_REPO="file://$NOTAG" $SOCKETS /bin/bash "$REPO/get.sh" --ref main $FLAGS >"$LOG" 2>&1
+RC=$?
+check "no release tag: --ref main still works" '[ $RC -eq 0 ] && [ "$(head_of "$HN/.wolfmux/src")" = "$(head_of "$NOTAG")" ]'
+(cd "$NOTAG" && git tag -d v2.0.0-rc1) >/dev/null 2>&1
+env HOME="$HN" WOLFMUX_GET_REPO="file://$NOTAG" $SOCKETS /bin/bash "$REPO/get.sh" $FLAGS >"$LOG" 2>&1
+RC=$?
+check "no release tag on an update: stops and leaves the clone as it was" '[ $RC -eq 66 ] && [ "$(head_of "$HN/.wolfmux/src")" = "$(head_of "$NOTAG")" ]'
+get "$HT" --ref "" $FLAGS
+check "an empty --ref is refused" '[ $RC -eq 64 ]'
 
 # 4. what is already there is never overwritten
 echo mine >>"$D/install.sh"
