@@ -284,7 +284,10 @@ def case_checks(c):
         sl = os.path.join(c.D, "L1", "out", "signal.log"); sg = open(sl).read() if os.path.exists(sl) else ""
         c.check("proof after the end" in sg, "the clean-up did not finish (no proof in signal.log)")
         c.check("The window was closed" in sg and "cd  &&" not in sg, "destroy was refused but the window-closed text is missing")
-        c.check("destroy --purge --yes --force" in sg and "refused" not in "x", "no by-hand destroy line in signal.log")
+        c.check("destroy --purge --yes --force" in sg, "no by-hand destroy line in signal.log")
+        c.check("refused destroy or it failed" in sg, "text does not say refused or failed")
+        kt = os.path.join(c.D, "L1", "out", "kill-targets.log"); tg = open(kt).read().split() if os.path.exists(kt) else []
+        c.check(all(x.isdigit() and x != "13" for x in tg), "a kill target that is not a pid: %r" % tg)
         c.check(sum(1 for x in c.tc if x["args"][:1] == ["destroy"]) >= 1, "no destroy call")
     elif n == "stubborn-recorder":
         c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); c.check(c.destroys >= 1, "the team was not ended"); clean_end()
@@ -388,8 +391,8 @@ CASES = [
     Case("second-launch-after-success", second="nosuccess"),
     Case("demo-vars-ignored-without-demo-test", flags=["--dry-run"], env={"DEMO_TEST": "", "DEMO_DIR": "/private/tmp/evil/demo", "DEMO_START_LIMIT": "3"}),
     Case("launch-folder-exists"),
-    Case("total-cap-no-second-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 120, "DEMO_MINWORK": 2, "DEMO_READ_LIMIT": 2}),
-    Case("cap-ends-running-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 140, "DEMO_MINWORK": 2, "DEMO_RUN_LIMIT": 120, "DEMO_READ_LIMIT": 2}),
+    Case("total-cap-no-second-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 147, "DEMO_MINWORK": 2, "DEMO_READ_LIMIT": 5}),
+    Case("cap-ends-running-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 167, "DEMO_MINWORK": 2, "DEMO_RUN_LIMIT": 120, "DEMO_READ_LIMIT": 5}),
     Case("empty-accepted-by-is-no-accept", "emptyaccept"),
     Case("wrong-session", "wrongsession"),
     Case("foreign-worker-path", "foreignwork"),

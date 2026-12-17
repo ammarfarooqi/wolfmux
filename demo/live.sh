@@ -301,13 +301,20 @@ finish() { [ "$CLEANED" = 1 ] && return 0; CLEANED=1; teardown >/dev/null; }
 on_signal() { # name code
   trap '' INT TERM HUP   # a second Ctrl-C must not break the clean-up
   exec >&3 2>&3   # the trap runs inside the interrupted command, with its redirects: get the screen back
-  { say ""; say "interrupted ($1)"; say "  cleaning up the sample team: this can take up to $((CLEAN_MAX / 60 + 1)) minutes. Do not close the window."; } 2>/dev/null || true   # the terminal may be gone (HUP): never die here
+  ( say ""; say "interrupted ($1)"; say "  cleaning up the sample team: this can take up to $((CLEAN_MAX / 60 + 1)) minutes. Do not close the window." ) 2>/dev/null || true   # a subshell: with the terminal gone bash 3.2 keeps a failed notice in its buffer and the next $(...) would return it
   CLEANED=1; mkdir -p "$OUT" 2>/dev/null
-  local jp; for jp in $(jobs -p 2>/dev/null); do [ "$jp" = "$RECPID" ] && continue; killgrp "$jp"; kill -KILL "$jp" >/dev/null 2>&1; done   # a child started just before RUNPG was set
+  local jp   # a child started just before RUNPG was set: only all-digit pids whose parent is this script (leftover text must never be a kill target)
+  for jp in $(jobs -p 2>/dev/null); do
+    case "$jp" in ''|*[!0-9]*) continue ;; esac
+    [ "$(ps -o ppid= -p "$jp" 2>/dev/null | tr -d ' ')" = "$$" ] || continue
+    [ "$jp" = "$RECPID" ] && continue
+    [ "${DEMO_TEST:-}" = 1 ] && echo "$jp" >>"$OUT/kill-targets.log"
+    killgrp "$jp"; kill -KILL "$jp" >/dev/null 2>&1
+  done
   teardown >>"$OUT/signal.log" 2>&1
   prove >>"$OUT/signal.log" 2>&1
   if [ "$1" = HUP ] && [ "$STARTED" = 1 ] && [ -n "$CUR" ] && [ "$FOREIGN" = 0 ]; then   # only when a team is still there
-    say "  The window was closed: the clean-up had no terminal, so teamctl refused destroy (exit 77). The agents are stopped, but the worktree, branch and records of $CURNAME remain. By hand, from Terminal or iTerm: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force" >>"$OUT/signal.log"
+    say "  The window was closed: the clean-up had no terminal, so teamctl refused destroy or it failed (it refuses with exit 77 without a terminal; a timeout lands here too). The agents are stopped, but the worktree, branch and records of $CURNAME remain. By hand, from Terminal or iTerm: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force" >>"$OUT/signal.log"
   fi
   cat "$OUT/signal.log" 2>/dev/null || true
   exit "$2"
