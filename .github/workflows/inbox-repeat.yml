@@ -17,19 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         side:
-          - { name: fcaa755p, ref: cd56b39f69d78b7f789c8d2728ce7d50f1315270 }
-          - { name: fcaa755, ref: fcaa7556fa7c6df6b801eb772f9dc57b5fae1ab6 }
-          - { name: e460045p, ref: 120cabba3824e7f1767d82db698b3ec21a411bd0 }
-          - { name: e460045, ref: e460045c9e5f371cec6e20e98f5d7f5b848a0be2 }
-          - { name: b790874, ref: b7908743fea9b1f4e2f141180af2b4f2bb1caa4f }
-          - { name: ab28788, ref: ab28788b48077490c76d7a07e4449a7e2bcae345 }
-          - { name: 23cf402p, ref: 46f3be6c6fa8b72ba6904b848cec9226e92fb41f }
-          - { name: 23cf402, ref: 23cf402e2c2d68fc1d249b9cbcde5c397477fa37 }
-          - { name: 6b21256, ref: 6b21256672f8022825d4154477401c8adf4217d8 }
-          - { name: 89edc55, ref: 89edc557cf94b0fd640799a474e22f98006f6b37 }
-          - { name: a14a343, ref: a14a3431d08e2f4d92fc35c5108759832bb14e1a }
+          - { name: head-fix, ref: adcd0b91845d3908549c26718f1e924d8def422f }
         script: [inbox.sh]
-        rep: [1]
+        rep: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
