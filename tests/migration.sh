@@ -5,7 +5,9 @@
 # real team with it (stub agents, its own tmux sockets), migrates, and checks that
 # the running lead survives and that state, worktrees, hooks and the three edited
 # files end up right. Finishes with uninstall.sh to prove the round trip is clean.
-# Nothing outside the temporary directory is read or written. No model is called.
+# Nothing outside the temporary directory is read or written, except this run's own two
+# tmux sockets: tmux keeps them in the user's tmux folder (/tmp/tmux-<uid>), and cleanup
+# removes those two by their exact names, which hold this run's pid. No model is called.
 #
 #   tests/migration.sh
 # No pipefail: checks end in `grep -q`, which closes the pipe early by design.
