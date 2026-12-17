@@ -12,7 +12,7 @@ tmux server, only the sample folder's calls carry WOLFMUX_TMUX_SOCKET, and no WO
 TEAM_ROLE / BEADS_DIR value reached any call even though the test sets them.
 Time limits are shortened here, through the DEMO_* variables, and only here.
 """
-import fcntl, pty, termios, json, os, shutil, signal, subprocess, sys, tempfile, threading, time
+import select, fcntl, pty, termios, json, os, shutil, signal, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORD = "zzprivatezz"
@@ -140,6 +140,9 @@ def run_case(c):
     shutil.copy(os.path.join(HERE, "live.sh"), code); shutil.copy(os.path.join(HERE, "leakcheck.py"), code)
     shutil.copy(os.path.join(HERE, "viewer.sh"), code); shutil.copytree(os.path.join(HERE, "sample"), os.path.join(code, "sample"))
     open(os.path.join(code, "record.py"), "w").write(STUB_RECORD)
+    if c.name == "real-recorder-stubborn-viewer":   # the real record.py with a viewer that ignores HUP and TERM
+        shutil.copy(os.path.join(HERE, "record.py"), code)
+        open(os.path.join(code, "viewer.sh"), "w").write('#!/bin/bash\ntrap "" HUP TERM\necho $$ > "$STUB_DIR/viewer.pid"\nwhile :; do echo working; sleep 0.2; done\n')
     open(os.path.join(t, "words.txt"), "w").write(WORD + "\n")
     open(os.path.join(t, "oplib.sh"), "w").write('operator_is_human() { case ",$STUB_MODE," in *,nothuman,*) return 1;; esac; return 0; }\n')
     D = os.path.join(t, "demo"); S = os.path.join(t, "stub")
@@ -165,10 +168,11 @@ def run_case(c):
         p = subprocess.Popen(["/bin/bash"] + (["-x"] if os.environ.get("TL_DEBUG") == "2" else []) + [os.path.join(code, "live.sh")] + c.flags, cwd=os.path.join(t, "start"), env=env,
                              stdin=slave, stdout=slave, stderr=slave, preexec_fn=ctty)
         os.close(slave)
-        lines, lock = [], threading.Lock()
+        lines, lock, closing = [], threading.Lock(), []
         def reader():
             buf = b""
-            while True:
+            while not closing:
+                if not select.select([master], [], [], 0.2)[0]: continue
                 try: d = os.read(master, 4096)
                 except OSError: break
                 if not d: break
@@ -190,7 +194,9 @@ def run_case(c):
                 with lock: seen = any(c.signal_at in l for l in lines)
                 if seen:
                     time.sleep(1.0 if c.signal_at != "recording to" else 0.5)
-                    os.kill(p.pid, c.sig); sent = True
+                    if c.sig == "close":   # the terminal goes away: the kernel sends HUP to the script
+                        closing.append(1); time.sleep(0.5); os.close(master); sent = True
+                    else: os.kill(p.pid, c.sig); sent = True
                     if c.second_sig: time.sleep(0.7); os.kill(p.pid, c.second_sig)
             time.sleep(0.2)
         timed_out = p.poll() is None
@@ -265,6 +271,19 @@ def case_checks(c):
         c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); has("interrupted (INT)"); clean_end()
     elif n == "slow-first-read":
         c.check(c.rc == 0, "exit %s" % c.rc); c.check(c.starts == 1 and c.destroys == 1, "starts %d destroys %d: a slow first read must be retried, destroy must run" % (c.starts, c.destroys)); clean_end()
+    elif n == "real-recorder-stubborn-viewer":
+        c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); clean_end()
+        vp = os.path.join(c.S, "viewer.pid"); c.check(os.path.exists(vp), "the viewer never started")
+        if os.path.exists(vp):
+            try: os.kill(int(open(vp).read()), 0); c.fails.append("the viewer is still running after Ctrl-C"); os.kill(int(open(vp).read()), signal.SIGKILL)
+            except OSError: pass
+    elif n == "hup-terminal-gone":
+        c.check(c.rc == 129, "exit %s, wanted 129" % c.rc)
+        c.check(c.destroys >= 1, "destroy was not even tried"); c.check(c.killed, "its own tmux server was not killed")
+        sl = os.path.join(c.D, "L1", "out", "signal.log"); sg = open(sl).read() if os.path.exists(sl) else ""
+        c.check("proof after the end" in sg, "the clean-up did not finish (no proof in signal.log)")
+        c.check("destroy --purge --yes --force" in sg and "refused" not in "x", "no by-hand destroy line in signal.log")
+        c.check(sum(1 for x in c.tc if x["args"][:1] == ["destroy"]) >= 1, "no destroy call")
     elif n == "stubborn-recorder":
         c.check(c.rc == 130, "exit %s, wanted 130" % c.rc); c.check(c.destroys >= 1, "the team was not ended"); clean_end()
     elif n.startswith(("ctrl-c-", "hup-", "term-")):
@@ -348,6 +367,8 @@ CASES = [
     *[Case("early-%dms" % ms, "hangstart", limits={"DEMO_START_LIMIT": 60}, sig=signal.SIGINT, signal_log='"args": ["start"', signal_ms=ms) for ms in (0, 10, 20, 40)],
     Case("race-runpg-empty", "hangstart", limits={"DEMO_START_LIMIT": 60}, env={"DEMO_RACE": "2"}, sig=signal.SIGINT, signal_log='"args": ["start"', signal_ms=50),
     Case("slow-first-read", "slowread", limits={"DEMO_READ_LIMIT": 4}),
+    Case("real-recorder-stubborn-viewer", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGINT),
+    Case("hup-terminal-gone", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig="close"),
     Case("stubborn-recorder", "stubborn", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGINT),
     Case("hup-start", "hangstart", limits={"DEMO_START_LIMIT": 60}, signal_log='"args": ["start"', signal_ms=300, sig=signal.SIGHUP),
     Case("hup-waiting", "nosuccess", limits={"DEMO_RUN_LIMIT": 60}, signal_at="prompt sent", sig=signal.SIGHUP),
@@ -364,8 +385,8 @@ CASES = [
     Case("second-launch-after-success", second="nosuccess"),
     Case("demo-vars-ignored-without-demo-test", flags=["--dry-run"], env={"DEMO_TEST": "", "DEMO_DIR": "/private/tmp/evil/demo", "DEMO_START_LIMIT": "3"}),
     Case("launch-folder-exists"),
-    Case("total-cap-no-second-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 62, "DEMO_MINWORK": 2}),
-    Case("cap-ends-running-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 65, "DEMO_MINWORK": 2, "DEMO_RUN_LIMIT": 60}),
+    Case("total-cap-no-second-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 120, "DEMO_MINWORK": 2, "DEMO_READ_LIMIT": 2}),
+    Case("cap-ends-running-try", "nosuccess", limits={"DEMO_TOTAL_LIMIT": 140, "DEMO_MINWORK": 2, "DEMO_RUN_LIMIT": 120, "DEMO_READ_LIMIT": 2}),
     Case("empty-accepted-by-is-no-accept", "emptyaccept"),
     Case("wrong-session", "wrongsession"),
     Case("foreign-worker-path", "foreignwork"),
@@ -380,7 +401,7 @@ GROUP = {}
 for _n in ("normal", "second-launch-after-success", "wolfmux-root-set"): GROUP[_n] = "launch"
 for _n in ("slow-first-read",): GROUP[_n] = "launch"
 for _n in ("failed-start", "failed-spawn", "failed-destroy", "hung-start", "hung-destroy"): GROUP[_n] = "stop"
-for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting", "hup-start", "early-0ms", "early-10ms", "early-20ms", "early-40ms", "race-runpg-empty", "stubborn-recorder", "ctrl-c-preset", "term-spawn", "hup-ready", "ctrl-c-between-tries", "ctrl-c-twice-ending"): GROUP[_n] = "signals"
+for _n in ("ctrl-c-start", "ctrl-c-recording", "ctrl-c-waiting", "ctrl-c-ending", "hup-waiting", "term-waiting", "hup-start", "early-0ms", "early-10ms", "early-20ms", "early-40ms", "race-runpg-empty", "real-recorder-stubborn-viewer", "hup-terminal-gone", "stubborn-recorder", "ctrl-c-preset", "term-spawn", "hup-ready", "ctrl-c-between-tries", "ctrl-c-twice-ending"): GROUP[_n] = "signals"
 for _n in ("three-runs-no-success", "total-cap-no-second-try", "cap-ends-running-try", "leak-thrown-away", "empty-cast-fails-the-check", "accepted-no-failed-verify", "empty-accepted-by-is-no-accept"): GROUP[_n] = "runs"
 for _n in ("dry-run", "demo-vars-ignored-without-demo-test", "server-already-running", "foreign-folder", "launch-folder-exists", "low-disk", "wrong-session", "foreign-worker-path", "not-human-no-start", "not-human-dry-run", "inside-tmux-no-start", "wrong-project-before-start"): GROUP[_n] = "refuse"
 

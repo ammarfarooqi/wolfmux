@@ -87,7 +87,7 @@ _tmo() {
 }
 
 exec 3>&1   # the screen, kept for the signal handler
-T0=$(date +%s); STARTED=0; CUR=""; CURNAME=""; RECPID=""; CLEANED=0; RUNS_DONE=0; HALT=0
+T0=$(date +%s); STARTED=0; CUR=""; CURNAME=""; RECPID=""; CLEANED=0; RUNS_DONE=0; HALT=0; FOREIGN=0
 
 # ---------------------------------------------------------------- checks, snapshots
 for t in tmux git jq python3 teamctl shasum sqlite3 df; do command -v "$t" >/dev/null 2>&1 || die "$t is not installed"; done
@@ -156,7 +156,14 @@ fi
 POWER_LINE="Power: $(pmset -g batt 2>/dev/null | head -1 | sed 's/^Now drawing from //')."
 case "$POWER_LINE" in *Battery*) POWER_LINE="$POWER_LINE WARNING: on battery. A run needs 8-60 minutes and a lot of power: plug in the charger first." ;; esac
 # ---------------------------------------------------------------- the opening text
-TRY_NEED=$((5 * START_LIMIT + MINWORK + END_LIMIT + 40))   # least time a new try needs, clean-up included
+# Worst case of the clean-up after the work has ended (every step runs into its own limit):
+#   recorder stop 5 s + 3 s, killing a stuck command about 5 s       = 15
+#   the check before destroy: 3 reads, all twice (one retry)          = 6 * READ_LIMIT + 2
+#   destroy                                                           = END_LIMIT
+#   the proof: teams read twice + policy read                         = 3 * READ_LIMIT
+#   the leak check and file work                                      = 20
+CLEAN_MAX=$((15 + 6 * READ_LIMIT + 2 + END_LIMIT + 3 * READ_LIMIT + 20))
+TRY_NEED=$((5 * START_LIMIT + MINWORK + CLEAN_MAX + 40))   # least time a new try needs, clean-up included
 cat <<EOF
 
 === Wolfmux live demo recording $LABEL===
@@ -170,7 +177,7 @@ What this will do:
     that asks for a file in lib/, so this mistake is easy to make. Nothing hints at a failure.
   * Record a text cast of both panes. Home folder shown as /Users/demo (said in the video).
   * At most $MAX_RUNS tries and at most $((TOTAL_LIMIT / 60)) minutes in all (both fixed in the code). The clock starts at Enter.
-    A new try starts only if $((TRY_NEED / 60 + 1)) min are left (5 start/ready waits of ${START_LIMIT}s, $((MINWORK / 60)) min of work, ${END_LIMIT}s clean-up,
+    A new try starts only if $((TRY_NEED / 60 + 1)) min are left (5 start/ready waits of ${START_LIMIT}s, $((MINWORK / 60)) min of work, $((CLEAN_MAX / 60 + 1)) min worst-case clean-up,
     about 40s of pauses). At the limit the running try is ended and cleaned up. Then it prints:
     "no live take, we use the scripted version".
     A typical run is 8-12 min. It stops at the first run where verify truly failed, the worker fixed
@@ -186,7 +193,7 @@ What this will do:
     teamctl then refuses destroy (exit 77). The agents are stopped, but the worktree, branch and records stay.
     Then remove them by hand from Terminal or iTerm: cd <the folder of the try> && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force
     (the error is in $OUT/signal.log).
-  * The Mac is kept awake during the run (caffeinate). $POWER_LINE
+  * The Mac is kept awake during the run (caffeinate). KEEP THE LID OPEN: caffeinate does not stop sleep when the lid is closed. $POWER_LINE
   * Casts and prompts are saved in $OUT. Nothing is rendered or uploaded here.
 
 What stays on disk (this script deletes none of it): the folders $LD/app1.. , the sample teams'
@@ -232,7 +239,8 @@ sample_ok() { # every destroy passes through here: folder, marker, session, proj
   bad="$(printf '%s' "$st" | jq -r --arg c "$CUR" --arg w "$REAL_HOME/.wolfmux/worktrees/${CURNAME}-" \
     '[.. | objects | select(has("workdir") or has("repo")) | (.workdir // empty), (.repo // empty) | select(. != "")
       | select((. == $c or (startswith($c + "/")) or startswith($w)) | not)] | first // empty' 2>/dev/null)" || return 1
-  if [ -n "$bad" ]; then echo "a worker path is outside the sample folder: $bad"; return 1; fi
+  FOREIGN=0
+  if [ -n "$bad" ]; then FOREIGN=1; echo "a worker path is outside the sample folder: $bad"; return 1; fi
   return 0
 }
 stoprec() { # TERM the recorder, give it 5 s, then kill -9 (a viewer that never ends must not hang the clean-up)
@@ -266,7 +274,8 @@ teardown() { # returns 0 only when the sample team is proven gone
       fi
     else
       say "  WARNING: the sample team does not look like the one this script made, or a worker path is outside the sample folder; I did NOT destroy or purge anything (only the demo tmux server is ended). See $lg"
-      say "  Look first, then by hand if it is right: cd $CUR && teamctl status ; then: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force   (from Terminal or iTerm)"
+      if [ "$FOREIGN" = 1 ]; then say "  A worker path is outside the sample folder, so no purge command is given. Look first: cd $CUR && teamctl status"
+      else say "  Look first, then by hand if it is right: cd $CUR && teamctl status ; then: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force   (from Terminal or iTerm)"; fi
       rc=1; HALT=1
     fi
   fi
@@ -292,13 +301,15 @@ finish() { [ "$CLEANED" = 1 ] && return 0; CLEANED=1; teardown >/dev/null; }
 on_signal() { # name code
   trap '' INT TERM HUP   # a second Ctrl-C must not break the clean-up
   exec >&3 2>&3   # the trap runs inside the interrupted command, with its redirects: get the screen back
-  say ""; say "interrupted ($1)"
+  { say ""; say "interrupted ($1)"; say "  cleaning up the sample team: this can take up to $((CLEAN_MAX / 60 + 1)) minutes. Do not close the window."; } 2>/dev/null || true   # the terminal may be gone (HUP): never die here
   CLEANED=1; mkdir -p "$OUT" 2>/dev/null
-  local jp; for jp in $(jobs -p 2>/dev/null); do killgrp "$jp"; kill -KILL "$jp" >/dev/null 2>&1; done   # a child started just before RUNPG was set
+  local jp; for jp in $(jobs -p 2>/dev/null); do [ "$jp" = "$RECPID" ] && continue; killgrp "$jp"; kill -KILL "$jp" >/dev/null 2>&1; done   # a child started just before RUNPG was set
   teardown >>"$OUT/signal.log" 2>&1
   prove >>"$OUT/signal.log" 2>&1
-  if [ "$1" = HUP ]; then say "  The window was closed: the clean-up has no terminal, so teamctl may have refused destroy (exit 77). The agents are stopped, but the worktree, branch and records may remain. By hand, from Terminal or iTerm: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force" >>"$OUT/signal.log"; fi
-  cat "$OUT/signal.log" 2>/dev/null
+  if [ "$1" = HUP ] && [ "$STARTED" = 1 ] && [ -n "$CUR" ] && [ "$FOREIGN" = 0 ]; then   # only when a team is still there
+    say "  The window was closed: the clean-up had no terminal, so teamctl refused destroy (exit 77). The agents are stopped, but the worktree, branch and records of $CURNAME remain. By hand, from Terminal or iTerm: cd $CUR && WOLFMUX_TMUX_SOCKET=$SOCK teamctl destroy --purge --yes --force" >>"$OUT/signal.log"
+  fi
+  cat "$OUT/signal.log" 2>/dev/null || true
   exit "$2"
 }
 trap 'on_signal INT 130' INT
@@ -395,7 +406,7 @@ one_run() {
   tmux -L "$SOCK" send-keys -t "$lead" -l "$LEAD_PROMPT"; sleep 1; tmux -L "$SOCK" send-keys -t "$lead" Enter
   say "  prompt sent; waiting (limit ${RUN_LIMIT}s)"
   while [ $waited -lt "$RUN_LIMIT" ]; do
-    if [ $(( $(date +%s) - T0 )) -ge $((TOTAL_LIMIT - END_LIMIT - 40)) ]; then capped=1; break; fi
+    if [ $(( $(date +%s) - T0 )) -ge $((TOTAL_LIMIT - CLEAN_MAX - 10)) ]; then capped=1; break; fi
     sleep "$POLL"; waited=$((waited + POLL))
     case "$(store_state)" in pass) ok=1; break ;; nofail) nofail=1; break ;; esac
     [ $((waited % 60)) -lt "$POLL" ] && say "  ... ${waited}s"
