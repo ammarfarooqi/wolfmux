@@ -76,11 +76,13 @@ def text_of(path):
 def findings(text, vals):
     forms = {"as is": text, "codes removed": ANSI.sub("", text)}
     forms["codes and white space removed"] = re.sub(r"\s+", "", forms["codes removed"])
+    # box borders and wrapped lines: drop the drawing characters too
+    forms["codes, borders and white space removed"] = re.sub(r"[\u2500-\u257f|]", "", forms["codes and white space removed"])
     hits = []
     for form, t in forms.items():
         low = t.lower()
         for label, v in vals.items():
-            probe = v.lower() if form != "codes and white space removed" else re.sub(r"\s+", "", v.lower())
+            probe = v.lower() if form in ("as is", "codes removed") else re.sub(r"\s+", "", v.lower())
             if probe in low:
                 hits.append((label, form))
         for w in STATIC:
@@ -91,13 +93,21 @@ def findings(text, vals):
                 hits.append(("word '%s'" % w, form))
         if HOMEPAT.search(forms["codes removed"]):
             hits.append(("a home folder other than /Users/demo", form))
-        if EMAIL.search(t if form != "codes and white space removed" else forms["codes removed"]):
+        if EMAIL.search(t if form in ("as is", "codes removed") else forms["codes removed"]):
             hits.append(("an email address", form))
     return sorted(set(hits))
 
 
 def check(path, vals):
-    hits = findings(text_of(path), vals)
+    try:
+        text = text_of(path)
+    except OSError as e:
+        print("LEAK  %s: cannot read (%s)" % (path, e.__class__.__name__))
+        return False
+    if not text.strip():
+        print("LEAK  %s: empty: nothing was recorded" % path)
+        return False
+    hits = findings(text, vals)
     for label, form in hits:
         print("LEAK  %s: %s (%s)" % (path, label, form))
     if not hits:

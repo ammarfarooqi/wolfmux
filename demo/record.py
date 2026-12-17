@@ -6,7 +6,7 @@
 Nothing is typed by hand: the command is the script, and the cast holds exactly what it printed,
 with the real timing. Standard library only.
 """
-import fcntl, json, os, pty, select, struct, sys, termios, time
+import fcntl, json, os, pty, select, signal, struct, sys, termios, time
 
 
 def main():
@@ -18,12 +18,20 @@ def main():
         os.execvpe(cmd[0], cmd, env)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     start = time.time()
+    stop = []
+
+    def on_term(signum, frame):
+        stop.append(signum)
+
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGINT, on_term)
+    signal.signal(signal.SIGHUP, on_term)
     header = {"version": 2, "width": cols, "height": rows, "timestamp": int(start),
               "env": {"TERM": "xterm-256color", "SHELL": "/bin/bash"}}
     with open(out, "w") as f:
         f.write(json.dumps(header) + "\n")
         buf = b""
-        while True:
+        while not stop:
             r, _, _ = select.select([fd], [], [], 0.5)
             if fd in r:
                 try:
@@ -40,6 +48,12 @@ def main():
                         continue
                     text, buf = buf.decode("utf-8", "replace"), b""
                 f.write(json.dumps([round(time.time() - start, 4), "o", text]) + "\n")
+                f.flush()
+    if stop:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
     _, status = os.waitpid(pid, 0)
     sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 
