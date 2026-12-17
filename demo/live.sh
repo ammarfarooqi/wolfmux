@@ -12,7 +12,7 @@
 set -u
 
 # ---------------------------------------------------------------- environment: nothing inherited
-for v in $(env | sed -n 's/^\(\(WOLFMUX\|TEAM\|BEADS\|TMUX\)[A-Za-z0-9_]*\)=.*/\1/p') TMUX TMUX_PANE; do unset "$v"; done
+for v in $(env | cut -d= -f1 | grep -E '^(WOLFMUX|TEAM|BEADS|TMUX)[A-Za-z0-9_]*$') TMUX TMUX_PANE; do unset "$v"; done
 unset WOLFMUX_ROOT
 
 MAX_RUNS=5          # fixed: not an option
@@ -51,6 +51,7 @@ tmo() {
   wait "$p"
 }
 
+exec 3>&1   # the screen, kept for the signal handler
 STARTED=0; CUR=""; CURNAME=""; RECPID=""; CLEANED=0; RUNS_DONE=0; HALT=0
 
 # ---------------------------------------------------------------- checks, snapshots
@@ -80,7 +81,8 @@ snapshot() { # one line per thing that must not change; "UNREADABLE" = could not
   else echo "policy-of-start-dir UNREADABLE"; fi
   if [ "$DRY" = 1 ]; then echo "tmux-options UNREADABLE"
   else v="$(tmux -L wolfmux show-options -g 2>/dev/null | hash_of)"; echo "tmux-options $v"; fi
-  v="$(teams_names)"; echo "teams-names $(printf '%s' "$v" | hash_of) $(case "$v" in *UNREADABLE*) echo UNREADABLE;; esac)"
+  v="$(teams_names)"; local u=""; case "$v" in *UNREADABLE*) u=UNREADABLE ;; esac
+  echo "teams-names $(printf '%s' "$v" | hash_of) $u"
   echo "state-folders $(ls "$REAL_HOME/.wolfmux/state" 2>/dev/null | grep -vE '^app[1-5]-' | hash_of)"
 }
 claude_json_entries() { local c; c="$(grep -c 'demo/app[1-5]' "$REAL_HOME/.claude.json" 2>/dev/null)"; echo "${c:-0}"; }
@@ -146,10 +148,11 @@ sample_ok() { # every destroy passes through here: folder, marker, session, proj
   return 0
 }
 teardown() { # returns 0 only when the sample team is proven gone
+  [ "$DRY" = 1 ] && return 0   # a dry run started nothing
   local lg="$OUT/teardown-${CURNAME:-none}.log" rc=0
   mkdir -p "$OUT" 2>/dev/null
   if [ -n "$RECPID" ]; then kill "$RECPID" >/dev/null 2>&1; wait "$RECPID" 2>/dev/null; RECPID=""; fi
-  if [ "$STARTED" = 1 ]; then
+  if [ "$STARTED" = 1 ] && [ "$HALT" = 0 ]; then   # after a failed destroy: no second try
     if sample_ok >>"$lg" 2>&1; then
       say "  ending the sample team (folder, session and project checked)"
       if ! tmo "$END_LIMIT" tcs "$CUR" destroy --purge --yes --force >>"$lg" 2>&1; then
@@ -182,6 +185,7 @@ EOF2
 }
 finish() { [ "$CLEANED" = 1 ] && return 0; CLEANED=1; teardown >/dev/null; }
 on_signal() { # name code
+  exec >&3 2>&3   # the trap runs inside the interrupted command, with its redirects: get the screen back
   say ""; say "interrupted ($1)"
   CLEANED=1; mkdir -p "$OUT" 2>/dev/null
   teardown >>"$OUT/signal.log" 2>&1

@@ -39,9 +39,9 @@ while :; do
   if [ "$cur" != "$last" ]; then
     last="$cur"
     printf '%s[H' "$esc"
-    printf '%s[1mWolfmux, live: two Claude Code agents (Sonnet). No script. Run %s of %s.%s[0m%s[K\n' "$esc" "${DEMO_RUN:-?}" "${DEMO_RUNS:-?}" "$esc" "$esc"
-    printf 'The sample project uses the standard Python .gitignore, unchanged. It ignores lib/, and the task asks%s[K\n' "$esc"
-    printf 'for a file there, so a missed file is easy. Home shown as /Users/demo. Start banner hidden.%s[K\n' "$esc"
+    printf '%s[1mLive agents.%s[0m The sample project uses GitHub'"'"'s standard Python .gitignore, unchanged.%s[K\n' "$esc" "$esc" "$esc"
+    printf 'It ignores lib/, and our task asks for a file there, so this mistake is easy to make.%s[K\n' "$esc"
+    printf 'Shown: run %s of %s.%s[K\n' "${DEMO_RUN:-?}" "${DEMO_RUNS:-?}" "$esc"
     printf '%s[36m== lead ==%s[0m%s[K\n' "$esc" "$esc" "$esc"
     body "$L"
     printf '%s[33m== worker ==%s[0m%s[K\n' "$esc" "$esc" "$esc"
