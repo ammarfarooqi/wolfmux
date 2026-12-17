@@ -3,9 +3,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
 #   curl -fsSL .../get.sh | bash -s -- --version v1.29.5     # pin a tag
+#   curl -fsSL .../get.sh | bash -s -- --ref main            # the main branch, not a release
 #
 # It checks the machine, clones wolfmux into ~/.wolfmux/src (or updates the clone that is
-# already there) and runs ./install.sh from it. It installs no tools and never uses sudo.
+# already there), checks out the newest release tag (vX.Y.Z) and runs ./install.sh from it. It installs no tools and never uses sudo.
 # The only thing it ever deletes is its own half-made clone, the src.new.* folder that run made.
 #
 # Everything is in functions and the only call is the last line, so a download that stops
@@ -21,7 +22,8 @@ get.sh: install or update wolfmux (macOS) in ~/.wolfmux/src
 
 Options:
   --version <tag>   install that release (for example v1.29.5)
-  --ref <ref>       install a tag, branch or commit (default: main)
+  --ref <ref>       install a tag, branch or commit (for example: main)
+  (no option)       install the newest release, the highest vX.Y.Z tag
   -h, --help        show this help
 
 Options after "--" go to ./install.sh (for example: -- --no-path).
@@ -84,8 +86,21 @@ resolve_ref() { # <dir> <ref>
   git -C "$1" rev-parse --verify --quiet "$2^{commit}"
 }
 
+# Prints the highest release tag in <dir>: exactly vX.Y.Z, digits only, compared as numbers.
+newest_tag() { # <dir>
+  git -C "$1" tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
+    sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1
+}
+
+# An empty <ref> means the newest release tag. No such tag: stop, never fall back to main.
 checkout_ref() { # <dir> <ref>
   local commit
+  if [ -z "$2" ]; then
+    set -- "$1" "$(newest_tag "$1")"
+    [ -n "$2" ] || die 66 "no release tag (vX.Y.Z) found. Nothing was installed." \
+      "To install the main branch instead: add --ref main"
+    say "Installing release $2"
+  fi
   commit="$(resolve_ref "$1" "$2")" || die 66 "no tag, branch or commit called '$2'. Nothing was installed."
   git -C "$1" checkout --quiet --detach "$commit" </dev/null || die 1 "could not check out '$2' in $1."
 }
@@ -122,11 +137,12 @@ new_clone() { # <dest> <url> <ref>
 
 main() {
   [ "$(id -u)" -ne 0 ] || die 77 "Do not run get.sh as root or with sudo."
-  local ref=main
+  local ref=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --ref | --version)
         [ "$#" -ge 2 ] || die 64 "$1 needs a value."
+        [ -n "$2" ] || die 64 "$1 needs a value."
         ref="$2"
         shift 2
         ;;
@@ -142,7 +158,7 @@ main() {
     esac
   done
   # What is left in "$@" goes to install.sh.
-  case "$ref" in "" | -* | *[[:space:]]*) die 64 "not a usable ref: '$ref'" ;; esac
+  case "$ref" in -* | *[[:space:]]*) die 64 "not a usable ref: '$ref'" ;; esac
 
   # install.sh honours WOLFMUX_INSTALL_HOME, so the clone follows it.
   local home="${WOLFMUX_INSTALL_HOME:-${HOME:-}}"
