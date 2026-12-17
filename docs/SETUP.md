@@ -57,6 +57,13 @@ copying the Claude Code slash commands into `~/.claude/commands/`).
 It never creates `~/.tmux.conf`, never edits CLAUDE.md or AGENTS.md, and never
 reads, asks for or writes a credential.
 
+**One line instead of a clone.** `get.sh` checks for macOS, git, tmux and jq, puts the
+newest release (the highest `vX.Y.Z` tag) in `~/.wolfmux/src`, and runs `install.sh`
+from there. It uses no sudo and installs no tools. Run it again to update.
+`curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash`.
+Add `-s -- --version v1.29.5` to pin a tag, or `-s -- --ref main` for the main branch.
+Options after a second `--` go to `install.sh`.
+
 ## 3. The keys
 
 Run these yourself; you are prompted for each value, nothing is echoed, nothing
