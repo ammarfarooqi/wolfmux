@@ -398,7 +398,7 @@ Agents run as the same macOS user as you. So these are guards against mistakes, 
   WezTerm, kitty, and any shell inside tmux or screen (your own too). The refusal says so and names
   the command to run again from Terminal or iTerm, outside tmux.
 - **An agent's role** is proven from the record written when it was spawned (pane id, process id,
-  start time), not from a tmux option. An agent whose record is older than this must be restarted
+  start time), not from a pane option. An agent whose record is older than this must be restarted
   once (`teamctl restart <role> --continue`).
 - **No role is not enough.** A delivery policy is `task-contract`, `review-gate`, `stop-gate` or
   `clocks` turned on, or `autonomy proceed`. When any team of a project has one, or a CTO exists, a
@@ -431,7 +431,7 @@ You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checke
 2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
 3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 
-What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and any session setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
+What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and any session setup (`teamctl start` makes the session and panes; the mouse works). A few keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
 
 More commands, once you are running:
 
@@ -632,7 +632,7 @@ and **a check that cannot be answered keeps the lane**:
 
 | Gate | What is asked | The lane stays, and says |
 |------|---------------|--------------------------|
-| parked | tmux and the record: is it running? Not knowing counts as running | nothing: a running lane is working, not holding |
+| parked | the session and the record: is it running? Not knowing counts as running | nothing: a running lane is working, not holding |
 | not protected | `teamctl keep <role>` | `teamctl keep protects this lane` |
 | nothing uncommitted | `git status`: no change to a tracked file, no untracked file that is not build output | `dirty: 2 uncommitted files` |
 | HEAD on its branch | is the worktree's HEAD the tip of the lane's branch? A detached HEAD holds commits no branch leads back to | `its worktree is at 6c3143f, which is not the tip of its branch` |
