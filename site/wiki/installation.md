@@ -17,7 +17,7 @@ Wolfmux runs on macOS only. This page covers what you need first, what `install.
 | Codex CLI, signed in with ChatGPT | `codex login status` | Must show `Logged in using ChatGPT`. The copy inside ChatGPT.app is enough. |
 | Another model provider (optional) | see the keys step | Not needed. Your Claude and ChatGPT plans cover the lead and the workers. Add a provider key only for models you want beyond them, for example the Z.ai GLM Coding Plan. |
 | Beads (optional) | `bd version` | Only for the [optional Beads backend](/docs/usage/#optional-beads-backend). Tested with 1.3.0. |
-| Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
+| Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
 
 No Node, Docker, database server or daemon is needed.
 
@@ -32,7 +32,7 @@ cd ~/Documents/wolfmux
 The installer is idempotent. Every file it edits gets a `<file>.backup-YYYYMMDD-HHMMSS` copy first, and running it again changes nothing. This is everything it does:
 
 - Copies `bin/*` to `~/bin/` (`teamctl`, `claude-fable`, `codex-astra`, `claude-glm`) and `config/wolfmux/*` to `~/.config/wolfmux/`.
-- Creates ten symlinks in `~/bin`. The provider names (`claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter`) point at `claude-glm`. The names `claude-opus`, `claude-sonnet` and `claude-haiku` point at `claude-fable`.
+- Creates eleven symlinks in `~/bin`. The provider names (`claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-byteplus`, `claude-minimax`, `claude-qwen`, `claude-openrouter`) point at `claude-glm`. The names `claude-opus`, `claude-sonnet` and `claude-haiku` point at `claude-fable`.
 - Adds a `~/bin/codex` wrapper, only when no `codex` is on your PATH.
 - Builds `~/.config/wolfmux/Wolfmux.app`, which owns notifications for a team that is not open in front of you. It needs no network and no login item, and puts nothing in `/Applications`.
 - Appends one marked block to `~/.zshrc`. It adds `~/bin` to the end of `PATH` and sources the tab-completion shim.
@@ -78,7 +78,7 @@ A few account-side switches no local tool can see are worth checking once:
 - claude.ai, Settings, Usage: keep **extra usage** off.
 - ChatGPT, Settings, Codex usage: do not buy or auto-refill credits.
 - z.ai, only if you added it: keep the cash balance at zero, so pay-as-you-go cannot run.
-- Moonshot, DeepSeek or OpenRouter: metered billing is opt-in. Only if you turned `WOLFMUX_METERED` on, they bill per request until your balance runs out.
+- Moonshot, DeepSeek, BytePlus or OpenRouter: metered billing is opt-in. Only if you turned `WOLFMUX_METERED` on, they bill per request until your balance runs out.
 
 ## Start a first team
 
@@ -111,7 +111,7 @@ security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter
 
 Some points about keys:
 
-- Moonshot, DeepSeek and OpenRouter are metered (billed per request). Their workers refuse to start until you set `WOLFMUX_METERED=on` in `~/.config/wolfmux/config` yourself. An agent cannot do this for you.
+- Moonshot, DeepSeek, BytePlus and OpenRouter are metered (billed per request). Their workers refuse to start until you set `WOLFMUX_METERED=on` in `~/.config/wolfmux/config` yourself. An agent cannot do this for you.
 - The two Kimi keys are not interchangeable. A Kimi Code console key (starts `sk-kim`) works only with the `kimi` provider. A key from platform.kimi.ai works only with `moonshot`. Store each in its own slot.
 - A Qwen key must be a Coding Plan key, which starts `sk-sp-`.
 - Never put a key in `~/.zshrc`, `~/.claude/settings.json`, a `.env` file or a chat.

@@ -1247,12 +1247,13 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `qwen` | Claude Code + Qwen 3.7 Plus | Alibaba Model Studio coding plan |
 | `moonshot` | Claude Code + Kimi K3 API | Moonshot platform API: metered, off until the owner sets `WOLFMUX_METERED=on` |
 | `deepseek` | Claude Code + DeepSeek V4 | DeepSeek API: metered, off until the owner sets `WOLFMUX_METERED=on` |
+| `byteplus` | Claude Code + GLM 5.4 (fast tier DeepSeek 4.1 Flash) | BytePlus ModelArk API: metered, off until the owner sets `WOLFMUX_METERED=on` |
 | `openrouter` | Claude Code + DeepSeek V4 through OpenRouter | OpenRouter prepaid credits: metered, off until `WOLFMUX_METERED=on`. `openrouter:<vendor/model>` picks any OpenRouter model, `openrouter:@preset/<slug>` a saved preset |
 | `fable` · `opus` · `sonnet` · `haiku` | Claude Code + that Claude model | Claude subscription |
 | `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT / Codex subscription |
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT / Codex subscription |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
-| `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable) | the same plan, or the same metered account |
+| `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `byteplus:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable) | the same plan, or the same metered account |
 
 **Which one to use:** the cheapest model that can do the job, always named explicitly.
 
@@ -1265,7 +1266,7 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | Writing, visual work, second opinions | `codex:gpt-6.1-terra` | ChatGPT plan |
 | Simple, high-volume work on that plan | `codex:gpt-6-luna` | ChatGPT plan |
 | Only when the human asks | `fable`, `astra` | Claude or ChatGPT plan |
-| Mechanical work only, never security, money or customer data | `moonshot`, `deepseek`, `openrouter` | metered |
+| Mechanical work only, never security, money or customer data | `moonshot`, `deepseek`, `byteplus`, `openrouter` | metered |
 
 The other plan keys (`glm53`, `flash`, `kimi`, `minimax`, `qwen`) are still supported; each
 needs its own key. Context windows, prices and their sources are in the table in the Staff

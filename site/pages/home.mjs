@@ -5,7 +5,7 @@ import { POSITIONING } from '../positioning.mjs';
 const CAPABILITIES = [
   {
     title: 'Any model in any seat',
-    text: 'Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra and Sol, GLM-5.3 and GLM-5.3 Flash, plus Kimi, MiniMax, Qwen, DeepSeek, Moonshot and OpenRouter. Any of them can lead or work, mixed freely in one team.',
+    text: 'Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra and Sol, GLM-5.3 and GLM-5.3 Flash, plus Kimi, MiniMax, Qwen, DeepSeek, BytePlus, Moonshot and OpenRouter. Any of them can lead or work, mixed freely in one team.',
     href: '/wiki/models-and-providers/',
     link: 'Models and providers',
   },
@@ -112,7 +112,7 @@ const MODELS = [
   ['kimi', 'Claude Code with Kimi for Coding', 'Kimi for Coding subscription'],
   ['minimax', 'Claude Code with MiniMax M3', 'MiniMax Coding Plan'],
   ['qwen', 'Claude Code with Qwen 3.7 Plus', 'Alibaba Model Studio coding plan'],
-  ['moonshot, deepseek, openrouter', 'Claude Code with Kimi K3 or DeepSeek V4', 'Metered API, off until you set WOLFMUX_METERED=on'],
+  ['moonshot, deepseek, byteplus, openrouter', 'Claude Code with Kimi K3 or DeepSeek V4', 'Metered API, off until you set WOLFMUX_METERED=on'],
 ];
 
 const TOKEN_SAVERS = [
