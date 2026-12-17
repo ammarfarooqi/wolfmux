@@ -1,10 +1,11 @@
 # Tests on pull requests, and on pushes to main and release/**.
 #
-# Counts, read from the job logs of run 50056331653 (17 Dec 2026, green; one job, checks.sh, failed once and passed on rerun). 82 test scripts exist: 75 in tests/*.sh (76 files; needs-detached.sh is a helper, not a test) and 7 in tests/research/*.sh.
-# 56 of them run here, one macOS job each (macOS because they use /bin/bash 3.2,
-# BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for). All 56 ran
-# real checks: 4163 passed, 0 failed (4 skip lines). The site build and its tests
-# (16 pass) run too, on Linux. That is 57 jobs in all.
+# Counts, read from the job logs of run 50116109795 (17 Dec 2026, green on the first try). 83 test scripts exist: 76 in tests/*.sh (77 files; needs-detached.sh is a helper, not a test) and 7 in tests/research/*.sh.
+# 57 of them run here, one macOS job each (macOS because they use /bin/bash 3.2,
+# BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for). All 57 ran
+# real checks: 4635 passed, 0 failed (4 skip lines), the sum of the result line each
+# script prints at its end. The site build and its tests (16 pass) run too, on Linux.
+# That is 58 jobs in all.
 # 26 are left out: 19 in tests/ and 7 in tests/research/.
 # Helpers are not tests and not counted: tests/in-pane, in-pane-server,
 # stub-agent, fake-ps and mock_*.py.
