@@ -114,7 +114,8 @@ env HOME="$HN" WOLFMUX_GET_REPO="file://$NOTAG" $SOCKETS /bin/bash "$REPO/get.sh
 RC=$?
 check "no release tag: --ref main still works" '[ $RC -eq 0 ] && [ "$(head_of "$HN/.wolfmux/src")" = "$(head_of "$NOTAG")" ]'
 (cd "$NOTAG" && git tag -d v2.0.0-rc1) >/dev/null 2>&1
-get "$HN" $FLAGS
+env HOME="$HN" WOLFMUX_GET_REPO="file://$NOTAG" $SOCKETS /bin/bash "$REPO/get.sh" $FLAGS >"$LOG" 2>&1
+RC=$?
 check "no release tag on an update: stops and leaves the clone as it was" '[ $RC -eq 66 ] && [ "$(head_of "$HN/.wolfmux/src")" = "$(head_of "$NOTAG")" ]'
 get "$HT" --ref "" $FLAGS
 check "an empty --ref is refused" '[ $RC -eq 64 ]'
