@@ -431,7 +431,7 @@ You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checke
 2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
 3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 
-What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and tmux setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
+What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and any session setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
 
 More commands, once you are running:
 
