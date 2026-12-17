@@ -375,7 +375,21 @@ for _n in ("three-runs-no-success", "total-cap-no-second-try", "cap-ends-running
 for _n in ("dry-run", "demo-vars-ignored-without-demo-test", "server-already-running", "foreign-folder", "launch-folder-exists", "low-disk", "wrong-session", "foreign-worker-path", "not-human-no-start", "not-human-dry-run", "inside-tmux-no-start", "wrong-project-before-start"): GROUP[_n] = "refuse"
 
 
+def record_endless_viewer():
+    """record.py must end by itself when its viewer ignores SIGTERM and writes without end."""
+    d = tempfile.mkdtemp(prefix="rc", dir="/tmp"); cast = os.path.join(d, "x.cast")
+    p = subprocess.Popen([sys.executable, os.path.join(HERE, "record.py"), cast, "100", "12", "--", "bash", "-c", 'trap "" TERM HUP INT; while :; do echo xxxxxxxx; sleep 0.05; done'],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(1.5); p.send_signal(signal.SIGTERM)
+    try: p.wait(timeout=8); ok = True
+    except subprocess.TimeoutExpired: ok = False; os.killpg(p.pid, signal.SIGKILL)
+    shutil.rmtree(d, ignore_errors=True)
+    return ok
+
+
 def main():
+    if "record" in sys.argv[1:]:
+        ok = record_endless_viewer(); print(("ok   " if ok else "FAIL ") + "record.py ends with a viewer that never ends"); sys.exit(0 if ok else 1)
     want = sys.argv[1:]
     cases = [c for c in CASES if not want or c.name in want or GROUP.get(c.name) in want]
     ths = []

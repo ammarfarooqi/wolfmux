@@ -12,7 +12,7 @@ The sentence the video shows (fixed by the CTO, word for word):
 (N of N is filled with the real numbers.) One prompt is typed into the lead pane, by `live.sh`, and nothing else. It does not tell
 anyone to fail, and nothing in any prompt hints at a failure.
 
-- `live.sh`: starts the team in its own tmux server, records, keeps at most 3 tries and at most 60 minutes in all (both fixed in the code), ends the team. Run it as `bash /tmp/demo/live.sh` (`--dry-run` prints every command and changes nothing).
+- `live.sh`: first checks that teamctl would accept this terminal as a human one (Terminal or iTerm, not tmux, VS Code or an agent; `--dry-run` prints the result too). Starts the team in its own tmux server, records, keeps at most 3 tries and at most 60 minutes in all (both fixed in the code), ends the team. Run it as `bash /tmp/demo/live.sh` (`--dry-run` prints every command and changes nothing).
 - `viewer.sh`: what is recorded. It redraws the last lines of the lead pane and the worker pane (`tmux capture-pane`, plain text).
 - `record.py`: writes the cast (asciicast v2). Text only.
 - `leakcheck.py`: fails on the account name, real home path, host names, any email and a few words. It has a self-test that plants each kind of leak.
@@ -22,7 +22,7 @@ anyone to fail, and nothing in any prompt hints at a failure.
 - No password, key or login is needed: the agents reuse this Mac's existing Claude login. The only prompt is the folder-trust question, which `live.sh` answers with Enter.
 
 What was changed on screen, openly: the real home folder is shown as `/Users/demo`, `/private/tmp` as `/tmp`, the start lines are hidden, the screen is cut to 100x12 and wrapped lines are joined.
-Waiting time is cut by the renderer (silences over 4 s become 1 s, and the video says
+Blank lines are dropped by `viewer.sh` (it prints only the lines with text, so the recorded screen is shorter than the real pane). Waiting time is cut by the renderer (silences over 4 s become 1 s, and the video says
 "waiting time cut" while it does). Nothing is reordered and no output is changed.
 
 ## Scripted fallback: real teamctl commands, driven by a script, no live agents
