@@ -21,6 +21,8 @@ One line (`get.sh` checks for macOS, git, tmux and jq, puts the newest release i
 curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
 ```
 
+Or with Homebrew: `brew install ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line brew prints.
+
 Or clone and install it yourself:
 
 ```bash
