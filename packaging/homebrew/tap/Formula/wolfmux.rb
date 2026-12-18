@@ -1,8 +1,8 @@
 class Wolfmux < Formula
   desc "Run a team of AI coding agents (Claude, Codex) in tmux panes and git worktrees"
   homepage "https://github.com/ammarfarooqi/wolfmux"
-  url "https://github.com/ammarfarooqi/wolfmux/archive/refs/tags/v1.29.6.tar.gz"
-  sha256 "689a9d92151b7895e908a075a57837e691bb7ed1d95c0132d637a6389e18e144"
+  url "https://github.com/ammarfarooqi/wolfmux/archive/refs/tags/v1.29.7.tar.gz"
+  sha256 "6ef523fdc657294ba0a4a8e46e7988fbdbfb77bd38c47c2a5a46053a429b7abb"
   license "Apache-2.0"
 
   depends_on "jq"

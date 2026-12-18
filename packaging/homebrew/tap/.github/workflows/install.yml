@@ -35,7 +35,9 @@ jobs:
           teamctl --version
           h="$RUNNER_TEMP/home0"; mkdir -p "$h"
           HOME="$h" teamctl --version 2>&1 | tee "$RUNNER_TEMP/v0"
-          grep -q 'teamctl 1.29.6' "$RUNNER_TEMP/v0"
+          want="$(brew info --json=v2 wolfmux | jq -r '.formulae[0].versions.stable')"
+          echo "formula version: $want"
+          grep -qF "teamctl $want" "$RUNNER_TEMP/v0"
       - name: Proof, after the install.sh line, in a throwaway HOME
         run: |
           set -euo pipefail
