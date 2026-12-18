@@ -1,0 +1,101 @@
+name: brew-check
+
+# Checks the Homebrew formulas on a clean macOS runner, never on a person's Mac.
+# Runs only on a push to the branch brew-check, and only in the owner's repository.
+on:
+  push:
+    branches: [brew-check]
+
+permissions:
+  contents: read
+
+jobs:
+  formula:
+    if: github.repository == 'ammarfarooqi/wolfmux'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Local tap from the formula (its url and sha256 are the release tag's)
+        run: |
+          set -euo pipefail
+          tap="$(brew --repository)/Library/Taps/local/homebrew-wolfmux"
+          mkdir -p "$tap/Formula"
+          cp packaging/homebrew/Formula/wolfmux.rb "$tap/Formula/wolfmux.rb"
+          git -C "$tap" init -q
+          git -C "$tap" add -A
+          git -C "$tap" -c user.name=ci -c user.email=ci@example.invalid commit -qm tap
+          grep -nE '^  (url|sha256)' "$tap/Formula/wolfmux.rb"
+          brew trust local/wolfmux
+      - name: brew audit --strict --new
+        run: brew audit --strict --new local/wolfmux/wolfmux
+      - name: brew install --build-from-source
+        run: brew install --build-from-source local/wolfmux/wolfmux
+      - name: brew test
+        run: brew test local/wolfmux/wolfmux
+      - name: Before install.sh the brew command runs the keg copy
+        run: |
+          set -euo pipefail
+          teamctl --version
+          h="$RUNNER_TEMP/home0"; mkdir -p "$h"
+          HOME="$h" teamctl --version 2>&1 | tee "$RUNNER_TEMP/v0"
+          grep -q 'teamctl 1.29.6' "$RUNNER_TEMP/v0"
+      - name: Proof, after the install.sh line, in a throwaway HOME
+        run: |
+          set -euo pipefail
+          h="$RUNNER_TEMP/home"; mkdir -p "$h" "$h/proj"
+          HOME="$h" bash "$(brew --prefix wolfmux)/libexec/install.sh"
+          cd "$h/proj" && git init -q
+          export HOME="$h"
+          echo "-- (a) a setting install.sh's config file holds is read through the brew command"
+          a0="$(teamctl policy | grep lead-model)"; echo "before: $a0"
+          printf 'WOLFMUX_LEAD_MODEL=sonnet\n' >> "$h/.config/wolfmux/config"
+          a1="$(teamctl policy | grep lead-model)"; echo "after:  $a1"
+          printf '%s' "$a0" | grep -q opus && ! printf '%s' "$a0" | grep -q sonnet
+          printf '%s' "$a1" | grep -q sonnet
+          echo "-- the brew command runs the installed copy (no 'not set up' note, no version note)"
+          teamctl --version 2>&1 | tee "$RUNNER_TEMP/v1"
+          [ "$(wc -l < "$RUNNER_TEMP/v1" | tr -d ' ')" = 1 ]
+          echo "-- a real store write and read through the brew command"
+          teamctl ledger >/dev/null 2>&1 || true   # the ledger command creates the project store (ledger.sh:404)
+          teamctl remember "brew command fact" --key brewcmd
+          teamctl memories brewcmd | tee "$RUNNER_TEMP/mem0"
+          grep -q 'brew command fact' "$RUNNER_TEMP/mem0"
+          echo "-- (b) the installed teamctl (not the wrapper) uses a sqlite3 >= 3.38 and the store works"
+          "$h/bin/teamctl" doctor 2>&1 | grep -E 'sqlite3' | tee "$RUNNER_TEMP/sq" || true
+          sq="$(awk '/sqlite3/ {print $3; exit}' "$RUNNER_TEMP/sq")"
+          echo "sqlite3 path: $sq"
+          ver="$("$sq" -version | awk '{print $1}')"; echo "sqlite3 version: $ver"
+          [ "$(printf '%s\n3.38.0\n' "$ver" | sort -V | head -n 1)" = 3.38.0 ]
+          "$h/bin/teamctl" remember "brew proof fact" --key brewproof
+          "$h/bin/teamctl" memories brewproof | tee "$RUNNER_TEMP/mem"
+          grep -q 'brew proof fact' "$RUNNER_TEMP/mem"
+
+  core-style:
+    # The homebrew-core style formula (no caveats), audited the way a core PR is: --new --formula.
+    # Core's notability checks look at the GitHub numbers, so a failure here may be about that.
+    if: github.repository == 'ammarfarooqi/wolfmux'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Local tap from the core-style formula
+        run: |
+          set -euo pipefail
+          tap="$(brew --repository)/Library/Taps/local/homebrew-core-style"
+          mkdir -p "$tap/Formula"
+          cp packaging/homebrew/core/wolfmux.rb "$tap/Formula/wolfmux.rb"
+          git -C "$tap" init -q
+          git -C "$tap" add -A
+          git -C "$tap" -c user.name=ci -c user.email=ci@example.invalid commit -qm tap
+          brew trust local/core-style
+      - name: brew audit --new --formula
+        run: brew audit --new --formula local/core-style/wolfmux
+      - name: build and test
+        run: |
+          brew install --build-from-source local/core-style/wolfmux
+          brew test local/core-style/wolfmux
