@@ -1,6 +1,8 @@
 name: install-check
 
-# Runs the one-line installer from main on a clean macOS runner.
+# Runs get.sh on a clean macOS runner. Only on a push to the branch install-check, and only in the
+# owner's repository. The installer is the get.sh of this workflow's own commit (not a download
+# from main), and the install target is pinned with --version.
 on:
   push:
     branches: [install-check]
@@ -10,13 +12,17 @@ permissions:
 
 jobs:
   get-sh:
+    if: github.repository == 'ammarfarooqi/wolfmux'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - name: Install with get.sh in a clean shell
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install with this commit's get.sh, pinned to v1.29.6
         run: |
           set -euo pipefail
           brew install tmux jq
-          curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
+          bash ./get.sh --version v1.29.6
           export PATH="$HOME/bin:$PATH"
           teamctl --version

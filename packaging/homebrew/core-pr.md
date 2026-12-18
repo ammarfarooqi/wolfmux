@@ -54,7 +54,7 @@ wolfmux 1.29.6 (new formula)
 
 ## PR body
 
-Fill the sha256 and check the boxes only after they are true.
+Verify the recorded sha256 (it is the v1.29.6 archive's; refresh it for a later release) and check the boxes only after they are true.
 
 ```markdown
 Wolfmux runs a team of AI coding agents (Claude, Codex) in tmux panes and git worktrees. It is a bash command line tool (`teamctl`) with launchers for the agents. Source: https://github.com/ammarfarooqi/wolfmux. Licence: Apache-2.0. Latest tag: v1.29.6.
@@ -76,5 +76,5 @@ Notability: I know the repo is under the self-submission bar (<stars> stars, <fo
 ## What to do first
 
 1. Wait for the numbers, or keep using the tap.
-2. Fill the real sha256 after the tag exists, and run the three commands on the human's own Mac before ticking the boxes.
+2. Verify the recorded digest (refresh it for a later release), and run the three commands on the human's own Mac before ticking the boxes.
 3. A human opens the PR from their own fork. No AI-opened PR, and only one AI-assisted PR open at a time.

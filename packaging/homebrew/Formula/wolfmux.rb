@@ -6,19 +6,32 @@ class Wolfmux < Formula
   license "Apache-2.0"
 
   depends_on "jq"
-  depends_on :macos
-  depends_on "sqlite" # the default task store needs sqlite3 3.38 or newer
+  depends_on macos: :sonoma # its system sqlite3 (3.43) is above the 3.38 the task store needs
   depends_on "tmux"
   # git is also needed; Homebrew says it is always there (Xcode Command Line Tools).
 
   def install
-    # Keep the whole tree: teamctl finds its library at <bin>/../config/wolfmux.
+    # Keep the whole tree in libexec: install.sh (the caveats line) copies it into the home folder.
     libexec.install Dir["*"]
-    # The wrappers run libexec/bin/teamctl and point it at the library inside the keg.
-    # State stays in the user's home (~/.wolfmux), never inside the prefix.
-    env = { WOLFMUX_HOME: libexec/"config/wolfmux" }
     %w[teamctl claude-fable claude-glm codex-astra].each do |cmd|
-      (bin/cmd).write_env_script libexec/"bin"/cmd, env
+      (bin/cmd).write <<~SH
+        #!/bin/bash
+        # Homebrew wrapper for #{cmd}. After the one-time install.sh it runs the copy install.sh
+        # made in your home folder (the same code, config and state as a get.sh install).
+        # Before that it runs the copy in the Homebrew folder.
+        cmd=#{cmd}
+        if [ -x "$HOME/bin/$cmd" ] && [ ! "$HOME/bin/$cmd" -ef "$0" ] && [ -r "$HOME/.config/wolfmux/lib/common.sh" ]; then
+          have="$(/usr/bin/sed -n 's/^WOLFMUX_VERSION="\([^"]*\)".*/\1/p' "$HOME/.config/wolfmux/lib/common.sh" | /usr/bin/head -n 1)"
+          if [ "$have" != "#{version}" ]; then
+            echo "wolfmux: Homebrew has #{version}, your home folder has ${have:-an unknown version}. Run: bash #{opt_libexec}/install.sh" >&2
+          fi
+          exec "$HOME/bin/$cmd" "$@"
+        fi
+        echo "wolfmux: not set up in your home folder yet. Run once: bash #{opt_libexec}/install.sh" >&2
+        export WOLFMUX_HOME="#{libexec}/config/wolfmux"
+        exec "#{libexec}/bin/$cmd" "$@"
+      SH
+      chmod 0555, bin/cmd
     end
   end
 
