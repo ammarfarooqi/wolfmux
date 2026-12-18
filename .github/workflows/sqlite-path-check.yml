@@ -36,16 +36,24 @@ jobs:
           set -euo pipefail
           bash ./get.sh --version v1.29.6
           "$HOME/bin/teamctl" --version
-      - name: teamctl doctor, the sqlite3 it picked
+      - name: Same step - doctor, then store.sh with PATH unchanged (picks /usr/bin first, store.sh:222-224)
         run: |
           set -euo pipefail
+          export PATH="$(brew --prefix sqlite)/bin:$PATH"
+          echo "PATH sqlite3: $(command -v sqlite3)"
           mkdir -p "$RUNNER_TEMP/proj" && cd "$RUNNER_TEMP/proj" && git init -q
           "$HOME/bin/teamctl" doctor 2>&1 | grep -E 'sqlite3' || true
-      - name: tests/store.sh from the v1.29.6 tree, same PATH
-        continue-on-error: true
-        run: |
           cd "$HOME/.wolfmux/src"
           git describe --tags
           bash tests/store.sh > "$RUNNER_TEMP/store-a.log" 2>&1 || true
           tail -n 1 "$RUNNER_TEMP/store-a.log"
           grep 'FAIL' "$RUNNER_TEMP/store-a.log" || echo "no failing checks"
+      - name: store.sh with Homebrew sqlite forced (WOLFMUX_SQLITE_BIN), this branch's tree
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          export WOLFMUX_TEST_SQLITE_BIN="$(brew --prefix sqlite)/bin/sqlite3"
+          "$WOLFMUX_TEST_SQLITE_BIN" --version
+          bash tests/store.sh > "$RUNNER_TEMP/store-b.log" 2>&1 || true
+          tail -n 1 "$RUNNER_TEMP/store-b.log"
+          grep 'FAIL' "$RUNNER_TEMP/store-b.log" || echo "no failing checks"

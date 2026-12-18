@@ -10,6 +10,8 @@ export WOLFMUX_HOME="$REPO/config/wolfmux"
 export WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_PROVIDERS=""
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY
+# WOLFMUX_TEST_SQLITE_BIN=<path> runs the suite against that sqlite3 (default: the one the library picks)
+[ -z "${WOLFMUX_TEST_SQLITE_BIN:-}" ] || export WOLFMUX_SQLITE_BIN="$WOLFMUX_TEST_SQLITE_BIN"
 
 for module in provider-env common registry tmuxctl worktree beads policy approvals agents; do
   # shellcheck source=/dev/null
