@@ -34,7 +34,7 @@ jobs:
             local i
             for i in "${!pids[@]}"; do
               if wait "${pids[$i]}"; then echo "group ${names[$i]}: ok"; else echo "group ${names[$i]}: FAILED"; fail=1; fi
-              echo "--- last lines of ${names[$i]} ---"; tail -n 6 "$RUNNER_TEMP/tl/${names[$i]}.log"
+              echo "--- last lines of ${names[$i]} ---"; tail -n 6 "$RUNNER_TEMP/tl/${names[$i]}.log"; grep -A8 '^FAIL' "$RUNNER_TEMP/tl/${names[$i]}.log" || true
             done
           }
           run_batch signals stop launch
