@@ -184,7 +184,8 @@ def run_case(c):
             if buf:
                 with lock: lines.append(buf.decode("utf-8", "replace"))
         th = threading.Thread(target=reader, daemon=True); th.start()
-        os.write(master, b"\n")   # Enter
+        try: os.write(master, b"\n")   # Enter
+        except OSError: pass   # the script already ended (it refused) before it read Enter: nothing to type
         t0, sent = time.time(), False
         while p.poll() is None and time.time() - t0 < 240:
             if c.signal_log and not sent:   # a signal a few ms after the stub logged this teamctl call (so the call is surely forked)
