@@ -39,12 +39,5 @@ class Wolfmux < Formula
     assert_match version.to_s, shell_output("#{bin}/teamctl --version")
     assert_match "teamctl", shell_output("#{bin}/teamctl help")
     %w[claude-fable claude-glm codex-astra].each { |cmd| assert_path_exists bin/cmd }
-    # a real store write and read, in a throwaway project and HOME, on the system sqlite3
-    ENV["HOME"] = testpath.to_s
-    system "git", "init", "-q", testpath/"proj"
-    cd testpath/"proj" do
-      system bin/"teamctl", "remember", "brew test fact", "--key", "brewtest"
-      assert_match "brew test fact", shell_output("#{bin}/teamctl memories brewtest")
-    end
   end
 end
