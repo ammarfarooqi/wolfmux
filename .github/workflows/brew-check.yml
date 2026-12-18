@@ -45,7 +45,6 @@ jobs:
         run: brew test local/wolfmux/wolfmux
       - name: Commands
         run: |
-          wolfmux --version
           teamctl --version
       - name: The caveats command, in a throwaway HOME
         run: |

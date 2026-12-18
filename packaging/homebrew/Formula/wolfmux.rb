@@ -22,8 +22,9 @@ class Wolfmux < Formula
     # The wrappers run libexec/bin/teamctl and point it at the library inside the keg.
     # State stays in the user's home (~/.wolfmux), never inside the prefix.
     env = { WOLFMUX_HOME: libexec/"config/wolfmux" }
-    (bin/"teamctl").write_env_script libexec/"bin/teamctl", env
-    (bin/"wolfmux").write_env_script libexec/"bin/teamctl", env
+    %w[teamctl claude-fable claude-glm codex-astra].each do |cmd|
+      (bin/cmd).write_env_script libexec/"bin"/cmd, env
+    end
   end
 
   def caveats
@@ -40,6 +41,6 @@ class Wolfmux < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/teamctl --version")
-    assert_match version.to_s, shell_output("#{bin}/wolfmux --version")
+    %w[claude-fable claude-glm codex-astra].each { |cmd| assert_path_exists bin/cmd }
   end
 end

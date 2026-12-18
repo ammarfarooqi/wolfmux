@@ -19,5 +19,4 @@ jobs:
           brew install tmux jq
           curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
           export PATH="$HOME/bin:$PATH"
-          wolfmux --version || echo "no wolfmux command (get.sh installs teamctl only)"
           teamctl --version
