@@ -286,6 +286,7 @@ def case_checks(c):
         c.check("The window was closed" in sg and "cd  &&" not in sg, "destroy was refused but the window-closed text is missing")
         c.check("destroy --purge --yes --force" in sg, "no by-hand destroy line in signal.log")
         c.check("refused destroy or it failed" in sg, "text does not say refused or failed")
+        # This passes on an empty log on purpose: in this stub case there is no real child to kill. It proves that no text is taken as a pid.
         kt = os.path.join(c.D, "L1", "out", "kill-targets.log"); tg = open(kt).read().split() if os.path.exists(kt) else []
         c.check(all(x.isdigit() and x != "13" for x in tg), "a kill target that is not a pid: %r" % tg)
         c.check(sum(1 for x in c.tc if x["args"][:1] == ["destroy"]) >= 1, "no destroy call")

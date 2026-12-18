@@ -1,0 +1,42 @@
+name: demo-test
+
+on:
+  push:
+    branches: [demo-check]
+
+permissions:
+  contents: read
+
+jobs:
+  stub-tests:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tmux and jq
+        run: brew install tmux jq
+      - name: Stub tests, three groups at a time
+        shell: bash
+        env:
+          TMPDIR: /tmp/
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/tl"
+          fail=0
+          run_batch() {
+            local g pids=() names=()
+            for g in "$@"; do
+              python3 demo/test-live.py "$g" > "$RUNNER_TEMP/tl/$g.log" 2>&1 &
+              pids+=($!); names+=("$g")
+            done
+            local i
+            for i in "${!pids[@]}"; do
+              if wait "${pids[$i]}"; then echo "group ${names[$i]}: ok"; else echo "group ${names[$i]}: FAILED"; fail=1; fi
+              echo "--- last lines of ${names[$i]} ---"; tail -n 6 "$RUNNER_TEMP/tl/${names[$i]}.log"
+            done
+          }
+          run_batch signals stop launch
+          run_batch runs refuse record
+          exit "$fail"
