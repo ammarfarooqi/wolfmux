@@ -1460,7 +1460,7 @@ SELECT 'm'||id FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), 'wolfmux', 'msg_create', 'm'||id, '' FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), 'wolfmux', 'msg_human', 'm'||id, COALESCE('t'||(SELECT tid FROM r),'') FROM nm WHERE human='1' ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire_sent', 'c'||(SELECT j->>'cnum' FROM p),
-  json_object('stage',(SELECT j->'st' FROM p),'to',who,'msg','m'||id) FROM nm ORDER BY n;
+  json_object('stage',json((SELECT j->'st' FROM p)),'to',who,'msg','m'||id) FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'ask_default', 'm'||a.msg_id, json_object('default',a.default_text) FROM ask a
   WHERE (SELECT kind FROM r)='question' AND a.msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND a.state='open' AND a.tier='propose'
     AND a.due_at<>'' AND a.due_at<=(SELECT j->>'now' FROM p) AND (SELECT c FROM r)=0;
@@ -1485,7 +1485,7 @@ UPDATE clock SET level=MAX(level, CAST((SELECT j->>'stage' FROM p) AS INTEGER)),
   fired1_at=CASE WHEN fired1_at='' THEN (SELECT j->>'now' FROM p) ELSE fired1_at END,
   fired2_at=CASE WHEN (SELECT j->>'stage' FROM p)='2' THEN (SELECT j->>'now' FROM p) ELSE fired2_at END
   WHERE id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
-INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire', 'c'||k.id, json_object('kind',k.kind,'ref',k.ref,'stage',(SELECT j->'st' FROM p))
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire', 'c'||k.id, json_object('kind',k.kind,'ref',k.ref,'stage',json((SELECT j->'st' FROM p)))
   FROM clock k WHERE k.id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg cnum "$cnum" --arg stage "$2" --argjson st "$2" --arg now "$(now_iso)" '{cnum:$cnum,stage:$stage,st:$st,now:$now}')"
 }

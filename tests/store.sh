@@ -1058,6 +1058,8 @@ check "closing a task stops all of its clocks" '[ "$(store_clocks_json "" "$k_t"
 kf="$(store_clock_set blocked "$g_t" lead 20 40)"
 check "clock_fire: once per stage, 3 after; stage 2 also sets fired1_at" \
   'store_clock_fire "$kf" 2 && [ "$(rc_of store_clock_fire "$kf" 2)" = 3 ] && [ "$(rc_of store_clock_fire "$kf" 1)" = 3 ] && [ -n "$(dbq "SELECT fired1_at FROM clock WHERE id=${kf#c};")" ]'
+check "event stage is a JSON number (sqlite 3.54 turns a nested subquery into a string)" \
+  '[ "$(last_detail clock_fire | "$JQ_BIN" -r ".stage|type")" = number ] && [ "$(last_detail clock_fire_sent | "$JQ_BIN" -r ".stage|type")" = number ]'
 qa="$(store_ask_create bob lead "Timed?" propose "go small" 5 "$g_t")"
 kqa="$(store_clock_set question "$qa" bob 5 "" "" 2026-12-01T10:00:00Z)"
 dbq "UPDATE ask SET due_at='$ISO_PAST' WHERE msg_id=${qa#m};" >/dev/null # due: the default applies
