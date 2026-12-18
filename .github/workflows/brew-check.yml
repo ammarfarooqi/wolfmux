@@ -57,6 +57,10 @@ jobs:
           echo "-- the brew command runs the installed copy (no 'not set up' note, no version note)"
           teamctl --version 2>&1 | tee "$RUNNER_TEMP/v1"
           [ "$(wc -l < "$RUNNER_TEMP/v1" | tr -d ' ')" = 1 ]
+          echo "-- a real store write and read through the brew command"
+          teamctl remember "brew command fact" --key brewcmd
+          teamctl memories brewcmd | tee "$RUNNER_TEMP/mem0"
+          grep -q 'brew command fact' "$RUNNER_TEMP/mem0"
           echo "-- (b) the installed teamctl (not the wrapper) uses a sqlite3 >= 3.38 and the store works"
           "$h/bin/teamctl" doctor 2>&1 | grep -E 'sqlite3' | tee "$RUNNER_TEMP/sq" || true
           sq="$(awk '/sqlite3/ {print $3; exit}' "$RUNNER_TEMP/sq")"

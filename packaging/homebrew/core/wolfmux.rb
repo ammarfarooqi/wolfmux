@@ -21,7 +21,7 @@ class Wolfmux < Formula
         # Before that it runs the copy in the Homebrew folder.
         cmd=#{cmd}
         if [ -x "$HOME/bin/$cmd" ] && [ ! "$HOME/bin/$cmd" -ef "$0" ] && [ -r "$HOME/.config/wolfmux/lib/common.sh" ]; then
-          have="$(/usr/bin/sed -n 's/^WOLFMUX_VERSION="\([^"]*\)".*/\1/p' "$HOME/.config/wolfmux/lib/common.sh" | /usr/bin/head -n 1)"
+          have="$(/usr/bin/grep -m 1 '^WOLFMUX_VERSION=' "$HOME/.config/wolfmux/lib/common.sh" | /usr/bin/cut -d'"' -f 2)"
           if [ "$have" != "#{version}" ]; then
             echo "wolfmux: Homebrew has #{version}, your home folder has ${have:-an unknown version}. Run: bash #{opt_libexec}/install.sh" >&2
           fi
@@ -39,5 +39,12 @@ class Wolfmux < Formula
     assert_match version.to_s, shell_output("#{bin}/teamctl --version")
     assert_match "teamctl", shell_output("#{bin}/teamctl help")
     %w[claude-fable claude-glm codex-astra].each { |cmd| assert_path_exists bin/cmd }
+    # a real store write and read, in a throwaway project and HOME, on the system sqlite3
+    ENV["HOME"] = testpath.to_s
+    system "git", "init", "-q", testpath/"proj"
+    cd testpath/"proj" do
+      system bin/"teamctl", "remember", "brew test fact", "--key", "brewtest"
+      assert_match "brew test fact", shell_output("#{bin}/teamctl memories brewtest")
+    end
   end
 end
