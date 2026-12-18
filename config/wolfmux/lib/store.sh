@@ -416,10 +416,10 @@ EOF
 # The schema 2 and 3 keys are kept apart, so _store_native_old_sql can take them out again.
 _STORE_TASK_V2_KEY=",'status_since',task.status_since"
 _STORE_MSG_V2_KEY=",'task_id',COALESCE('t'||msg.task_id,'')"
-_STORE_TASK_V3_KEY=",'done_when',json(task.done_when),'checks',json(task.checks),'evidence',task.evidence,'authority',task.authority,'review_within',task.review_within,'rounds_max',task.rounds_max,'rounds',task.rounds,'budget_tokens',task.budget_tokens,'parent',task.parent,'reported_sha',task.reported_sha,'reported_at',task.reported_at,'accepted_by',task.accepted_by,'accepted_at',task.accepted_at,'accept_override',task.accept_override,'stop_blocks',task.stop_blocks,'last_verify',(SELECT json_object('id','v'||cr.id,'sha',cr.sha,'passed',json(CASE cr.passed WHEN 1 THEN 'true' ELSE 'false' END),'at',cr.at,'actor',cr.actor) FROM check_run cr WHERE cr.task_id=task.id AND cr.kind='verify' ORDER BY cr.id DESC LIMIT 1)"
+_STORE_TASK_V3_KEY=",'done_when',json(task.done_when),'checks',json(task.checks),'evidence',task.evidence,'authority',task.authority,'review_within',task.review_within,'rounds_max',task.rounds_max,'rounds',task.rounds,'budget_tokens',task.budget_tokens,'parent',task.parent,'reported_sha',task.reported_sha,'reported_at',task.reported_at,'accepted_by',task.accepted_by,'accepted_at',task.accepted_at,'accept_override',task.accept_override,'stop_blocks',task.stop_blocks,'last_verify',json((SELECT json_object('id','v'||cr.id,'sha',cr.sha,'passed',json(CASE cr.passed WHEN 1 THEN 'true' ELSE 'false' END),'at',cr.at,'actor',cr.actor) FROM check_run cr WHERE cr.task_id=task.id AND cr.kind='verify' ORDER BY cr.id DESC LIMIT 1))"
 _STORE_ASK_JSON="json_object('tier',a.tier,'task',COALESCE('t'||a.task_id,''),'default',a.default_text,'within',a.within_min,'due_at',a.due_at,'state',a.state,'answer',COALESCE('m'||a.answer_msg_id,''),'answered_by',a.answered_by,'answered_at',a.answered_at,'defaulted_at',a.defaulted_at)"
-_STORE_MSG_V3_KEY=",'ask',(SELECT ${_STORE_ASK_JSON} FROM ask a WHERE a.msg_id=msg.id)"
-_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at${_STORE_TASK_V2_KEY}${_STORE_TASK_V3_KEY},'reply_to','','notes',task.notes,'blocked_by',(SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id)))"
+_STORE_MSG_V3_KEY=",'ask',json((SELECT ${_STORE_ASK_JSON} FROM ask a WHERE a.msg_id=msg.id))"
+_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at${_STORE_TASK_V2_KEY}${_STORE_TASK_V3_KEY},'reply_to','','notes',task.notes,'blocked_by',json((SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id))))"
 _STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,'')${_STORE_MSG_V2_KEY}${_STORE_MSG_V3_KEY},'notes','')"
 
 _STORE_SCHEMA_SQL="
@@ -1460,7 +1460,7 @@ SELECT 'm'||id FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), 'wolfmux', 'msg_create', 'm'||id, '' FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), 'wolfmux', 'msg_human', 'm'||id, COALESCE('t'||(SELECT tid FROM r),'') FROM nm WHERE human='1' ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire_sent', 'c'||(SELECT j->>'cnum' FROM p),
-  json_object('stage',(SELECT j->'st' FROM p),'to',who,'msg','m'||id) FROM nm ORDER BY n;
+  json_object('stage',json((SELECT j->'st' FROM p)),'to',who,'msg','m'||id) FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'ask_default', 'm'||a.msg_id, json_object('default',a.default_text) FROM ask a
   WHERE (SELECT kind FROM r)='question' AND a.msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND a.state='open' AND a.tier='propose'
     AND a.due_at<>'' AND a.due_at<=(SELECT j->>'now' FROM p) AND (SELECT c FROM r)=0;
@@ -1485,7 +1485,7 @@ UPDATE clock SET level=MAX(level, CAST((SELECT j->>'stage' FROM p) AS INTEGER)),
   fired1_at=CASE WHEN fired1_at='' THEN (SELECT j->>'now' FROM p) ELSE fired1_at END,
   fired2_at=CASE WHEN (SELECT j->>'stage' FROM p)='2' THEN (SELECT j->>'now' FROM p) ELSE fired2_at END
   WHERE id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
-INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire', 'c'||k.id, json_object('kind',k.kind,'ref',k.ref,'stage',(SELECT j->'st' FROM p))
+INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_fire', 'c'||k.id, json_object('kind',k.kind,'ref',k.ref,'stage',json((SELECT j->'st' FROM p)))
   FROM clock k WHERE k.id=(SELECT CAST(j->>'cnum' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg cnum "$cnum" --arg stage "$2" --argjson st "$2" --arg now "$(now_iso)" '{cnum:$cnum,stage:$stage,st:$st,now:$now}')"
 }

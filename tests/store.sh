@@ -10,6 +10,8 @@ export WOLFMUX_HOME="$REPO/config/wolfmux"
 export WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_PROVIDERS=""
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY
+# WOLFMUX_TEST_SQLITE_BIN=<path> runs the suite against that sqlite3 (default: the one the library picks)
+[ -z "${WOLFMUX_TEST_SQLITE_BIN:-}" ] || export WOLFMUX_SQLITE_BIN="$WOLFMUX_TEST_SQLITE_BIN"
 
 for module in provider-env common registry tmuxctl worktree beads policy approvals agents; do
   # shellcheck source=/dev/null
@@ -1056,6 +1058,8 @@ check "closing a task stops all of its clocks" '[ "$(store_clocks_json "" "$k_t"
 kf="$(store_clock_set blocked "$g_t" lead 20 40)"
 check "clock_fire: once per stage, 3 after; stage 2 also sets fired1_at" \
   'store_clock_fire "$kf" 2 && [ "$(rc_of store_clock_fire "$kf" 2)" = 3 ] && [ "$(rc_of store_clock_fire "$kf" 1)" = 3 ] && [ -n "$(dbq "SELECT fired1_at FROM clock WHERE id=${kf#c};")" ]'
+check "event stage is a JSON number (sqlite 3.54 turns a nested subquery into a string)" \
+  '[ "$(last_detail clock_fire | "$JQ_BIN" -r ".stage|type")" = number ] && [ "$(last_detail clock_fire_sent | "$JQ_BIN" -r ".stage|type")" = number ]'
 qa="$(store_ask_create bob lead "Timed?" propose "go small" 5 "$g_t")"
 kqa="$(store_clock_set question "$qa" bob 5 "" "" 2026-12-01T10:00:00Z)"
 dbq "UPDATE ask SET due_at='$ISO_PAST' WHERE msg_id=${qa#m};" >/dev/null # due: the default applies
