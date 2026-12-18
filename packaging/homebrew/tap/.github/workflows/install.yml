@@ -1,0 +1,67 @@
+name: install
+
+# Installs the formula from this tap on a clean macOS runner. Runs on a push to main and by hand,
+# only in the owner's tap repository (not in forks).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.repository == 'ammarfarooqi/homebrew-wolfmux'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install from this checkout as a tap
+        run: |
+          set -euo pipefail
+          tap="$(brew --repository)/Library/Taps/ammarfarooqi/homebrew-wolfmux"
+          mkdir -p "$(dirname "$tap")"
+          cp -R "$GITHUB_WORKSPACE" "$tap"
+          brew trust ammarfarooqi/wolfmux
+          brew audit --strict --new ammarfarooqi/wolfmux/wolfmux
+          brew install --build-from-source ammarfarooqi/wolfmux/wolfmux
+          brew test ammarfarooqi/wolfmux/wolfmux
+      - name: Before install.sh the brew command runs the keg copy
+        run: |
+          set -euo pipefail
+          teamctl --version
+          h="$RUNNER_TEMP/home0"; mkdir -p "$h"
+          HOME="$h" teamctl --version 2>&1 | tee "$RUNNER_TEMP/v0"
+          grep -q 'teamctl 1.29.6' "$RUNNER_TEMP/v0"
+      - name: Proof, after the install.sh line, in a throwaway HOME
+        run: |
+          set -euo pipefail
+          h="$RUNNER_TEMP/home"; mkdir -p "$h" "$h/proj"
+          HOME="$h" bash "$(brew --prefix wolfmux)/libexec/install.sh"
+          cd "$h/proj" && git init -q
+          export HOME="$h"
+          echo "-- (a) a setting install.sh's config file holds is read through the brew command"
+          a0="$(teamctl policy | grep lead-model)"; echo "before: $a0"
+          printf 'WOLFMUX_LEAD_MODEL=sonnet\n' >> "$h/.config/wolfmux/config"
+          a1="$(teamctl policy | grep lead-model)"; echo "after:  $a1"
+          printf '%s' "$a0" | grep -q opus && ! printf '%s' "$a0" | grep -q sonnet
+          printf '%s' "$a1" | grep -q sonnet
+          echo "-- the brew command runs the installed copy (no 'not set up' note, no version note)"
+          teamctl --version 2>&1 | tee "$RUNNER_TEMP/v1"
+          [ "$(wc -l < "$RUNNER_TEMP/v1" | tr -d ' ')" = 1 ]
+          echo "-- a real store write and read through the brew command"
+          teamctl ledger >/dev/null 2>&1 || true
+          teamctl remember "brew command fact" --key brewcmd
+          teamctl memories brewcmd | tee "$RUNNER_TEMP/mem0"
+          grep -q 'brew command fact' "$RUNNER_TEMP/mem0"
+          echo "-- (b) the installed teamctl uses a sqlite3 >= 3.38 and the store works"
+          "$h/bin/teamctl" doctor 2>&1 | grep -E 'sqlite3' | tee "$RUNNER_TEMP/sq" || true
+          sq="$(awk '/sqlite3/ {print $3; exit}' "$RUNNER_TEMP/sq")"
+          ver="$("$sq" -version | awk '{print $1}')"; echo "sqlite3 $sq $ver"
+          [ "$(printf '%s\n3.38.0\n' "$ver" | sort -V | head -n 1)" = 3.38.0 ]
+          "$h/bin/teamctl" remember "brew proof fact" --key brewproof
+          "$h/bin/teamctl" memories brewproof | tee "$RUNNER_TEMP/mem"
+          grep -q 'brew proof fact' "$RUNNER_TEMP/mem"
