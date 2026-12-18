@@ -2848,6 +2848,12 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - **Clock escalations (t102 t103).** A stage-2 clock message to the CTO team goes through the CTO route, and falls back to the team lead with a note if that fails.
 - **Docs and site (t125 t128 t131 t137 t140 t153 t160).** New launch pitch and tagline, answers to common objections with checkable facts, GLM marked optional in the guides, a phone-friendly home page and a new social preview.
 
+## 59. Homebrew install, sqlite 3.54, GPT-6.3 Astra (v1.29.7)
+
+- **Install with Homebrew (#139, f4d6976).** `brew install ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line that `brew` prints. Before that line, the brew commands run the copy inside Homebrew; after it, they run your installed `~/bin` copy, with the same config and state as a `get.sh` install. They warn when the two versions differ. Needs macOS Sonoma or later; it uses the Mac's own sqlite and adds no sqlite of its own. The tap's CI installs with brew, runs `install.sh` in a throwaway home, and writes to and reads from the store.
+- **The store works with sqlite 3.54 (#140, 36af736).** sqlite 3.54 (Homebrew's) turned five nested JSON fields into quoted text, and 18 store checks failed when `WOLFMUX_SQLITE_BIN` pointed at it. They are now wrapped in `json()`. A normal install was never affected: wolfmux uses `/usr/bin/sqlite3` before the one on PATH (`store.sh:222-224`). `tests/store.sh` passes on 3.51 and 3.54; `WOLFMUX_TEST_SQLITE_BIN` runs it against another sqlite3.
+- **`astra` is GPT-6.3 Astra (#138, a513039).** The `astra` spawn key starts `gpt-6.3-astra`. The old model stays reachable as `codex:gpt-6.2-astra`, only when the human asks. Same price and context as 6.2.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |
