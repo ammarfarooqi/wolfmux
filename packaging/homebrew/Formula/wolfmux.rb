@@ -11,9 +11,9 @@ class Wolfmux < Formula
   end
 
   depends_on "jq"
+  depends_on :macos
   depends_on "sqlite" # the default task store needs sqlite3 3.38 or newer
   depends_on "tmux"
-  depends_on :macos
   # git is also needed; Homebrew says it is always there (Xcode Command Line Tools).
 
   def install
