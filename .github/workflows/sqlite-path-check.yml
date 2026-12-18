@@ -1,0 +1,51 @@
+name: sqlite-path-check
+
+# Which sqlite3 does a normal get.sh install use when Homebrew's sqlite is first on PATH,
+# and does the store work with it? Runs only on a push to the branch sqlite-path-check,
+# and only in the owner's repository. No secrets.
+on:
+  push:
+    branches: [sqlite-path-check]
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite:
+    if: github.repository == 'ammarfarooqi/wolfmux'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Homebrew sqlite first on PATH
+        run: |
+          set -euo pipefail
+          brew install sqlite tmux jq
+          echo "$(brew --prefix sqlite)/bin" >> "$GITHUB_PATH"
+      - name: sqlite3 on PATH is Homebrew's
+        run: |
+          set -euo pipefail
+          which sqlite3
+          sqlite3 --version
+          /usr/bin/sqlite3 --version
+          [ "$(command -v sqlite3)" = "$(brew --prefix sqlite)/bin/sqlite3" ]
+      - name: Normal get.sh install of v1.29.6
+        run: |
+          set -euo pipefail
+          bash ./get.sh --version v1.29.6
+          "$HOME/bin/teamctl" --version
+      - name: teamctl doctor, the sqlite3 it picked
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/proj" && cd "$RUNNER_TEMP/proj" && git init -q
+          "$HOME/bin/teamctl" doctor 2>&1 | grep -E 'sqlite3' || true
+      - name: tests/store.sh from the v1.29.6 tree, same PATH
+        continue-on-error: true
+        run: |
+          cd "$HOME/.wolfmux/src"
+          git describe --tags
+          bash tests/store.sh > "$RUNNER_TEMP/store-a.log" 2>&1 || true
+          tail -n 1 "$RUNNER_TEMP/store-a.log"
+          grep 'FAIL' "$RUNNER_TEMP/store-a.log" || echo "no failing checks"
