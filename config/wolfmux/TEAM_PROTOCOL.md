@@ -171,14 +171,14 @@ integration; you do not do the bulk implementation yourself.
    | `codex:gpt-6.1-terra` | writing, visual work, second opinions | the default for code | ChatGPT plan | 500k in Codex | $1 / $5 [O] |
    | `codex:gpt-6-luna` | simple, high-volume work | reviews, hard code | ChatGPT plan | 272k in Codex | $0.10 / $0.50 [O] |
    | `codex:gpt-6.1-sol` | only when the human asks | routine work | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
-   | `codex:gpt-6.2-astra` | only when the human asks | routine work | ChatGPT plan | 272k in Codex | $8 / $40 [O] |
+   | `codex:gpt-6.2-astra` | only when the human asks (expensive) | routine work | ChatGPT plan | 272k in Codex | $8 / $40 [O] |
    | `astra` (GPT-6.3 Astra) | only when the human asks (expensive) | routine work | ChatGPT plan | 272k in Codex | $8 / $40 [O] |
    | `deepseek`, `openrouter` (DeepSeek V4) | mechanical work | security, money, auth, customer data | **metered** | 1M direct [D]; OpenRouter: not found | direct, off-peak to peak: Pro, uncached $0.66-1.32 / $1.98-3.96; Flash $0.15-0.30 / $0.60-1.20 [D]; OpenRouter varies by host [R] |
    | `byteplus` (GLM 5.4; fast tier DeepSeek 4.1 Flash) | mechanical work | security, money, auth, customer data | **metered** | not found [B] | GLM 5.4 $1.40 / $4.40; DeepSeek 4.1 Flash $0.15-0.30 / $0.60-1.20 [B] |
    | `moonshot` (Kimi K3) | mechanical work | security, money, auth, customer data | **metered** | 1M [M] | not found [M] |
    | `glm53`, `flash`, `kimi`, `minimax`, `qwen` | when the human asks and the key is set up | a team without that key | that vendor's plan; each needs its own key | what wolfmux declares in `lib/providers.sh` | not sourced (plan) |
 
-   Prices are API list prices, read 2026-12-18 for GPT-6.3 Astra (the rest 2026-11-30). On a plan they are not your bill; use them to
+   Prices are API list prices, read 2026-12-18 for GPT-6.3 Astra [O] (the rest 2026-11-30). On a plan they are not your bill; use them to
    compare how fast a model uses up the shared allowance. Codex context is its default window
    (`codex debug models`); the API window of these GPT models is 1.05M [O].
    - [A] https://platform.claude.com/docs/en/about-claude/pricing and https://platform.claude.com/docs/en/about-claude/models/overview
