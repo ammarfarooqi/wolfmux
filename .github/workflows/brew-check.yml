@@ -59,7 +59,7 @@ jobs:
           teamctl --version 2>&1 | tee "$RUNNER_TEMP/v1"
           [ "$(wc -l < "$RUNNER_TEMP/v1" | tr -d ' ')" = 1 ]
           echo "-- a real store write and read through the brew command"
-          teamctl tasks --all || true   # first use of a project creates its store
+          teamctl ledger >/dev/null 2>&1 || true   # the ledger command creates the project store (ledger.sh:404)
           teamctl remember "brew command fact" --key brewcmd
           teamctl memories brewcmd | tee "$RUNNER_TEMP/mem0"
           grep -q 'brew command fact' "$RUNNER_TEMP/mem0"
