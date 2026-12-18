@@ -69,7 +69,7 @@ Not by default. Inference runs on subscriptions: Claude, ChatGPT and the coding 
 
 ### Which AI models can I use?
 
-You can use Fable, Opus, Sonnet and Haiku (Claude Code), GPT-6.2 Astra and Sol (Codex CLI), GLM-5.3 and GLM-5.3 Flash, and the provider keys `kimi`, `moonshot`, `deepseek`, `byteplus`, `minimax`, `qwen` and `openrouter`. `claude:<model-id>` and `codex:<model-id>` reach any other model of those two subscriptions. See [Models and providers](/wiki/models-and-providers/).
+You can use Fable, Opus, Sonnet and Haiku (Claude Code), GPT-6.3 Astra and Sol (Codex CLI), GLM-5.3 and GLM-5.3 Flash, and the provider keys `kimi`, `moonshot`, `deepseek`, `byteplus`, `minimax`, `qwen` and `openrouter`. `claude:<model-id>` and `codex:<model-id>` reach any other model of those two subscriptions. See [Models and providers](/wiki/models-and-providers/).
 
 ### Can Claude and GPT work in the same team?
 

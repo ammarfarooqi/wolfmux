@@ -335,7 +335,7 @@ model_info() {
       MODEL_ID="${1#codex:}" MODEL_LAUNCHER="codex-astra" MODEL_LABEL="${1#codex:}" MODEL_FAMILY="codex"
       ;;
     astra)
-      MODEL_ID="gpt-6.2-astra" MODEL_LAUNCHER="codex-astra" MODEL_LABEL="GPT-6.2 Astra" MODEL_FAMILY="codex"
+      MODEL_ID="gpt-6.3-astra" MODEL_LAUNCHER="codex-astra" MODEL_LABEL="GPT-6.3 Astra" MODEL_FAMILY="codex"
       ;;
     sol)
       MODEL_ID="gpt-6.2-sol" MODEL_LAUNCHER="codex-astra" MODEL_LABEL="GPT-6.2 Sol" MODEL_FAMILY="codex"
