@@ -251,6 +251,7 @@ def case_checks(c):
     clean_end = lambda: (c.check(c.killed, "kill-server was never called"), c.check(not c.panes_left, "a pane/server was left"))
     if n == "normal":
         c.check(c.rc == 0, "exit %s, wanted 0" % c.rc); has("RESULT: run 1 has a true failed verify"); has("KEEP")
+        c.check("ARE DELETED. ONLY THE SAMPLE TEAM IS TOUCHED.\nPress Enter" in o, "the capitals line is not directly above Press Enter")
         c.check(c.starts == 1 and c.destroys == 1, "starts %d destroys %d" % (c.starts, c.destroys)); clean_end()
         c.check(os.path.exists(os.path.join(c.D, "L1", "out", "run1.cast")), "run1.cast missing")
         hasnt("DIFFERENT"); has("same: teams-names"); has("could not check: policy-of-start-dir"); hasnt("same: policy-of-start-dir")

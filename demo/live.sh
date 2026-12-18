@@ -215,7 +215,8 @@ if [ "$DRY" = 1 ]; then
   say ""; say "--- state now (it must be the same after a real run; UNREADABLE = could not check) ---"; echo "$BEFORE"
   say "  entries for the sample folders in ~/.claude.json: $CJ_BEFORE"
 else
-  printf '\nPress Enter to start, Ctrl-C to stop (nothing has been changed yet): '
+  printf '\nAT THE END, AND ON CTRL-C, AN ERROR OR THE TIME LIMIT, THE SAMPLE TEAM AND ITS UNMERGED WORK ARE DELETED. ONLY THE SAMPLE TEAM IS TOUCHED.\n'
+  printf 'Press Enter to start, Ctrl-C to stop (nothing has been changed yet): '
   read -r _ || exit 1
   T0=$(date +%s)
   if command -v caffeinate >/dev/null 2>&1; then caffeinate -i -w $$ >/dev/null 2>&1 & disown; fi   # no sleep while this script runs
