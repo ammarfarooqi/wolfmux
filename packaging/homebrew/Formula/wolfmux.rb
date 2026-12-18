@@ -3,12 +3,7 @@ class Wolfmux < Formula
   homepage "https://github.com/ammarfarooqi/wolfmux"
   url "https://github.com/ammarfarooqi/wolfmux/archive/refs/tags/v1.29.6.tar.gz"
   sha256 "TODO-after-tag" # the lead fills this in once the v1.29.6 tag exists
-  license "MIT"
-
-  livecheck do
-    url :stable
-    strategy :github_latest
-  end
+  license "Apache-2.0"
 
   depends_on "jq"
   depends_on :macos

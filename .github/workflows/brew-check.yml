@@ -52,3 +52,35 @@ jobs:
           h="$RUNNER_TEMP/home"; mkdir -p "$h"
           HOME="$h" bash "$(brew --prefix wolfmux)/libexec/install.sh"
           HOME="$h" "$h/bin/teamctl" --version
+
+  core-style:
+    # The homebrew-core style formula (no caveats), audited the way a core PR is: --new --formula.
+    # Core's notability checks look at the GitHub numbers, so a failure here may be about that.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Local tap from the core-style formula
+        run: |
+          set -euo pipefail
+          tap="$(brew --repository)/Library/Taps/local/homebrew-core-style"
+          mkdir -p "$tap/Formula"
+          cp packaging/homebrew/core/wolfmux.rb "$tap/Formula/wolfmux.rb"
+          if grep -q 'TODO-after-tag' "$tap/Formula/wolfmux.rb"; then
+            tgz="$RUNNER_TEMP/wolfmux-1.29.6.tar.gz"
+            git archive --format=tar.gz --prefix=wolfmux-1.29.6/ HEAD -o "$tgz"
+            sha="$(shasum -a 256 "$tgz" | awk '{print $1}')"
+            sed -i '' -e "s|^  url .*|  url \"file://$tgz\"|" -e "s|^  sha256 .*|  sha256 \"$sha\"|" "$tap/Formula/wolfmux.rb"
+          fi
+          git -C "$tap" init -q
+          git -C "$tap" add -A
+          git -C "$tap" -c user.name=ci -c user.email=ci@example.invalid commit -qm tap
+          brew trust local/core-style
+      - name: brew audit --new --formula
+        run: brew audit --new --formula local/core-style/wolfmux
+      - name: build and test
+        run: |
+          brew install --build-from-source local/core-style/wolfmux
+          brew test local/core-style/wolfmux

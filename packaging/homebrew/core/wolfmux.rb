@@ -1,0 +1,30 @@
+class Wolfmux < Formula
+  desc "Run a team of AI coding agents (Claude, Codex) in tmux panes and git worktrees"
+  homepage "https://github.com/ammarfarooqi/wolfmux"
+  url "https://github.com/ammarfarooqi/wolfmux/archive/refs/tags/v1.29.6.tar.gz"
+  sha256 "TODO-after-tag"
+  license "Apache-2.0"
+
+  depends_on "jq"
+  depends_on :macos
+  depends_on "sqlite" # the default task store needs sqlite3 3.38 or newer
+  depends_on "tmux"
+  # git is also needed; Homebrew says it is always there (Xcode Command Line Tools).
+
+  def install
+    # Keep the whole tree: teamctl finds its library at <bin>/../config/wolfmux.
+    libexec.install Dir["*"]
+    # The wrappers run libexec/bin/teamctl and point it at the library inside the keg.
+    # State stays in the user's home (~/.wolfmux), never inside the prefix.
+    env = { WOLFMUX_HOME: libexec/"config/wolfmux" }
+    %w[teamctl claude-fable claude-glm codex-astra].each do |cmd|
+      (bin/cmd).write_env_script libexec/"bin"/cmd, env
+    end
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/teamctl --version")
+    assert_match "teamctl", shell_output("#{bin}/teamctl help")
+    %w[claude-fable claude-glm codex-astra].each { |cmd| assert_path_exists bin/cmd }
+  end
+end
