@@ -273,7 +273,7 @@
 #WOLFMUX_OPUS_MODEL=claude-opus-5-5
 #WOLFMUX_SONNET_MODEL=claude-sonnet-5-5
 #WOLFMUX_HAIKU_MODEL=claude-haiku-5-5
-#WOLFMUX_ASTRA_MODEL=gpt-6.2-astra
+#WOLFMUX_ASTRA_MODEL=gpt-6.3-astra
 
 # Clocks (policy clocks on): minutes before a wait gets a reminder, then goes one step up.
 #WOLFMUX_CLOCK_REVIEW_REMIND=30

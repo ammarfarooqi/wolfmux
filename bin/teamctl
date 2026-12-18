@@ -217,7 +217,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
         --link-node-modules: a brand-new lane shares its repository's node_modules instead of installing 2+ GB
         of its own. One directory for every lane: an install in any lane changes them all.
         A spawn is refused under disk-min-gb free disk (policy disk-guard)
-        models: glm53 · flash (Z.ai) · fable · opus · sonnet · haiku (Claude: always the newest of that family, teamctl models) · astra (GPT-6.2 Astra) · sol (GPT-6.2 Sol) (ChatGPT)
+        models: glm53 · flash (Z.ai) · fable · opus · sonnet · haiku (Claude: always the newest of that family, teamctl models) · astra (GPT-6.3 Astra) · sol (GPT-6.2 Sol) (ChatGPT)
                 kimi · moonshot · deepseek · byteplus · minimax · qwen · openrouter      other providers, through Claude Code (each needs its own Keychain key)
                 claude:<model-id> · codex:<model-id> · kimi:<model-id> · moonshot:<model-id> · deepseek:<model-id> · byteplus:<model-id>
                 minimax:<model-id> · qwen:<model-id> · openrouter:<model-id>      any model (openrouter ids are vendor/model) in any team, whoever leads

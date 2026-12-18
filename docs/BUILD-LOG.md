@@ -2825,7 +2825,7 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
   memory skeleton and the README; other native-store texts say "the store". `mem boot` adds one
   note when an old `core/boot.md` still has the old sentence.
 - **Tests (t89).** `offload.sh` ignores the caller's `WOLFMUX_OFFLOAD_SAFETY`; `smoke.sh`
-  expects the GPT-6.2 Astra label.
+  expects the Astra label of that day (gpt-6.2-astra).
 
 ## 58. Optional Beads, BytePlus, safer install, license (v1.29.6)
 

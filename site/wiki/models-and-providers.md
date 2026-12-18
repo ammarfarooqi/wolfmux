@@ -21,7 +21,7 @@ These keys work for `teamctl start` and `teamctl spawn`.
 | `byteplus` | Claude Code + GLM 5.4 through BytePlus ModelArk | BytePlus ModelArk API: metered |
 | `openrouter` | Claude Code + DeepSeek V4 through OpenRouter (default `deepseek/deepseek-v4-pro`) | OpenRouter prepaid credits: metered |
 | `fable`, `opus`, `sonnet`, `haiku` | Claude Code + that Claude model | Claude subscription |
-| `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT subscription |
+| `astra` | Codex CLI + GPT-6.3 Astra | ChatGPT subscription |
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT subscription |
 
 Other forms:

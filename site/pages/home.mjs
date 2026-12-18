@@ -5,7 +5,7 @@ import { POSITIONING } from '../positioning.mjs';
 const CAPABILITIES = [
   {
     title: 'Any model in any seat',
-    text: 'Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra and Sol, GLM-5.3 and GLM-5.3 Flash, plus Kimi, MiniMax, Qwen, DeepSeek, BytePlus, Moonshot and OpenRouter. Any of them can lead or work, mixed freely in one team.',
+    text: 'Fable, Opus, Sonnet, Haiku, GPT-6.3 Astra and Sol, GLM-5.3 and GLM-5.3 Flash, plus Kimi, MiniMax, Qwen, DeepSeek, BytePlus, Moonshot and OpenRouter. Any of them can lead or work, mixed freely in one team.',
     href: '/wiki/models-and-providers/',
     link: 'Models and providers',
   },
@@ -107,7 +107,7 @@ const LOOP_STEPS = [
 
 const MODELS = [
   ['fable, opus, sonnet, haiku', 'Claude Code with that Claude model', 'Claude subscription'],
-  ['astra, sol', 'Codex CLI with GPT-6.2 Astra or Sol', 'ChatGPT subscription'],
+  ['astra, sol', 'Codex CLI with GPT-6.3 Astra or Sol', 'ChatGPT subscription'],
   ['glm53, flash', 'Claude Code with GLM-5.3 or GLM-5.3 Flash', 'Z.ai GLM Coding Plan'],
   ['kimi', 'Claude Code with Kimi for Coding', 'Kimi for Coding subscription'],
   ['minimax', 'Claude Code with MiniMax M3', 'MiniMax Coding Plan'],

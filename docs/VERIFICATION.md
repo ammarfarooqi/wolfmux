@@ -288,7 +288,7 @@ lead model while a team runs never hijacks that team", "teams: teamctl teams is 
 
 ### Earlier releases
 
-For v1.27.0 (v1.26.0 plus OpenRouter and the GPT-6.2 Astra/Sol model update), the 3 suites below
+For v1.27.0 (v1.26.0 plus OpenRouter and the Astra (gpt-6.2-astra) and Sol model update), the 3 suites below
 that run without tmux or agents passed with 0 failures on that release commit, in a clean environment (all `WOLFMUX_*`,
 `TEAM_ROLE`, `BEADS_ACTOR`, `ANTHROPIC_BASE_URL` and similar variables unset, so an agent's own
 environment cannot leak into a suite).
