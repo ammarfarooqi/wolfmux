@@ -189,8 +189,8 @@ guard_deny() {
   # The command that reaches the lead on this project's store (v1.24.0, D8): bd on Beads, as v1.23.0 said.
   # The guard loads no project (PROJECT_STATE is unset here), so it reads the store every agent is
   # started with (WOLFMUX_STORE, lib/agents.sh); asked only on this deny path, never on an allow.
-  local kind="${WOLFMUX_STORE:-beads}"
-  if [ -n "${PROJECT_STATE:-}" ]; then kind="$(store_kind 2>/dev/null || printf beads)"; fi
+  local kind="${WOLFMUX_STORE:-native}"
+  if [ -n "${PROJECT_STATE:-}" ]; then kind="$(store_kind 2>/dev/null || printf native)"; fi
   if [ "$kind" = "native" ]; then
     ask="teamctl send $lead \"<what and why>\""
   else
@@ -1528,7 +1528,7 @@ guard_check() {
       if [ -n "$GUARD_REPO" ] && guard_inside "$path" "$GUARD_REPO"; then
         guard_deny "'$file' is in the main checkout of $GUARD_REPO. Your worktree of that repository is where your work goes; the checkout itself is read-only for you." && return 0
       fi
-      for s in /private/tmp /tmp /private/var/folders /var/folders "$HOME/.claude"; do
+      for s in "${WORKER_WRITE_ROOTS[@]}"; do # lib/common.sh: also what check-path refuses (t106)
         if guard_inside "$path" "$s"; then return 0; fi
       done
       guard_deny "'$file' is outside your worktree, so you may not change it."

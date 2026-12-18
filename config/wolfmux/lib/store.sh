@@ -37,6 +37,12 @@ store_kind() {
   if [ -f "$PROJECT_STATE/meta.json" ]; then printf 'beads\n'; else printf 'native\n'; fi
 }
 
+# store_label — the store's name for a message that serves both backends: "Beads" on a
+# Beads project, "the native store" otherwise. Text only; it selects nothing.
+store_label() {
+  if [ "$(store_kind 2>/dev/null || printf native)" = "native" ]; then printf 'the native store'; else printf 'Beads'; fi
+}
+
 # store_set_kind <native|beads> — the file, written atomically (two processes may run at once)
 store_set_kind() {
   local kind="$1" tmp
@@ -122,7 +128,7 @@ store_tasks_json() { "store_$(store_kind)_tasks_json" "${1:-}" "${2:-}"; }
 store_task_claim() { "store_$(store_kind)_task_claim" "$@"; }
 
 # store_unread_by_recipient — "<recipient><TAB><count>" per line, the most unread first: the
-# store holds everyone's mail, so a bare total reads as "yours" (#68).
+# store holds everyone's mail, so a bare total reads as "yours" (#112).
 store_unread_by_recipient() { "store_$(store_kind)_unread_by_recipient"; }
 
 store_task_status() {
@@ -1933,6 +1939,7 @@ _store_left_behind() {
 # bootstrap itself; this only switches which backend wolfmux reads and writes). Reading the
 # status is open to everyone; switching is the lead's or the human's (Riley 7).
 cmd_store() {
+  local bdir
   load_project
   case "${1:-}" in
     "") _store_cmd_status ;;
@@ -1950,8 +1957,11 @@ cmd_store() {
     beads)
       require_manager store
       [ -n "$BD_BIN" ] || die "store: cannot switch to beads: bd is not installed"
-      beads_dir >/dev/null 2>&1 || die "store: cannot switch to beads: no Beads workspace in $(short_path "$ROOT") (teamctl start --init-beads)"
+      bdir="$(beads_dir 2>/dev/null || true)"
+      [ -n "$bdir" ] || die "store: cannot switch to beads: no Beads workspace in $(short_path "$ROOT") (teamctl start --init-beads)"
       _store_left_behind beads
+      beads_enable_extras
+      beads_install_hooks "$bdir" || die "store: cannot switch to beads: hooks could not be installed"
       store_set_kind beads
       say "store: switched to beads. Agents started before the switch were taught the other store's commands and should be restarted."
       ;;

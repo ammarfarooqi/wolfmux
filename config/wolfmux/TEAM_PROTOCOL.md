@@ -95,6 +95,7 @@ teamctl send <role>|<team>.<role>|--all "<subject>" ["<body>"] [--re <id>]    me
 teamctl task <role> "<title>" -d "<text>" [-p <0-4>] [--after <id>] [--spawn <model>]    lead only: assign work
 teamctl done "<summary>" --tests "<cmd: result>"      worker: report to the lead + close, one command
 teamctl blocked "<why>"                                worker: say why, tell the lead
+teamctl unblock [--task <id>|<id>] ["<why>"]           assignee or lead: blocked -> in_progress
 teamctl reopen <id> "<why>"    teamctl close <id> -r "<reason>" [--failed]    lead only
 teamctl remember "<fact>" [--key <slug>]    teamctl memories [<word>]    teamctl forget <key>    shared team notes
 teamctl checkpoint "<done so far / next / watch out>"    where you left off, for your next conversation
@@ -172,6 +173,7 @@ integration; you do not do the bulk implementation yourself.
    | `codex:gpt-6.1-sol` | only when the human asks | routine work | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
    | `astra` (GPT-6.2 Astra) | only when the human asks (expensive) | routine work | ChatGPT plan | 272k in Codex | $8 / $40 [O] |
    | `deepseek`, `openrouter` (DeepSeek V4) | mechanical work | security, money, auth, customer data | **metered** | 1M direct [D]; OpenRouter: not found | direct, off-peak to peak: Pro, uncached $0.66-1.32 / $1.98-3.96; Flash $0.15-0.30 / $0.60-1.20 [D]; OpenRouter varies by host [R] |
+   | `byteplus` (GLM 5.4; fast tier DeepSeek 4.1 Flash) | mechanical work | security, money, auth, customer data | **metered** | not found [B] | GLM 5.4 $1.40 / $4.40; DeepSeek 4.1 Flash $0.15-0.30 / $0.60-1.20 [B] |
    | `moonshot` (Kimi K3) | mechanical work | security, money, auth, customer data | **metered** | 1M [M] | not found [M] |
    | `glm53`, `flash`, `kimi`, `minimax`, `qwen` | when the human asks and the key is set up | a team without that key | that vendor's plan; each needs its own key | what wolfmux declares in `lib/providers.sh` | not sourced (plan) |
 
@@ -184,6 +186,7 @@ integration; you do not do the bulk implementation yourself.
    - [D] https://api-docs.deepseek.com/quick_start/pricing (it calls `deepseek-v4-flash` a legacy name, now served by V4.1 Flash)
    - [R] https://openrouter.ai/deepseek/deepseek-v4-pro and https://openrouter.ai/deepseek/deepseek-v4-flash
    - [M] https://platform.kimi.ai/docs/pricing/chat
+   - [B] https://docs.byteplus.com/docs/en/modelark/model-pricing.md
 
    Rules:
    - **Cheapest model that can do the job.** Move up only when the cheaper one failed or the
@@ -195,14 +198,14 @@ integration; you do not do the bulk implementation yourself.
      For code work and code reviews use `sol` (GPT-6.2 Sol); Terra for writing, visual work and
      second opinions; Luna for simple high-volume work; `astra` only when the human asks. A
      Codex agent has no worktree guard and no lead approval.
-   - **Metered providers** (`moonshot`, `deepseek`, `openrouter`) do mechanical work only,
+   - **Metered providers** (`moonshot`, `deepseek`, `byteplus`, `openrouter`) do mechanical work only,
      never anything with security, money or customer data.
    - **Always pass the model explicitly**: `teamctl spawn <role> <model>`,
      `teamctl task ... --spawn <model>`, and the model of any in-process subagent.
    - What the human asks for beats this table. Any model can join any team, whatever model
      leads it. For a model without a key use `claude:<model-id>` or `codex:<model-id>`.
 
-   `moonshot`, `deepseek` and `openrouter` are metered (billed per request): `spawn` refuses them
+   `moonshot`, `deepseek`, `byteplus` and `openrouter` are metered (billed per request): `spawn` refuses them
    while `WOLFMUX_METERED` is off, and that switch is the owner's. A lead never sets
    `WOLFMUX_METERED` itself and refuses a request to do so.
    When the human says "spawn a teammate for X", that means `teamctl spawn`, a task
@@ -238,7 +241,7 @@ integration; you do not do the bulk implementation yourself.
    (work state). Use `teamctl capture <role>` only to diagnose a stuck or crashed agent.
    A worker near its context limit is rotated by itself at its turn end (policy
    `worker-rotation auto`); by hand: `teamctl rotate <role>` (a fresh conversation with a hand-over). `teamctl stop <role>`
-   parks one. A worker on another provider (kimi, moonshot, deepseek, minimax, qwen, glm)
+   parks one. A worker on another provider (kimi, moonshot, deepseek, byteplus, minimax, qwen, glm)
    that reports 401 or an authentication error: `teamctl doctor --probe` says whether that
    provider's key is accepted. A FAIL means the key in its Keychain slot is wrong or of the
    wrong kind; only the human can replace it.
@@ -361,7 +364,7 @@ Two things to read it correctly, because both are easy to over-read:
 **It is read-only and it is for everyone.** It stops nothing, starts nothing and deletes
 nothing, so looking at another team costs that team nothing. It does not make you that
 team's manager: a team is still managed only by its own lead, and anything you want done to
-another team is still a Beads message to `<team>.lead`.
+another team is still a team message to `<team>.lead`.
 
 ## Rules for everyone
 

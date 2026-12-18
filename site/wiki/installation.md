@@ -4,7 +4,7 @@ description: Install Wolfmux on macOS: prerequisites, the install script, storin
 order: 10
 ---
 
-Wolfmux runs on macOS only. This page covers what you need first, what `install.sh` changes on your machine, how to store your API keys in the login Keychain, how to check the result with `teamctl doctor`, and how to update or remove it. Plan on about 10 minutes if Claude Code, Codex and your Z.ai plan are already signed in.
+Wolfmux runs on macOS only. This page covers what you need first, what `install.sh` changes on your machine, how to store your API keys in the login Keychain, how to check the result with `teamctl doctor`, and how to update or remove it. Plan on about 10 minutes if Claude Code and Codex are already signed in. No provider key is needed for a first run.
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@ Wolfmux runs on macOS only. This page covers what you need first, what `install.
 | Codex CLI, signed in with ChatGPT | `codex login status` | Must show `Logged in using ChatGPT`. The copy inside ChatGPT.app is enough. |
 | Z.ai GLM Coding Plan and an API key (optional; needed only when a lead or worker uses glm53 or flash) | [z.ai/manage-apikey](https://z.ai/manage-apikey/apikey-list) | The key goes into the Keychain in the keys step below. |
 | Beads (optional) | `bd version` | Only for the [optional Beads backend](/docs/usage/#optional-beads-backend). Tested with 1.3.0. |
-| Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
+| Other providers (optional) | see the keys step | Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter: add a key only for the ones you want. |
 
 No Node, Docker, database server or daemon is needed.
 
@@ -32,11 +32,11 @@ cd ~/Documents/wolfmux
 The installer is idempotent. Every file it edits gets a `<file>.backup-YYYYMMDD-HHMMSS` copy first, and running it again changes nothing. This is everything it does:
 
 - Copies `bin/*` to `~/bin/` (`teamctl`, `claude-fable`, `codex-astra`, `claude-glm`) and `config/wolfmux/*` to `~/.config/wolfmux/`.
-- Creates ten symlinks in `~/bin`. The provider names (`claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter`) point at `claude-glm`. The names `claude-opus`, `claude-sonnet` and `claude-haiku` point at `claude-fable`.
+- Creates eleven symlinks in `~/bin`. The provider names (`claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-byteplus`, `claude-minimax`, `claude-qwen`, `claude-openrouter`) point at `claude-glm`. The names `claude-opus`, `claude-sonnet` and `claude-haiku` point at `claude-fable`.
 - Adds a `~/bin/codex` wrapper, only when no `codex` is on your PATH.
 - Builds `~/.config/wolfmux/Wolfmux.app`, which owns notifications for a team that is not open in front of you. It needs no network and no login item, and puts nothing in `/Applications`.
 - Appends one marked block to `~/.zshrc`. It adds `~/bin` to the end of `PATH` and sources the tab-completion shim.
-- Merges permission rules into `~/.claude/settings.json`: allow `teamctl`, `bd`, `git status` and `git worktree list`, and ask before `teamctl destroy`.
+- Merges permission rules into `~/.claude/settings.json`: allow `teamctl`, `git status` and `git worktree list`, and ask before `teamctl destroy`.
 - Writes `~/.codex/rules/wolfmux.rules`, a separate file, so `default.rules` is not touched.
 - Installs the Claude Code slash commands into `~/.claude/commands/`.
 
@@ -56,33 +56,6 @@ bd metrics off
 ```
 
 `bd metrics off` turns off the anonymous command names Beads sends by default.
-
-## Store your keys in the Keychain
-
-Run these commands yourself. Each one prompts for the value, echoes nothing and leaves nothing in shell history. There is one Keychain service per provider, so a key can never be sent to another provider's endpoint.
-
-```bash
-# Z.ai GLM Coding Plan: optional, only for GLM workers (glm53, flash)
-security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
-
-# the other providers: one line each, only for the ones you want
-security add-generic-password -U -s wolfmux-kimi       -a "$USER" -l "Kimi for Coding API key"      -w
-security add-generic-password -U -s wolfmux-moonshot   -a "$USER" -l "Moonshot platform API key"    -w
-security add-generic-password -U -s wolfmux-deepseek   -a "$USER" -l "DeepSeek API key"             -w
-security add-generic-password -U -s wolfmux-minimax    -a "$USER" -l "MiniMax Coding Plan API key"  -w
-security add-generic-password -U -s wolfmux-qwen       -a "$USER" -l "Alibaba Model Studio API key" -w
-security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter key"               -w
-```
-
-Some points about keys:
-
-- Moonshot, DeepSeek and OpenRouter are metered (billed per request). Their workers refuse to start until you set `WOLFMUX_METERED=on` in `~/.config/wolfmux/config` yourself. An agent cannot do this for you.
-- The two Kimi keys are not interchangeable. A Kimi Code console key (starts `sk-kim`) works only with the `kimi` provider. A key from platform.kimi.ai works only with `moonshot`. Store each in its own slot.
-- A Qwen key must be a Coding Plan key, which starts `sk-sp-`.
-- Never put a key in `~/.zshrc`, `~/.claude/settings.json`, a `.env` file or a chat.
-- To replace a key, run the same command again (`-U` updates it). To remove one, run `security delete-generic-password -s <service>`.
-
-For where each provider issues its key, see [Models and providers](/wiki/models-and-providers/) and [Security and billing](/wiki/security-and-billing/).
 
 ## Verify with teamctl doctor
 
@@ -104,18 +77,48 @@ A few account-side switches no local tool can see are worth checking once:
 
 - claude.ai, Settings, Usage: keep **extra usage** off.
 - ChatGPT, Settings, Codex usage: do not buy or auto-refill credits.
-- z.ai, Billing: a zero cash balance makes pay-as-you-go impossible.
-- Moonshot, DeepSeek or OpenRouter, if you turned `WOLFMUX_METERED` on: they bill per request until your balance runs out.
+- z.ai, only if you added it: keep the cash balance at zero, so pay-as-you-go cannot run.
+- Moonshot, DeepSeek, BytePlus or OpenRouter: metered billing is opt-in. Only if you turned `WOLFMUX_METERED` on, they bill per request until your balance runs out.
 
 ## Start a first team
 
 ```bash
 cd ~/code/your-project        # any git repository with at least one commit
 teamctl start                 # first use creates the store: native sqlite by default
-teamctl spawn backend glm53
+teamctl spawn backend sonnet  # a worker on your Claude plan
 ```
 
-If a worker reports 401 or an authentication error, run `teamctl doctor --probe` first. A rejected key is the usual cause. The next page, [Quick start](/wiki/quick-start/), walks through a whole session.
+If a worker on a provider key reports 401 or an authentication error, run `teamctl doctor --probe` first. A rejected key is the usual cause. The next page, [Quick start](/wiki/quick-start/), walks through a whole session.
+
+## Optional: store provider keys in the Keychain
+
+You can skip this for a first run. Your Claude and ChatGPT plans are enough. Come back here when you want models from another provider.
+
+Run these commands yourself. Each one prompts for the value, echoes nothing and leaves nothing in shell history. There is one Keychain service per provider, so a key can never be sent to another provider's endpoint.
+
+```bash
+# Z.ai GLM Coding Plan: optional, only if you want GLM workers
+security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
+
+# the other providers: one line each, only for the ones you want
+security add-generic-password -U -s wolfmux-kimi       -a "$USER" -l "Kimi for Coding API key"      -w
+security add-generic-password -U -s wolfmux-moonshot   -a "$USER" -l "Moonshot platform API key"    -w
+security add-generic-password -U -s wolfmux-deepseek   -a "$USER" -l "DeepSeek API key"             -w
+security add-generic-password -U -s wolfmux-byteplus   -a "$USER" -l "BytePlus ModelArk API key"     -w
+security add-generic-password -U -s wolfmux-minimax    -a "$USER" -l "MiniMax Coding Plan API key"  -w
+security add-generic-password -U -s wolfmux-qwen       -a "$USER" -l "Alibaba Model Studio API key" -w
+security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter key"               -w
+```
+
+Some points about keys:
+
+- Moonshot, DeepSeek, BytePlus and OpenRouter are metered (billed per request). Their workers refuse to start until you set `WOLFMUX_METERED=on` in `~/.config/wolfmux/config` yourself. An agent cannot do this for you.
+- The two Kimi keys are not interchangeable. A Kimi Code console key (starts `sk-kim`) works only with the `kimi` provider. A key from platform.kimi.ai works only with `moonshot`. Store each in its own slot.
+- A Qwen key must be a Coding Plan key, which starts `sk-sp-`.
+- Never put a key in `~/.zshrc`, `~/.claude/settings.json`, a `.env` file or a chat.
+- To replace a key, run the same command again (`-U` updates it). To remove one, run `security delete-generic-password -s <service>`.
+
+For where each provider issues its key, see [Models and providers](/wiki/models-and-providers/) and [Security and billing](/wiki/security-and-billing/).
 
 ## Update
 
@@ -126,6 +129,8 @@ If a worker reports 401 or an authentication error, run `teamctl doctor --probe`
 | Codex | Update the ChatGPT desktop app. |
 | Beads (optional backend only) | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
 | After any update | `teamctl doctor` |
+
+**Already have a clone from before 2026-12-08?** The repository history was rewritten on that day, so `git pull` reports divergent branches. Do not merge. Run `git fetch origin && git reset --hard origin/<your branch>` (this drops local commits and uncommitted changes, so keep a copy of any you want), or clone again. Then run `./install.sh`. `install.sh` refuses such a tree (an open merge, a conflict marker, or the old history) and prints these steps.
 
 Do not run `codex login --with-api-key`. Do not export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` globally. Do not paste a Z.ai block into `~/.claude/settings.json`.
 
@@ -142,7 +147,7 @@ security delete-generic-password -s wolfmux-kimi        # every provider key you
 
 ## Related pages
 
-- [Quick start: your first AI team in tmux](/wiki/quick-start/)
+- [Quick start: your first AI team](/wiki/quick-start/)
 - [teamctl command reference](/wiki/commands/)
 - [Models and providers](/wiki/models-and-providers/)
 - [Security and billing](/wiki/security-and-billing/)

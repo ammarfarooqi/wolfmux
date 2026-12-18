@@ -35,8 +35,10 @@ trap '/bin/rm -rf "$WORK"' EXIT
 # --- stubs: policy, caller, announce -------------------------------------------
 RG=off
 TC=off
+eval "_real_policy_get() $(declare -f policy_get | /usr/bin/tail -n +2)" # t106: check-path is read for real
 policy_get() {
   case "$1" in
+    check-path) _real_policy_get check-path ;;
     review-gate) printf '%s\n' "$RG" ;;
     task-contract) printf '%s\n' "$TC" ;;
     *) printf 'off\n' ;;
@@ -529,6 +531,67 @@ s64="$(new_task)"
 out="$(review_submit "$s64" api "$(printf 'ab%.0s' $(seq 32))" 2>&1)"
 rc=$?
 check "13. a 64-character sha is refused with a plain message" '[ $rc -ne 0 ] && printf %s "$out" | grep -q "SHA-256" && [ "$(st "$s64")" = in_progress ]'
+
+echo "== t106: check-path, the project's folders after the fixed check PATH"
+# the test seam (lib/policy.sh _check_path_seam): WORK is under TMPDIR, which check-path refuses;
+# WORK holds WOLFMUX_DATA, so below WORK the temporary-folder refusal alone is lifted
+export WOLFMUX_CHECK_PATH_TEST_ROOT="$WORK"
+TOOLS="$WORK/tools106"
+/bin/mkdir -p "$TOOLS"
+TOOLS_REAL="$(cd -P "$TOOLS" && pwd -P)" # what PATH gets (round 3: links followed)
+printf '#!/bin/sh\necho wm-tool-106-ran\n' >"$TOOLS/wm_tool_106"
+/bin/chmod +x "$TOOLS/wm_tool_106"
+CHECK_106='["wm_tool_106"]'
+pt="$(new_task "$CHECK_106")"
+commit_in_wt "ok 106"
+out="$(submit "$pt" 2>&1)"
+rc=$?
+check "t106. no check-path: the tool is not found and done prints no check-path line" '[ $rc -ne 0 ] && ! printf %s "$out" | grep -q "check-path:" && [ "$(st "$pt")" = in_progress ]'
+check "t106. no check-path: the 127 note names the policy" 'printf %s "$out" | grep -qF "teamctl policy check-path <folder>"'
+project_policy_put policy_check_path "$TOOLS"
+out="$(submit "$pt" 2>&1)"
+rc=$?
+check "t106. with check-path: done finds the tool and goes to review" '[ $rc -eq 0 ] && [ "$(st "$pt")" = review ]'
+check "t106. done prints one line naming the folders" '[ "$(printf %s "$out" | grep -c "check-path: $TOOLS is searched after the fixed PATH")" = 1 ]'
+out="$(as lead cmd_verify "$pt" 2>&1)"
+rc=$?
+check "t106. verify finds the tool on the clean copy and passes" '[ $rc -eq 0 ]'
+check "t106. verify prints one line naming the folders" '[ "$(printf %s "$out" | grep -c "check-path: $TOOLS is searched after the fixed PATH")" = 1 ]'
+check "t106. verify prints the effective PATH once, in one line" '[ "$(printf %s "$out" | grep -cx "checks run with PATH /usr/bin:/bin:/usr/sbin:/sbin:$TOOLS_REAL")" = 1 ]'
+project_policy_put policy_check_path "$wt"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. a stored folder inside a worktree is not used, and that is said" 'printf %s "$out" | grep -q "check-path is NOT used" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "$(printf '%s' "$wt" | tr '[:lower:]' '[:upper:]')"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored worktree folder in upper case is not used" 'printf %s "$out" | grep -q "check-path is NOT used" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "/private/tmp"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored temporary folder is not used" 'printf %s "$out" | grep -q "temporary folder" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "$HOME"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: the stored home folder is not used" 'printf %s "$out" | grep -q "home folder" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "/$wt"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored //<worktree> is not used" 'printf %s "$out" | grep -q "where a worker can write" && printf %s "$out" | grep -qx "extra="'
+for t106v in //tmp ///tmp; do
+  project_policy_put policy_check_path "$t106v"
+  out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+  check "t106. run time: a stored $t106v is not used" 'printf %s "$out" | grep -q "temporary folder" && printf %s "$out" | grep -qx "extra="'
+done
+project_policy_put policy_check_path "/var/tmp"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored folder others can write is not used" 'printf %s "$out" | grep -q "writable by others" && printf %s "$out" | grep -qx "extra="'
+project_policy_put policy_check_path "/$TOOLS"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: a stored //<good folder> is used, squeezed" 'printf %s "$out" | grep -qx "extra=$TOOLS_REAL"'
+/bin/ln -s "$TOOLS" "$WORK/toolslink106"
+project_policy_put policy_check_path "$WORK/toolslink106"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. run time: PATH gets the resolved folder, not the link that was typed" 'printf %s "$out" | grep -qx "extra=$TOOLS_REAL"'
+project_policy_put policy_check_path "relative/bin"
+out="$( (review_check_path_load; printf 'extra=%s\n' "$CHECKS_PATH_EXTRA") 2>&1)"
+check "t106. a broken stored value is the fixed PATH alone" '[ "$out" = "extra=" ]'
+project_policy_put policy_check_path ""
 
 echo
 [ "$STUB" = 0 ] || echo "  (schema 3 store functions stubbed: rerun after the schema 3 merge)"

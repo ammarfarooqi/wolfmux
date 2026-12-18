@@ -161,7 +161,7 @@ dash_load() {
     awk '{ printf "%.2f\n", $1 }' /proc/loadavg 2>/dev/null
     return 0
   fi
-  sysctl -n vm.loadavg 2>/dev/null | awk '{ gsub(/[{}]/, ""); if ($1 != "") printf "%.2f\n", $1 + 0 }'
+  /usr/sbin/sysctl -n vm.loadavg 2>/dev/null | awk '{ gsub(/[{}]/, ""); if ($1 != "") printf "%.2f\n", $1 + 0 }'
 }
 
 # dash_mem_free_kb — memory a process could still get, in kilobytes, empty when unknown.

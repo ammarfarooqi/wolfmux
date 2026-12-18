@@ -28,7 +28,7 @@ Wolfmux is the operating system for AI engineering teams: one lead plans and rev
 ## Billing sentence (the same everywhere)
 
 Plans by default, metered providers opt-in. Inference runs on the plans you already pay for.
-Pay-as-you-go providers (Moonshot's platform, DeepSeek, OpenRouter) stay off until you store
+Pay-as-you-go providers (Moonshot's platform, DeepSeek, BytePlus, OpenRouter) stay off until you store
 their key and set `WOLFMUX_METERED=on`.
 
 ## The other two wordings (kept for a swap)

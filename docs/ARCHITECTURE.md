@@ -4,7 +4,7 @@
 
 | Plane | Tool | Owns | Never touches |
 |-------|------|------|---------------|
-| Control | `teamctl` | tmux panes, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics | — |
+| Control | `teamctl` | agent sessions, which model runs where, git worktrees and branches, start / stop / restart / destroy, diagnostics | — |
 | Data | `teamctl`'s store interface (`lib/store.sh`, `store_*`) | tasks, dependencies, messages, shared team notes, history, who-did-what | tmux, worktrees |
 
 The glue between them is a write to the store that files a notice and calls
@@ -42,8 +42,8 @@ diagnostics can never drift apart.
 | `claude-fable` | Claude Code | Claude subscription (`/login`) | `--model <id>`: the id teamctl resolved and recorded for the agent (`lib/models.sh`); run by hand, a pin, or Claude Code's own alias `fable` (its newest Fable). No key, no endpoint |
 | `claude-opus` · `claude-sonnet` · `claude-haiku` | symlinks to `claude-fable` | same | the family named by the link, resolved the same way (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` on 2026-10-13) |
 | `codex-astra` | Codex CLI | ChatGPT / Codex subscription | `forced_login_method="chatgpt"`, `model_provider="openai"`, `model="gpt-6.2-astra"`. Starts Codex by its **real path**: Codex looks for its helper programs next to the path it was started as |
-| `claude-glm` | Claude Code | the provider named by the link: a plan (Z.ai, Kimi, MiniMax, Qwen) or a metered API (Moonshot platform, DeepSeek: refused until `WOLFMUX_METERED=on`) | endpoint, key, model ids and context window from one table (`lib/providers.sh`); every model alias → that provider's main id, background tier → its fast id; a declared window so Claude Code prints no unknown-model notice |
-| `claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen` | symlinks to `claude-glm` | same | the link name picks the provider; `-flash` picks GLM's fast tier |
+| `claude-glm` | Claude Code | the provider named by the link: a plan (Z.ai, Kimi, MiniMax, Qwen) or a metered API (Moonshot platform, DeepSeek, BytePlus: refused until `WOLFMUX_METERED=on`) | endpoint, key, model ids and context window from one table (`lib/providers.sh`); every model alias → that provider's main id, background tier → its fast id; a declared window so Claude Code prints no unknown-model notice |
+| `claude-glm-flash`, `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-byteplus`, `claude-minimax`, `claude-qwen` | symlinks to `claude-glm` | same | the link name picks the provider; `-flash` picks GLM's fast tier |
 
 Scrubbed in every Claude launcher: all `ANTHROPIC_*` and `CLAUDE_CODE_USE_*`
 variables (explicit list plus a prefix sweep for future ones), model and subagent
@@ -251,13 +251,13 @@ closes one, never the actor itself). Comments fire no hook, on either backend.
 
 A pane is a keyboard somebody may be using. Typing a notice into it mid-sentence
 submitted the human's unfinished text and the notice together as one message, which
-is what GitHub issue #9 reported.
+is what GitHub issue #88 reported.
 
 **Why type at all, rather than use the status line or a popup?** Because the notice is
 for the AGENT in that pane, not for the human. The agent reads it as input and runs the
 inbox command it names. `display-message` and `display-popup` put text in front of a
 human only, so an agent would never see it, and the lead's pane — the one a human sits
-at, which is exactly where issue #9 happens — would stop being notified at all. Typing
+at, which is exactly where issue #88 happens — would stop being notified at all. Typing
 is the only channel that reaches the agent, so detect-and-defer is the shape the channel
 forces. Do not "simplify" it into a popup.
 
@@ -275,7 +275,7 @@ evidence that a key was pressed is an attached client's `#{client_activity}`. Th
 input-line check runs whether or not anybody is attached.
 
 It used to need a client too, on the reasoning that with nobody attached nobody can be
-typing. That is false, and it reopened issue #9: type a line, do not submit it, then
+typing. That is false, and it reopened issue #88: type a line, do not submit it, then
 detach — or just walk away from `teamctl attach --team X` — and the notice was typed over
 the half-typed line and submitted with it. Review round 2 reproduced exactly the reported
 symptom on a detached session.
@@ -350,7 +350,7 @@ one blocked. On the Beads backend, comments fire no hook, by Beads' design.
 
 ### The notice inbox (v1.15.0)
 
-Everything above is about not typing a notice **over** something. Issue #11 is the
+Everything above is about not typing a notice **over** something. Issue #89 is the
 different complaint underneath it: the lead's pane **is** the human's conversation, so a
 notice typed into it perfectly is still an interruption. The answer is to stop treating
 typing as the channel and make it one of five.
@@ -378,7 +378,7 @@ Who is **typed** into, and why each row is what it is:
 | --- | --- | --- |
 | a worker, Claude-family | yes, when idle (unchanged) | nobody is sitting in front of it, and it wakes the agent at once |
 | the lead, Claude-family, **no client attached** | yes | nobody is looking; the line only goes to scrollback, and the agent wakes at once. `#{client_activity}` moves on real keystrokes only, and a detached session lists no client at all, so "is anybody watching" is one cheap tmux read |
-| the lead, Claude-family, **a client attached** | only while that pane is **quiet** | this is the whole point, and v1.16.1 is where it stopped being "never" (issue #12). Quiet means all three `tm_pane_human_busy` checks say no, with the keystroke window widened to `WOLFMUX_NUDGE_LEAD_IDLE` (300 s): no keystroke in that pane for five minutes, nothing on the input line, no copy mode. Busy instead, and the notice waits in the per-role marker for the one waiter, exactly as a busy worker pane does. v1.15.0 answered "a client is attached" by filing only, and filing reaches the agent through its **Stop** hook, which fires on a turn boundary — an agent that is already idle has no further boundary, so such a notice was never handed over at all |
+| the lead, Claude-family, **a client attached** | only while that pane is **quiet** | this is the whole point, and v1.16.1 is where it stopped being "never" (issue #90). Quiet means all three `tm_pane_human_busy` checks say no, with the keystroke window widened to `WOLFMUX_NUDGE_LEAD_IDLE` (300 s): no keystroke in that pane for five minutes, nothing on the input line, no copy mode. Busy instead, and the notice waits in the per-role marker for the one waiter, exactly as a busy worker pane does. v1.15.0 answered "a client is attached" by filing only, and filing reaches the agent through its **Stop** hook, which fires on a turn boundary — an agent that is already idle has no further boundary, so such a notice was never handed over at all |
 | any pane, **Codex-family** (`astra`, `codex:<id>`) | yes, lead included | Codex has no hooks, so typing is the only channel that reaches that agent at all. A Codex lead is deliberately noisier than a Claude lead; this row is the exception to the one above, not an oversight |
 | the lead, an **approval**, a client attached | after a grace period, if still pending | an approval holds a WORKER until the lead answers; see below |
 
@@ -423,7 +423,7 @@ place, which is why it is written this way round.
 
 Neither hook fires for an agent that is simply **sitting idle**, and that was the hole in
 this design: a bead landing for an idle lead with a client attached waited for the human
-(tagging.lead, 16 hours, issue #34). Three things close it:
+(tagging.lead, 16 hours, issue #93). Three things close it:
 
 - **The wake waiter** (v1.23.0, [ADR-0031](adr/0031-idle-lead-wake-waiter.md)).
   `teamctl _inbox-wake` is a Claude Code hook with `asyncRewake` on the lead's Stop and
@@ -804,7 +804,7 @@ which opens a terminal window attached to the team. The ECC plugin's own notifie
 notification, not two. `WOLFMUX_NOTIFY=all|lead|off`. See
 [ADR-0015](adr/0015-notifications-through-the-attached-terminal.md).
 
-![Sequence: Stop hook, teamctl asks tmux for attached terminals, OSC 9 to that terminal, click returns to the team](diagrams/notification-flow.svg)
+![Sequence: Stop hook, teamctl looks up the attached windows, OSC 9 to that window, click returns to the team](diagrams/notification-flow.svg)
 
 ## The wolf
 

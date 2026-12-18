@@ -12,7 +12,7 @@
 # Deliberately absent: any setting for the base URL. A setting that can redirect a key
 # to another endpoint is the thing ADR-0001 exists to prevent.
 
-WOLFMUX_PROVIDERS="glm kimi moonshot deepseek minimax qwen openrouter"
+WOLFMUX_PROVIDERS="glm kimi moonshot deepseek byteplus minimax qwen openrouter"
 
 # wolfmux_provider_info <provider> — sets the PROVIDER_* variables of one row.
 # Returns 1 for a name that is not in the table, having set nothing of use.
@@ -81,7 +81,7 @@ wolfmux_provider_info() {
       PROVIDER_PINNABLE=1
       PROVIDER_KEY_URL="https://www.kimi.com/code/docs/en/third-party-tools/claude-code"
       # Two consoles both say "Kimi" and both keys start with sk-, and only this one works
-      # here. A key from platform.kimi.ai got a 401 from this endpoint (issue #1).
+      # here. A key from platform.kimi.ai got a 401 from this endpoint (issue #81).
       PROVIDER_KEY_PREFIX="sk-kim"
       PROVIDER_KEY_SOURCE="A Kimi Code membership key comes from the Kimi Code console (https://www.kimi.com/code/console) and starts with sk-kim. A key from platform.kimi.ai is a Moonshot platform key: it belongs to the moonshot provider, and this endpoint rejects it."
       ;;
@@ -117,6 +117,23 @@ wolfmux_provider_info() {
       PROVIDER_EXTRA_ENV="CLAUDE_CODE_EFFORT_LEVEL=max"
       PROVIDER_PINNABLE=1
       PROVIDER_KEY_URL="https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/"
+      ;;
+    byteplus)
+      PROVIDER_VENDOR="BytePlus ModelArk"
+      PROVIDER_LABEL="BytePlus"
+      PROVIDER_BASE_URL="https://ark.ap-southeast.bytepluses.com/api/compatible"
+      PROVIDER_KEYCHAIN="wolfmux-byteplus"
+      PROVIDER_KEY_LABEL="BytePlus ModelArk"
+      PROVIDER_BILLING="metered"
+      PROVIDER_BILLING_NOTE="BytePlus ModelArk pay-per-token (no subscription)"
+      PROVIDER_MAIN_MODEL="glm-5-4-261123"
+      PROVIDER_FAST_MODEL="deepseek-v4-1-flash-261017"
+      # The docs name no window for these ids: a conservative declared value.
+      PROVIDER_CONTEXT="200000"
+      PROVIDER_AUTH_VAR="ANTHROPIC_AUTH_TOKEN"
+      PROVIDER_EXTRA_ENV=""
+      PROVIDER_PINNABLE=1
+      PROVIDER_KEY_URL="https://docs.byteplus.com/docs/en/modelark/messages-api.md"
       ;;
     minimax)
       PROVIDER_VENDOR="MiniMax (Token Plan)"

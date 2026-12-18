@@ -1,6 +1,6 @@
 #!/bin/bash
-# codex.sh — which Codex conversation belongs to which role (#44), and whether a Codex agent can
-# still sign in (#45).
+# codex.sh — which Codex conversation belongs to which role (#95), and whether a Codex agent can
+# still sign in (#96).
 #
 # Claude Code lets Wolfmux choose an agent's conversation id at birth (--session-id). Codex does
 # not: it makes the id itself. What Codex does give is the id of the thread at the end of every

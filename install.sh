@@ -49,6 +49,51 @@ for arg in "$@"; do
   esac
 done
 
+# Refuse a tree that mixes the old and the new history, or holds conflict markers (t117). The history
+# was rewritten on 2026-12-08; a `git pull` on an old clone can MERGE both and leave markers in shell
+# files. WOLFMUX_OLD_HISTORY_COMMIT is the pre-rewrite v1.29.4 commit (a test may point it elsewhere).
+# Any error inside a git check counts as "passed". WOLFMUX_INSTALL_FORCE=1 skips all of it.
+guard_tree() {
+  local why="" gd marker old top
+  gd="$(git -C "$REPO" rev-parse --git-dir 2>/dev/null)" || gd=""
+  # Only a repository whose top folder IS this folder counts (a worktree too: .git is a file there).
+  # A tarball unpacked inside some other repository must not be judged by that repository.
+  top="$(cd "$REPO" && git rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" 2>/dev/null && pwd -P)" || top=""
+  [ "$top" = "$REPO" ] || gd=""
+  if [ -n "$gd" ]; then
+    case "$gd" in /*) ;; *) gd="$REPO/$gd" ;; esac
+    if [ -e "$gd/MERGE_HEAD" ] || [ -e "$gd/CHERRY_PICK_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ] ||
+      [ -n "$(git -C "$REPO" diff --name-only --diff-filter=U 2>/dev/null | head -1)" ]; then
+      why="a merge, rebase or cherry-pick is in progress here, or files have unmerged changes."
+    fi
+  fi
+  if [ -z "$why" ]; then
+    marker="$(LC_ALL=C /usr/bin/grep -rIEn '^(<<<<<<< |>>>>>>> )' "$REPO/bin" "$REPO/config" "$REPO/claude" "$REPO/codex" 2>/dev/null | head -1)" || marker=""
+    [ -z "$marker" ] || why="a conflict marker is in ${marker#"$REPO"/} (first one found)."
+  fi
+  if [ -z "$why" ] && [ -n "$gd" ]; then
+    old="${WOLFMUX_OLD_HISTORY_COMMIT:-129354a149cde35c7c228e548d3315a2ab316443}"
+    if GIT_NO_LAZY_FETCH=1 git -C "$REPO" cat-file -e "$old^{commit}" 2>/dev/null && git -C "$REPO" merge-base --is-ancestor "$old" HEAD 2>/dev/null; then
+      why="this clone is built on the history from before the rewrite (commit ${old:0:7} is below HEAD)."
+    fi
+  fi
+  [ -z "$why" ] && return 0
+  {
+    echo "install.sh: refusing to install: $why"
+    echo "The wolfmux history was rewritten on 2026-12-08. Do not merge. In this clone run:"
+    echo "  git merge --abort        (only if a merge is open)"
+    echo "  git fetch origin && git reset --hard origin/<your branch>"
+    echo "(this drops local commits and uncommitted changes), or clone again. Then run ./install.sh."
+    echo "Nothing was copied. WOLFMUX_INSTALL_FORCE=1 skips this check."
+  } >&2
+  exit 65
+}
+if [ "${WOLFMUX_INSTALL_FORCE:-}" = 1 ]; then
+  echo "install.sh: WOLFMUX_INSTALL_FORCE=1: the tree checks were skipped." >&2
+else
+  guard_tree
+fi
+
 say() { printf '%s\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
 
@@ -151,7 +196,7 @@ done
   echo "install.sh: install these first (e.g. with Homebrew):$missing" >&2
   exit 1
 }
-for tool in claude bd; do
+for tool in claude; do
   if command -v "$tool" >/dev/null 2>&1; then note "ok       $tool"; else note "not found (needed before the first team starts): $tool"; fi
 done
 
@@ -178,7 +223,21 @@ if [ -d "$REPO/config/wolfmux/help" ]; then
     install_file "$path" "$CONF_DIR/help/$(basename "$path")" 644
   done
 fi
-install_file "$REPO/config/wolfmux/hooks/beads-nudge" "$CONF_DIR/hooks/beads-nudge" 755
+# Beads is an optional backend. A default install does not put its hook in hooks/ and adds no
+# bd rule anywhere; the three files below are kept inert in beads-optional/ and teamctl copies
+# them into place when a project is set to Beads (teamctl start --init-beads, teamctl store
+# beads; lib/beads.sh beads_enable_extras). A hook an earlier install already put in hooks/ is
+# kept and refreshed: nothing is taken away from a machine on upgrade.
+/bin/mkdir -p "$CONF_DIR/beads-optional"
+install_file "$REPO/config/wolfmux/hooks/beads-nudge" "$CONF_DIR/beads-optional/beads-nudge" 755
+install_file "$REPO/claude/permissions-beads.json" "$CONF_DIR/beads-optional/permissions-beads.json" 644
+install_file "$REPO/codex/wolfmux-beads.rules.template" "$CONF_DIR/beads-optional/wolfmux-beads.rules.template" 644
+# --no-claude-permissions / --no-codex-rules are remembered, so the later Beads step respects them.
+if [ "$DO_CLAUDE" -eq 1 ]; then /bin/rm -f "$CONF_DIR/beads-optional/skip-claude"; else : >"$CONF_DIR/beads-optional/skip-claude"; fi
+if [ "$DO_CODEX" -eq 1 ]; then /bin/rm -f "$CONF_DIR/beads-optional/skip-codex"; else : >"$CONF_DIR/beads-optional/skip-codex"; fi
+if [ -e "$CONF_DIR/hooks/beads-nudge" ]; then
+  install_file "$REPO/config/wolfmux/hooks/beads-nudge" "$CONF_DIR/hooks/beads-nudge" 755
+fi
 # The memory skeleton (team memory, lib/memory.sh): what `teamctl memory enable` copies into a lead's
 # new memory folder. Only into ~/.config/wolfmux: a memory folder that exists is never touched here.
 # A checkout without it (a partial one) still installs everything else.
@@ -394,6 +453,11 @@ if [ "$DO_CODEX" -eq 1 ]; then
   if [ -d "$HOME/.codex" ]; then
     /bin/mkdir -p "$HOME/.codex/rules"
     sed "s|__HOME__|$HOME|g" "$REPO/codex/wolfmux.rules.template" >"$HOME/.codex/rules/wolfmux.rules.tmp.$$"
+    # A rule file an earlier install wrote holds the bd rule: it stays (no silent removal on upgrade).
+    if [ -f "$HOME/.codex/rules/wolfmux.rules" ] && grep -q 'pattern = \[\["bd"' "$HOME/.codex/rules/wolfmux.rules"; then
+      printf '\n' >>"$HOME/.codex/rules/wolfmux.rules.tmp.$$"
+      sed "s|__HOME__|$HOME|g" "$REPO/codex/wolfmux-beads.rules.template" >>"$HOME/.codex/rules/wolfmux.rules.tmp.$$"
+    fi
     if [ -f "$HOME/.codex/rules/wolfmux.rules" ] && /usr/bin/cmp -s "$HOME/.codex/rules/wolfmux.rules.tmp.$$" "$HOME/.codex/rules/wolfmux.rules"; then
       /bin/rm -f "$HOME/.codex/rules/wolfmux.rules.tmp.$$"
       note "rule file already current"

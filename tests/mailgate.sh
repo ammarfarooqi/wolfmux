@@ -1,5 +1,5 @@
 #!/bin/bash
-# mailgate.sh: who may read whose mail, and the read-only teamctl wait / mail --peek (t83, #62).
+# mailgate.sh: who may read whose mail, and the read-only teamctl wait / mail --peek (t83, #106).
 #
 # Each [gate] check reproduces a read of somebody else's mail that v1.29.4 allowed: `teamctl mail
 # <role>`, `mail <team>.<role>`, a forged BEADS_ACTOR, `show <message-id>`, `inbox <role>`. The

@@ -227,7 +227,7 @@ check "teamctl memory path prints the folder" '[ "$(teamctl memory path)" = "$DI
 echo "== the prompt block, the setting and the boot prompt: the mem lead, nobody else"
 check "teamctl _prompt lead --team mem carries the Team memory block: folder, rule, shared folder, boot line" \
   'P="$(teamctl _prompt lead --team mem)" && printf "%s" "$P" | grep -q "^## Team memory" && printf "%s" "$P" | grep -qF "$DIR" &&
-   printf "%s" "$P" | grep -q "Never copy its contents into Beads, Jira, Slack" && printf "%s" "$P" | grep -qF "$WOLFMUX_CLAUDE_PROJECTS/" &&
+   printf "%s" "$P" | grep -q "Never copy its contents into the store, Jira, Slack" && printf "%s" "$P" | grep -qF "$WOLFMUX_CLAUDE_PROJECTS/" &&
    printf "%s" "$P" | grep -qF "Run \`$DIR/bin/mem boot\` before anything else, and again after every compaction. The card wins over a re-sent handover on HOW to work; the handover is a task."'
 check "  ... the shared project memory folder is Claude Code's own name for the project folder" \
   'teamctl _prompt lead --team mem | grep -qF "$WOLFMUX_CLAUDE_PROJECTS/$(printf "%s" "$PROJECT" | sed "s|[^A-Za-z0-9]|-|g")/memory/"'
@@ -331,6 +331,8 @@ echo "== teamctl capture of the mem lead's pane is yours alone (mem boot prints 
 check "a worker and the other team's lead get 77 for that pane" \
   'as_agent mem w1 capture lead >"$WORK/o" 2>&1; [ $? -eq 77 ] && grep -q "private team memory" "$WORK/o" &&
    as_agent other lead capture lead --team mem >"$WORK/o" 2>&1; [ $? -eq 77 ] && grep -q "private team memory" "$WORK/o"'
+check "  ... the refusal says to ask that lead by message, not by Beads (t144)" \
+  'as_agent mem w1 capture lead >"$WORK/o" 2>&1; grep -q "ask that lead by message" "$WORK/o" && ! grep -q "by Beads" "$WORK/o"'
 check "  ... you capture it, and the mem lead still captures its worker" \
   'teamctl capture lead --team mem >/dev/null && as_agent mem lead capture w1 >/dev/null'
 

@@ -9,20 +9,20 @@
 Four faults have one root: who gets a notice, in which project and session, and when, was
 decided in several places that did not agree.
 
-- #59: mail sent across projects (the CTO team, `--project`, `-C`) was stored in the right
+- #103: mail sent across projects (the CTO team, `--project`, `-C`) was stored in the right
   project, but its notice was filed in the sender's. `mail_quiet_route` found the project again
   from `$PWD`, and `_cto_announce` hid the failure with `|| true`.
-- #35: the lead's waiter was armed on Stop and SessionStart only. After Esc no Stop runs, so an
+- #94: the lead's waiter was armed on Stop and SessionStart only. After Esc no Stop runs, so an
   interrupted lead never woke again.
-- #60: a lead a human is attached to was never woken; its mail waited for the human's next
+- #104: a lead a human is attached to was never woken; its mail waited for the human's next
   prompt.
-- #61: mail from outside a team had nowhere to go but the lead.
+- #105: mail from outside a team had nowhere to go but the lead.
 
 The build is done in four steps, in this order. Each step adds its section below.
 
 ## Decision
 
-### Step 1 (#59): the recipient's project is passed in, never found again
+### Step 1 (#103): the recipient's project is passed in, never found again
 
 1. `mail_quiet_route <role> [<root>]` takes the recipient's project root. `mail_announce` passes
    the root loaded now (`$ROOT`): after `cto_enter` that is the recipient's project, not the
@@ -57,7 +57,7 @@ The build is done in four steps, in this order. Each step adds its section below
 `cto-registry.sh` (`_cto_request_msg`) already runs in the loaded home project and writes to
 the human, who gets no pane notice; it needed no change.
 
-### Step 2 (#35): armed at the prompt, held until a turn-end marker
+### Step 2 (#94): armed at the prompt, held until a turn-end marker
 
 The quiet-time rule of the design did not hold: a long tool call or a long answer writes
 nothing to the transcript ("Measurements" below). The lead chose end-of-turn markers instead
@@ -118,7 +118,7 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
    whose settings carry the prompt waiter no longer has `_inbox-prompt` write `busy`: the prompt
    waiter's own token ends the Stop waiter. `tests/wake.sh` runs both orders.
 
-### Step 3 (#60): `lead-wake on`, a key gate instead of a focus gate
+### Step 3 (#104): `lead-wake on`, a key gate instead of a focus gate
 
 1. `lead-wake` takes a third value, `on`. The default stays `unwatched`; the owner decides the
    default. Only the human sets it, as before (`require_operator`).
@@ -143,7 +143,7 @@ nothing to the transcript ("Measurements" below). The lead chose end-of-turn mar
    under a Codex lead with held notices: "no Codex hook can start a turn while the lead is idle
    (Wolfmux installs none for Codex), so nothing wakes it".
 
-### Step 4 (#61): a team's front door, `policy mail-front <role>|off`
+### Step 4 (#105): a team's front door, `policy mail-front <role>|off`
 
 1. A team may name one teammate its front door. Only the human sets it (`require_operator`, as
    `lead-wake`). At set time the value must be a plain role of that team, not `lead`, on

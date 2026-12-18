@@ -1,5 +1,8 @@
 // Structured data, the sitemap and robots.txt.
 import { plainText } from './markdown.mjs';
+import { CREATOR } from '../positioning.mjs';
+
+const authorJsonLd = { '@type': 'Person', name: CREATOR.name, url: CREATOR.url };
 
 const absolute = (site, url) => `${site.origin}${site.base}${url}`;
 
@@ -15,8 +18,9 @@ export function softwareJsonLd(site, version) {
     sameAs: site.repoUrl,
     downloadUrl: site.repoUrl,
     image: absolute(site, site.socialImage),
+    author: authorJsonLd,
+    softwareRequirements: 'macOS, git, jq, and at least one model provider',
     license: `${site.repoUrl}/blob/${site.branch}/LICENSE`,
-    author: { '@type': 'Person', name: site.author },
   };
   const source = {
     '@type': 'SoftwareSourceCode',
@@ -36,6 +40,7 @@ export function websiteJsonLd(site) {
     name: site.name,
     url: absolute(site, '/'),
     description: site.description,
+    author: authorJsonLd,
   };
 }
 

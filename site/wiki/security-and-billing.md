@@ -22,7 +22,7 @@ Wolfmux has one billing rule: every model call is paid for deliberately. The thr
 
 ## Keys live in the Keychain
 
-Every provider key is in the macOS Keychain, one service per provider (`zai-coding-plan`, `wolfmux-kimi`, `wolfmux-moonshot`, `wolfmux-deepseek`, `wolfmux-minimax`, `wolfmux-qwen`, `wolfmux-openrouter`). Never in a file or a profile. See [models and providers](/wiki/models-and-providers/) for setup.
+Every provider key is in the macOS Keychain, one service per provider (`zai-coding-plan`, `wolfmux-kimi`, `wolfmux-moonshot`, `wolfmux-deepseek`, `wolfmux-byteplus`, `wolfmux-minimax`, `wolfmux-qwen`, `wolfmux-openrouter`). Never in a file or a profile. See [models and providers](/wiki/models-and-providers/) for setup.
 
 By default (`helper` mode), Claude Code is given a command that reads the Keychain when it needs the key. The key is never in the environment, so nothing the agent spawns can see it, and an `env` dump cannot put it in a transcript. Only the command line, which holds no secret, is visible in `ps`. The `env` mode exports the key as a variable and so exposes it to the worker's subprocesses. It is a last resort.
 
@@ -32,7 +32,7 @@ Claude Code falls through to your stored claude.ai login when it has an endpoint
 
 ## The metered gate
 
-Moonshot's platform, DeepSeek and OpenRouter bill per request. They run only when the key is in the Keychain and `WOLFMUX_METERED=on` is in `~/.config/wolfmux/config`. While either is missing, `teamctl spawn` and `teamctl start` refuse (exit 77) and the launcher refuses (exit 78).
+Moonshot's platform, DeepSeek, BytePlus and OpenRouter bill per request. They run only when the key is in the Keychain and `WOLFMUX_METERED=on` is in `~/.config/wolfmux/config`. While either is missing, `teamctl spawn` and `teamctl start` refuse (exit 77) and the launcher refuses (exit 78).
 
 The gate reads your real config file, found through the system's passwd database. Exporting `WOLFMUX_METERED` or redirecting `HOME` or `WOLFMUX_HOME` does not open it. It is still a guard against accident, not a sandbox: a process that edits the config file or a launcher can open it. The worktree guard refuses a worker's `Edit` and `Write` on that file, but not a shell command the worker runs, and a lead is not guarded at all. Wolfmux has no spending limit: a metered run costs what the vendor's prices make it cost, for as long as your balance lasts.
 

@@ -31,7 +31,11 @@ const FONT_FILES = [
   '@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2',
   '@fontsource-variable/pixelify-sans/files/pixelify-sans-latin-wght-normal.woff2',
 ];
-const BLOB_URL = `${SITE.repoUrl}/blob/${SITE.branch}`;
+const FONT_LICENSES = {
+  '@fontsource-variable/ibm-plex-sans': 'IBM-Plex-Sans-OFL.txt',
+  '@fontsource-variable/pixelify-sans': 'Pixelify-Sans-OFL.txt',
+};
+const BLOB_URL =`${SITE.repoUrl}/blob/${SITE.branch}`;
 const META_TITLE_MAX = 58;
 const DESCRIPTION_MIN = 80;
 const HOME_CRUMB = { title: 'Wolfmux', url: '/' };
@@ -175,6 +179,10 @@ function buildAssets() {
   for (const font of FONT_FILES) {
     fs.cpSync(path.join(SITE_DIR, 'node_modules', font), path.join(DIST_DIR, 'assets/fonts', path.basename(font)));
   }
+  // The OFL asks that its licence text travels with the fonts: copy each package's own LICENSE next to them.
+  for (const [pkg, name] of Object.entries(FONT_LICENSES)) {
+    fs.cpSync(path.join(SITE_DIR, 'node_modules', pkg, 'LICENSE'), path.join(DIST_DIR, 'assets/fonts', name));
+  }
   fs.cpSync(path.join(SITE_DIR, 'assets/img'), path.join(DIST_DIR, 'assets/img'), { recursive: true });
   // Files served from the site root exactly as they are, such as a search engine's ownership proof.
   fs.cpSync(path.join(SITE_DIR, 'static'), DIST_DIR, { recursive: true });
@@ -234,7 +242,7 @@ function main() {
     section: 'wiki',
     title: 'Wolfmux wiki',
     description:
-      'Guides to Wolfmux: install it, start your first AI team in tmux, pick models, turn on the delivery loop, keep the disk clean and fix common problems.',
+      'Guides to Wolfmux: install it, start your first AI team, pick models, turn on the delivery loop, keep the disk clean and fix common problems.',
     intro:
       'Task-sized guides, each written to stand alone. Start with installation and the quick start; the rest can be read in any order.',
     groups: [{ pages: wiki }],

@@ -21,7 +21,7 @@ WOLFMUX_MAIL_HOOK_BUDGET=8000 # hooks.sh caps the whole answer at 9000; leave it
 # WORKTREES_DIR, SESSION and MAIL_ROLE for a store identity: "review.backend" is backend of team
 # review, a bare "lead" is the lead of the default team (team_identity writes it so). <root> is
 # the project the identity lives in; a caller that has a project loaded passes its ROOT, which
-# is the recipient's after cto_enter (issue #59: re-deriving it from $PWD found the SENDER's
+# is the recipient's after cto_enter (issue #103: re-deriving it from $PWD found the SENDER's
 # project). Without <root> it is derived from the folder: only cmd_deliver and cmd_nudge, which
 # run where no project is loaded yet. Never dies: it runs from a detached process a Beads hook
 # started, which must never fail `bd`.
@@ -247,7 +247,7 @@ mail_announce() {
   # Routing it would report "team 'default' has no record" in a project without a default team.
   [ "$target" != "$WOLFMUX_HUMAN" ] || return 0
   # The recipient lives in the project loaded now: after cto_enter that is the recipient's, not
-  # the folder's (issue #59). A team that is not running is normal; a recipient that names
+  # the folder's (issue #103). A team that is not running is normal; a recipient that names
   # nothing there is said in MAIL_ANNOUNCE_ERR, for a caller that can tell its sender.
   mail_quiet_route "$target" "${ROOT:-}" || rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -674,7 +674,7 @@ _mail_send_target() {
     known="$(reg_list | tr '\n' ' ')"
     die_usage "no such agent '$word'; roles of this team: ${known:-none}"
   fi
-  # Mail from outside the team for its lead goes to the team's front door (issue #61)
+  # Mail from outside the team for its lead goes to the team's front door (issue #105)
   mail_address "$team" "$role" "${2:-${BEADS_ACTOR:-${TEAM_ROLE:-$WOLFMUX_HUMAN}}}" "${3:-}"
   MAIL_SEND_TEAM="$team" MAIL_SEND_ROLE="$MAIL_ADDR_ROLE"
 }
@@ -696,7 +696,7 @@ mail_re_for_me() {
 }
 
 # mail_address <team> <role> <sender-identity> [<re-id>] [<sender-team>] [<re-author>] — the front
-# door (issue #61, ADR-0043). <sender-team> is the team the sender really is in, when the caller
+# door (issue #105, ADR-0043). <sender-team> is the team the sender really is in, when the caller
 # knows it: "-" for a sender in another project (the CTO team writing in: its lead signs as plain
 # "cto", which by its shape would read as a member of team default). Without it the sender's
 # identity is read the way this project names its own agents (a bare role is team default).

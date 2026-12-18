@@ -270,6 +270,145 @@ wolfmux_merge_settings() {
   printf '%s\n' "$merged"
 }
 
+# wolfmux_pin_settings_env <settings-json> <NAME>... — the settings with env.<NAME> set
+# to this process's value of each NAME (names that are unset are skipped).
+# Why: Claude Code applies the env block of its settings over the environment it was
+# started with, and --settings is the highest layer below managed settings
+# (code.claude.com/docs/en/settings#settings-precedence: managed, command line,
+# local, project, user). A launcher's export alone can be replaced by any user,
+# project or local settings file; the same value in the --settings env block cannot.
+# Only routing names go here: never a credential (argv is readable by other processes).
+wolfmux_pin_settings_env() {
+  local json="$1" jq_bin pins="{}" name
+  shift
+  jq_bin="$(command -v jq 2>/dev/null || true)"
+  [ -n "$jq_bin" ] || jq_bin="/usr/bin/jq"
+  for name in "$@"; do
+    [ -n "${!name+x}" ] || continue
+    pins="$("$jq_bin" -c -n --argjson p "$pins" --arg k "$name" --arg v "${!name}" '$p + {($k): $v}')" || return 1
+  done
+  printf '%s' "$json" | "$jq_bin" -c --argjson p "$pins" '.env = ((.env // {}) + $p)'
+}
+
+# Where Claude Code reads managed settings on macOS. Set here, unconditionally, so the
+# environment cannot point the check somewhere else; tests/providers.sh re-assigns it
+# after sourcing this file to model a managed layer.
+WOLFMUX_CLAUDE_MANAGED_DIR="/Library/Application Support/ClaudeCode"
+
+# Variables that move where the request really goes, or who can read it on the way,
+# without naming an endpoint: a proxy, TLS checks off, an extra trusted CA, Node
+# options that can load code or another CA store. Matched without regard to case.
+# A company proxy is legitimate in managed or user settings; in a repository's or
+# an agent's settings it can read the Authorization header (PR #136 review, round 2).
+# Context limits: not an endpoint, not a credential. teamctl writes
+# CLAUDE_CODE_AUTO_COMPACT_WINDOW into every agent's own settings (its compaction
+# window), so in the --settings layer these are taken, not refused; in user, project
+# and local settings an unpinned one is still refused (t190).
+WOLFMUX_CLAUDE_LIMIT_VARS="CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS"
+
+WOLFMUX_CLAUDE_TRANSPORT_VARS="HTTP_PROXY HTTPS_PROXY ALL_PROXY NODE_TLS_REJECT_UNAUTHORIZED NODE_EXTRA_CA_CERTS NODE_OPTIONS SSL_CERT_FILE SSL_CERT_DIR"
+
+# wolfmux_claude_settings_files — "<layer><TAB><file>" for each settings file Claude
+# Code reads for a session started here, managed first. <layer> is managed (the
+# managed-settings.json file and the managed-settings.d drop-ins beside it), user, or
+# project (project and local settings of the working directory and of its git top
+# level). Missing files are listed too; the caller skips them. Not covered: the
+# com.anthropic.claudecode managed preferences (MDM plist) and server-managed settings.
+wolfmux_claude_settings_files() {
+  local top drop
+  printf 'managed\t%s\n' "$WOLFMUX_CLAUDE_MANAGED_DIR/managed-settings.json"
+  for drop in "$WOLFMUX_CLAUDE_MANAGED_DIR"/managed-settings.d/*.json; do
+    [ -e "$drop" ] && printf 'managed\t%s\n' "$drop"
+  done
+  printf 'user\t%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+  printf 'project\t%s\n' "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"
+  top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$top" ] && [ "$top" != "$PWD" ]; then
+    printf 'project\t%s\n' "$top/.claude/settings.json" "$top/.claude/settings.local.json"
+  fi
+}
+
+# _wolfmux_is_routing_name <NAME> — on WOLFMUX_CLAUDE_PROVIDER_VARS, or with one of
+# WOLFMUX_CLAUDE_PROVIDER_PREFIXES.
+_wolfmux_is_routing_name() {
+  local n="$1" p
+  case " $(printf '%s' "$WOLFMUX_CLAUDE_PROVIDER_VARS" | tr '\n' ' ') " in *" $n "*) return 0 ;; esac
+  for p in $WOLFMUX_CLAUDE_PROVIDER_PREFIXES; do
+    case "$n" in "$p"*) return 0 ;; esac
+  done
+  return 1
+}
+
+# _wolfmux_is_transport_name <NAME> — on WOLFMUX_CLAUDE_TRANSPORT_VARS, any case.
+_wolfmux_is_transport_name() {
+  local up
+  up="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  case " $WOLFMUX_CLAUDE_TRANSPORT_VARS " in *" $up "*) return 0 ;; esac
+  return 1
+}
+
+# wolfmux_settings_route_conflicts <settings-json> <pinned names> [<helper pinned>] — one line
+# "<where>: <NAME>" for every variable a settings layer sets in its env block that the
+# pin cannot overrule:
+#   managed    any routing name (nothing outranks managed settings);
+#   user       a routing name that is not pinned;
+#   project    a routing name that is not pinned, or a transport name (proxy, TLS);
+#   --settings the same as project: it carries the overlay, the per-agent settings and
+#              any --settings the caller passed, checked as "--settings".
+# <pinned names> must be the names really written into the --settings env block.
+# The top-level apiKeyHelper (a command whose output becomes the key) is checked as
+# "<where>: apiKeyHelper": with <helper pinned> 1 (helper mode: the launcher writes its
+# own into --settings, which outranks user, project and local) only managed settings
+# conflict; with 0 (env mode) every layer does, the --settings layer included.
+# Prints nothing when clean. A layer that cannot be read as JSON is listed as
+# "<where>: not valid JSON" (fail closed). Names only: a value is never printed.
+wolfmux_settings_route_conflicts() {
+  local json="$1" pinned=" $2 " helper_pinned="${3:-0}" jq_bin names name where layer line
+  jq_bin="$(command -v jq 2>/dev/null || true)"
+  [ -n "$jq_bin" ] || jq_bin="/usr/bin/jq"
+  {
+    printf 'cli\t--settings\n'
+    wolfmux_claude_settings_files
+  } | while IFS= read -r line; do
+    layer="${line%%	*}"
+    where="${line#*	}"
+    if [ "$layer" = cli ]; then
+      names="$(printf '%s' "$json" | "$jq_bin" -r '((.env // {}) | if type == "object" then keys[] else error("env") end), (if has("apiKeyHelper") then "@apiKeyHelper" else empty end)' 2>/dev/null)" || {
+        printf '%s: not valid JSON\n' "$where"
+        continue
+      }
+    else
+      [ -r "$where" ] || continue
+      names="$("$jq_bin" -r '((.env // {}) | if type == "object" then keys[] else error("env") end), (if has("apiKeyHelper") then "@apiKeyHelper" else empty end)' "$where" 2>/dev/null)" || {
+        printf '%s: not valid JSON\n' "$where"
+        continue
+      }
+    fi
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      if [ "$name" = "@apiKeyHelper" ]; then
+        case "$layer" in
+          managed) printf '%s: apiKeyHelper\n' "$where" ;;
+          *) [ "$helper_pinned" = 1 ] || printf '%s: apiKeyHelper\n' "$where" ;;
+        esac
+      elif _wolfmux_is_routing_name "$name"; then
+        case "$layer" in
+          managed) printf '%s: %s\n' "$where" "$name" ;;
+          cli)
+            case "$pinned" in *" $name "*) ;; *)
+              case " $WOLFMUX_CLAUDE_LIMIT_VARS " in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;
+            esac ;;
+          *) case "$pinned" in *" $name "*) ;; *) printf '%s: %s\n' "$where" "$name" ;; esac ;;
+        esac
+      elif _wolfmux_is_transport_name "$name"; then
+        case "$layer" in
+          project | cli) printf '%s: %s\n' "$where" "$name" ;;
+        esac
+      fi
+    done <<<"$names"
+  done
+}
+
 # Resolve the real Claude Code binary. Never resolves to one of our launchers,
 # because none of them is named `claude`.
 wolfmux_resolve_claude() {

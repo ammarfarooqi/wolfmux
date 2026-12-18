@@ -9,7 +9,7 @@
 Short follow-up tasks pay a large cold-start cost: every spawn is a fresh worktree
 (dependency install, build) and a fresh conversation (project rules, the ticket). A lead
 that wants to reuse a finished worker has no signal for whether its conversation still
-has room, so the safe choice is always a new spawn. GitHub issue #5.
+has room, so the safe choice is always a new spawn. GitHub issue #85.
 
 ## Decision
 
@@ -52,7 +52,7 @@ has room, so the safe choice is always a new spawn. GitHub issue #5.
 
 ### Alternative 3: a `--warm` idle worker woken by Beads assignments
 - **Pros**: no cold start at all for a standing seat.
-- **Why not**: out of scope for issue #5. A pane process that idles for hours holds a
+- **Why not**: out of scope for issue #85. A pane process that idles for hours holds a
   tmux pane, a worktree and a model session that all keep costing (quota, or tokens);
   Beads wake-up would need a new delivery path beside the existing nudge, and a crashed
   idle worker is invisible where a stopped one is honest. What it would need: a policy

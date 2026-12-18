@@ -2,9 +2,13 @@
 # common.sh — output helpers, validation, tool lookup, model table, project resolution.
 # Compatible with macOS /bin/bash 3.2 (no associative arrays, no mapfile, no ${var,,}).
 
-WOLFMUX_VERSION="1.29.5"
+WOLFMUX_VERSION="1.29.6"
 WOLFMUX_HOME="${WOLFMUX_HOME:-$HOME/.config/wolfmux}"
 WOLFMUX_DATA="${WOLFMUX_DATA:-$HOME/.wolfmux}"
+# The folders a worker may write outside its own worktree: lib/guard.sh lets an Edit or Write land
+# there, and lib/policy.sh (t106, check-path) refuses any of them as a folder for contract checks.
+# One list, so the two cannot drift. An array set here: nothing in the environment can set it.
+WORKER_WRITE_ROOTS=(/private/tmp /tmp /private/var/folders /var/folders "$HOME/.claude")
 # This project was first called "ai-team". A team started under that name keeps
 # running on a tmux server with the old socket name until its last session ends;
 # teamctl follows it there (tm_adopt_legacy_server) unless a socket was chosen explicitly.
@@ -36,7 +40,7 @@ die() {
 }
 # teamctl_on_exit — the EXIT trap. Releases the project lock, and never lets a crash pass in
 # silence: set -e ends teamctl on the first failing command, and when that command was killed
-# by a signal (SIGPIPE: exit 141) nothing had printed a word (issue #6). Ctrl-C (130) is you,
+# by a signal (SIGPIPE: exit 141) nothing had printed a word (issue #86). Ctrl-C (130) is you,
 # a hangup (129) is a closed terminal: `destroy` run inside the team it ends closes its own pane.
 teamctl_on_exit() {
   local rc=$?
@@ -204,7 +208,7 @@ known_role_name() {
 # protocol writes every agent. Sets ROLE_ARG to the bare role (callers: role="$ROLE_ARG" after it)
 # and ROLE_ARG_TEAM to the team part, empty for a bare word. load_project then checks that team
 # against the one the command works on (_role_arg_team_check): the caller's own team is the same
-# thing as the bare role, another team is an error that says how to reach it (#65).
+# thing as the bare role, another team is an error that says how to reach it (#109).
 ROLE_ARG="" ROLE_ARG_TEAM="" ROLE_ARG_WORD=""
 require_role_arg() {
   ROLE_ARG="" ROLE_ARG_TEAM="" ROLE_ARG_WORD=""
@@ -843,7 +847,7 @@ _load_project_team() {
   esac
 }
 
-# load_project_for <address> — t80 step 7 (#57): send, ask and tasks. With no --team and no team
+# load_project_for <address> — t80 step 7 (#100): send, ask and tasks. With no --team and no team
 # of the caller's own (the human at a terminal), an address <team>.<role> loads <team>, which must
 # be a team of this project (64 otherwise, nothing done). A bare role, an address with ':' and a
 # cto.* address the CTO routes keep load_project's own rule. TEAM is never left empty.

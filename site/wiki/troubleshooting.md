@@ -58,7 +58,7 @@ This page lists symptoms of common Wolfmux problems with the cause and the fix f
 
 **Fix:** run `teamctl doctor --probe`. It names the slot and the endpoint that rejected the key. Store the right key, then `teamctl restart <role>`. Changing the auth mode does not help against a rejected key.
 
-### teamctl spawn refuses moonshot or deepseek, or the launcher exits 78 naming WOLFMUX_METERED
+### teamctl spawn refuses moonshot, deepseek, byteplus or openrouter, or the launcher exits 78 naming WOLFMUX_METERED
 
 **Cause:** the metered gate. These providers bill per request, so they start only when the key is stored and `WOLFMUX_METERED=on` is in `~/.config/wolfmux/config`.
 
@@ -152,13 +152,13 @@ This page lists symptoms of common Wolfmux problems with the cause and the fix f
 
 **Fix:** since v1.25.0 the lead gets a "stalled on an error" message after 300 seconds. Run `teamctl restart <role> --continue`, then `teamctl send <role> "go on with <task>"`. For the thrash stop, give it a larger window first with `WOLFMUX_WORKER_COMPACT_WINDOW=<tokens> teamctl restart <role>`.
 
-### Panes are arranged badly for my screen
+### The team layout is wrong for my screen
 
 **Cause:** the default is the lead on the left at 55 percent.
 
 **Fix:** `teamctl layout lead-top` or `teamctl layout tiled`. `Ctrl-b Space` cycles layouts and `Ctrl-b z` zooms one pane.
 
-### teamctl attach says you are inside another tmux server
+### teamctl attach says you are already inside another session
 
 **Cause:** nesting tmux servers is blocked on purpose.
 

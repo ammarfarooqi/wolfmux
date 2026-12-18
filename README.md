@@ -1,24 +1,27 @@
-# Wolfmux
+# A lead agent that won't let your Claude Code workers ship unverified code.
+
+Coding agents say "done" when the code was never checked.
+**Wolfmux** gives you one lead agent that plans and reviews, and workers that build on their own git branches.
+`teamctl verify` runs a task's checks again on a clean copy of the worker's commit.
+If they fail, the task cannot be accepted without an override, and the lead sends it back.
+It is for developers on a Mac who run several Claude Code agents at once.
+
+This gate is off by default. Turn it on with `teamctl policy preset delivery`, and give each task a `--check`.
 
 [![tests](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml/badge.svg)](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml)
-
-![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
-
-<!-- Wording: edit docs/wording.md, then copy the tagline and opening here. -->
-**The operating system for AI engineering teams.**
-
-A lead plans, delegates and reviews the work. Workers build in isolated branches. Any mix of models, on the plans you already pay for.
-
-Wolfmux is the operating system for AI engineering teams: one lead plans and reviews, and workers build in their own git branches. Tasks, mail, optional review and accept gates, authority tiers and team memory keep the work organised and honest. You see every team across every project on one dashboard, using any mix of models.
-
-**Who it is for:** developers on a Mac who already pay for model plans (Claude, ChatGPT and
-others) and want a lead agent to plan, delegate and review while several workers build in
-parallel, each on its own git branch. Plans by default, metered providers opt-in.
 
 <!-- DEMO SLOT: replace the next line with the 60-second demo recording (demo recording slot) -->
 *Demo: coming soon.*
 
 **Install** (macOS; see [Requirements](#requirements)):
+
+One line (`get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
+```
+
+Or clone and install it yourself:
 
 ```bash
 git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
@@ -31,7 +34,7 @@ Next: the [Quick start](#quick-start), the [documentation](#documentation), the
 [website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
-**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
+**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, BytePlus, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
 
 ## Is it ready?
 
@@ -39,13 +42,13 @@ Wolfmux is a young project. Here is what you can check yourself:
 
 - **Releases:** 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
 - **History:** over 1,000 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
-- **Tests:** 52 of 78 test scripts run their checks on every pull request and on every push to main and release/**, on GitHub Actions ([workflow](.github/workflows/tests.yml)); together with the site build and its tests that is 53 jobs. In the run of 13 Dec 2026 all 52 ran real checks: 4199 passed, 0 failed. The 78 are the 71 in [tests/](tests/) and the 7 in [tests/research/](tests/research/). The other 26 do not run there. In tests/ (19): `dashboard.sh` (flaky on the runner), `mail.sh` and `tasks.sh` (exit 0 without checks, `bd` not installed), `cto-off.sh` and `integration-off.sh` (compare with release/v1.28.0 and fail on the runner), `credential-routing.sh` (real Claude CLI), `recall.sh` (needs `bd`), `stopgate.sh`, `stopgate-hook.sh` and `jobs.sh` (need a terminal; seen in the `stopgate-hook.sh` log, the other two assumed to fail the same way, not checked), `inbox.sh` (real tmux client), `operator.sh` (hangs), `context.sh` ("stall: the report arrives within 6 s of a wedged bd" took longer than its 6 s limit on the runner), `stall-wedged.sh` (a helper of `context.sh` with no checks of its own), `ledger.sh`, `memory.sh` and `memory-map.sh` (checks fail there, cause not found yet), `migration.sh` (needs an old commit) and `smoke.sh` (7 of 383 checks need live panes). In tests/research/ (7): `probe.sh`, `rotate-run.sh`, `rotate-auto-run.sh` and `rotate-self-run.sh` (real Claude CLI or API), `context-settings.sh` (reads the real `~/.claude`), `iso.sh` (a wrapper, not a test) and `run-suite.sh` (a manual runner of the other suites). Run those by hand. `tests/smoke.sh` is the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
+- **Tests:** 57 of 83 test scripts run their checks on every pull request and on every push to main and release/**, on GitHub Actions ([workflow](.github/workflows/tests.yml)); together with the site build and its tests that is 58 jobs. In the [run of 17 Dec 2026](https://github.com/ammarfarooqi/wolfmux/actions/runs/50116109795) all 57 ran real checks: 4635 passed, 0 failed. The 83 are the 76 in [tests/](tests/) (`needs-detached.sh` there is a helper, not a test) and the 7 in [tests/research/](tests/research/). The other 26 do not run there. In tests/ (19): `dashboard.sh` (flaky on the runner), `mail.sh` and `tasks.sh` (exit 0 without checks, `bd` not installed), `cto-off.sh` and `integration-off.sh` (compare with release/v1.28.0 and fail on the runner), `credential-routing.sh` (real Claude CLI), `recall.sh` (needs `bd`), `stopgate.sh`, `stopgate-hook.sh` and `jobs.sh` (need a terminal; seen in the `stopgate-hook.sh` log, the other two assumed to fail the same way, not checked), `inbox.sh` (real tmux client), `operator.sh` (hangs), `context.sh` ("stall: the report arrives within 6 s of a wedged bd" took longer than its 6 s limit on the runner), `stall-wedged.sh` (a helper of `context.sh` with no checks of its own), `ledger.sh`, `memory.sh` and `memory-map.sh` (checks fail there, cause not found yet), `migration.sh` (needs an old commit) and `smoke.sh` (7 of 383 checks need live panes). In tests/research/ (7): `probe.sh`, `rotate-run.sh`, `rotate-auto-run.sh` and `rotate-self-run.sh` (real Claude CLI or API), `context-settings.sh` (reads the real `~/.claude`), `iso.sh` (a wrapper, not a test) and `run-suite.sh` (a manual runner of the other suites). Run those by hand. `tests/smoke.sh` is the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
 - **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
 - **Help:** [GitHub issues](https://github.com/ammarfarooqi/wolfmux/issues). Short answers are in the [FAQ](#frequently-asked-questions); fixes for known symptoms are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Works with
 
-Any model can lead a team and any model can work in one. The one exception: the metered providers (`moonshot`, `deepseek`, `openrouter`) refuse to start until the owner turns them on in their config. A Codex lead gets no automatic team memory (Wolfmux warns) and is woken differently from a Claude lead. The keys are in the [Models](#models) table; this is the short version.
+Any model can lead a team and any model can work in one. The one exception: the metered providers (`moonshot`, `deepseek`, `byteplus`, `openrouter`) refuse to start until the owner turns them on in their config. A Codex lead gets no automatic team memory (Wolfmux warns) and is woken differently from a Claude lead. The keys are in the [Models](#models) table; this is the short version.
 
 | Family | Keys | What you need |
 |---|---|---|
@@ -57,11 +60,19 @@ Any model can lead a team and any model can work in one. The one exception: the 
 | Qwen | `qwen` | an Alibaba Model Studio coding plan key |
 | Moonshot | `moonshot` | its own API key; billed per token, off until the owner turns it on with `WOLFMUX_METERED=on` |
 | DeepSeek | `deepseek` | its own API key; billed per token, off until the owner turns it on |
+| BytePlus | `byteplus` | its own ModelArk API key; billed per token, off until the owner turns it on |
 | OpenRouter | `openrouter` | its own key and prepaid credits; billed per token, off until the owner turns it on |
 
 Provider keys are optional. Add one when you want that family's workers.
 
 ## Overview
+
+![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
+
+<!-- Wording: edit docs/wording.md, then copy the tagline here. -->
+**The operating system for AI engineering teams.**
+
+Wolfmux can also mix models in one team, such as Claude and Codex, on the plans you already pay for. Some guards are Claude Code hooks, so Codex workers do not get them.
 
 ![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
 
@@ -72,8 +83,8 @@ The lead is the wolf — 🐺 in its pane border, an amber frame, the large pane
 and every teammate is a dog of the pack (🐶), so you can always tell the manager from the rest.
 
 **Plans by default, metered providers opt-in. Inference runs on the plans you
-already pay for: Claude, ChatGPT and coding plans. Three providers are pay-as-you-go APIs
-(Moonshot's platform, DeepSeek, OpenRouter); they refuse to run until you store their key and
+already pay for: Claude, ChatGPT and coding plans. Four providers are pay-as-you-go APIs
+(Moonshot's platform, DeepSeek, BytePlus, OpenRouter); they refuse to run until you store their key and
 set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 ![Architecture: teamctl is the control plane, the store the data plane, one small step connects them](docs/diagrams/architecture.svg)
@@ -82,12 +93,12 @@ set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 | | |
 |---|---|
-| **Any model in any seat** | Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra, GPT-6.2 Sol, GLM-5.3 and GLM-5.3 Flash, plus the provider keys `kimi`, `moonshot`, `deepseek`, `minimax`, `qwen`, `openrouter`, as lead or as teammate, mixed freely in one team ([models](#models)) |
+| **Any model in any seat** | Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra, GPT-6.2 Sol, GLM-5.3 and GLM-5.3 Flash, plus the provider keys `kimi`, `moonshot`, `deepseek`, `byteplus`, `minimax`, `qwen`, `openrouter`, as lead or as teammate, mixed freely in one team ([models](#models)) |
 | **Several teams per project** | the first is called `default`, every further one is named by you; each has its own session, lead and teammates; `teamctl status` shows them as a tree. Teams message each other through the project's store, and a lead can found a fresh team and hand work over to it, and recover or delete it if its lead dies ([diagram](docs/diagrams/teams.svg)) |
 | **One worktree per teammate** | its own branch and checkout, outside your project. A guard refuses a teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux (Claude Code teammates; Codex has no such hook) |
 | **You always find the manager** | the 🐺 lead is the amber pane on the left, 🐶 teammates are stacked on the right. A desktop notification tells you when an agent finishes, and clicking it opens the team |
 | **Nothing is lost by accident** | `stop` and `destroy` keep worktrees, branches and commits. `remove` refuses while a teammate holds uncommitted or unmerged work, and lists it. `destroy --purge` shows each worktree's size, that same list and the total it frees, and asks before it deletes |
-| **Subscriptions by default** | every launcher first removes inherited API keys and endpoint overrides from its own process, then starts its CLI; a provider's endpoint and model mapping exist only inside the launcher it belongs to, for that process only; every provider key lives in the Keychain, one service per provider; the two metered providers refuse to run until the owner sets `WOLFMUX_METERED=on` (`teamctl doctor` reports on all of it) |
+| **Subscriptions by default** | every launcher first removes inherited API keys and endpoint overrides from its own process, then starts its CLI; a provider's endpoint and model mapping exist only inside the launcher it belongs to, for that process only; every provider key lives in the Keychain, one service per provider; the four metered providers refuse to run until the owner sets `WOLFMUX_METERED=on` (`teamctl doctor` reports on all of it) |
 | **Mail, tasks and memory are teamctl's** | `teamctl send`, `teamctl task`, `teamctl checkpoint` and the rest are the commands, kept in a fast native store (`teamctl store`; Beads is an [optional backend](docs/USAGE.md#optional-beads-backend)). A message or task reaches a Claude Code agent through its CLI's hooks, body included, at its next tool call; a Codex agent still gets the typed notice ([below](#mail-tasks-and-memory)) |
 | **A worker's conversation starts lean** | `worker-context` (default `trim`) switches off every plugin in a worker's own `~/.claude`; `lean` drops the rest of it too. Nearing its window it is told once to commit and write a checkpoint, then once to start nothing new and end its turn; at that turn end it is rotated: `teamctl rotate <role>`, a fresh conversation with a hand-over wolfmux writes |
 
@@ -322,7 +333,9 @@ A finding is not an error. Such a rule may be what you want.
 
 - **A fresh lead conversation.** With `lead-rotation auto`, a Claude lead whose context is over
   `context-budget` tokens (default 150000, at least 60000) gets a new conversation at its turn
-  end. The new one reads the team's state from the store. Claude only.
+  end. The new one reads the team's state from the store. Claude only. The earlier chat is not
+  lost: it stays above the new one in the same pane (scroll up), and `teamctl history lead` or
+  prefix `H` shows it as plain text, ending where it stopped.
   `teamctl policy lead-rotation auto`
 - **A cheaper model for reading.** `teamctl policy reader-model haiku` runs an agent's reading
   helpers on that model. For Claude: the model named. For Codex: any value but `off` means
@@ -393,7 +406,7 @@ Agents run as the same macOS user as you. So these are guards against mistakes, 
   WezTerm, kitty, and any shell inside tmux or screen (your own too). The refusal says so and names
   the command to run again from Terminal or iTerm, outside tmux.
 - **An agent's role** is proven from the record written when it was spawned (pane id, process id,
-  start time), not from a tmux option. An agent whose record is older than this must be restarted
+  start time), not from a pane option. An agent whose record is older than this must be restarted
   once (`teamctl restart <role> --continue`).
 - **No role is not enough.** A delivery policy is `task-contract`, `review-gate`, `stop-gate` or
   `clocks` turned on, or `autonomy proceed`. When any team of a project has one, or a CTO exists, a
@@ -422,11 +435,13 @@ was not run against a real lead. Both were tested with stand-ins.
 You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checked too: with no Codex CLI, `teamctl doctor` prints a FAIL line
 ([Requirements](#requirements)). Time to first team: not measured.
 
-1. Clone and install: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh` (safe to run again; it backs up what it edits).
+1. Install, either way (safe to run again; `install.sh` backs up what it edits):
+   - One line: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash`. It checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo.
+   - Or clone it yourself: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh`.
 2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
 3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 
-What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and tmux setup (`teamctl start` makes the session and panes; the mouse works). A few tmux keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
+What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and any session setup (`teamctl start` makes the session and panes; the mouse works). A few keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
 
 More commands, once you are running:
 
@@ -439,11 +454,19 @@ teamctl spawn backend sonnet                  # name the model every time: the c
 teamctl spawn qa haiku                        # mechanical work
 teamctl start --team review                   # a further team in the same project, named by you; teamctl status shows them all
 teamctl spawn fe-review sol                   # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
-teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · minimax · qwen · openrouter
+teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · byteplus · minimax · qwen · openrouter
 ```
 
 Then talk to the lead. It creates tasks and messages in the store, spawns workers,
 reviews their diffs with `teamctl diff <role>` and integrates what it approves.
+
+No provider key is needed to start. Claude Code and Codex, signed in with your plans, are
+enough, so `opus`, `sonnet`, `haiku` and `sol` workers run as shown. A key is only for the
+extra providers you choose to add, for example the Z.ai GLM Coding Plan (`glm53`, `flash`):
+
+```bash
+security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w
+```
 
 ## Commands
 
@@ -497,6 +520,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `teamctl worktrees` | branch, commits ahead and uncommitted files per teammate |
 | `teamctl capture <role> [-n\|--lines <count>] [--all]` | recent terminal output of a pane, for diagnosing a stuck agent |
 | `teamctl log <role>` | its full scrollback |
+| `teamctl history [<role>] [--list] [--pager] [<n>\|<session-id>]` | the earlier conversations of a lead that was rotated, as text (read only; prefix `H` opens the last one in a pager). The newest 30 are kept, none older than 30 days, the newest 3 always |
 | `teamctl panes` | what tmux reports per pane: command, pid, directory |
 
 **Policy and approvals**
@@ -549,6 +573,7 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 | `context-budget` | `150000` (at least 60000) | the size, in tokens, that `lead-rotation auto` swaps at |
 | `reader-model` | `off`, a Claude model (`haiku`, `sonnet`, `opus`, `fable`, `claude:<id>`) | cheaper model for reading helpers |
 | `memory-tidy` | `off`, `daily` | the daily memory tidy pass (the CTO team sets `daily`) |
+| `check-path` | none, or absolute folders joined by `:` | for the whole project: folders searched after the fixed PATH of every contract check (nvm's node, Homebrew); a lead sets it |
 
 **Disk**
 
@@ -617,7 +642,7 @@ and **a check that cannot be answered keeps the lane**:
 
 | Gate | What is asked | The lane stays, and says |
 |------|---------------|--------------------------|
-| parked | tmux and the record: is it running? Not knowing counts as running | nothing: a running lane is working, not holding |
+| parked | the session and the record: is it running? Not knowing counts as running | nothing: a running lane is working, not holding |
 | not protected | `teamctl keep <role>` | `teamctl keep protects this lane` |
 | nothing uncommitted | `git status`: no change to a tracked file, no untracked file that is not build output | `dirty: 2 uncommitted files` |
 | HEAD on its branch | is the worktree's HEAD the tip of the lane's branch? A detached HEAD holds commits no branch leads back to | `its worktree is at 6c3143f, which is not the tip of its branch` |
@@ -695,6 +720,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
 | `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | report and close a task: the full report (summary, tests, commits, diff stat, `--body-file`) goes to a file, `<state>/reports/<id>.md`; the lead gets a notice of at most 600 characters, already marked read. With no id it takes the one task you have, if that one is claimed; with more than one open task it refuses and lists them (`--task <id>` names one) |
 | `teamctl blocked [<id>] "<why>" [--task <id>]` | mark a task blocked and tell the lead why; the same rule picks the task when no id is given |
+| `teamctl unblock [<id>] ["<why>"] [--task <id>]` | the task's assignee or the lead clears a blocked task back to in_progress; the other side gets one message; a task that is not blocked is refused (64), anyone else (77) |
 | `teamctl tasks [<role>\|--all] [--status <list>] [--json]` | a list of tasks; default is your own team, not closed |
 | `teamctl show <id> [--json\|--report]` | one task (body, notes, blockers; a done task names its report file), or a message with its whole thread; `--report` prints the stored `teamctl done` report |
 | `teamctl ledger` | the team's table from the store, at most 4,000 characters: open and in-progress tasks, tasks done lately with their report paths, the decisions. The lead gets it by itself after a compaction or a resume |
@@ -702,7 +728,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl note <id> "<text>"` | a durable note on a task; notifies nobody |
 | `teamctl reopen <id> "<why>"` (lead) | send a closed task back: open, the reason noted, the assignee told |
 | `teamctl close <id> -r "<reason>" [--failed]` (lead) | close or reject any task of this team |
-| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](docs/adr/0039-rotation.md)) |
+| `teamctl rotate <role> [--reason <text>] [--now]` | a worker's fresh conversation in the same worktree and branch, with a hand-over wolfmux writes (`run/<role>/memory/handover.md`: it opens with a line that session crons (`/loop`, `CronCreate`) do not survive, with their count when the last turn end reported one; then the task, the agent's own checkpoint text, commits, status and the uncommitted diff, its last five answers), shown once at its start. Waits for its turn to end (`WOLFMUX_ROTATE_WAIT`, 120 s); `--now` does not. The lead rotates any worker, a worker only itself (it gets "rotation started: end your turn", and a detached process rotates it once the turn has ended); policy `worker-rotation` does it by itself ([ADR-0039](docs/adr/0039-rotation.md)) |
 | `teamctl checkpoint "<text>"\|--body-file <file>\|-\|--show [<role>]` | save where you left off, or print a role's stored checkpoint; shown again at the next `SessionStart` |
 | `teamctl run -- <command> [args...]` | runs it; a long output goes to a log and you get its head, tail, failure lines and the path, with the command's own exit code. For Codex agents: a Claude Code agent gets the same for every Bash call by hook (policy `output-offload`) |
 | `teamctl remember "<fact>" [--key <slug>]` | add to shared team notes, shown to every agent at session start |
@@ -857,12 +883,13 @@ For `teamctl start` and `teamctl spawn`:
 | `qwen` | Claude Code + Qwen 3.7 Plus | Alibaba Model Studio coding plan; the key starts `sk-sp-` |
 | `moonshot` | Claude Code + Kimi K3 API | Moonshot platform API: metered, refuses to run until the owner sets `WOLFMUX_METERED=on`; the key comes from platform.kimi.ai |
 | `deepseek` | Claude Code + DeepSeek V4 | DeepSeek API: metered, refuses to run until the owner sets `WOLFMUX_METERED=on` |
+| `byteplus` | Claude Code + GLM 5.4 (fast tier DeepSeek 4.1 Flash) through BytePlus ModelArk | BytePlus ModelArk API: metered, same gate; Anthropic Messages endpoint `ark.ap-southeast.bytepluses.com/api/compatible`; Keychain item `wolfmux-byteplus`. Mechanical work only, never security, money, auth or customer data |
 | `openrouter` | Claude Code + DeepSeek V4 through OpenRouter (default `deepseek/deepseek-v4-pro`) | OpenRouter prepaid credits: metered, same gate; the key comes from [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) and starts `sk-or-`. Any OpenRouter model: `openrouter:<vendor/model>` |
 | `fable` · `opus` · `sonnet` · `haiku` | Claude Code + that Claude model | Claude subscription |
 | `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT subscription |
 | `sol` | Codex CLI + GPT-6.2 Sol | ChatGPT subscription |
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
-| `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
+| `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `byteplus:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
 
 **Which one to use:** the cheapest model that can do the job. `haiku` for mechanical work,
 `sonnet` for normal implementation and ordinary reviews, `opus` only for hard code, security,
@@ -962,7 +989,7 @@ used/limit against exactly that limit ([ADR-0038](docs/adr/0038-one-context-numb
 
 Behind the keys are launchers you can also run by hand: `claude-fable`, `claude-opus`,
 `claude-sonnet`, `claude-haiku`, `codex-astra`, `claude-glm`, `claude-glm-flash`,
-`claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter`.
+`claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-byteplus`, `claude-minimax`, `claude-qwen`, `claude-openrouter`.
 Each one first removes every inherited API key and endpoint override from its own
 process; `claude-glm` then sets that provider's endpoint and model ids, for that
 process only. Plain `claude` and `codex` keep their login, endpoint and model:
@@ -985,7 +1012,7 @@ each team that has a memory folder; it puts in the new `bin/mem` (the old one is
 
 | Path | What |
 |------|------|
-| `bin/` | `teamctl` and the three launchers (`claude-glm-flash`, `claude-opus`, `claude-sonnet`, `claude-haiku` and the provider names `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-minimax`, `claude-qwen`, `claude-openrouter` are symlinks the installer creates) |
+| `bin/` | `teamctl` and the three launchers (`claude-glm-flash`, `claude-opus`, `claude-sonnet`, `claude-haiku` and the provider names `claude-kimi`, `claude-moonshot`, `claude-deepseek`, `claude-byteplus`, `claude-minimax`, `claude-qwen`, `claude-openrouter` are symlinks the installer creates) |
 | `config/wolfmux/notifier/` | source and icon of `Wolfmux.app`, the application `install.sh` builds so that clicking a notification opens the team |
 | `config/wolfmux/` | everything installed to `~/.config/wolfmux/`: `lib/*.sh`, the notice hook, the team tmux config, the agent protocol, the user manual, launcher settings |
 | `claude/permissions.json` | the narrow allow/ask rules merged into `~/.claude/settings.json` |
@@ -1000,7 +1027,7 @@ each team that has a memory folder; it puts in the new `bin/mem` (the old one is
 
 After a reboot or crash, run `teamctl restore [--dry-run] [--yes] [--no-tabs]` from your
 own terminal. It shows the teams it will restore and asks once (Enter continues). It
-brings back their leads one at a time, sends each a Beads message and a nudge, then
+brings back their leads one at a time, sends each a team message and a nudge, then
 opens their iTerm2 tabs in the saved order. `--dry-run` only shows the plan; `--yes`
 skips confirmation; `--no-tabs` leaves attaching to you. Already running leads,
 deliberately stopped teams and removed teams are skipped. Workers stay parked.
@@ -1045,7 +1072,7 @@ works) is checked by `teamctl doctor` and counted as a failure when missing toda
 so install it too. [Beads](https://github.com/gastownhall/beads) (`bd`) is optional:
 it is needed only for the [optional Beads backend](docs/USAGE.md#optional-beads-backend). A Z.ai GLM Coding Plan key is needed only
 for GLM workers (`doctor` warns without it). The other providers (Kimi, Moonshot,
-DeepSeek, MiniMax, Qwen, OpenRouter) are optional:
+DeepSeek, BytePlus, MiniMax, Qwen, OpenRouter) are optional:
 add a key when you want their workers ([SETUP.md](docs/SETUP.md#3-the-keys)). No
 Node, Docker, database server or daemon.
 
@@ -1053,7 +1080,7 @@ Node, Docker, database server or daemon.
 
 Short answers; the full set is in the [FAQ](site/wiki/faq.md).
 
-- **Is it production ready?** It is young: fast releases, and 52 of 78 test scripts run their checks on every pull request and on every push to main and release/** (see [Is it ready?](#is-it-ready)). See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
+- **Is it production ready?** It is young: fast releases, and 57 of 83 test scripts run their checks on every pull request and on every push to main and release/** (see [Is it ready?](#is-it-ready)). See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
 - **Do I need to know tmux?** Not to start. [Answer](site/wiki/faq.md#do-i-need-to-know-tmux).
 - **Am I locked to certain models?** No. [Answer](site/wiki/faq.md#am-i-locked-to-certain-models).
 - **How is it different from Claude Code alone, Claude Squad, Cursor or Aider?** [Answer](site/wiki/faq.md#how-is-wolfmux-different-from-claude-code-claude-squad-cursor-and-aider).

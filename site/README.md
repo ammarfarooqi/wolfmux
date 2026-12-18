@@ -60,8 +60,8 @@ ignored; it is there for a custom domain. Submit `sitemap.xml` in Google Search 
 A file in `static/` is served from the site root as it is. `google25b54b7a3601b52c.html`
 there proves ownership to Google Search Console; removing it ends the verification.
 
-The social image `assets/img/og.png` is a 1280x640 picture of `docs/diagrams/hero.svg`.
-Make it again after the hero changes (any browser's screenshot of the SVG at that size).
+The social image `assets/img/og.png` is the social preview picture, 1280x640. It is not made
+from `docs/diagrams/hero.svg`; to change it, replace the file and keep it at 1280x640.
 
 Moving to a custom domain: set `SITE_ORIGIN` and `SITE_BASE=""` for the build in the
 workflow, and add a `CNAME` file to `dist`.

@@ -101,7 +101,7 @@ check "restore_read_hint names teamctl mail" '[ "$(restore_read_hint "$dir" "$TE
 check "restore_tell sends through teamctl send and prints its id" '[ "$(restore_tell "$dir" "$TEAM" "T" "B")" = m42 ] && grep -q "send $WOLFMUX_LEAD_ROLE T B" "$STUB_LOG"'
 
 echo "== doctor and agents"
-check "restart probes Beads only on a beads store" 'grep -qF "\"\$(store_kind 2>/dev/null || printf beads)\" = \"beads\" ] && [ -n \"\$BD_BIN\" ] && ! beads_dir" "$WOLFMUX_HOME/lib/agents.sh"'
+check "restart probes Beads only on a beads store" 'grep -qF "\"\$(store_kind 2>/dev/null || printf native)\" = \"beads\" ] && [ -n \"\$BD_BIN\" ] && ! beads_dir" "$WOLFMUX_HOME/lib/agents.sh"'
 check "the --repo BEADS_DIR export is beads only" 'grep -q "BEADS_DIR:-}\" \] && \[ \"\$(store_kind)\" = \"beads\" \]" "$WOLFMUX_HOME/lib/agents.sh"'
 check "the spawn refusal names teamctl send" 'grep -q "Ask it: teamctl send" "$WOLFMUX_HOME/lib/agents.sh"'
 
@@ -142,8 +142,8 @@ check "  ... but not when teamctl done already sent the lead its Done report (WO
 check "no bd call was made on the native project" 'no_bd'
 [ -e "$BD_MARK" ] && sed 's/^/    bd: /' "$BD_MARK"
 # Last: doctor reports bd's version when it is installed, and only that, on a native project.
-check "doctor's Beads section says the store is native" '_doc_beads 2>&1 | grep -q "store is native"'
-check "doctor asks bd nothing but its version there" '[ "$(grep -cv "^version$" "$BD_MARK" 2>/dev/null)" = 0 ]'
+check "doctor prints nothing about Beads on a native project (t148)" '[ -z "$(_doc_beads 2>&1)" ]'
+check "doctor asks bd nothing on a native project (t148)" 'no_bd'
 
 echo
 echo "$passed passed, $failed failed"

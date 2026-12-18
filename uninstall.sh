@@ -133,9 +133,9 @@ fi
 echo "== Claude Code permissions"
 settings="$HOME/.claude/settings.json"
 if [ -f "$settings" ] && command -v jq >/dev/null 2>&1; then
-  cleaned="$(jq --slurpfile p "$REPO/claude/permissions.json" '
+  cleaned="$(jq --slurpfile p "$REPO/claude/permissions.json" --slurpfile b "$REPO/claude/permissions-beads.json" '
     if .permissions then
-      .permissions.allow = ((.permissions.allow // []) - $p[0].allow - ($p[0].retired // []))
+      .permissions.allow = ((.permissions.allow // []) - $p[0].allow - $b[0].allow - ($p[0].retired // []))
       | .permissions.ask = ((.permissions.ask // []) - $p[0].ask)
       | if (.permissions.ask | length) == 0 then del(.permissions.ask) else . end
     else . end' "$settings")"
@@ -154,6 +154,10 @@ echo "== Codex rules"
 if [ -f "$HOME/.codex/rules/wolfmux.rules" ]; then
   /bin/rm -f "$HOME/.codex/rules/wolfmux.rules"
   note "removed: ~/.codex/rules/wolfmux.rules"
+fi
+if [ -f "$HOME/.codex/rules/wolfmux-beads.rules" ]; then
+  /bin/rm -f "$HOME/.codex/rules/wolfmux-beads.rules"
+  note "removed: ~/.codex/rules/wolfmux-beads.rules"
 fi
 
 echo "== ~/.wolfmux (worktrees + state)"

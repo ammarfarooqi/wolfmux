@@ -187,6 +187,7 @@ review_done_gate() {
     return 1
   fi
   say "running the checks of $id ..." >&2
+  review_check_path_load >&2
   checks_run "$dir" "$checks" "$results" || rc=$?
   after="$("$GIT_BIN" -C "$dir" rev-parse HEAD 2>/dev/null)" || after=""
   dirty="$("$GIT_BIN" -C "$dir" status --porcelain 2>/dev/null)" || dirty="?"
@@ -205,6 +206,45 @@ review_done_gate() {
   fi
   _review_failures "$results" >&2
   return 1
+}
+
+# review_check_path_load — t106: sets CHECKS_PATH_EXTRA (lib/checks.sh) from the project's
+# check-path policy and prints one line naming the folders, so a reviewer sees them. A stored value
+# that no longer passes check_path_error (a folder gone, or now inside a worktree) is not used, and
+# that is said instead. None set: nothing printed, the fixed PATH alone.
+review_check_path_load() {
+  local v why
+  CHECKS_PATH_EXTRA=""
+  declare -F policy_get >/dev/null || return 0
+  v="$(policy_get check-path 2>/dev/null)" || v=""
+  [ -n "$v" ] || return 0
+  why="$(check_path_error "$v")"
+  if [ -n "$why" ]; then
+    say "check-path is NOT used for these checks: $why. Change it: teamctl policy check-path <folder>:...|none"
+    return 0
+  fi
+  # t106 round 3: PATH gets each folder as resolved (links followed), the folder that was checked,
+  # not the typed one, whose link could be changed between this check and the run
+  local rest part real out=""
+  rest="$v:"
+  while [ -n "$rest" ]; do
+    part="${rest%%:*}"
+    rest="${rest#*:}"
+    real="$(cd -P -- "$part" 2>/dev/null && pwd -P)" || real=""
+    real="$(_check_path_squeeze "$real")"
+    case "$real" in
+      /*:* | *[[:cntrl:]]*) real="" ;;
+      /*) ;;
+      *) real="" ;;
+    esac
+    if [ -z "$real" ] || ! check_path_ascii_ok "$real"; then
+      say "check-path is NOT used for these checks: '$part' cannot be resolved to a plain folder. Change it: teamctl policy check-path <folder>:...|none"
+      return 0
+    fi
+    out="${out:+$out:}$real"
+  done
+  CHECKS_PATH_EXTRA="$out"
+  say "check-path: $v is searched after the fixed PATH of these checks (teamctl policy check-path)"
 }
 
 # review_submit <id> <identity> <full-sha> — in_progress to review, by the assignee only. The sha
@@ -290,6 +330,8 @@ cmd_verify() {
   [ -n "$repo" ] || repo="$ROOT"
   results="$(mktemp "${TMPDIR:-/tmp}/wm-verify.XXXXXX")" || die "cannot make a temporary file" 2
   say "verifying $id on ${sha:0:12} (a clean copy) ..."
+  review_check_path_load
+  say "checks run with PATH $(_checks_path)"
   checks_run_clean "$repo" "$sha" "$checks" "$results" || rc=$?
   if [ "$rc" != 0 ] && [ "$rc" != 1 ]; then
     /bin/rm -f "$results"

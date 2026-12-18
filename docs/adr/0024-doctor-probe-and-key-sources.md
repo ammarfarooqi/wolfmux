@@ -2,7 +2,7 @@
 
 **Date**: 2026-09-23
 **Status**: accepted
-**Deciders**: repository owner (issue #1); lead of the adding-providers team; Claude (implementer)
+**Deciders**: repository owner (issue #81); lead of the adding-providers team; Claude (implementer)
 
 ## Context
 

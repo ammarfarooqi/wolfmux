@@ -5,14 +5,16 @@
 # real team with it (stub agents, its own tmux sockets), migrates, and checks that
 # the running lead survives and that state, worktrees, hooks and the three edited
 # files end up right. Finishes with uninstall.sh to prove the round trip is clean.
-# Nothing outside the temporary directory is read or written. No model is called.
+# Nothing outside the temporary directory is read or written, except this run's own two
+# tmux sockets: tmux keeps them in the user's tmux folder (/tmp/tmux-<uid>), and cleanup
+# removes those two by their exact names, which hold this run's pid. No model is called.
 #
 #   tests/migration.sh
 # No pipefail: checks end in `grep -q`, which closes the pipe early by design.
 set -u
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
-OLD_RELEASE="deff83a" # v1.1.0, the last commit that installs as "ai-team"
+OLD_RELEASE="3f508c018bca" # v1.1.0, the last commit that installs as "ai-team"; this id is from the history rewritten on 2026-12-08 (it was deff83a)
 REAL_TMUX_DIR="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-migration.XXXXXX")" && pwd -P)"
 OLD_SOCKET="wolfmux-mig-old-$$"

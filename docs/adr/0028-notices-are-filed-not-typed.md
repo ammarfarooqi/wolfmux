@@ -3,13 +3,13 @@
 **Date**: 2026-10-10
 **Status**: accepted, amended in part by ADR-0029 (the first Risk below happened in
 production on 2026-10-12; the lead's pane is now typed into while it is quiet)
-**Deciders**: the repository owner (issue #11), the v1.14.0 author as reviewer, the v1.15.0 author
+**Deciders**: the repository owner (issue #89), the v1.14.0 author as reviewer, the v1.15.0 author
 
 ## Context
 
 `teamctl` typed every notice — `[wolfmux] Beads update for <role> …`, and the spawn,
 approval and policy lines — straight into the target pane with `send-keys`. ADR-0021 and
-v1.14.0 stopped a notice landing *inside* a half-typed line. Issue #11 is the complaint
+v1.14.0 stopped a notice landing *inside* a half-typed line. Issue #89 is the complaint
 underneath that one: the lead's pane **is** the human's conversation, so a notice typed
 into it perfectly is still an interruption, and the owner sees several a day.
 

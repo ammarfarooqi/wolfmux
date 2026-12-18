@@ -18,6 +18,7 @@ These keys work for `teamctl start` and `teamctl spawn`.
 | `qwen` | Claude Code + Qwen 3.7 Plus | Alibaba Model Studio coding plan (the key starts `sk-sp-`) |
 | `moonshot` | Claude Code + Kimi K3 API | Moonshot platform API: metered |
 | `deepseek` | Claude Code + DeepSeek V4 | DeepSeek API: metered |
+| `byteplus` | Claude Code + GLM 5.4 through BytePlus ModelArk | BytePlus ModelArk API: metered |
 | `openrouter` | Claude Code + DeepSeek V4 through OpenRouter (default `deepseek/deepseek-v4-pro`) | OpenRouter prepaid credits: metered |
 | `fable`, `opus`, `sonnet`, `haiku` | Claude Code + that Claude model | Claude subscription |
 | `astra` | Codex CLI + GPT-6.2 Astra | ChatGPT subscription |
@@ -26,7 +27,7 @@ These keys work for `teamctl start` and `teamctl spawn`.
 Other forms:
 
 - `claude:<model-id>` and `codex:<model-id>` run any other model of those two subscriptions, on the same subscription.
-- `kimi:<id>`, `moonshot:<id>`, `deepseek:<id>`, `minimax:<id>`, `qwen:<id>` and `openrouter:<id>` pick another model id of that provider. For OpenRouter, any model works as `openrouter:<vendor/model>`.
+- `kimi:<id>`, `moonshot:<id>`, `deepseek:<id>`, `byteplus:<id>`, `minimax:<id>`, `qwen:<id>` and `openrouter:<id>` pick another model id of that provider. For OpenRouter, any model works as `openrouter:<vendor/model>`.
 - GLM is not pinnable. Its plan covers exactly its two models.
 
 ```bash
@@ -57,7 +58,7 @@ Metered providers do mechanical work only. They never do security, money or cust
 
 ## Subscriptions and metered providers
 
-Inference runs on subscriptions by default: the Claude, ChatGPT and coding-plan keys you already have. Three providers are pay-as-you-go APIs: Moonshot's platform (`moonshot`), DeepSeek (`deepseek`) and OpenRouter (`openrouter`). They refuse to run until you do both of these yourself:
+Inference runs on subscriptions by default: the Claude, ChatGPT and coding-plan keys you already have. Four providers are pay-as-you-go APIs: Moonshot's platform (`moonshot`), DeepSeek (`deepseek`), BytePlus ModelArk (`byteplus`) and OpenRouter (`openrouter`). They refuse to run until you do both of these yourself:
 
 1. Store their key in the Keychain.
 2. Put this line in `~/.config/wolfmux/config`:
@@ -79,6 +80,7 @@ security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding P
 security add-generic-password -U -s wolfmux-kimi     -a "$USER" -l "Kimi for Coding API key"      -w
 security add-generic-password -U -s wolfmux-moonshot -a "$USER" -l "Moonshot platform API key"    -w
 security add-generic-password -U -s wolfmux-deepseek -a "$USER" -l "DeepSeek API key"             -w
+security add-generic-password -U -s wolfmux-byteplus -a "$USER" -l "BytePlus ModelArk API key"     -w
 security add-generic-password -U -s wolfmux-openrouter -a "$USER" -l "OpenRouter key"            -w
 security add-generic-password -U -s wolfmux-minimax  -a "$USER" -l "MiniMax Coding Plan API key"  -w
 security add-generic-password -U -s wolfmux-qwen     -a "$USER" -l "Alibaba Model Studio API key" -w

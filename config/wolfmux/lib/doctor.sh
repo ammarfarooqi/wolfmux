@@ -146,7 +146,7 @@ _doc_astra() {
       *) _risk "codex login status: ${status:-unknown} — sign in with ChatGPT: codex login" ;;
     esac
     if [ "$DOC_PROBE" = 1 ]; then
-      # The backstop for #45: an agent that failed to sign in at its start, or at the resume dialog, wrote no
+      # The backstop for #96: an agent that failed to sign in at its start, or at the resume dialog, wrote no
       # rollout line, so teamctl status cannot show auth-failed for it. Doctor does not read panes either.
       _note "probe: 'codex login status' reads the local login file only. A login the server has since revoked still shows as signed in here; a running agent that hit it shows as auth-failed in 'teamctl status', one that failed before its first turn does not. After 'codex login': teamctl restart --auth-failed"
     fi
@@ -167,8 +167,18 @@ _doc_astra() {
   if grep -qE '^[[:space:]]*model_provider[[:space:]]*=' "$CODEX_DIR/config.toml" 2>/dev/null; then
     _note "~/.codex/config.toml sets model_provider; codex-astra overrides it with the built-in 'openai' provider"
   fi
-  if [ -f "$CODEX_DIR/rules/wolfmux.rules" ]; then _ok "Codex rule file lets Astra run teamctl and bd: $(short_path "$CODEX_DIR/rules/wolfmux.rules")"; else _note "no ~/.codex/rules/wolfmux.rules: Astra will ask before each teamctl / bd command"; fi
+  if [ -f "$CODEX_DIR/rules/wolfmux.rules" ]; then _ok "Codex rule file lets Astra run teamctl: $(short_path "$CODEX_DIR/rules/wolfmux.rules")"; else _note "no ~/.codex/rules/wolfmux.rules: Astra will ask before each teamctl$(_doc_bd_words) command"; fi
   _note "Configured for subscription authentication; verify account status in the CLI (/status)."
+}
+
+# _doc_bd_words: " / bd" when this project uses Beads, else nothing (t148: no bd talk on native or without a project)
+_doc_bd_words() {
+  [ -n "${ROOT:-}" ] || return 0
+  local PROJECT_KEY PROJECT_STATE
+  PROJECT_KEY="$(project_key "$ROOT")"
+  PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
+  [ "$(store_kind 2>/dev/null || printf native)" = "beads" ] && printf ' / bd'
+  return 0
 }
 
 # _doc_overlay: the Claude Code settings overlay every third-party provider's agents get
@@ -188,7 +198,7 @@ _doc_overlay() {
 # --- teamctl doctor --probe ----------------------------------------------------------------------
 # For every provider whose key is in the Keychain: ONE request to that provider's endpoint, and
 # the HTTP status is all that is reported. Plain doctor stays offline and never reads a key value;
-# this is the only code in doctor that does (issue #1: a key of the wrong kind was reported ok).
+# this is the only code in doctor that does (issue #81: a key of the wrong kind was reported ok).
 #
 # The request is an incomplete one on purpose: POST <endpoint>/v1/messages with the body {}.
 # It asks for no completion, so nothing is generated and nothing is billed, not even by a metered
@@ -513,25 +523,20 @@ _doc_beads_store() {
 
 _doc_beads() {
   local dir kind=""
-  _head "Beads — tasks and messages (the second backend; native is the default)"
   if [ -n "${ROOT:-}" ]; then
     PROJECT_KEY="$(project_key "$ROOT")"
     PROJECT_STATE="$WOLFMUX_DATA/state/$PROJECT_KEY"
     kind="$(store_kind)"
   fi
+  # t148: Beads is an option, not a default. A native project, or no project at all, prints
+  # nothing about bd: not the section header, not a note whether bd is installed or not.
+  [ "$kind" = "beads" ] || return 0
+  _head "Beads — tasks and messages (this project's store)"
   if [ -n "$BD_BIN" ]; then
     _ok "bd        $BD_BIN  ($("$BD_BIN" version 2>/dev/null | head -1))"
     if grep -qE 'disabled:[[:space:]]*true' "$HOME/.config/bd/config.yaml" 2>/dev/null; then _ok "bd usage metrics are off"; else _note "bd usage metrics are on (anonymous command names). Turn off: bd metrics off"; fi
-  elif [ "$kind" = "beads" ]; then
-    _fail "bd not found, but this project's store is beads. Install: https://github.com/gastownhall/beads#-installation (or switch it: teamctl store native)"
-    return 0
   else
-    _note "bd not found; not needed ($([ -n "$kind" ] && printf 'this project'"'"'s store is native' || printf 'no project is loaded here'))"
-    return 0
-  fi
-  [ -n "${ROOT:-}" ] || { _note "not inside a git repository: project checks skipped"; return 0; }
-  if [ "$kind" != "beads" ]; then
-    _note "this project's store is native; bd is installed but unused here (teamctl store beads switches it)"
+    _fail "bd not found, but this project's store is beads. Install: https://github.com/gastownhall/beads#-installation (or switch it: teamctl store native)"
     return 0
   fi
   if dir="$(beads_dir)"; then

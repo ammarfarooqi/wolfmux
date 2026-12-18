@@ -6,7 +6,7 @@
 
 ## Context
 
-[GitHub issue #3](https://github.com/ammarfarooqi/wolfmux/issues/3). Worker branches were
+[GitHub issue #83](https://github.com/ammarfarooqi/wolfmux/issues/83). Worker branches were
 always `ai/<role>-<timestamp>` (`ai/<team>/<role>-<timestamp>` in a named team). A reporter's
 repositories run a pre-commit check that every branch name contains a Jira key. Every worker
 commit failed that one rule, so every worker committed with the project's skip switch

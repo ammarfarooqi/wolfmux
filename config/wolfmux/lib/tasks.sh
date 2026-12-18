@@ -102,7 +102,7 @@ _tasks_own_item() {
 # _tasks_default_id <identity> <verb> — the one task of the caller's that `teamctl <verb>` acts on
 # when no id was given. Every open and in_progress task counts, not only the claimed ones: a
 # standing task in progress next to a new one that is still open is TWO tasks, and guessing
-# between them closed the wrong one (#63). With exactly one, it must be claimed (in_progress);
+# between them closed the wrong one (#107). With exactly one, it must be claimed (in_progress);
 # a lone open task is refused with the claim command. More than one: refused, all listed.
 _tasks_default_id() {
   local me="$1" verb="${2:-done}" json count one_status
@@ -443,6 +443,80 @@ cmd_blocked() {
   say "blocked: $id"
 }
 
+# teamctl unblock [--task <id>|<id>] ["<why>"] — t105: a blocked task goes back to in_progress, its
+# assignee unchanged. Run by the task's assignee or by the lead; anyone else is refused (77). A task
+# that is not blocked is refused (64) and left alone. The blocked clock stops by itself: the status
+# trigger ends it when the status leaves blocked. The other side gets one message.
+cmd_unblock() {
+  local id="" why="" args=() role me item lead=0 task_opt="" status assignee title lead_id to json
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --task)
+        [ "$#" -ge 2 ] || die_usage "--task needs a task id"
+        task_opt="$2"
+        shift
+        ;;
+      -*) die_usage "unknown option for unblock: $1" ;;
+      *) args+=("$1") ;;
+    esac
+    shift
+  done
+  case "${#args[@]}" in
+    0) ;;
+    1)
+      # one word: a task id when it names one and --task was not given, else the note
+      if [ -z "$task_opt" ] && valid_bead_id "${args[0]}" && { load_project; store_backend_ready; store_item_json "${args[0]}" >/dev/null 2>&1; }; then
+        id="${args[0]}"
+      else
+        why="${args[0]}"
+      fi
+      ;;
+    2) id="${args[0]}" why="${args[1]}" ;;
+    *) die_usage 'usage: teamctl unblock [--task <bead-id> | <bead-id>] ["<why>"]' ;;
+  esac
+  if [ -n "$task_opt" ]; then
+    [ -z "$id" ] || [ "$id" = "$task_opt" ] || die_usage "give the task once: --task $task_opt or the id $id, not both"
+    id="$task_opt"
+  fi
+  require_tools
+  load_project
+  store_backend_ready
+  role="$(caller_role)"
+  [ -n "$role" ] || die_usage "run 'teamctl unblock' from inside your own agent pane (TEAM_ROLE is unset)"
+  me="$(team_identity "$TEAM" "$role")"
+  if [ -n "$id" ]; then
+    valid_bead_id "$id" || die_usage "invalid bead id '$id'"
+  else
+    json="$(tasks_store_list "$me" blocked)" || die "could not read the store"
+    case "$(printf '%s' "$json" | "$JQ_BIN" -r 'length' 2>/dev/null)" in
+      1) id="$(printf '%s' "$json" | "$JQ_BIN" -r '.[0].id')" ;;
+      0) die "no bead id given, and '$me' has no blocked task. Name one: teamctl unblock <id>" 64 ;;
+      *) die "no bead id given, and '$me' has more than one blocked task: $(printf '%s' "$json" | "$JQ_BIN" -r '[.[].id] | join(" ")'). Name one of them." 64 ;;
+    esac
+  fi
+  if _tasks_lead_exempt "$role"; then lead=1; fi
+  item="$(store_item_json "$id" 2>/dev/null)" || item=""
+  [ -n "$item" ] || die "no such task: $id"
+  [ "$(printf '%s' "$item" | "$JQ_BIN" -r '.issue_type // empty')" = task ] || die "$id is not a task; teamctl unblock takes a task id"
+  assignee="$(printf '%s' "$item" | "$JQ_BIN" -r '.assignee // empty')"
+  if [ "$lead" != 1 ] && [ "$assignee" != "$me" ]; then
+    die "$id is assigned to ${assignee:-nobody}, not to you ($me); only its assignee or the lead runs teamctl unblock on it" 77
+  fi
+  status="$(printf '%s' "$item" | "$JQ_BIN" -r '.status // empty')"
+  [ "$status" = blocked ] || die "$id is $status, not blocked: nothing to unblock" 64
+  title="$(printf '%s' "$item" | "$JQ_BIN" -r '.title // empty')"
+  store_task_status "$id" in_progress || die "could not unblock $id"
+  store_task_note "$id" "$me" "unblocked by $me${why:+: $why}" || true
+  mail_announce update "$(store_item_json "$id")" "$me"
+  lead_id="$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")"
+  if [ "$lead" = 1 ]; then to="$assignee"; else to="$lead_id"; fi
+  if [ -n "$to" ] && [ "$to" != "$me" ]; then
+    _tasks_reply "$me" "$to" "Unblocked: $title" "${why:-$me unblocked $id}" "$id" || die "could not send the unblocked message to $to"
+    say "sent: Unblocked: $title -> $to"
+  fi
+  say "unblocked: $id"
+}
+
 # _tasks_default_open_id <identity> — that identity's only open task, when no bead id was
 # given on the command line (teamctl claim).
 _tasks_default_open_id() {
@@ -478,7 +552,12 @@ cmd_claim() {
     die "$id is a message, not a task: nothing to claim (read your own with teamctl mail)"
   blocked_by="$(printf '%s' "$item" | "$JQ_BIN" -r '[.blocked_by[]?] | join(", ")' 2>/dev/null)"
   [ -z "$blocked_by" ] || die "$id is waiting on unclosed blockers: $blocked_by"
-  store_task_claim "$id" "$me" || die "could not claim $id (already claimed by someone else, or not open)"
+  if ! store_task_claim "$id" "$me"; then
+    if [ "$(printf '%s' "$item" | "$JQ_BIN" -r '.status // empty')" = blocked ]; then
+      die "$id is blocked, so it cannot be claimed. Clear the flag first: teamctl unblock $id"
+    fi
+    die "could not claim $id (already claimed by someone else, or not open)"
+  fi
   mail_announce update "$(store_item_json "$id")" "$me"
   title="$(printf '%s' "$item" | "$JQ_BIN" -r '.title // empty')"
   desc="$(printf '%s' "$item" | "$JQ_BIN" -r '.description // empty')"

@@ -40,6 +40,7 @@ cat >>"$TREE/config/wolfmux/lib/operator.sh" <<EOF
 _op_ps_table() { printf '%s 51 %s ttys009 bash bash teamctl\n51 1 0 ttys009 login /usr/bin/login -fpl me\n1 0 0 ?? launchd launchd\n' "\$\$" "\$(id -u)"; }
 _op_pane_pids() { :; }
 _op_pane_ttys() { :; }
+_op_agent_panes() { :; }
 _op_ssh_loopback() { return 1; }
 _op_tty() { printf '%s\n' "$WORK/tty"; }
 _op_stdin_is() { :; }

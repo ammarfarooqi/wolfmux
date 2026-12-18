@@ -25,7 +25,11 @@
 # and not read from the environment. The task contract has no PATH field: a project that needs
 # more on PATH (Homebrew, node_modules/.bin) names the folders in the check itself, which the lead
 # writes in the contract: "PATH=/opt/homebrew/bin:$PATH npm test". Only the folders a check names
-# are searched, and only for that check.
+# are searched, and only for that check. t106: or the lead names them once for the project,
+# `teamctl policy check-path <folder>:...` (lib/policy.sh); teamctl done and verify then put those
+# folders after CHECKS_PATH (CHECKS_PATH_EXTRA, _checks_path) and say so in one line. After, not in
+# front: a tool installed there can then add a name the system lacks (node, npm), never shadow one
+# it has (git, sh, make).
 # teamctl verify and accept refuse to run when WOLFMUX_IN_CHECK is set (lib/review.sh), and, since
 # a check can drop that variable, also when one of their parent processes is this runner's perl
 # helper, which carries CHECKS_MARK in its argv (operator_in_check_run, lib/operator.sh).
@@ -63,6 +67,26 @@ CHECKS_MAX=50          # the store takes 1 to 50 results
 # /usr/local/bin are the user's, so a planted `npm` shim there would run in every verify (t53 fix 5).
 CHECKS_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 CHECKS_ENV_KEEP="HOME USER LOGNAME LANG LC_ALL LC_CTYPE TMPDIR"
+# t106: the project's check-path policy (lib/policy.sh), folders searched after CHECKS_PATH. Empty
+# here, so that nothing from the environment can set it; the caller (lib/review.sh,
+# review_check_path_load) sets it after loading, from the project's policy.json only.
+CHECKS_PATH_EXTRA=""
+
+# _checks_path — the PATH of a check: CHECKS_PATH, then CHECKS_PATH_EXTRA (when it is a list of
+# absolute folders); CHECKS_PATH alone otherwise.
+_checks_path() {
+  local e="$CHECKS_PATH_EXTRA" rest part
+  if [ -n "$e" ]; then
+    case "$e" in *[[:cntrl:]]* | :* | *: | *::*) e="" ;; esac
+    rest="$e:"
+    while [ -n "$e" ] && [ -n "$rest" ]; do
+      part="${rest%%:*}"
+      rest="${rest#*:}"
+      case "$part" in /*) ;; *) e="" ;; esac
+    done
+  fi
+  printf '%s\n' "$CHECKS_PATH${e:+:$e}"
+}
 
 # The marker the perl helper carries in its argv, for as long as the check runs: teamctl's manager
 # commands walk their parent processes with ps and refuse below it (operator_in_check_run in
@@ -195,6 +219,18 @@ _checks_sweep() {
   done
 }
 
+# _checks_notfound <output-file> — for a check that ended with exit 127: one plain line saying
+# which command was not found and how to name its folder. Message only: CHECKS_PATH is not changed.
+_checks_notfound() {
+  local name
+  name="$(/usr/bin/sed -n 's/.*[: ]\([^: ]*\): command not found.*/\1/p' "$1" 2>/dev/null | /usr/bin/head -n 1)"
+  # The name comes from the check'"'"'s own output: keep it only if it is plain (no control bytes, no quotes).
+  case "$name" in *[!A-Za-z0-9._+@/-]*) name="" ;; esac
+  [ -n "$name" ] || name="a command"
+  printf '\nnote: %s was not found. Checks run with PATH %s by design. Name its folder in the check, for example: PATH=/opt/homebrew/bin:$PATH %s ... or set it once for the project (searched after the fixed PATH): teamctl policy check-path <folder>\n' \
+    "$name" "$(_checks_path)" "$([ "$name" = "a command" ] && echo "<command>" || echo "$name")"
+}
+
 checks_run() ( _checks_run_body "$@" ) # <dir> <checks-json> <results-file>
 
 # _checks_run_body — checks_run without the subshell of its own: run it only in a subshell (as
@@ -224,7 +260,7 @@ _checks_run_body() {
     'if type == "array" and length <= $max and all(.[]; type == "string") then length else error("bad") end' \
     "$scratch/checks.json" 2>/dev/null)" || exit 2
   cd "$dir" || exit 2
-  envs=(PATH="$CHECKS_PATH" SHELL=/bin/bash WOLFMUX_IN_CHECK=1)
+  envs=(PATH="$(_checks_path)" SHELL=/bin/bash WOLFMUX_IN_CHECK=1)
   for v in $CHECKS_ENV_KEEP; do
     if [ -n "${!v+x}" ]; then envs+=("$v=${!v}"); fi
   done
@@ -249,6 +285,7 @@ _checks_run_body() {
     hp=""
     secs=$((SECONDS - start))
     /usr/bin/tail -n "$CHECKS_TAIL_LINES" "$scratch/out" 2>/dev/null | /usr/bin/tail -c 16384 >"$scratch/tail"
+    if [ "$code" = 127 ]; then _checks_notfound "$scratch/out" >>"$scratch/tail"; fi
     "$JQ_BIN" -c --argjson i "$i" --argjson exit "$code" --argjson secs "$secs" \
       --rawfile tail "$scratch/tail" \
       '{cmd: .[$i], exit: $exit, secs: $secs, tail: ($tail | rtrimstr("\n"))}' \

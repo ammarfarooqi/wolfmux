@@ -239,33 +239,85 @@ check "native blocked: TEAM_ROLE=lead outside any pane is refused (77) on a work
 check "native done: the lead in its own pane may still close a worker's task with done" \
   'TEAM_ROLE=lead "$REPO/tests/in-pane" done "$NQA_ID" "lead closes it" --allow-dirty && [ "$(nstatus "$NQA_ID")" = closed ]'
 
-# #63: with no id, done and blocked pick the caller's ONE open task, and only when it is claimed.
+# #107: with no id, done and blocked pick the caller's ONE open task, and only when it is claimed.
 # A standing task in progress next to a new open one is two tasks: nothing is guessed.
 NW_A="$(teamctl task nworker "Standing task" -d x | last_task_id)"
 TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_A" >/dev/null 2>&1
 N_BEFORE="$(lead_reports "Done:")"
 TWO_OUT="$(TEAM_ROLE=nworker teamctl done "no id given" --allow-dirty 2>&1)"; TWO_RC=$?
-check "#63 done: an in_progress task and a new open one, no id: exit 64, lists both, closes nothing" \
+check "#107 done: an in_progress task and a new open one, no id: exit 64, lists both, closes nothing" \
   '[ "$TWO_RC" = 64 ] && printf "%s" "$TWO_OUT" | grep -q "$NW_A" && printf "%s" "$TWO_OUT" | grep -q "$NW_WAIT" && printf "%s" "$TWO_OUT" | grep -q "teamctl done --task" && [ "$(nstatus "$NW_A")" = in_progress ] && [ "$(nstatus "$NW_WAIT")" = open ] && [ "$(lead_reports "Done:")" = "$N_BEFORE" ]'
 TWOB_OUT="$(TEAM_ROLE=nworker teamctl blocked "no id given" 2>&1)"; TWOB_RC=$?
-check "#63 blocked: the same two tasks, no id: exit 64, lists both, marks nothing" \
+check "#107 blocked: the same two tasks, no id: exit 64, lists both, marks nothing" \
   '[ "$TWOB_RC" = 64 ] && printf "%s" "$TWOB_OUT" | grep -q "$NW_A" && printf "%s" "$TWOB_OUT" | grep -q "$NW_WAIT" && [ "$(nstatus "$NW_A")" = in_progress ] && [ "$(nstatus "$NW_WAIT")" = open ]'
-check "#63 done: --task <id> names the task, and only that one is closed" \
+check "#107 done: --task <id> names the task, and only that one is closed" \
   'TEAM_ROLE=nworker teamctl done --task "$NW_A" "named" --allow-dirty && [ "$(nstatus "$NW_A")" = closed ] && [ "$(nstatus "$NW_WAIT")" = open ]'
-check "#63 done: --task takes a valid id only (64)" 'TEAM_ROLE=nworker teamctl done --task "bad!id" "x" --allow-dirty; [ $? -eq 64 ]'
+check "#107 done: --task takes a valid id only (64)" 'TEAM_ROLE=nworker teamctl done --task "bad!id" "x" --allow-dirty; [ $? -eq 64 ]'
 ONLY_OUT="$(TEAM_ROLE=nworker teamctl done "only open, not claimed" --allow-dirty 2>&1)"; ONLY_RC=$?
-check "#63 done: one open task that is not claimed is refused (64) and the message says claim it" \
+check "#107 done: one open task that is not claimed is refused (64) and the message says claim it" \
   '[ "$ONLY_RC" = 64 ] && printf "%s" "$ONLY_OUT" | grep -q "teamctl claim $NW_WAIT" && [ "$(nstatus "$NW_WAIT")" = open ]'
 TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_WAIT" >/dev/null 2>&1
-check "#63 done: exactly one task, claimed, no id: it is the one closed" \
+check "#107 done: exactly one task, claimed, no id: it is the one closed" \
   'TEAM_ROLE=nworker teamctl done "the single one" --allow-dirty && [ "$(nstatus "$NW_WAIT")" = closed ]'
 NW_B="$(teamctl task nworker "Blocked single" -d x | last_task_id)"
 TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_B" >/dev/null 2>&1
-check "#63 blocked: exactly one task, claimed, no id: it is the one marked blocked" \
+check "#107 blocked: exactly one task, claimed, no id: it is the one marked blocked" \
   'TEAM_ROLE=nworker teamctl blocked "stuck" && [ "$(nstatus "$NW_B")" = blocked ]'
 NW_C="$(teamctl task nworker "Blocked named" -d x | last_task_id)"
-check "#63 blocked: --task <id> names the task; the blocked one stays blocked" \
+check "#107 blocked: --task <id> names the task; the blocked one stays blocked" \
   'TEAM_ROLE=nworker teamctl blocked --task "$NW_C" "stuck too" && [ "$(nstatus "$NW_C")" = blocked ] && [ "$(nstatus "$NW_B")" = blocked ]'
+
+# t105: teamctl unblock. NW_B and NW_C are blocked by nworker; the clock row stands in for the blocked clock.
+sqlite3 "$NDB" "INSERT INTO clock(kind,ref,owner,started_at,stage1_at) VALUES('blocked','$NW_B','lead','2026-01-01T00:00:00Z','2026-01-01T00:20:00Z');"
+CLAIM_BLK_OUT="$(TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_C" 2>&1)"; CLAIM_BLK_RC=$?
+check "t105 claim: a blocked task is still refused, and the message says blocked and names teamctl unblock" \
+  '[ "$CLAIM_BLK_RC" != 0 ] && printf "%s" "$CLAIM_BLK_OUT" | grep -q "is blocked" && printf "%s" "$CLAIM_BLK_OUT" | grep -qF "teamctl unblock $NW_C" && [ "$(nstatus "$NW_C")" = blocked ]'
+TEAM_ROLE=nqa teamctl unblock "$NW_B" "not mine" >/dev/null 2>&1; STRANGER_RC=$?
+check "t105 unblock: a stranger is refused (77) and the task stays blocked" \
+  '[ "$STRANGER_RC" = 77 ] && [ "$(nstatus "$NW_B")" = blocked ]'
+NW_D="$(teamctl task nworker "Not blocked" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_D" >/dev/null 2>&1
+NB_OUT="$(TEAM_ROLE=nworker teamctl unblock "$NW_D" "no need" 2>&1)"; NB_RC=$?
+check "t105 unblock: a task that is not blocked is refused (64), names its status, and is left alone" \
+  '[ "$NB_RC" = 64 ] && printf "%s" "$NB_OUT" | grep -q "in_progress, not blocked" && [ "$(nstatus "$NW_D")" = in_progress ]'
+U_BEFORE="$(lead_reports "Unblocked:")"
+TEAM_ROLE=nworker teamctl unblock "$NW_B" "answer came" >/dev/null 2>&1; ASG_RC=$?
+check "t105 unblock: the assignee unblocks: in_progress, same assignee, a note, one notice to the lead" \
+  '[ "$ASG_RC" = 0 ] && [ "$(nstatus "$NW_B")" = in_progress ] && [ "$(teamctl show "$NW_B" --json | jq -r .assignee)" = nworker ] && teamctl show "$NW_B" --json | grep -q "answer came" && [ "$(lead_reports "Unblocked:")" = "$((U_BEFORE + 1))" ]'
+check "t105 unblock: the blocked clock is stopped by the status change" \
+  '[ "$(sqlite3 "$NDB" "SELECT stop_why FROM clock WHERE ref=\"$NW_B\"")" = "status blocked->in_progress" ]'
+check "t105 unblock: it works on a task that is no longer blocked? no: a second run is refused (64)" \
+  'TEAM_ROLE=nworker teamctl unblock "$NW_B"; [ $? -eq 64 ]'
+NW_MAIL_BEFORE="$(sqlite3 "$NDB" "SELECT COUNT(*) FROM msg WHERE recipient='nworker' AND subject LIKE 'Unblocked:%';")"
+TEAM_ROLE=lead "$REPO/tests/in-pane" unblock "$NW_C" "lead clears it" >/dev/null 2>&1; LEAD_RC=$?
+check "t105 unblock: the lead unblocks a worker's task, and the assignee gets one notice" \
+  '[ "$LEAD_RC" = 0 ] && [ "$(nstatus "$NW_C")" = in_progress ] && [ "$(teamctl show "$NW_C" --json | jq -r .assignee)" = nworker ] && [ "$(sqlite3 "$NDB" "SELECT COUNT(*) FROM msg WHERE recipient=\"nworker\" AND subject LIKE \"Unblocked:%\";")" = "$((NW_MAIL_BEFORE + 1))" ]'
+# t105 round 1: one word alone is the task id when it names a task, else the why.
+NW_E="$(teamctl task nworker "Blocked E" -d x | last_task_id)"
+NW_F="$(teamctl task nworker "Blocked F" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_E" >/dev/null 2>&1
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_F" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_E" "e" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_F" "f" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl unblock "$NW_E" >/dev/null 2>&1
+check "t105 unblock: one word that is a task id is the id (that task is unblocked, the other stays blocked)" \
+  '[ "$(nstatus "$NW_E")" = in_progress ] && [ "$(nstatus "$NW_F")" = blocked ]'
+TEAM_ROLE=nworker teamctl unblock --task "$NW_F" "$NW_E" >/dev/null 2>&1
+check "t105 unblock: with --task a one-word why that equals a task id stays the why (stored as the note)" \
+  '[ "$(nstatus "$NW_F")" = in_progress ] && teamctl show "$NW_F" --json | grep -q "unblocked by nworker: $NW_E"'
+NW_G="$(teamctl task nworker "Blocked G" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_G" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_G" "g" >/dev/null 2>&1
+ML_WHY="$(printf 'line one\nline "two" $HOME `x`\nline three')"
+TEAM_ROLE=nworker teamctl unblock --task "$NW_G" "$ML_WHY" >/dev/null 2>&1; ML_RC=$?
+check "t105 unblock: a one-word why that is not a task id is the why; a multi-line why is kept in the note and the message" \
+  '[ "$ML_RC" = 0 ] && [ "$(nstatus "$NW_G")" = in_progress ] && teamctl show "$NW_G" --json | jq -r ".notes|tostring" | grep -q "line three" && sqlite3 "$NDB" "SELECT body FROM msg WHERE recipient=\"lead\" AND subject LIKE \"Unblocked:%\" ORDER BY rowid DESC LIMIT 1;" | grep -q "line three"'
+NW_H="$(teamctl task nworker "Blocked H" -d x | last_task_id)"
+TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$NW_H" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl blocked "$NW_H" "h" >/dev/null 2>&1
+TEAM_ROLE=nworker teamctl unblock "answer came" >/dev/null 2>&1
+check "t105 unblock: a lone word that is not a task id is the why; the caller's only blocked task is the one cleared" \
+  '[ "$(nstatus "$NW_H")" = in_progress ] && teamctl show "$NW_H" --json | grep -q "unblocked by nworker: answer came"'
 cd "$PROJECT" || exit 1
 
 echo "== beads store: done and blocked belong to the assignee"
@@ -302,18 +354,18 @@ sleep 1
 T3="$(teamctl task backend "Team task" -d x --team review | last_task_id)"
 check "task: in a named team the assignee is <team>.role" 'bd show "$T3" --json | jq -e ".[0].assignee == \"review.backend\""'
 
-# #65: every command that takes a role takes <team>.<role> for the team it works on.
+# #109: every command that takes a role takes <team>.<role> for the team it works on.
 T4_OUT="$(teamctl task review.backend "Qualified role" -d x --team review 2>&1)"; T4_RC=$?
 T4="$(printf '%s\n' "$T4_OUT" | last_task_id)"
-check "#65 task: <own team>.<role> is accepted and is the same agent as the bare role" \
+check "#109 task: <own team>.<role> is accepted and is the same agent as the bare role" \
   '[ "$T4_RC" = 0 ] && bd show "$T4" --json | jq -e ".[0].assignee == \"review.backend\""'
-check "#65 diff: <own team>.<role> is accepted" 'teamctl diff review.backend --stat --team review'
-check "#65 nudge: <own team>.<role> is accepted" 'teamctl nudge review.backend --team review'
+check "#109 diff: <own team>.<role> is accepted" 'teamctl diff review.backend --stat --team review'
+check "#109 nudge: <own team>.<role> is accepted" 'teamctl nudge review.backend --team review'
 OTHER_OUT="$(teamctl task default.backend "Other team" -d x --team review 2>&1)"; OTHER_RC=$?
-check "#65 task: another team's name is refused (64), and the error says which team and how to reach it" \
+check "#109 task: another team's name is refused (64), and the error says which team and how to reach it" \
   '[ "$OTHER_RC" = 64 ] && printf "%s" "$OTHER_OUT" | grep -q "role of team .default." && printf "%s" "$OTHER_OUT" | grep -q "teamctl --team default task backend"'
-check "#65 task: a bad role after the dot is still a usage error (64)" 'teamctl task "review.bad role" "x" -d x --team review; [ $? -eq 64 ]'
-check "#65 task: a bad team before the dot is still a usage error (64)" 'teamctl task "Bad_Team.backend" "x" -d x --team review; [ $? -eq 64 ]'
+check "#109 task: a bad role after the dot is still a usage error (64)" 'teamctl task "review.bad role" "x" -d x --team review; [ $? -eq 64 ]'
+check "#109 task: a bad team before the dot is still a usage error (64)" 'teamctl task "Bad_Team.backend" "x" -d x --team review; [ $? -eq 64 ]'
 
 echo
 echo "$passed passed, $failed failed"

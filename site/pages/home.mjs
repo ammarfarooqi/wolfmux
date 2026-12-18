@@ -1,10 +1,11 @@
 // The home page. Every command and claim here comes from README.md.
 import { escapeHtml } from '../lib/markdown.mjs';
+import { POSITIONING } from '../positioning.mjs';
 
 const CAPABILITIES = [
   {
     title: 'Any model in any seat',
-    text: 'Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra and Sol, GLM-5.3 and GLM-5.3 Flash, plus Kimi, MiniMax, Qwen, DeepSeek, Moonshot and OpenRouter. Any of them can lead or work, mixed freely in one team.',
+    text: 'Fable, Opus, Sonnet, Haiku, GPT-6.2 Astra and Sol, GLM-5.3 and GLM-5.3 Flash, plus Kimi, MiniMax, Qwen, DeepSeek, BytePlus, Moonshot and OpenRouter. Any of them can lead or work, mixed freely in one team.',
     href: '/wiki/models-and-providers/',
     link: 'Models and providers',
   },
@@ -12,7 +13,7 @@ const CAPABILITIES = [
     title: 'One worktree per teammate',
     text: 'Each teammate gets its own branch and checkout, outside your project. A guard refuses a teammate’s tool calls that change your checkout, read another teammate’s worktree, switch branches, push to main or drive tmux. Wolfmux wires this guard for Claude Code teammates only today.',
     href: '/wiki/teams-and-worktrees/',
-    link: 'Teams, panes and worktrees',
+    link: 'Teams, workspaces and worktrees',
   },
   {
     title: 'Several teams per project',
@@ -74,6 +75,11 @@ const QUICK_START = [
     note: 'Name the model every time you spawn: the cheapest that can do the job.',
     code: 'cd ~/code/your-project\nteamctl start                   # a new lead runs Opus\nteamctl spawn backend sonnet    # normal implementation\nteamctl spawn qa haiku          # mechanical work',
   },
+  {
+    title: 'Optional: add another provider',
+    note: 'Not needed for a first run. Your Claude and ChatGPT plans cover the lead and the workers. Metered providers are opt-in.',
+    code: 'security add-generic-password -U -s zai-coding-plan -a "$USER" \\\n  -l "Z.ai Coding Plan API key" -w',
+  },
 ];
 
 const LOOP_STEPS = [
@@ -106,7 +112,7 @@ const MODELS = [
   ['kimi', 'Claude Code with Kimi for Coding', 'Kimi for Coding subscription'],
   ['minimax', 'Claude Code with MiniMax M3', 'MiniMax Coding Plan'],
   ['qwen', 'Claude Code with Qwen 3.7 Plus', 'Alibaba Model Studio coding plan'],
-  ['moonshot, deepseek, openrouter', 'Claude Code with Kimi K3 or DeepSeek V4', 'Metered API, off until you set WOLFMUX_METERED=on'],
+  ['moonshot, deepseek, byteplus, openrouter', 'Claude Code with Kimi K3 or DeepSeek V4', 'Metered API, off until you set WOLFMUX_METERED=on'],
 ];
 
 const TOKEN_SAVERS = [
@@ -125,17 +131,17 @@ function paneLines(lines) {
 function hero(site) {
   const { base } = site;
   return `<section class="hero" aria-labelledby="hero-title">
-  <div class="tmux">
+  <div class="stage">
     <div class="pane pane--lead">
       <p class="pane__title"><span aria-hidden="true">🐺</span> lead <span class="pane__model">opus</span></p>
-      <h1 id="hero-title">The operating system for AI engineering teams.</h1>
-      <p class="hero__lede">A lead plans, delegates and reviews the work. Workers build in isolated branches. Any mix of models, on the plans you already pay for.</p>
+      <h1 id="hero-title">${escapeHtml(POSITIONING.headline)}</h1>
+      <p class="hero__lede">${escapeHtml(POSITIONING.subline)}</p>
       <p class="hero__actions">
         <a class="button button--primary" href="${base}/wiki/quick-start/">Start your first team</a>
         <a class="button" href="${site.repoUrl}" rel="noopener">View the source on GitHub</a>
       </p>
     </div>
-    <div class="tmux__workers" role="img" aria-label="Three worker panes: a backend worker on Sonnet reports a finished task with its test result, a QA worker on Haiku reports that it is blocked, and a reviewer on GPT-6.2 Sol sends its review to the lead.">
+    <div class="stage__workers" role="img" aria-label="Three worker panes: a backend worker on Sonnet reports a finished task with its test result, a QA worker on Haiku reports that it is blocked, and a reviewer on GPT-6.2 Sol sends its review to the lead.">
       <div class="pane pane--worker" aria-hidden="true">
         <p class="pane__title">🐶 backend <span class="pane__model">sonnet</span></p>
         <pre class="pane__body">${paneLines(['$ teamctl claim', '$ git commit -m "feat: page the user list"', '$ teamctl done "paging added" \\', '    --tests "bash tests/api.sh: 12 passed"'])}<span class="pane__cursor"></span></pre>
@@ -149,7 +155,7 @@ function hero(site) {
         <pre class="pane__body">${paneLines(['$ teamctl run -- bash tests/api.sh', '$ teamctl send lead "Review of t5" \\', '    "page 2 is empty"'])}</pre>
       </div>
     </div>
-    <p class="tmux__status" aria-hidden="true"><span>[your-project] default</span><span>1 lead, 3 teammates</span></p>
+    <p class="stage__status" aria-hidden="true"><span>[your-project] default</span><span>1 lead, 3 teammates</span></p>
   </div>
 </section>`;
 }
@@ -159,13 +165,13 @@ function overview(site) {
   return `<section class="section overview" aria-labelledby="overview-title">
   <div class="overview__text">
     <h2 id="overview-title">A team you can watch work</h2>
-    <p>Every agent is a real CLI process in a tmux pane you can read, scroll and type into. The lead is the wolf: the amber pane on the left. Every teammate is a dog of the pack, stacked on the right, so you can always tell the manager from the rest.</p>
+    <p>Every agent is a real CLI process in its own pane you can read, scroll and type into. The lead is the wolf: the amber pane on the left. Every teammate is a dog of the pack, stacked on the right, so you can always tell the manager from the rest.</p>
     <p>One command, <code>teamctl</code>, starts teams, spawns teammates, shows their diffs and cleans up after them. Tasks, messages and shared notes travel through a store, so the lead delegates and reviews without you copying text between windows.</p>
     <p>You talk to the lead. It creates tasks, spawns workers, reviews their diffs with <code>teamctl diff &lt;role&gt;</code> and integrates what it approves.</p>
     <p><a href="${base}/wiki/architecture/">How Wolfmux works</a></p>
   </div>
   <figure class="overview__figure">
-    <img src="${base}/assets/diagrams/architecture.svg" width="1280" height="800" loading="lazy" decoding="async" alt="Architecture diagram: teamctl is the control plane that runs tmux panes, models and git worktrees; the store is the data plane that carries tasks and messages; one hook connects them.">
+    <img src="${base}/assets/diagrams/architecture.svg" width="1280" height="800" loading="lazy" decoding="async" alt="Architecture diagram: teamctl is the control plane that runs agent sessions, models and git worktrees; the store is the data plane that carries tasks and messages; one hook connects them.">
     <figcaption>teamctl runs the processes, the store carries the work, and one hook connects them.</figcaption>
   </figure>
 </section>`;

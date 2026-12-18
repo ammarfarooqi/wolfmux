@@ -1,6 +1,6 @@
 # Orphaned teams and founding a team in another project (t73, design)
 
-Issues #55, #56, #57, #72. Base: tag v1.29.2. Stage 1: research and design only. No file under
+Issues #98, #99, #100, #116. Base: tag v1.29.2. Stage 1: research and design only. No file under
 `config/` or `bin/` changed. Failing tests: `tests/authz.sh` (run `TMPDIR=/tmp/az tests/authz.sh`).
 On v1.29.2: 38 pass (the `[keep]` fences), 25 fail (the `[#nn]` checks, each for its issue's reason).
 
@@ -27,18 +27,18 @@ Founder, steward and CTO only pass while the team is orphaned.
 | restart / model | yes | yes | yes | lead only | cto.lead-founded: yes; human-founded: lead only | no |
 | remove | yes | yes | yes | no | cto.lead-founded only | no |
 | destroy (+`--purge`) | yes | yes (`--memory`: human only) | yes | no | cto.lead-founded only | no |
-| finish | yes | yes | yes | **no** | cto.lead-founded only (**#72**) | no |
-| prune (one team) | yes | yes | **no** (#56) | **no** (#56) | **no** (#56) | no |
-| reclaim (one team) | yes | yes | **no** (#56) | **no** (#56) | **no** (#56) | no |
+| finish | yes | yes | yes | **no** | cto.lead-founded only (**#116**) | no |
+| prune (one team) | yes | yes | **no** (#99) | **no** (#99) | **no** (#99) | no |
+| reclaim (one team) | yes | yes | **no** (#99) | **no** (#99) | **no** (#99) | no |
 | prune/reclaim/finish `--dry-run` | anyone | anyone | anyone | anyone | anyone | anyone |
 | prune/reclaim `--all-teams` | no | yes (human proof) | no | no | no | no |
-| prune/reclaim `--all-teams --dry-run` | **no** (#56) | yes | no | no | no | no |
-| policy orphan-steward / lead-model / lead-wake / human-pane-typing | no | yes, word asked **before** the value is checked (#55) | no | no | no | no |
+| prune/reclaim `--all-teams --dry-run` | **no** (#99) | yes | no | no | no | no |
+| policy orphan-steward / lead-model / lead-wake / human-pane-typing | no | yes, word asked **before** the value is checked (#98) | no | no | no | no |
 | start `--team <new>` in another project | — | yes | — | — | yes (founder cto.lead) | no |
 
 Notes from the code:
 - A team founded by `release.lead` whose own lead and whose founder are both gone: only the human may
-  act. That is #55's and #72's real case (10 of 11 teams in resume-editor-agent).
+  act. That is #98's and #116's real case (10 of 11 teams in resume-editor-agent).
 - The CTO lead already has the steward's powers on every human-founded team of a granted project,
   without the `orphan-steward` policy (cto-address.sh:371-374, plan 2026-12-05-release-5 §P4).
 - The refusal always ends "Ask that lead: teamctl send <team>.lead", also when that lead is not
@@ -47,7 +47,7 @@ Notes from the code:
 
 ## 2. Per issue
 
-### #56 prune and reclaim on an orphaned team; `--all-teams --dry-run`
+### #99 prune and reclaim on an orphaned team; `--all-teams --dry-run`
 
 Reproduction (`tests/authz.sh` §1-3, the CTO lead on team pr founded by release.lead, nothing running):
 `teamctl: 'teamctl prune' is reserved for the lead of team 'pr'. You are 'cto.lead'. Ask that lead: teamctl send pr.lead "<what you need>" "<why>"`
@@ -56,7 +56,7 @@ A lead, `prune --all-teams --dry-run`:
 
 Root cause:
 - `FOUNDER_COMMANDS="restart stop remove destroy finish model"` (policy.sh:653). The list came with
-  fb6b80b (2026-09-23, issue #2); prune (54a1480, v1.17.0, 2026-10-13) and reclaim (fc57e8f,
+  fb6b80b (2026-09-23, issue #82); prune (54a1480, v1.17.0, 2026-10-13) and reclaim (fc57e8f,
   2026-10-14) came later and were never added. finish/model were added in 63f5def (v1.21.0). An
   oversight: the founder may `destroy --purge` but not the narrower prune.
 - `steward_command` (policy.sh:736, d66399e v1.20.0): restart/model of the lead and stop only.
@@ -96,7 +96,7 @@ exists). Exit stays 77. One function (`team_orphaned_note`, policy.sh:821) build
 
 Tests: §1, §2, §3 of `tests/authz.sh`.
 
-### #72 a granted CTO cannot finish orphaned teams
+### #116 a granted CTO cannot finish orphaned teams
 
 Reproduction (§4): `'teamctl finish' is reserved for the lead of team 'pr'. You are 'cto.lead'. Ask that lead: ...`
 
@@ -113,7 +113,7 @@ Options:
 
 Not while the founder runs (`[keep]` check: the team is its founder's then).
 
-### #55 orphan-steward cannot name the CTO team; the word comes before validation
+### #98 orphan-steward cannot name the CTO team; the word comes before validation
 
 Reproduction (§5), the human in a granted project, a CTO on the machine:
 `teamctl: orphan-steward: 'cto' is not a team of this project (teams: fe ops pr release steward ui)`,
@@ -140,12 +140,12 @@ Options:
    `orphan-steward cto`: in a granted project say, before any word, that the CTO lead already looks
    after the human-founded orphans there (restart lead, stop; with this design also prune, reclaim,
    finish of unanswered teams) and write nothing (exit 0); in a project that is not granted refuse
-   (64) and name `teamctl cto grant <path>`. The real need is met by the #56/#72 rule.
+   (64) and name `teamctl cto grant <path>`. The real need is met by the #99/#116 rule.
 3. Make the steward cover teams of retired founders too. Wider than asked. Rejected.
 
 Tests: §5.
 
-### #57 founding a team in another project
+### #100 founding a team in another project
 
 Reproduction (§6, §7), the human in a project with six teams:
 `send fe.lead` → `teamctl: this project has several teams (fe ops pr release steward ui); say which one: teamctl --team <name> …`
@@ -233,7 +233,7 @@ policies and grants keep working. Nothing to migrate.
 
 ## 5. Open questions for the lead
 
-1. #57 `send <team>.<role>` without `--team`: is the load order of `cmd_send`, `ask` and
+1. #100 `send <team>.<role>` without `--team`: is the load order of `cmd_send`, `ask` and
    `tasks <team>.<role>` mine (authz) or the `wake` worker's (addressing)? I propose mine, touching
    only the `load_project` call; `_mail_send_target` stays as it is.
 2. `--all-teams --dry-run`: leads and the human (my pick), or every proven caller like the dashboard?

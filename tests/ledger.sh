@@ -335,8 +335,12 @@ run_store() {
   commit_in "$BACKEND_DIR" lockheld.txt
   /bin/mkdir -p "$STATE/reports/.lock"
   date +%s >"$STATE/reports/.lock/ts"
+  # keep the held lock's ts fresh: the lib calls a lock older than 15 s dead
+  ( while :; do /bin/sleep 1; date +%s >"$STATE/reports/.lock/ts" 2>/dev/null || break; done ) &
+  KEEP=$!
   as backend done "$TK" "summary with the lock held" --tests "t: 1 passed" >/dev/null 2>&1
   KRC=$?
+  kill "$KEEP" 2>/dev/null; wait "$KEEP" 2>/dev/null
   /bin/rm -rf "$STATE/reports/.lock"
   check "$kind: lock held: done exits 0 and the report is <id>~p<pid>.md" \
     '[ "$KRC" -eq 0 ] && ls "$STATE/reports/$TK"~p*.md'

@@ -5,7 +5,7 @@
   background: radial-gradient(90rem 44rem at 14% 8%, var(--color-moon), transparent 62%);
 }
 
-.tmux {
+.stage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1px;
@@ -77,8 +77,9 @@
   margin-top: var(--space-lg);
 }
 
-.tmux__workers {
+.stage__workers {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
 }
 
@@ -132,7 +133,7 @@
   }
 }
 
-.tmux__status {
+.stage__status {
   display: flex;
   justify-content: space-between;
   gap: var(--space-md);
@@ -142,16 +143,16 @@
   font: 500 var(--text-xs) / 1.5 var(--font-mono);
 }
 
-.tmux__status span:last-child {
+.stage__status span:last-child {
   color: var(--color-muted);
 }
 
 @media (min-width: 62rem) {
-  .tmux {
+  .stage {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   }
 
-  .tmux__status {
+  .stage__status {
     grid-column: 1 / -1;
   }
 }
@@ -190,6 +191,7 @@
 /* Overview: prose beside the architecture diagram */
 .overview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-lg);
   align-items: center;
 }
@@ -220,6 +222,7 @@
 /* Capabilities: cells divided the way tmux divides panes, by one-pixel rules */
 .capabilities {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   margin-top: var(--space-lg);
   border: 1px solid var(--color-rule);
@@ -348,6 +351,7 @@
 /* The delivery loop: four stages joined by a line that turns green as checks pass */
 .loop__steps {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-lg);
   margin-top: var(--space-xl);
   padding: 0;
@@ -389,7 +393,15 @@
   }
 }
 
-/* Models */
+/* Models: keep the columns readable; the table scrolls inside its box on a narrow screen */
+.models {
+  min-width: 38rem;
+}
+
+.models td {
+  min-width: 11rem;
+}
+
 .models th[scope="row"] {
   font-weight: 400;
   white-space: nowrap;
@@ -402,6 +414,7 @@
 /* CTO team beside token use: unequal columns, the wider one leads */
 .split {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xl);
 }
 
@@ -445,6 +458,7 @@
 /* Limits: stated as plainly as the rest */
 .limits {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-lg);
   padding-top: var(--space-xl);
   padding-bottom: var(--space-xl);

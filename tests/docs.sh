@@ -285,7 +285,7 @@ report "docs/SETUP.md says what the installer builds and links" "$(missing_words
 echo "== provider keys and auth modes"
 TROUBLE="$(/bin/cat "$REPO/docs/TROUBLESHOOTING.md")"
 # What the provider table says about a key: how it starts, and the consoles it names. The README and
-# docs/SETUP.md must say the same, or a Kimi Code key and a platform.kimi.ai key look alike again (issue #1).
+# docs/SETUP.md must say the same, or a Kimi Code key and a platform.kimi.ai key look alike again (issue #81).
 KEY_FACTS="$( . "$LIB/provider-env.sh"
   for provider in $WOLFMUX_PROVIDERS; do
     wolfmux_provider_info "$provider" || continue
@@ -353,6 +353,38 @@ for file in "$REPO"/README.md "$REPO"/docs/*.md "$REPO"/docs/adr/*.md "$REPO"/do
   done < <(LC_ALL=C /usr/bin/grep -o '\]([^)]*)' "$file" | /usr/bin/sed 's/^\](//; s/)$//; s/ .*//')
 done
 report "every relative link in the documents leads to a file, and to a heading that exists" "$out"
+
+# the help banner (first line of `teamctl help`): names teamctl, says what it is for, and does not
+# lead with the multiplexer (positioning wording, docs/wording.md)
+banner="$(printf '%s\n' "$HELP" | LC_ALL=C /usr/bin/grep -m1 '^teamctl ')"
+out=""
+has "$banner" '^teamctl — run your AI engineering team' || out="$out starts-with-teamctl-run-your-AI-engineering-team"
+has "$banner" 'tmux|multiplexer' && out="$out names-tmux-or-multiplexer"
+report "the teamctl help banner states what teamctl is for and does not lead with tmux" "$out"
+
+# (the old phrase is built from pieces so a repo-wide grep for it finds zero hits)
+# the tagline is the same in docs/wording.md, site/positioning.mjs, the README bold line and hero.svg;
+# the old phrase is gone; no headline surface names tmux, multiplexer, terminal or pane
+TAG='The operating system for AI engineering teams.'
+out=""
+/usr/bin/grep -qF -- "$TAG" "$REPO/docs/wording.md" || out="$out wording.md"
+/usr/bin/grep -qF -- "tagline: '$TAG'" "$REPO/site/positioning.mjs" || out="$out positioning.mjs"
+/usr/bin/grep -qxF -- "**$TAG**" "$REPO/README.md" || out="$out README-bold-line"
+/usr/bin/grep -qF -- "${TAG%.}" "$REPO/docs/diagrams/hero.svg" || out="$out hero.svg"
+report "the tagline is the same in wording.md, positioning.mjs, the README and hero.svg" "$out"
+out=""
+w1=whole; w2=system
+for f in README.md docs/wording.md docs/demo-script.md config/wolfmux/README.md site/positioning.mjs docs/diagrams/hero.svg; do
+  /usr/bin/grep -qiE "${w1} ${w2}|a ${w1} AI|${w1} AI engineering" "$REPO/$f" && out="$out $f"
+done
+report "the old first wording (the w1 w2 phrase) is gone from the wording surfaces" "$out"
+out=""
+for f in docs/diagrams/hero.svg; do
+  /usr/bin/grep -iE '<(title|desc)' "$REPO/$f" | /usr/bin/grep -qiE 'tmux|multiplexer|terminal|\bpane\b' && out="$out $f"
+done
+/usr/bin/sed -n '/^const POSITIONING/,/^});/p;/^export const POSITIONING/,/^});/p' "$REPO/site/positioning.mjs" | /usr/bin/grep -qiE 'tmux|multiplexer|terminal|\bpane\b' && out="$out positioning.mjs"
+/usr/bin/sed -n '1,8p' "$REPO/README.md" | /usr/bin/grep -qiE 'tmux|multiplexer|terminal|\bpane\b' && out="$out README-first-screen"
+report "no tmux, multiplexer, terminal or pane in the tagline, description, opening or alt text" "$out"
 
 echo
 echo "result: $passed passed, $failed failed"

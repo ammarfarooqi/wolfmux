@@ -2,7 +2,7 @@
 
 **Date**: 2026-10-12
 **Status**: accepted
-**Deciders**: the repository owner (issue #12), `communication-management.lead` (who measured it), the v1.16.1 author
+**Deciders**: the repository owner (issue #90), `communication-management.lead` (who measured it), the v1.16.1 author
 
 ## Context
 
@@ -59,8 +59,8 @@ line, but eventually typed" — had quietly become "never typed at all".
 - **Pros**: no new knob.
 - **Cons**: 5 s was sized for a worker's pane, which nobody sits in front of. In the
   human's own conversation, five seconds without a keystroke is reading the last answer.
-  A notice typed in then is precisely the complaint issue #11 was filed about.
-- **Why not**: it would fix issue #12 by reopening issue #11.
+  A notice typed in then is precisely the complaint issue #89 was filed about.
+- **Why not**: it would fix issue #90 by reopening issue #89.
 
 ### Alternative 4: a knob so the owner chooses, defaulting to the v1.15.0 behaviour
 - **Pros**: nobody's expectation changes without being asked.

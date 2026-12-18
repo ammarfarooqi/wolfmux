@@ -108,7 +108,7 @@ run_contract() { # <label>
   check "msg_read: no longer in bob's inbox" \
     '[ "$(store_inbox_json bob | "$JQ_BIN" -r --arg id "$mid" "[.[] | select(.id==\$id)] | length")" = 0 ]'
   check "msg_read: a foreign id is skipped, not an error" 'store_msg_read bob "$rid"'
-  # #68: a count of unread messages says whose they are, never a bare total
+  # #112: a count of unread messages says whose they are, never a bare total
   check "unread_by_recipient: alice holds unread messages, bob (all read) is not listed" \
     'out="$(store_unread_by_recipient)"; printf "%s\n" "$out" | grep -q "^alice	[1-9]" && ! printf "%s\n" "$out" | grep -q "^bob	"'
   check "unread_by_recipient: the counts add up to the store's total" \

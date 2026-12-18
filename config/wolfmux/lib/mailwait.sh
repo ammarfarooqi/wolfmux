@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# lib/mailwait.sh — who may read whose mail (t83, issue #62 review), and `teamctl wait`.
+# lib/mailwait.sh — who may read whose mail (t83, issue #106 review), and `teamctl wait`.
 #
 # The read gate. Mail is private to its addressee:
 #   - an agent, proven by the pane proof (caller_resolve), reads its OWN mail and notices;

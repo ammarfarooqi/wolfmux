@@ -8,7 +8,7 @@ Run a small AI development team locally, the way one would run a human one:
   Claude Code + Fable 5.2 or Codex CLI + GPT-6.2 Astra, interchangeably;
 - **workers** that implement — Claude Code driving GLM-5.3 (substantial work) or
   GLM-5.3 Flash (simple, repetitive, QA and integration work);
-- everything **visible at once** in tmux panes, similar to Claude's Agent Teams;
+- everything **visible at once** in its own pane, similar to Claude's Agent Teams;
 - the lead can spawn workers on demand, assign roles, message them, inspect their
   status and terminal output, stop and restart them, receive completion reports,
   inspect their branches, review their diffs and integrate approved work;
@@ -21,7 +21,7 @@ These are requirements, not preferences. Each one maps to a mechanism described 
 
 1. **Metered inference is never reached by accident.** The subscriptions are the
    default: Claude, ChatGPT/Codex, and the coding plans of Z.ai, Kimi, MiniMax and
-   Alibaba. Three providers in the table (Moonshot's platform, DeepSeek, OpenRouter) are
+   Alibaba. Four providers in the table (Moonshot's platform, DeepSeek, BytePlus, OpenRouter) are
    pay-as-you-go APIs: they refuse to run until the owner has stored their key and
    set `WOLFMUX_METERED=on` (`teamctl` and the launcher both refuse without it).
    Never Anthropic API billing, OpenAI API billing, LiteLLM or any

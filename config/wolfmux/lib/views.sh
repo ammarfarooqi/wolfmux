@@ -111,10 +111,10 @@ _status_rows() { # emits one JSON object per agent
       inbox_wake_state "$role"
       wake="$WAKE_STATE"
       # A Codex lead gets no Wolfmux hooks, and no Codex hook starts an idle turn, so no waiter
-      # can wake it (issue #60, ADR-0043)
+      # can wake it (issue #104, ADR-0043)
       [ "$(reg_field "$role" family)" != codex ] || wake=codex
     elif [ "$role" = "$(policy_get mail-front 2>/dev/null || true)" ]; then
-      # The team's front door (#61): its waiter as the lead's; stopped, new outside mail goes
+      # The team's front door (#105): its waiter as the lead's; stopped, new outside mail goes
       # to the lead and what it already holds waits for it (ADR-0043).
       if [ "$state" != running ]; then wake=front-down; elif inbox_wake_role "$role"; then inbox_wake_state "$role" && wake="$WAKE_STATE"; else wake=front-worker; fi
     fi
@@ -312,7 +312,7 @@ _status_team_text() {
       # under its own row: space nobody can see is the complaint this line answers. A parked
       # lane nobody has asked yet says that instead of saying nothing.
       # A backgrounded agent (Claude's agent view in its pane) says where its conversation went.
-      # A lead whose agent has notices it has not been given (v1.23.0, issue #34): how many, how
+      # A lead whose agent has notices it has not been given (v1.23.0, issue #93): how many, how
       # old, and whether it wakes itself for them.
       if { [ "$kind" = "lead" ] || [ -n "$wake" ]; } && [ "${held_n:-0}" != "0" ]; then
         printf '        %s\n' "$(inbox_held_line "$role" "$held_n" "$held_oldest" "$wake" "$wake_since")"
@@ -540,7 +540,7 @@ cmd_capture() {
   # yours to look at, nobody else's (lib/memory.sh). The pane proof decides, as for every owner-only command.
   # Also a lead that was started with the memory and still holds it after the policy moved (memory_lead_started_with).
   if { memory_lead_dir "$role" >/dev/null || memory_lead_started_with "$role"; } && ! is_operator; then
-    die "the pane of '$role' of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}' shows that lead's private team memory, so only the human captures it, from their own terminal. Nothing to do for you: ask that lead by Beads for what you need." 77
+    die "the pane of '$role' of team '${TEAM:-$WOLFMUX_DEFAULT_TEAM}' shows that lead's private team memory, so only the human captures it, from their own terminal. Nothing to do for you: ask that lead by message for what you need." 77
   fi
   require_session
   pane="$(_pane_or_die "$role")"

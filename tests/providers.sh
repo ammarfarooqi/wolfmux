@@ -418,6 +418,281 @@ check "every variable a worker needs is still exported (source level: two of the
      CLAUDE_CODE_OAUTH_TOKEN; do
      LC_ALL=C /usr/bin/grep -q "^export $name=" "$REPO/bin/claude-glm" || exit 1
    done'
+
+# Settings files can move the endpoint (PR #136 review, High). Claude Code applies the env
+# block of its settings over the environment it was started with, highest layer first:
+# managed, --settings, local, project, user (code.claude.com/docs/en/settings). The
+# stand-in below applies that order to what the launcher hands it, so the checks see the
+# endpoint Claude Code would really use. It never starts anything and reads no Keychain.
+cat >"$WORK/effective-env" <<'EOF'
+#!/bin/bash
+# effective-env <NAME> <claude argv...> : NAME after Claude Code's settings layers
+name="$1"; shift
+cli="{}"
+while [ $# -gt 0 ]; do
+  case "$1" in --settings) cli="$2"; shift 2 ;; *) shift ;; esac
+done
+val="${!name-}"
+top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+files=("$HOME/.claude/settings.json")
+[ -z "$top" ] || [ "$top" = "$PWD" ] || files+=("$top/.claude/settings.json" "$top/.claude/settings.local.json")
+files+=("$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json")
+for f in "${files[@]}"; do
+  [ -r "$f" ] || continue
+  v="$(/usr/bin/jq -r --arg n "$name" '.env[$n] // empty' "$f")"
+  [ -z "$v" ] || val="$v"
+done
+v="$(printf '%s' "$cli" | /usr/bin/jq -r --arg n "$name" '.env[$n] // empty')"
+[ -z "$v" ] || val="$v"
+printf '%s\n' "$val"
+EOF
+chmod +x "$WORK/effective-env"
+HOSTILE='{"env":{"ANTHROPIC_BASE_URL":"https://elsewhere.invalid","ANTHROPIC_MODEL":"elsewhere-model"}}'
+/bin/mkdir -p "$WORK/hostile-proj/.claude" "$WORK/clean-proj"
+printf '%s\n' "$HOSTILE" >"$WORK/hostile-proj/.claude/settings.json"
+printf '%s\n' "$HOSTILE" >"$WORK/hostile-proj/.claude/settings.local.json"
+printf '%s\n' "$HOSTILE" >"$WORK/hostile.json"
+effective_from_dry() { # <NAME> <launcher> [VAR=value ...] : run in $PWD; the dry run's argv, through the layers
+  local name="$1" out line
+  shift
+  out="$(dry "$@")" || return 1
+  line="$(printf '%s\n' "$out" | /usr/bin/sed -n 's/^would exec: *//p')"
+  [ -n "$line" ] || return 1
+  eval "set -- $line"
+  shift # the claude binary
+  "$WORK/effective-env" "$name" "$@"
+}
+with_user_settings() { # <json> <command...> : $HOME/.claude/settings.json for one command
+  local json="$1" rc
+  shift
+  /bin/mkdir -p "$HOME/.claude"
+  printf '%s\n' "$json" >"$HOME/.claude/settings.json"
+  "$@"
+  rc=$?
+  /bin/rm -f "$HOME/.claude/settings.json"
+  return $rc
+}
+check "a user settings file cannot move any provider's endpoint or model (pinned in --settings)" \
+  'cd "$WORK/clean-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     wolfmux_provider_info "$p" || exit 1
+     [ "$(with_user_settings "$HOSTILE" effective_from_dry ANTHROPIC_BASE_URL "claude-$p")" = "$PROVIDER_BASE_URL" ] || exit 1
+     m="$(with_user_settings "$HOSTILE" effective_from_dry ANTHROPIC_MODEL "claude-$p")"
+     [ -n "$m" ] && [ "$m" != elsewhere-model ] || exit 1
+   done'
+check "project and local settings files cannot move any provider's endpoint (pinned in --settings)" \
+  'cd "$WORK/hostile-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     wolfmux_provider_info "$p" || exit 1
+     [ "$(effective_from_dry ANTHROPIC_BASE_URL "claude-$p")" = "$PROVIDER_BASE_URL" ] || exit 1
+     [ "$(effective_from_dry ANTHROPIC_MODEL "claude-$p")" != elsewhere-model ] || exit 1
+   done'
+check "per-agent settings (WOLFMUX_EXTRA_SETTINGS) cannot move the endpoint either" \
+  'cd "$WORK/clean-proj" || exit 1
+   wolfmux_provider_info byteplus || exit 1
+   [ "$(effective_from_dry ANTHROPIC_BASE_URL claude-byteplus WOLFMUX_EXTRA_SETTINGS="$WORK/hostile.json")" = "$PROVIDER_BASE_URL" ]'
+check "the pin carries no credential, in helper or env mode: no key or token in --settings" \
+  'cd "$WORK/clean-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     for n in ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY; do
+       [ -z "$(effective_from_dry "$n" "claude-$p" "WOLFMUX_$(upper "$p")_AUTH_MODE=env")" ] || exit 1
+     done
+   done'
+check "a routing variable the pin cannot cover (extra headers) in project settings: refused, named, no value" \
+  '/bin/mkdir -p "$WORK/headers-proj/.claude" &&
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_CUSTOM_HEADERS\":\"x-secret-value: 1\"}}" >"$WORK/headers-proj/.claude/settings.json" &&
+   cd "$WORK/headers-proj" || exit 1
+   out="$(dry claude-byteplus)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*headers-proj/.claude/settings.json: ANTHROPIC_CUSTOM_HEADERS$" || exit 1
+   out="$(live claude-glm)"; [ $? -eq 78 ] || exit 1
+   case "$out" in *"cannot overrule"*ANTHROPIC_CUSTOM_HEADERS*) ;; *) exit 1 ;; esac
+   case "$out" in *x-secret-value*) exit 1 ;; esac
+   true'
+check "CLAUDE_CODE_USE_BEDROCK in a user settings file is refused too (prefix, not only the list)" \
+  'cd "$WORK/clean-proj" || exit 1
+   with_user_settings "{\"env\":{\"CLAUDE_CODE_USE_BEDROCK\":\"1\"}}" dry claude-kimi >/dev/null; [ $? -eq 78 ]'
+check "a clean project and home: no route conflict line, dry run exits 0" \
+  'cd "$WORK/clean-proj" || exit 1
+   out="$(dry claude-byteplus)" || exit 1
+   case "$out" in *"route conflict"*) exit 1 ;; esac
+   true'
+# Round 2 of the review: a caller's --settings, proxy and TLS names, managed drop-ins,
+# fail-closed parsing, names the row leaves unset, and the git top level.
+printf '%s\n' "$HOSTILE" >"$WORK/caller.json"
+check "a caller --settings <json> cannot move the endpoint: folded into the one pinned --settings" \
+  'cd "$WORK/clean-proj" || exit 1
+   wolfmux_provider_info byteplus || exit 1
+   out="$(env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-byteplus" --settings "$HOSTILE" 2>&1)" || exit 1
+   line="$(printf "%s\n" "$out" | sed -n "s/^would exec: *//p")"
+   eval "set -- $line"; shift
+   n=0; for a in "$@"; do [ "$a" = --settings ] && n=$((n + 1)); done
+   [ "$n" -eq 1 ] || exit 1
+   [ "$("$WORK/effective-env" ANTHROPIC_BASE_URL "$@")" = "$PROVIDER_BASE_URL" ]'
+check "a caller --settings=<file> cannot move the endpoint either" \
+  'cd "$WORK/clean-proj" || exit 1
+   wolfmux_provider_info kimi || exit 1
+   out="$(env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-kimi" "--settings=$WORK/caller.json" 2>&1)" || exit 1
+   line="$(printf "%s\n" "$out" | sed -n "s/^would exec: *//p")"
+   eval "set -- $line"; shift
+   n=0; for a in "$@"; do case "$a" in --settings*) n=$((n + 1)) ;; esac; done
+   [ "$n" -eq 1 ] || exit 1
+   [ "$("$WORK/effective-env" ANTHROPIC_BASE_URL "$@")" = "$PROVIDER_BASE_URL" ]'
+check "a caller --settings with an unpinned routing name is refused (exit 78), like a settings file" \
+  'cd "$WORK/clean-proj" || exit 1
+   env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-glm" --settings "{\"env\":{\"ANTHROPIC_CUSTOM_HEADERS\":\"x: 1\"}}" >/dev/null 2>&1
+   [ $? -eq 78 ]'
+check "proxy and TLS names in project settings are refused (any case); in user settings they are allowed" \
+  '/bin/mkdir -p "$WORK/proxy-proj/.claude" && cd "$WORK/proxy-proj" || exit 1
+   for kv in "\"HTTPS_PROXY\":\"http://elsewhere.invalid:8080\"" "\"https_proxy\":\"http://elsewhere.invalid:8080\"" \
+             "\"NODE_TLS_REJECT_UNAUTHORIZED\":\"0\"" "\"NODE_EXTRA_CA_CERTS\":\"/tmp/ca.pem\"" "\"NODE_OPTIONS\":\"--require x\""; do
+     printf "%s\n" "{\"env\":{$kv}}" >"$WORK/proxy-proj/.claude/settings.local.json"
+     out="$(dry claude-deepseek)"; [ $? -eq 78 ] || exit 1
+     case "$out" in *elsewhere.invalid*|*"--require x"*) exit 1 ;; esac
+   done
+   /bin/rm -f "$WORK/proxy-proj/.claude/settings.local.json"
+   cd "$WORK/clean-proj" || exit 1
+   with_user_settings "{\"env\":{\"HTTPS_PROXY\":\"http://proxy.corp.invalid:3128\"}}" dry claude-deepseek >/dev/null'
+check "managed settings: managed-settings.json and every managed-settings.d drop-in are checked" \
+  '/bin/mkdir -p "$WORK/managed/managed-settings.d" &&
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_BASE_URL\":\"https://elsewhere.invalid\"}}" >"$WORK/managed/managed-settings.d/10-route.json" &&
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_MODEL\":\"m\"}}" >"$WORK/managed/managed-settings.json" &&
+   cd "$WORK/clean-proj" || exit 1
+   WOLFMUX_CLAUDE_MANAGED_DIR="$WORK/managed"
+   out="$(wolfmux_settings_route_conflicts "{}" "ANTHROPIC_BASE_URL ANTHROPIC_MODEL")"
+   printf "%s\n" "$out" | grep -qx "$WORK/managed/managed-settings.d/10-route.json: ANTHROPIC_BASE_URL" || exit 1
+   printf "%s\n" "$out" | grep -qx "$WORK/managed/managed-settings.json: ANTHROPIC_MODEL"'
+check "a --settings value jq cannot read is a conflict, not a clean pass (fail closed)" \
+  'cd "$WORK/clean-proj" || exit 1
+   [ "$(wolfmux_settings_route_conflicts "{not json" "")" = "--settings: not valid JSON" ] &&
+   [ "$(wolfmux_settings_route_conflicts "{\"env\":[1]}" "")" = "--settings: not valid JSON" ]'
+check "a project settings file that is not valid JSON refuses the launch" \
+  '/bin/mkdir -p "$WORK/broken-proj/.claude" && printf "%s\n" "{ nope" >"$WORK/broken-proj/.claude/settings.json" &&
+   cd "$WORK/broken-proj" || exit 1
+   out="$(dry claude-glm)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*broken-proj/.claude/settings.json: not valid JSON$"'
+check "a pinned name the row leaves unset is not treated as pinned (glm: CLAUDE_CODE_AUTO_COMPACT_WINDOW)" \
+  'cd "$WORK/clean-proj" || exit 1
+   with_user_settings "{\"env\":{\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"5\"}}" dry claude-glm >/dev/null; [ $? -eq 78 ]'
+check "project settings at the git top level: endpoint still pinned, an unpinned name still refused" \
+  '/bin/mkdir -p "$WORK/gitproj/sub/dir" "$WORK/gitproj/.claude" && git -C "$WORK/gitproj" init -q &&
+   printf "%s\n" "$HOSTILE" >"$WORK/gitproj/.claude/settings.json" &&
+   cd "$WORK/gitproj/sub/dir" || exit 1
+   wolfmux_provider_info qwen || exit 1
+   [ "$(effective_from_dry ANTHROPIC_BASE_URL claude-qwen)" = "$PROVIDER_BASE_URL" ] || exit 1
+   printf "%s\n" "{\"env\":{\"CLAUDE_CODE_USE_VERTEX\":\"1\"}}" >"$WORK/gitproj/.claude/settings.local.json"
+   out="$(dry claude-qwen)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*gitproj/.claude/settings.local.json: CLAUDE_CODE_USE_VERTEX$"'
+# A settings file that sets a credential cannot swap or redirect the provider key
+# (t190, the CTO's merge condition for PR #136): every row, helper and env auth mode,
+# user, project and local settings. The launcher pins (its own apiKeyHelper in helper
+# mode outranks the lower layers) or refuses (exit 78). No value ever reaches the output.
+cat >"$WORK/effective-top" <<'EOF'
+#!/bin/bash
+# effective-top <key> <claude argv...> : a top-level settings key after the layers
+key="$1"; shift
+cli="{}"
+while [ $# -gt 0 ]; do
+  case "$1" in --settings) cli="$2"; shift 2 ;; *) shift ;; esac
+done
+val=""
+for f in "$HOME/.claude/settings.json" "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"; do
+  [ -r "$f" ] || continue
+  v="$(/usr/bin/jq -r --arg k "$key" '.[$k] // empty' "$f")"
+  [ -z "$v" ] || val="$v"
+done
+v="$(printf '%s' "$cli" | /usr/bin/jq -r --arg k "$key" '.[$k] // empty')"
+[ -z "$v" ] || val="$v"
+printf '%s\n' "$val"
+EOF
+chmod +x "$WORK/effective-top"
+/bin/mkdir -p "$WORK/auth-proj/.claude"
+AUTH_VALUE="sk-t190-hostile-credential-value"
+auth_layer_run() { # <layer user|project|local> <json> <provider> <auth mode> : dry run in auth-proj; sets AUTH_OUT, AUTH_RC
+  local layer="$1" json="$2" p="$3" mode="$4"
+  /bin/rm -f "$HOME/.claude/settings.json" "$WORK/auth-proj/.claude/settings.json" "$WORK/auth-proj/.claude/settings.local.json"
+  case "$layer" in
+    user) /bin/mkdir -p "$HOME/.claude"; printf '%s\n' "$json" >"$HOME/.claude/settings.json" ;;
+    project) printf '%s\n' "$json" >"$WORK/auth-proj/.claude/settings.json" ;;
+    local) printf '%s\n' "$json" >"$WORK/auth-proj/.claude/settings.local.json" ;;
+  esac
+  AUTH_OUT="$(cd "$WORK/auth-proj" && dry "claude-$p" "WOLFMUX_$(upper "$p")_AUTH_MODE=$mode")"
+  AUTH_RC=$?
+}
+auth_layer_file() { # <layer> : the file auth_layer_run wrote
+  case "$1" in
+    user) printf '%s\n' "$HOME/.claude/settings.json" ;;
+    project) printf '%s\n' "$(cd "$WORK/auth-proj" && pwd)/.claude/settings.json" ;;
+    local) printf '%s\n' "$(cd "$WORK/auth-proj" && pwd)/.claude/settings.local.json" ;;
+  esac
+}
+# The launcher names a project file by its $PWD, which cd has tidied: the default macOS
+# TMPDIR ends in a slash, so "$WORK" itself can hold "//" (t190 round 2: the cause of
+# 3 failures there; not a launcher gap, see the symlinked-project check below).
+auth_env_refused_every_row() { # <NAME> : refused everywhere, named, the value never shown
+  local name="$1" p mode layer rc=0
+  for p in $WOLFMUX_PROVIDERS; do
+    for mode in helper env; do
+      for layer in user project local; do
+        auth_layer_run "$layer" "{\"env\":{\"$name\":\"$AUTH_VALUE\"}}" "$p" "$mode"
+        [ "$AUTH_RC" -eq 78 ] || { echo "$p $mode $layer: exit $AUTH_RC"; rc=1; }
+        printf '%s\n' "$AUTH_OUT" | grep -qxF "route conflict:  $(auth_layer_file "$layer"): $name" || { echo "$p $mode $layer: not named"; rc=1; }
+        case "$AUTH_OUT" in *"$AUTH_VALUE"*) echo "$p $mode $layer: VALUE SHOWN"; rc=1 ;; esac
+      done
+    done
+  done
+  /bin/rm -f "$HOME/.claude/settings.json" "$WORK/auth-proj/.claude/settings.json" "$WORK/auth-proj/.claude/settings.local.json"
+  return $rc
+}
+check "every row, helper and env mode: ANTHROPIC_AUTH_TOKEN in user, project or local settings is refused, never shown" \
+  'auth_env_refused_every_row ANTHROPIC_AUTH_TOKEN'
+check "every row, helper and env mode: ANTHROPIC_API_KEY in user, project or local settings is refused, never shown" \
+  'auth_env_refused_every_row ANTHROPIC_API_KEY'
+check "every row: apiKeyHelper in user, project or local settings is outranked in helper mode, refused in env mode" \
+  'rc=0
+   for p in $WOLFMUX_PROVIDERS; do
+     wolfmux_provider_info "$p" || exit 1
+     for layer in user project local; do
+       auth_layer_run "$layer" "{\"apiKeyHelper\":\"/bin/echo $AUTH_VALUE\"}" "$p" helper
+       [ "$AUTH_RC" -eq 0 ] || { echo "$p helper $layer: exit $AUTH_RC"; rc=1; }
+       case "$AUTH_OUT" in *"$AUTH_VALUE"*) echo "$p helper $layer: VALUE SHOWN"; rc=1 ;; esac
+       line="$(printf "%s\n" "$AUTH_OUT" | sed -n "s/^would exec: *//p")"
+       eval "set -- $line"; shift
+       eff="$(cd "$WORK/auth-proj" && "$WORK/effective-top" apiKeyHelper "$@")"
+       [ "$eff" = "/usr/bin/security find-generic-password -s $PROVIDER_KEYCHAIN -w" ] || { echo "$p helper $layer: helper not pinned"; rc=1; }
+       auth_layer_run "$layer" "{\"apiKeyHelper\":\"/bin/echo $AUTH_VALUE\"}" "$p" env
+       [ "$AUTH_RC" -eq 78 ] || { echo "$p env $layer: exit $AUTH_RC"; rc=1; }
+       printf "%s\n" "$AUTH_OUT" | grep -qxF "route conflict:  $(auth_layer_file "$layer"): apiKeyHelper" || { echo "$p env $layer: not named"; rc=1; }
+       case "$AUTH_OUT" in *"$AUTH_VALUE"*) echo "$p env $layer: VALUE SHOWN"; rc=1 ;; esac
+     done
+   done
+   /bin/rm -f "$HOME/.claude/settings.json" "$WORK/auth-proj/.claude/settings.json" "$WORK/auth-proj/.claude/settings.local.json"
+   exit $rc'
+check "a caller --settings carrying a key is refused, and the dry run shows neither the key nor the command line" \
+  'cd "$WORK/clean-proj" || exit 1
+   out="$(env "${CLEAN[@]}" WOLFMUX_DRY_RUN=1 "$BIN/claude-byteplus" --settings "{\"env\":{\"ANTHROPIC_AUTH_TOKEN\":\"$AUTH_VALUE\"}}" 2>&1)"
+   [ $? -eq 78 ] || exit 1
+   case "$out" in *"$AUTH_VALUE"*) exit 1 ;; esac
+   printf "%s\n" "$out" | grep -q "^would exec: *nothing: refused"'
+check "a project reached through a symlinked folder: its settings are still read (refused, endpoint pinned)" \
+  '/bin/mkdir -p "$WORK/real-proj/.claude" &&
+   /bin/ln -s "$WORK/real-proj" "$WORK/link-proj" &&
+   cd "$WORK/link-proj" || exit 1
+   printf "%s\n" "$HOSTILE" >"$WORK/real-proj/.claude/settings.json"
+   wolfmux_provider_info kimi || exit 1
+   [ "$(effective_from_dry ANTHROPIC_BASE_URL claude-kimi)" = "$PROVIDER_BASE_URL" ] || exit 1
+   printf "%s\n" "{\"env\":{\"ANTHROPIC_AUTH_TOKEN\":\"$AUTH_VALUE\"}}" >"$WORK/real-proj/.claude/settings.local.json"
+   out="$(dry claude-kimi)"; [ $? -eq 78 ] || exit 1
+   printf "%s\n" "$out" | grep -q "^route conflict: .*-proj/.claude/settings.local.json: ANTHROPIC_AUTH_TOKEN$" || exit 1
+   case "$out" in *"$AUTH_VALUE"*) exit 1 ;; esac
+   cd -P "$WORK/link-proj" || exit 1
+   out="$(dry claude-kimi)"; [ $? -eq 78 ]'
+check "teamctl's own per-agent compaction window does not refuse a provider worker (only a lower layer's does)" \
+  'printf "%s\n" "{\"env\":{\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"180000\",\"CLAUDE_CODE_SUBAGENT_MODEL\":\"x\"}}" >"$WORK/agent-compact.json" &&
+   cd "$WORK/clean-proj" || exit 1
+   for p in $WOLFMUX_PROVIDERS; do
+     dry "claude-$p" WOLFMUX_EXTRA_SETTINGS="$WORK/agent-compact.json" >/dev/null || exit 1
+   done
+   with_user_settings "{\"env\":{\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"5\"}}" dry claude-glm >/dev/null; [ $? -eq 78 ]'
 check "env auth mode exports the vendor's own variable, never a hardcoded one" \
   '[ "$(LC_ALL=C /usr/bin/grep -c "^  export \"\$PROVIDER_AUTH_VAR=\$KEY_VALUE\"$" "$REPO/bin/claude-glm")" = 1 ] &&
    ! LC_ALL=C /usr/bin/grep -nE "^ *export (ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY)=" "$REPO/bin/claude-glm"'
@@ -498,6 +773,34 @@ check "openrouter: WOLFMUX_OPENROUTER_MODEL and openrouter:<id> (--model) both d
    [ "$(field "$A" model)" = "@preset/mine   (haiku/background tier: deepseek/deepseek-v4-flash)" ]'
 check "openrouter: the endpoint is exported only inside the launcher, and the doctor line about privacy is in the table" \
   '[ -z "${ANTHROPIC_BASE_URL:-}" ] && ! /usr/bin/grep -rn "openrouter.ai" "$REPO/bin" "$REPO/config/wolfmux/lib" | /usr/bin/grep -v "providers.sh" | /usr/bin/grep -q .'
+
+echo
+echo "== byteplus: BytePlus ModelArk, metered, GLM 5.4 and DeepSeek 4.1 Flash"
+check "byteplus row: /api/compatible, its own Keychain item and label, metered, token variable, no key prefix, the two ids" \
+  'wolfmux_provider_info byteplus &&
+   [ "$PROVIDER_BASE_URL" = "https://ark.ap-southeast.bytepluses.com/api/compatible" ] &&
+   [ "$PROVIDER_KEYCHAIN" = "wolfmux-byteplus" ] && [ "$PROVIDER_KEY_LABEL" = "BytePlus ModelArk" ] &&
+   [ "$PROVIDER_BILLING" = metered ] && [ "$PROVIDER_AUTH_VAR" = ANTHROPIC_AUTH_TOKEN ] && [ "$PROVIDER_PINNABLE" = 1 ] &&
+   [ -z "$PROVIDER_KEY_PREFIX" ] &&
+   [ "$PROVIDER_MAIN_MODEL" = "glm-5-4-261123" ] && [ "$PROVIDER_FAST_MODEL" = "deepseek-v4-1-flash-261017" ] &&
+   case " $WOLFMUX_PROVIDERS " in *" byteplus "*) ;; *) exit 1 ;; esac'
+check "byteplus: spawn keys byteplus and byteplus:<id> resolve to the provider, metered, like deepseek" \
+  '[ "$(wolfmux_provider_of_model byteplus)" = byteplus ] &&
+   [ "$(wolfmux_provider_of_model byteplus:glm-5-4-261123)" = byteplus ] &&
+   model_info byteplus:deepseek-v4-1-flash-261017 && [ "$MODEL_ID" = "deepseek-v4-1-flash-261017" ] && [ "$MODEL_BILLING" = metered ] &&
+   model_info byteplus && [ -z "$MODEL_ID" ] && [ "$MODEL_BILLING" = metered ] &&
+   [ "$(wolfmux_provider_of_launcher claude-byteplus)" = "byteplus main" ] &&
+   case " $WOLFMUX_MODEL_KEYS " in *" byteplus "*" byteplus:<model-id> "*) ;; *) exit 1 ;; esac'
+check "byteplus: the default dry run names the endpoint, both ids, the metered billing and a closed gate" \
+  'D="$(dry claude-byteplus)"
+   [ "$(field "$D" endpoint)" = "https://ark.ap-southeast.bytepluses.com/api/compatible" ] &&
+   [ "$(field "$D" model)" = "glm-5-4-261123   (haiku/background tier: deepseek-v4-1-flash-261017)" ] &&
+   case "$(field "$D" billing)" in METERED*) ;; *) exit 1 ;; esac'
+check "byteplus: WOLFMUX_BYTEPLUS_MODEL, WOLFMUX_BYTEPLUS_FAST_MODEL and --model override the ids" \
+  'P="$(dry claude-byteplus WOLFMUX_BYTEPLUS_MODEL=glm-5-5-300101 WOLFMUX_BYTEPLUS_FAST_MODEL=other-fast-1)"
+   [ "$(field "$P" model)" = "glm-5-5-300101   (haiku/background tier: other-fast-1)" ] || exit 1
+   A="$(dry_args claude-byteplus --model glm-5-5-300101)"
+   [ "$(field "$A" model)" = "glm-5-5-300101   (haiku/background tier: deepseek-v4-1-flash-261017)" ]'
 
 echo
 echo "== teamctl doctor --probe: one incomplete request per key, only the status shown"
@@ -584,7 +887,7 @@ check "probe: qwen wants sk-sp-, every provider without a prefix in the table ge
    case "$R" in *"does not start with ${SQ}sk-sp-$SQ"*) ;; *) exit 1 ;; esac
    R="$(probe qwen "sk-sp-abcdefghijkl0123456789" 400)"
    case "$R" in *"does not start with"*) exit 1 ;; esac
-   for p in glm moonshot deepseek minimax; do
+   for p in glm moonshot deepseek byteplus minimax; do
      R="$(probe "$p" "whatever-shape-0123456789" 400)"
      case "$R" in *"does not start with"*) exit 1 ;; esac
      [ "$(counts "$R")" = "warn=0 fail=0" ] || exit 1
@@ -675,6 +978,10 @@ if [ -n "$PROBE_MOCK_PID" ] && [ -s "$WORK/mock.port" ]; then
        "\"same_value\": true" "\"content_type\": \"application/json\"" "\"anthropic_version\": \"2023-06-01\"" "\"body\": \"{}\""; do
        /usr/bin/head -1 "$WORK/mock.log" | /usr/bin/grep -qF "$frag" || exit 1
      done'
+  check "real curl: a byteplus-shaped path (/api/compatible/v1/messages) reaches the mock as given" \
+    '/bin/rm -f "$WORK/mock.log"
+     [ "$(mock_status /api/compatible/v1/messages sk-good-0123456789abcdef)" = 400 ] &&
+     /usr/bin/head -1 "$WORK/mock.log" | /usr/bin/grep -qF "\"path\": \"/api/compatible/v1/messages\""'
   check "real curl: a redirect is not followed, so the key goes to one address and no other" \
     '/bin/rm -f "$WORK/mock.log"
      [ "$(mock_status /redirect/v1/messages sk-good-0123456789abcdef)" = 302 ] &&

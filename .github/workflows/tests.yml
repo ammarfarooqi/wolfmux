@@ -1,10 +1,11 @@
 # Tests on pull requests, and on pushes to main and release/**.
 #
-# Counts, read from the job logs of run 49117214207 (green, no rerun). 78 test scripts exist: 71 in tests/*.sh and 7 in tests/research/*.sh.
-# 52 of them run here, one macOS job each (macOS because they use /bin/bash 3.2,
-# BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for). All 52 ran
-# real checks: 4199 passed, 0 failed, 0 skipped. The site build and its tests
-# (15 pass) run too, on Linux. That is 53 jobs in all.
+# Counts, read from the job logs of run 50116109795 (17 Dec 2026, green on the first try). 83 test scripts exist: 76 in tests/*.sh (77 files; needs-detached.sh is a helper, not a test) and 7 in tests/research/*.sh.
+# 57 of them run here, one macOS job each (macOS because they use /bin/bash 3.2,
+# BSD stat/sed/date and tmux, as on the Mac Wolfmux is built for). All 57 ran
+# real checks: 4635 passed, 0 failed (4 skip lines), the sum of the result line each
+# script prints at its end. The site build and its tests (16 pass) run too, on Linux.
+# That is 58 jobs in all.
 # 26 are left out: 19 in tests/ and 7 in tests/research/.
 # Helpers are not tests and not counted: tests/in-pane, in-pane-server,
 # stub-agent, fake-ps and mock_*.py.
@@ -35,7 +36,7 @@
 #   stall-wedged.sh        a helper of context.sh with no checks of its own.
 #   ledger.sh, memory.sh, memory-map.sh
 #                          2, 1 and 1 checks fail on the runner (cause not found yet).
-#   migration.sh           needs commit deff83a (v1.1.0), gone from the history.
+#   migration.sh           needs the v1.1.0 commit by its rewritten id (3f508c018bca); on main the test still names the old id, so it fails there before any check. On this branch 35 checks pass and "running it again finds nothing to do" fails, also at 56fcf87 (before t148).
 #   smoke.sh               376 of 383 checks pass; 7 need a live agent pane or client.
 # Left out, with the reason (7 in tests/research/, probes and tools, not run in CI):
 #   probe.sh, rotate-run.sh, rotate-auto-run.sh, rotate-self-run.sh
@@ -71,6 +72,8 @@ jobs:
           - ask.sh
           - authority.sh
           - authz.sh
+          - beads-extras-paths.sh
+          - beads-optional.sh
           - beads-hotpath.sh
           - budget.sh
           - checks.sh
@@ -90,8 +93,10 @@ jobs:
           - docs.sh
           - finish.sh
           - fresh.sh
+          - get-sh.sh
           - helpcmd.sh
           - human-inbox-keys.sh
+          - install-guard.sh
           - integration-on.sh
           - lead-model.sh
           - lead-rotate.sh
@@ -111,6 +116,7 @@ jobs:
           - providers.sh
           - reader.sh
           - reclaim.sh
+          - runner.sh
           - restore.sh
           - review-metrics.sh
           - review.sh

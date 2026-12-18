@@ -256,7 +256,7 @@ out="$(cto_send_remote cto.comms fe.lead "to comms" "" "")"
 check "cto.comms: recipient cto.comms" '[ "$(msgs_of "$HOME_DIR" | tail -1)" = "p1:fe.lead|cto.comms|to comms" ]'
 out="$(cto_send_remote cto.nobody fe.lead "to nobody" "" "" 2>&1)"
 rc=$?
-check "cto.nobody: exit 64" '[ "$rc" -eq 64 ]'
+check "cto.nobody: exit 79 (t102: a clock tells a missing agent, which never heals, from 64 and 77, which can)" '[ "$rc" -eq 79 ]'
 load_at "$P1" default
 as_agent default lead
 out="$(cto_send_remote cto lead "from default" "" "")"

@@ -258,7 +258,7 @@ team_beads_forget() {
 _team_beads_down() {
   TEAM_BEADS_DOWN="$1"
   TEAM_BEADS_DOWN_AT="$ROOT"
-  RECLAIM_WHY="cannot ask Beads ($1)"
+  RECLAIM_WHY="cannot ask $(store_label) ($1)"
   return 1
 }
 
@@ -271,11 +271,11 @@ team_beads_load() {
   local out rc=0 count
   if [ "$TEAM_BEADS_AT" = "$ROOT" ] && [ -n "$TEAM_BEADS_FILE" ] && [ -f "$TEAM_BEADS_FILE" ]; then return 0; fi
   if [ -n "$TEAM_BEADS_DOWN" ] && [ "$TEAM_BEADS_DOWN_AT" = "$ROOT" ]; then
-    RECLAIM_WHY="cannot ask Beads ($TEAM_BEADS_DOWN)"
+    RECLAIM_WHY="cannot ask $(store_label) ($TEAM_BEADS_DOWN)"
     return 1
   fi
   if [ -n "${RECLAIM_BEADS_DOWN:-}" ] && [ "${RECLAIM_BEADS_DOWN_AT:-}" = "$ROOT" ]; then
-    RECLAIM_WHY="cannot ask Beads ($RECLAIM_BEADS_DOWN)"
+    RECLAIM_WHY="cannot ask $(store_label) ($RECLAIM_BEADS_DOWN)"
     return 1
   fi
   team_beads_forget
@@ -359,7 +359,7 @@ team_tasks_open() {
   fi
   case "${out%% *}" in
     "" | *[!0-9]*)
-      RECLAIM_WHY="cannot ask Beads (its answer could not be read)"
+      RECLAIM_WHY="cannot ask $(store_label) (its answer could not be read)"
       return 1
       ;;
   esac
@@ -556,7 +556,7 @@ finish_park_all() {
 # finish_who_line <hint> — the dry run's last word. The dry run is open to anyone, the real command
 # is not: it is reserved for the lead of the team (require_manager finish; while that lead is not
 # running also its founder and the CTO team, never the orphan steward). The line names who may run
-# it (team_may_act_list finish) and gives the "to take it" line only to a caller who may (#74). It
+# it (team_may_act_list finish) and gives the "to take it" line only to a caller who may (#118). It
 # does NOT ask the gate: the gate has no read-only form (an unproven caller's refusal writes an
 # identity-refused stamp and an event), and a dry run changes nothing. finish_caller_may asks the
 # same questions without writing anything. Wording only: the real command's gate decides.

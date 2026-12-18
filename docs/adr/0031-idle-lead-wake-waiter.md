@@ -11,7 +11,7 @@ never typed while a client is attached to the team. The lead then gets it from i
 the Stop hook at a turn end, or the UserPromptSubmit hook at the next prompt. But
 `inbox_human_pane` read the lead's pane as "watched" whenever ANY client was attached, so the
 Stop hook stayed silent too, and only the next prompt delivered. An idle lead has no next
-prompt. On 2026-11-03 tagging.lead sat 16 hours on 4 messages (issue #34). The desktop banner
+prompt. On 2026-11-03 tagging.lead sat 16 hours on 4 messages (issue #93). The desktop banner
 fired 5 times and did not help. The owner rejected typed `[wolfmux]` lines in his conversation
 twice (2026-10-10, 2026-10-15), so typing could not be the fix.
 
@@ -55,7 +55,7 @@ twice (2026-10-10, 2026-10-15), so typing could not be the fix.
 - **Why not**: it does not reach the agent. Adopted as a supplement (decision 4).
 
 ### Alternative d: an asyncRewake waiter hook (chosen)
-- **Pros**: no keystroke, so a half-typed line cannot be glued to anything (issue #9). Measured
+- **Pros**: no keystroke, so a half-typed line cannot be glued to anything (issue #88). Measured
   on Claude Code 2.1.318 (2026-11-04, throwaway socket): exit 2 wakes the idle model within
   about 2 s, even with a dialog open; the pane shows only the `rewakeSummary` line; a
   half-typed draft survives; `timeout: 604800` is accepted.

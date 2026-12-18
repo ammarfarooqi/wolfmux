@@ -296,7 +296,7 @@ restore_verdict() {
   RV_FAMILY="$(reg_field "$WOLFMUX_LEAD_ROLE" family 2>/dev/null || true)"
   RV_SID="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
   if [ "$RV_FAMILY" = "codex" ]; then
-    # Its own conversation by id (#44): `resume --last` would pick the newest of the shared project root. With no
+    # Its own conversation by id (#95): `resume --last` would pick the newest of the shared project root. With no
     # id that has a rollout, --continue is refused (lib/codex.sh), so restore does not try it.
     if codex_continue_id "$WOLFMUX_LEAD_ROLE"; then
       RV_HOW="resume" RV_SID="$CODEX_ID"

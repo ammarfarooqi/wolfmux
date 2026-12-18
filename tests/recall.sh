@@ -307,14 +307,14 @@ check "checkpoint: noted on the in_progress task bead (polled, detached)" "poll_
 check "checkpoint: a second write keeps the first as .prev.md" \
   'TEAM_ROLE=ck BEADS_ACTOR=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint "a second note" >/dev/null && grep -q "done so far: A" "$RUN_CK/memory/checkpoint.prev.md" && grep -q "a second note" "$RUN_CK/memory/checkpoint.md"'
 check "checkpoint --show: prints the stored file" 'TEAM_ROLE=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint --show | grep -q "a second note"'
-# issue #58: --help is help, never the text of a checkpoint (the parser used to take any first word as the text)
+# issue #101: --help is help, never the text of a checkpoint (the parser used to take any first word as the text)
 check "checkpoint --help: prints usage and stores nothing" \
   'b="$(cat "$RUN_CK/memory/checkpoint.md")"; o="$(TEAM_ROLE=ck BEADS_ACTOR=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint --help 2>&1)"; rc=$?
    [ "$rc" -eq 0 ] && printf "%s" "$o" | head -1 | grep -q "^usage: teamctl checkpoint" && [ "$(cat "$RUN_CK/memory/checkpoint.md")" = "$b" ] && ! grep -q -- "--help" "$RUN_CK/memory/checkpoint.md"'
-# #65: the role of --show may be written <team>.<role>; its parsed role is what is looked up
-check "#65 checkpoint --show <own team>.<role>: prints the stored file, as the bare role does" \
+# #109: the role of --show may be written <team>.<role>; its parsed role is what is looked up
+check "#109 checkpoint --show <own team>.<role>: prints the stored file, as the bare role does" \
   'TEAM_ROLE=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint --show default.ck | grep -q "a second note"'
-check "#65 checkpoint --show <other team>.<role>: refused (64), and the error names the way to reach that team" \
+check "#109 checkpoint --show <other team>.<role>: refused (64), and the error names the way to reach that team" \
   'out="$(TEAM_ROLE=ck WOLFMUX_RUN_DIR="$RUN_CK" teamctl checkpoint --show review.ck 2>&1)"; [ $? -eq 64 ] && printf "%s" "$out" | grep -q "teamctl --team review checkpoint ck"'
 
 printf '%s' "from a file" >"$WORK/body.txt"

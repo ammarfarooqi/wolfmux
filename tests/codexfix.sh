@@ -1,5 +1,5 @@
 #!/bin/bash
-# codexfix.sh: Codex conversations (#44) and Codex login state (#45), stage 1 of t74.
+# codexfix.sh: Codex conversations (#95) and Codex login state (#96), stage 1 of t74.
 # These checks FAIL on v1.29.2 on purpose: they describe what the build must do.
 # Standalone: own temp dir, own tmux socket, tests/stub-agent as the "Codex" launcher (it
 # prints its argv as STUB lines), a fake `codex` binary on PATH for the login probe. No model
@@ -81,7 +81,7 @@ argv_of() { teamctl capture "${2:-lead}" --team "$1" --all 2>/dev/null; }
 sid_of() { teamctl status --json --team "$1" | "$JQ" -r --arg r "${2:-lead}" '[.agents[] | select(.role == $r)][0].session_id // ""'; }
 rollout_ok() { [ -n "$(find "$WOLFMUX_CODEX_SESSIONS" -name "rollout-*-$1.jsonl" | head -1)" ]; }
 
-echo "== #44 step 2: the id hook is always on, root threads only, pane-proven, locked"
+echo "== #95 step 2: the id hook is always on, root threads only, pane-proven, locked"
 rollout "$ID_DEFAULT"
 rollout "$ID_NIGHT"
 check "hook: a Codex agent starts with the id hook even with WOLFMUX_NOTIFY=off" 'argv_of default | grep -q "STUB codexnotify=true"'
@@ -135,7 +135,7 @@ rollout "$ID_A"
 turn_done qa default "$ID_A"
 check "a worker of the same project records its own id too" '[ "$(sid_of default qa)" = "$ID_A" ]'
 
-echo "== #44 step 3: resume <id>, --resume, --adopt, the refusals"
+echo "== #95 step 3: resume <id>, --resume, --adopt, the refusals"
 rollout_in() { # <id> <cwd>: a root thread started in that directory
   printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","thread_source":"user","parent_thread_id":null,"source":"cli"}}\n' "$1" "$2" \
     >"$WOLFMUX_CODEX_SESSIONS/2026/12/06/rollout-2026-12-06T00-00-02-$1.jsonl"
@@ -189,7 +189,7 @@ check "start --continue of a Codex lead with no id on record is refused with the
 teamctl memory enable night >/dev/null 2>&1
 check "a resumed Codex lead of a memory team is given its first prompt (the real launch: id first, the boot text last, no --last)" 'teamctl restart lead --resume "$ID_NIGHT" --team night </dev/null && sleep 1 && resumed night lead "$ID_NIGHT" && argv_of night lead | grep "STUB lastarg=" | tail -1 | grep -qi "memory\|boot" && ! argv_of night lead | tail -30 | grep -q "STUB lastarg=--last"'
 
-echo "== #45 step 4: auth-failed state, one sweep, one message"
+echo "== #96 step 4: auth-failed state, one sweep, one message"
 # A rollout line as Codex writes it: {"timestamp","type":"event_msg","payload":{...}}. The error is told by its
 # structured field codex_error_info, never by its text.
 stamp_in() { date -u -r "$(( $(date +%s) + $1 ))" +%Y-%m-%dT%H:%M:%S.000Z; }
