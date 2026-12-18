@@ -50,10 +50,11 @@ jobs:
           cd "$h/proj" && git init -q
           export HOME="$h"
           echo "-- (a) a setting install.sh's config file holds is read through the brew command"
-          a0="$(teamctl policy lead-model)"; echo "before: $a0"
+          a0="$(teamctl policy | grep lead-model)"; echo "before: $a0"
           printf 'WOLFMUX_LEAD_MODEL=sonnet\n' >> "$h/.config/wolfmux/config"
-          a1="$(teamctl policy lead-model)"; echo "after:  $a1"
-          [ "$a0" != "$a1" ] && [ "$a1" = sonnet ]
+          a1="$(teamctl policy | grep lead-model)"; echo "after:  $a1"
+          printf '%s' "$a0" | grep -q opus && ! printf '%s' "$a0" | grep -q sonnet
+          printf '%s' "$a1" | grep -q sonnet
           echo "-- the brew command runs the installed copy (no 'not set up' note, no version note)"
           teamctl --version 2>&1 | tee "$RUNNER_TEMP/v1"
           [ "$(wc -l < "$RUNNER_TEMP/v1" | tr -d ' ')" = 1 ]
