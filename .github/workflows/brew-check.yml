@@ -1,0 +1,53 @@
+name: brew-check
+
+# Checks the Homebrew formula on a clean macOS runner, never on a person's Mac.
+on:
+  push:
+    branches: [brew-check]
+
+permissions:
+  contents: read
+
+jobs:
+  formula:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Local tap from the formula, source = a tarball of this commit
+        run: |
+          set -euo pipefail
+          # The v1.29.6 tag tarball may not exist yet. Build one from this commit with the same
+          # top folder name GitHub uses, and point a COPY of the formula at it. The file in the
+          # repo is not changed. If its sha256 is no longer the placeholder, the real url is used.
+          tap="$(brew --repository)/Library/Taps/local/homebrew-wolfmux"
+          mkdir -p "$tap/Formula"
+          cp packaging/homebrew/Formula/wolfmux.rb "$tap/Formula/wolfmux.rb"
+          if grep -q 'TODO-after-tag' "$tap/Formula/wolfmux.rb"; then
+            tgz="$RUNNER_TEMP/wolfmux-1.29.6.tar.gz"
+            git archive --format=tar.gz --prefix=wolfmux-1.29.6/ HEAD -o "$tgz"
+            sha="$(shasum -a 256 "$tgz" | awk '{print $1}')"
+            sed -i '' -e "s|^  url .*|  url \"file://$tgz\"|" -e "s|^  sha256 .*|  sha256 \"$sha\"|" "$tap/Formula/wolfmux.rb"
+          fi
+          git -C "$tap" init -q
+          git -C "$tap" add -A
+          git -C "$tap" -c user.name=ci -c user.email=ci@example.invalid commit -qm tap
+          grep -nE '^  (url|sha256)' "$tap/Formula/wolfmux.rb"
+      - name: brew audit --strict --new
+        run: brew audit --strict --new local/wolfmux/wolfmux
+      - name: brew install --build-from-source
+        run: brew install --build-from-source local/wolfmux/wolfmux
+      - name: brew test
+        run: brew test local/wolfmux/wolfmux
+      - name: Commands
+        run: |
+          wolfmux --version
+          teamctl --version
+      - name: The caveats command, in a throwaway HOME
+        run: |
+          set -euo pipefail
+          h="$RUNNER_TEMP/home"; mkdir -p "$h"
+          HOME="$h" bash "$(brew --prefix wolfmux)/libexec/install.sh"
+          HOME="$h" "$h/bin/teamctl" --version

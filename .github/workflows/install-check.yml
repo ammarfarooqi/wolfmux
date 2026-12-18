@@ -1,0 +1,23 @@
+name: install-check
+
+# Runs the one-line installer from main on a clean macOS runner.
+on:
+  push:
+    branches: [install-check]
+
+permissions:
+  contents: read
+
+jobs:
+  get-sh:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install with get.sh in a clean shell
+        run: |
+          set -euo pipefail
+          brew install tmux jq
+          curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
+          export PATH="$HOME/bin:$PATH"
+          wolfmux --version || echo "no wolfmux command (get.sh installs teamctl only)"
+          teamctl --version
