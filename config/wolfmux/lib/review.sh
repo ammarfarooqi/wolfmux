@@ -210,19 +210,20 @@ review_done_gate() {
 # review_submit <id> <identity> <full-sha> — in_progress to review, by the assignee only. The sha
 # is the gate's (REVIEW_GATE_SHA), not a second read of HEAD.
 review_submit() {
-  local id="$1" me="$2" sha="$3" reviewed="${4:-}" model="${5:-}" rc=0
+  local id="$1" me="$2" sha="$3" reviewed="${4:-}" model="${5:-}" delegated="${6:-}" rc=0
   [ -n "$sha" ] || { warn "no tested commit to report for $id; run teamctl done again"; return 1; }
   if _review_sha256 "$sha"; then
     warn "${sha:0:12}... $REVIEW_SHA256_TEXT"
     return 1
   fi
-  store_task_review "$id" "$me" "$sha" "$reviewed" "$model" || rc=$?
+  store_task_review "$id" "$me" "$sha" "$reviewed" "$model" "$delegated" || rc=$?
   case "$rc" in
     0) ;;
     2) warn "the task store refused the commit name $sha for $id"; return 1 ;;
     4) warn "$id is not assigned to $me; a lead closes somebody else's task with teamctl close"; return 1 ;;
     5) warn "$id is not in progress"; return 1 ;;
     9) warn "the linked security build no longer awaits review of ${reviewed:0:12}"; return 1 ;;
+    10) warn "the delegated security result is no longer accepted; submit again after accepting its current result"; return 1 ;;
     *) return 1 ;;
   esac
   mail_announce update "$(store_item_json "$id")" "$me"
@@ -390,6 +391,7 @@ cmd_accept() {
     5) die "$id is not waiting for review; there is nothing to accept" ;;
     6) die "$id has checks and no passing verify on its reported commit ${sha:0:12}. Run: teamctl verify $id (or accept --override \"<why>\")" ;;
     9) die "$id requires an accepted, independent Opus review of its current submission ${sha:0:12}. The reviewer submits it with teamctl done --reviewed $sha." 77 ;;
+    10) die "the delegated security result is no longer the accepted submission for $id. Reopen and submit again after accepting the current result." 77 ;;
     *) die "could not accept $id" ;;
   esac
   mail_announce close "$(store_item_json "$id")" "$me"

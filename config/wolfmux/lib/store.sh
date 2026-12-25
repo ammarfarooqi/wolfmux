@@ -1104,16 +1104,46 @@ INSERT INTO event(at,actor,kind,ref,detail)
     "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg now "$(now_iso)" '{num:$num,who:$who,now:$now}')"
 }
 
-# store_native_task_review <id> <identity> <sha> [<reviewed-build-sha> <model-id>] — submit as assignee.
+# A closed task can still have a stale accepted_by after a non-review reopen/close.
+_STORE_CURRENT_ACCEPT="task.status='closed' AND task.close_reason='accepted' AND task.failed=0 AND task.accepted_by<>''"
+
+# The accepted event for a same-team security child, if any. A parent submission
+# binds to this event, so reopening or rejecting the child invalidates the proof.
+store_native_security_child_acceptance() {
+  local num
+  num="$(_store_native_num t "$1")" || return 2
+  _s3r "
+SELECT MAX(e.rowid) FROM task JOIN event e ON e.ref='t'||task.id AND e.kind='task_accept'
+WHERE task.parent='t'||(SELECT j->>'num' FROM p) AND ${_STORE_CURRENT_ACCEPT}
+  AND ${_STORE_TASK_ROUTE}->>'class'='security' AND task.assignee<>(SELECT j->>'lead' FROM p)
+  AND CASE WHEN (SELECT j->>'prefix' FROM p)=''
+    THEN instr(task.assignee,'.')=0
+    ELSE substr(task.assignee,1,length((SELECT j->>'prefix' FROM p)))=(SELECT j->>'prefix' FROM p)
+  END;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg lead "$2" --arg prefix "$3" '{num:$num,lead:$lead,prefix:$prefix}')"
+}
+
+# Use with the parent task aliased as t and one bound accepted event ID.
+_STORE_SECURITY_CHILD_ACCEPT="
+  SELECT e.rowid FROM task JOIN event e ON e.ref='t'||task.id AND e.kind='task_accept'
+  WHERE task.parent='t'||t.id AND task.assignee<>t.assignee AND ${_STORE_CURRENT_ACCEPT}
+    AND ${_STORE_TASK_ROUTE}->>'class'='security'
+    AND e.rowid=(SELECT MAX(rowid) FROM event WHERE ref=e.ref AND kind='task_accept')
+"
+_STORE_REPORTED_DELEGATION="(SELECT CASE WHEN json_valid(detail) THEN detail->>'delegated_accept' END
+  FROM event WHERE kind='task_review' AND ref='t'||t.id ORDER BY rowid DESC LIMIT 1)"
+
+# store_native_task_review <id> <identity> <sha> [<reviewed-build-sha> <model-id> <delegated-accept-event>] — submit as assignee.
 # The optional exact SHA comes only from a proven Opus review pane. Bind it to the current
 # submission event so reopening and resubmitting the same SHA still requires a fresh review.
 store_native_task_review() {
-  local num reviewed="${4:-}" model="${5:-}"
+  local num reviewed="${4:-}" model="${5:-}" delegated="${6:-}"
   num="$(_store_native_num t "$1")" || return 2
   [ -n "${2:-}" ] && _s3_sha "${3:-}" || return 2
   if [ -n "$reviewed" ]; then
     [ "${#reviewed}" -eq 40 ] && _s3_sha "$reviewed" && models_parse "$model" && [ "$MP_FAMILY" = opus ] || return 2
   fi
+  case "$delegated" in *[!0-9]*) return 2 ;; esac
   _s3 "
 CREATE TEMP TABLE build_report AS
   SELECT MAX(reported.rowid) AS event_id FROM task JOIN task build ON 't'||build.id=${_STORE_TASK_ROUTE}->>'review_of'
@@ -1122,15 +1152,18 @@ CREATE TEMP TABLE build_report AS
     AND build.assignee<>task.assignee AND build.status='review' AND build.reported_sha=(SELECT j->>'reviewed' FROM p);
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee<>(SELECT j->>'who' FROM p) THEN 4
   WHEN t.status<>'in_progress' THEN 5
-  WHEN (SELECT j->>'reviewed' FROM p)<>'' AND (SELECT event_id FROM build_report) IS NULL THEN 9 ELSE 0 END AS c ${_S3_T};
+  WHEN (SELECT j->>'reviewed' FROM p)<>'' AND (SELECT event_id FROM build_report) IS NULL THEN 9
+  WHEN (SELECT j->>'delegated' FROM p)<>'' AND CAST((SELECT j->>'delegated' FROM p) AS INTEGER) NOT IN (${_STORE_SECURITY_CHILD_ACCEPT}) THEN 10
+  ELSE 0 END AS c ${_S3_T};
 UPDATE task SET status='review', reported_sha=(SELECT j->>'sha' FROM p), reported_at=(SELECT j->>'now' FROM p), updated_at=(SELECT j->>'now' FROM p)
   WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
 INSERT INTO event(at,actor,kind,ref,detail)
   SELECT j->>'now', j->>'who', 'task_review', 't'||(j->>'num'),
-    CASE WHEN (SELECT event_id FROM build_report) IS NULL THEN json_object('sha',j->>'sha')
+    CASE WHEN j->>'delegated'<>'' THEN json_object('sha',j->>'sha','delegated_accept',CAST(j->>'delegated' AS INTEGER))
+      WHEN (SELECT event_id FROM build_report) IS NULL THEN json_object('sha',j->>'sha')
       ELSE json_object('sha',j->>'sha','build_report',(SELECT event_id FROM build_report),'reviewed_sha',j->>'reviewed','review_model',j->>'model') END
   FROM p WHERE (SELECT c FROM r)=0;" \
-    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg sha "$3" --arg reviewed "$reviewed" --arg model "$model" --arg now "$(now_iso)" '{num:$num,who:$who,sha:$sha,reviewed:$reviewed,model:$model,now:$now}')"
+    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg sha "$3" --arg reviewed "$reviewed" --arg model "$model" --arg delegated "$delegated" --arg now "$(now_iso)" '{num:$num,who:$who,sha:$sha,reviewed:$reviewed,model:$model,delegated:$delegated,now:$now}')"
 }
 
 # The results array of 5.1. Output: "<passed> <n> <failed> <compact results>" or nothing.
@@ -1188,12 +1221,13 @@ store_native_task_accept() {
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee=(SELECT j->>'actor' FROM p) THEN 4 WHEN t.status<>'review' THEN 5
   WHEN EXISTS(SELECT 1 FROM event e WHERE e.kind='opus_review_required' AND e.ref='t'||t.id) AND NOT EXISTS(
     SELECT 1 FROM task JOIN event proof ON proof.ref='t'||task.id AND proof.kind='task_review'
-    WHERE task.status='closed' AND task.failed=0 AND task.accepted_by<>'' AND task.assignee<>t.assignee
+    WHERE ${_STORE_CURRENT_ACCEPT} AND task.assignee<>t.assignee
       AND ${_STORE_TASK_ROUTE}->>'class'='review' AND ${_STORE_TASK_ROUTE}->>'review_of'='t'||t.id
       AND proof.rowid=(SELECT MAX(rowid) FROM event WHERE kind='task_review' AND ref=proof.ref)
       AND (proof.detail->>'build_report')=(SELECT MAX(rowid) FROM event WHERE kind='task_review' AND ref='t'||t.id)
       AND proof.detail->>'reviewed_sha'=t.reported_sha AND proof.detail->>'review_model' LIKE 'claude-opus-%'
   ) THEN 9
+  WHEN ${_STORE_REPORTED_DELEGATION} IS NOT NULL AND ${_STORE_REPORTED_DELEGATION} NOT IN (${_STORE_SECURITY_CHILD_ACCEPT}) THEN 10
   WHEN t.checks<>'[]' AND (SELECT j->>'ov' FROM p)='' AND NOT EXISTS(SELECT 1 FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND ${_S3_SAME_SHA}) THEN 6
   ELSE 0 END AS c,
   (SELECT MAX(cr.id) FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND ${_S3_SAME_SHA}) AS vid, t.reported_sha AS sha ${_S3_T};

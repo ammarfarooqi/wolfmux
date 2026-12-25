@@ -191,15 +191,11 @@ _tasks_check_security_lead_done() {
     model="$(_agent_running_model "$WOLFMUX_LEAD_ROLE")" || exit $?
     if _agent_security_model_matches security "$model"; then return 0; fi
   fi
-  if [ "$(store_kind)" = native ] &&
-    store_task_children_json "$id" | "$JQ_BIN" -e --arg lead "$me" --arg prefix "$(team_identity "$TEAM" "")" '
-      any(.[]; .class == "security" and .status == "closed" and (.accepted_by // "") != ""
-        and .assignee != $lead
-        and (if $prefix == "" then (.assignee | contains(".") | not)
-          else (.assignee | startswith($prefix)) end))' >/dev/null; then
-    return 0
+  if review_on; then
+    delegated_accept="$(store_native_security_child_acceptance "$id" "$me" "$(team_identity "$TEAM" "")")" || exit $?
+    [ -z "$delegated_accept" ] || return 0
   fi
-  die "$id requires direct Opus work or an accepted same-team security worker task linked with --parent $id" 77
+  die "$id requires direct Opus work or a same-team security task linked with --parent $id and accepted through the native review gate" 77
 }
 
 # teamctl task <role> "<title>" [--class <class>] [--review-of <task>] [--spawn [<model>]] [--why <reason>]
@@ -385,7 +381,7 @@ cmd_task() {
 cmd_done() {
   local id="" summary="" tests="" body_file="" allow_dirty=0 args=() task_opt=""
   local role me path branch base_commit title tests_line commits_block stat_line short_sha report extra lead_id item blocked_by force="" lead=0
-  local report_path notice gate_out="" gated=0 reviewed="" target_work review_model=""
+  local report_path notice gate_out="" gated=0 reviewed="" target_work review_model="" delegated_accept=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --tests)
@@ -506,7 +502,7 @@ $(checks_report "$gate_out" "${REVIEW_GATE_TOTAL:-}")"; fi
   # a second time (D7, one notice per event; lib/mail.sh reads WOLFMUX_MAIL_CLOSE_REPORTED).
   if [ "$gated" = 1 ]; then
     if [ -n "$reviewed" ]; then review_model="$(review_security_attest "$target_work" "$role" "$path" "$reviewed")" || exit $?; fi
-    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" "$reviewed" "$review_model" || die "could not move $id to review"
+    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" "$reviewed" "$review_model" "$delegated_accept" || die "could not move $id to review"
   else
     WOLFMUX_MAIL_CLOSE_REPORTED="$([ "$lead" != 1 ] && printf 1)" \
       _tasks_close "$id" "commit $short_sha; $(printf '%s' "$summary" | head -1)" "$me" "" "$force" || die "could not close $id"
