@@ -199,7 +199,7 @@ routing_choose() (
     elif model_info "$requested"; then
       printf '%s\n' "$requested"
     else
-      _routing_refuse "unknown model '$requested'"
+      _routing_refuse "unknown model '$requested' (known: $WOLFMUX_MODEL_KEYS)"
     fi
     return
   fi
@@ -216,7 +216,7 @@ routing_choose() (
 
   key="$(_routing_model_key "$requested")"
   if ! model_info "$key" || ! identity="$(_routing_model_identity)"; then
-    _routing_refuse "unknown model '$requested'"
+    _routing_refuse "unknown model '$requested' (known: $WOLFMUX_MODEL_KEYS)"
     return
   fi
   if ! _routing_class_permits "$class" "$identity" "$MODEL_BILLING" "$review"; then

@@ -36,7 +36,9 @@ SCRIPT
 chmod +x "$WORK/launcher"
 export WOLFMUX_CODEX_BIN="$WORK/launcher" WOLFMUX_LAUNCHER_CODEX="$WORK/launcher"
 export WOLFMUX_LAUNCHER_OPUS="$WORK/launcher" WOLFMUX_LAUNCHER_HAIKU="$WORK/launcher"
-export WOLFMUX_LAUNCHER_CLAUDE="$WORK/launcher"
+export WOLFMUX_CLAUDE_BIN="$WORK/launcher" WOLFMUX_LAUNCHER_CLAUDE="$WORK/launcher"
+# Stub worktrees need no build space. Leave the production disk guard to tests/disk.sh.
+export WOLFMUX_DISK_MIN_GB=0
 export WOLFMUX_LAUNCHER_SONNET="$WORK/launcher" WOLFMUX_LAUNCHER_SOL="$WORK/launcher"
 
 cd "$WORK/project" || exit 1
