@@ -328,7 +328,7 @@ cmd_task() {
     fi
   fi
   if [ -n "$route_class" ] && [ "$role" != "$WOLFMUX_LEAD_ROLE" ] &&
-    reg_exists "$role" && [ "$(agent_state "$role")" = running ]; then
+    reg_exists "$role" && { [ "$(agent_state "$role")" = running ] || agent_auth_failed "$role"; }; then
     case "$route_class" in
       security | security-review) agent_require_security_model "$role" "$route_class" ;;
       *)
@@ -338,7 +338,7 @@ cmd_task() {
         ;;
     esac
   elif [ -n "$why" ] && [ "$spawn" = 0 ]; then
-    die_usage "task --why needs a classified task for a running worker, or --spawn"
+    die_usage "task --why needs a classified task for an active or auth-failed worker, or --spawn"
   fi
   if [ -n "$parent" ]; then
     contract="$("$JQ_BIN" -cn --arg p "$parent" '{parent:$p}')"

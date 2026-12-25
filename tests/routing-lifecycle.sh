@@ -176,6 +176,10 @@ out="$(as lead task auto 'assignment to an existing lane' --class code --spawn u
 check 'task --spawn ignores an unsupported requested model on a compatible running lane' '[ "$rc" -eq 0 ] && [[ "$out" = *"--spawn ignored"* ]] && [ "$(agent auto .model)" = sol ]'
 out="$(as lead task legacy 'writing on Haiku' --class writing)"; rc=$?
 check 'assignment checks a running model against the writing route' '[ "$rc" -eq 64 ] && [[ "$out" = *"--why"* ]]'
+mkdir -p "$(dirname "$agents")/auth"
+touch "$(dirname "$agents")/auth/legacy"
+out="$(as lead task legacy 'writing while signed out' --class writing)"; rc=$?
+check 'auth recovery cannot bring back a worker with an incompatible assignment' '[ "$rc" -eq 64 ] && [[ "$out" = *"--why"* ]] && ! tc tasks legacy --json | jq -e ".[] | select(.title == \"writing while signed out\")"'
 out="$(as lead task legacy 'writing on Haiku with approval' --class writing --why 'Fixture exception')"; rc=$?
 check 'a reason allows the ordinary running-model assignment exception' '[ "$rc" -eq 0 ] && [ -n "$(spawn_task_id "$out")" ]'
 
