@@ -617,10 +617,10 @@ _rotate_switch() {
   reg_set "$1" rotated_from "$6"
   event_log rotate "$1" "from ${6:-?}: $8"
   : >"$2/memory/handover.pending"
-  # The permission to restart goes to cmd_restart in this process only: a plain shell variable of this
+  # The permission to restart goes to _agent_restart in this process only: a plain shell variable of this
   # subshell, never exported (main() drops any ROTATE_ACTING that comes in from the environment).
   ROTATE_ACTING=1
-  cmd_restart "$1" >/dev/null
+  _agent_restart automatic "$1" >/dev/null
 }
 
 # rotate_run <role> <reason> <by> <now 0|1> [<task-json>] [<require-task 0|1>]

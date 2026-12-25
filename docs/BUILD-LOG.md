@@ -1,8 +1,5 @@
 # Build log
 
-How this system was built on 2026-09-20, in order, including what went wrong.
-Decisions are explained in [adr/](adr/README.md).
-
 ## 0. Audit — nothing modified
 
 | Found | Consequence |
@@ -2853,6 +2850,18 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - **Install with Homebrew (#139, f4d6976).** `brew install ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line that `brew` prints. Before that line, the brew commands run the copy inside Homebrew; after it, they run your installed `~/bin` copy, with the same config and state as a `get.sh` install. They warn when the two versions differ. Needs macOS Sonoma or later; it uses the Mac's own sqlite and adds no sqlite of its own. The tap's CI installs with brew, runs `install.sh` in a throwaway home, and writes to and reads from the store.
 - **The store works with sqlite 3.54 (#140, 36af736).** sqlite 3.54 (Homebrew's) turned five nested JSON fields into quoted text, and 18 store checks failed when `WOLFMUX_SQLITE_BIN` pointed at it. They are now wrapped in `json()`. A normal install was never affected: wolfmux uses `/usr/bin/sqlite3` before the one on PATH (`store.sh:222-224`). `tests/store.sh` passes on 3.51 and 3.54; `WOLFMUX_TEST_SQLITE_BIN` runs it against another sqlite3.
 - **`astra` is GPT-6.3 Astra (#138, a513039).** The `astra` spawn key starts `gpt-6.3-astra`. The old model stays reachable as `codex:gpt-6.2-astra`, only when the human asks. Same price and context as 6.2.
+
+## 60. Task model routing (v1.30.0)
+
+- Tasks store their class on native and Beads backends. Required contracts now include
+  a class. Founded teams inherit their project's routing policy.
+- Worker launch and restart apply the class ladder and record any `--why` exception.
+  Code and mechanical work prefer the ChatGPT plan when locally available.
+- Sol security builds need native review-gate and an independent Opus review tied to
+  the exact submission. Standalone security builds route to Opus.
+- `teamctl models`, the lead prompt and the startup hint read the same routing table.
+  Status and the dashboard show the live worker split. The two routing suites cover
+  model selection, local fallbacks, overrides, task persistence and review evidence.
 
 ## Footprint on the machine
 

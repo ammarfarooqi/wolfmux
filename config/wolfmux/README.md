@@ -114,15 +114,66 @@ teamctl model lead fable --team deployment-manager
 
 That is a choice for that team, not a built-in exception to the Opus default.
 
+## Task model routing (v1.30.0)
+
+Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
+With `task-contract require`, add the class, `--done` and either `--check` or `--evidence`.
+
+```bash
+teamctl task backend "Add pagination" --class code -d "List endpoint accepts a cursor" --spawn
+teamctl models
+```
+
+`--spawn` creates a worker when the role is new. To pick the model after assigning a task,
+run `teamctl spawn <role>`. Use `teamctl restart <role>` for a parked worker.
+Classless tasks outside require mode retain their explicit-model behavior. The
+human-only premium model check applies to classified work. For a classified
+assignment to a running worker, the guard checks the model that worker is using.
+`teamctl task ... --why <reason>` records an assignment exception on the task.
+
+Wolfmux chooses the first locally available model in each ladder. The default code route
+starts with Sol and falls back to Sonnet. Mechanical work uses Luna, then Haiku.
+`teamctl models` shows every ladder. Status and the dashboard count live workers by
+provider and flag an all-Claude team when GPT is locally available. Local sign-in and
+bounded quota records can support fallbacks when a limit is known. A timed-out or
+inconclusive check is treated as unknown. An explicit choice can proceed with a
+warning if it satisfies the guard. Codex checks recent local session evidence for
+its plan and Claude checks recent tracked team sessions. Remote plan eligibility
+can still be unknown.
+
+The owner can configure the whole project with
+`teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. Unlisted classes
+keep their defaults. `teamctl policy model-routing default` restores all defaults.
+`teamctl policy model-guard refuse|warn|off` applies to one team. In the default
+`refuse` mode an explicit choice that differs from the first available model needs a
+recorded `--why <reason>`. Mixed ready classes also need an explicit model, or the
+recorded model on restart, with `--why`. Each class's hard restrictions still apply.
+Automatic context rotation and auth recovery can reuse an unchanged authorized
+model even if the first available preference has moved.
+
+Opus can build a security task directly. To use Sol, turn on the native review gate,
+create the build task, then assign an independent worker with `--class review --review-of BUILD`.
+Start that reviewer on Opus before starting the builder. When the build is submitted,
+the reviewer reviews that commit and records it with
+`teamctl done REVIEW "Review summary" --reviewed SHA`. Use the full build SHA and make
+it available in the reviewer's repository. Wolfmux checks for a new Opus response after
+the build submission. Accept the review before accepting the build. Each resubmission
+requires fresh evidence even if the SHA is unchanged. Accepting the review attests
+that the reviewer approved that submission. This requirement applies to
+`accept --override` too. Linked Opus reviews work on Beads. Sol builds use the native store.
+
+A lead can claim security work to delegate it. To report that task on a different
+model, delegate to a same-team security worker using `--parent` and accept the
+worker's result with the native review gate enabled. Wolfmux checks that exact
+worker acceptance when the lead reports and again when the parent is accepted.
+A lead reporting direct security work needs a recorded Opus launch.
+
 ## Spawning workers
 
 ```bash
-teamctl spawn chores haiku       # mechanical work
-teamctl spawn backend sonnet     # normal implementation and ordinary reviews
-teamctl spawn authfix opus       # hard code, security, money, auth
-teamctl spawn review sol         # code work or code review on the ChatGPT plan
-teamctl spawn docs2 kimi         # another provider's plan, same isolation (key in the Keychain first)
-teamctl spawn x claude:<model-id>   # …or codex:<model-id>, for a model that has no key
+teamctl task chores "Check docs links" --class mechanical -d "List broken links"
+teamctl spawn chores
+teamctl task review "Review pagination" --class review -d "Report findings" --spawn
 ```
 
 Each worker gets its own branch `ai/<role>-<timestamp>`, its own worktree under

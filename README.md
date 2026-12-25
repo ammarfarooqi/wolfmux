@@ -344,8 +344,8 @@ A finding is not an error. Such a rule may be what you want.
   `gpt-6-luna`. A helper that names its own model keeps it. Takes effect at the next start.
 - **A fresh worker conversation per task.** `teamctl policy task-context fresh`: when a Claude
   worker claims a new task, it starts a new conversation with a hand-over.
-- **Cheap model first.** Spawn the cheapest model that can do the job. The lead is told to move
-  up one model only after two failed verifies.
+- **Route by task class.** Code starts with Sol and mechanical work starts with Luna.
+  Wolfmux checks local availability before picking a fallback.
 - **A token budget per task.** `teamctl task dev "Fix tags" --budget-tokens 200000 ...`. Over it,
   the worker and its lead are told once. Nothing is stopped.
 - **See what it costs.** `teamctl metrics` now also shows tokens per call, how many tokens
@@ -432,6 +432,60 @@ A real wall needs a separate macOS user for the agents. Wolfmux does not do that
 Not tried live: no real CTO team was started on the build machine, and the lead conversation swap
 was not run against a real lead. Both were tested with stand-ins.
 
+## Task model routing (v1.30.0)
+
+Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
+With `task-contract require`, add the class, `--done` and either `--check` or `--evidence`.
+
+```bash
+teamctl task backend "Add pagination" --class code -d "List endpoint accepts a cursor" --spawn
+teamctl models
+```
+
+`--spawn` creates a worker when the role is new. To pick the model after assigning a task,
+run `teamctl spawn <role>`. Use `teamctl restart <role>` for a parked worker.
+Classless tasks outside require mode retain their explicit-model behavior. The
+human-only premium model check applies to classified work. For a classified
+assignment to a running worker, the guard checks the model that worker is using.
+`teamctl task ... --why <reason>` records an assignment exception on the task.
+
+Wolfmux chooses the first locally available model in each ladder. The default code route
+starts with Sol and falls back to Sonnet. Mechanical work uses Luna, then Haiku.
+`teamctl models` shows every ladder. Status and the dashboard count live workers by
+provider and flag an all-Claude team when GPT is locally available. Local sign-in and
+bounded quota records can support fallbacks when a limit is known. A timed-out or
+inconclusive check is treated as unknown. An explicit choice can proceed with a
+warning if it satisfies the guard. Codex checks recent local session evidence for
+its plan and Claude checks recent tracked team sessions. Remote plan eligibility
+can still be unknown.
+
+The owner can configure the whole project with
+`teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. Unlisted classes
+keep their defaults. `teamctl policy model-routing default` restores all defaults.
+`teamctl policy model-guard refuse|warn|off` applies to one team. In the default
+`refuse` mode an explicit choice that differs from the first available model needs a
+recorded `--why <reason>`. Mixed ready classes also need an explicit model, or the
+recorded model on restart, with `--why`. Each class's hard restrictions still apply.
+Automatic context rotation and auth recovery can reuse an unchanged authorized
+model even if the first available preference has moved.
+
+Opus can build a security task directly. To use Sol, turn on the native review gate,
+create the build task, then assign an independent worker with `--class review --review-of BUILD`.
+Start that reviewer on Opus before starting the builder. When the build is submitted,
+the reviewer reviews that commit and records it with
+`teamctl done REVIEW "Review summary" --reviewed SHA`. Use the full build SHA and make
+it available in the reviewer's repository. Wolfmux checks for a new Opus response after
+the build submission. Accept the review before accepting the build. Each resubmission
+requires fresh evidence even if the SHA is unchanged. Accepting the review attests
+that the reviewer approved that submission. This requirement applies to
+`accept --override` too. Linked Opus reviews work on Beads. Sol builds use the native store.
+
+A lead can claim security work to delegate it. To report that task on a different
+model, delegate to a same-team security worker using `--parent` and accept the
+worker's result with the native review gate enabled. Wolfmux checks that exact
+worker acceptance when the lead reports and again when the parent is accepted.
+A lead reporting direct security work needs a recorded Opus launch.
+
 ## Quick start
 
 You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checked too: with no Codex CLI, `teamctl doctor` prints a FAIL line
@@ -452,8 +506,8 @@ security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding P
 
 cd ~/code/your-project
 teamctl start                                 # a new lead runs Opus; Fable only when asked: teamctl start fable
-teamctl spawn backend sonnet                  # name the model every time: the cheapest that can do the job
-teamctl spawn qa haiku                        # mechanical work
+teamctl task backend "Add pagination" --class code -d "List endpoint accepts a cursor" --spawn
+teamctl task qa "Check examples" --class mechanical -d "List broken examples" --spawn
 teamctl start --team review                   # a further team in the same project, named by you; teamctl status shows them all
 teamctl spawn fe-review sol                   # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
 teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · byteplus · minimax · qwen · openrouter
@@ -502,11 +556,11 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 
 | Command | Does |
 |---------|------|
-| `teamctl spawn <role> <model> [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> \| --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]` | a new 🐶 teammate with its own pane, branch and worktree. Any model, whoever leads. Refused when free disk is under `disk-min-gb` (policy `disk-guard`). `--branch` names the branch exactly; `--ticket` supplies the key a [branch template](#branch-names-and-other-repositories) asks for; `--repo` puts the worktree and the branch in **another** git repository, with the guard still on. `--from-worktree <role>` gives the fresh teammate the stopped worker's built worktree, on a new branch (its branch and commits stay), so node_modules and build output survive and no install or build is repeated — **provided that lane was protected before it was parked**: from v1.17.0 `teamctl stop` sweeps a lane's build output, so run `teamctl keep <role>` first for a lane you mean to hand over. The flag travels with the worktree to the new role, and the handover line says which of the two happened. The worktree must be clean; the work is refused and listed otherwise (`--repo` does not combine with it: the worktree stays in its own repository). Only the lead, or you, may hand a worktree over; a worker is refused (exit 77) even with worker-spawn on. `--resume <session-id>` puts it into an existing conversation instead of a new one, and sends no kickoff. `--link-node-modules` points a brand-new lane's `node_modules` at its repository's copy instead of installing 2+ GB of its own — one directory for every lane, so an install in any lane changes them all |
+| `teamctl spawn <role> [<model>] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> \| --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]` | Start a teammate in its own pane, branch and worktree. Classified work follows its model ladder. Refused when free disk is under `disk-min-gb` (policy `disk-guard`). `--branch` names the branch exactly; `--ticket` supplies the key a [branch template](#branch-names-and-other-repositories) asks for; `--repo` puts the worktree and the branch in **another** git repository, with the guard still on. `--from-worktree <role>` gives the fresh teammate the stopped worker's built worktree, on a new branch (its branch and commits stay), so node_modules and build output survive and no install or build is repeated — **provided that lane was protected before it was parked**: from v1.17.0 `teamctl stop` sweeps a lane's build output, so run `teamctl keep <role>` first for a lane you mean to hand over. The flag travels with the worktree to the new role, and the handover line says which of the two happened. The worktree must be clean; the work is refused and listed otherwise (`--repo` does not combine with it: the worktree stays in its own repository). Only the lead, or you, may hand a worktree over; a worker is refused (exit 77) even with worker-spawn on. `--resume <session-id>` puts it into an existing conversation instead of a new one, and sends no kickoff. `--link-node-modules` points a brand-new lane's `node_modules` at its repository's copy instead of installing 2+ GB of its own — one directory for every lane, so an install in any lane changes them all |
 | `teamctl stop <role>` | close its pane; worktree, branch and commits stay. Its build caches (`.next`, `dist`, …) are deleted, `node_modules` is kept, so `restart` stays cheap |
 | `teamctl restart --auth-failed [--team <name>]` | after `codex login`: restart every agent of the team that shows `auth-failed` (a Codex pane whose login was refused), each on `--continue` |
-| `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>] [--adopt <id>]` | start it again in the same worktree on its recorded model, or record and use `--model`. `--continue` keeps its own conversation, `--resume` reopens the one you name (`teamctl status --json` prints each agent's `session_id`); both require the same CLI family. When the team's tmux session is gone (a reboot), `restart lead` starts the team again |
-| `teamctl model <role> <model> [--team <name>] [--now]` | record the model for the next start, restart or restore. `--now` also switches a Claude agent by a resume-restart, keeping its conversation, when it is between turns and nobody is at its pane; otherwise it records the choice and explains why the switch waits. It does not change `~/.claude/settings.json` |
+| `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>] [--adopt <id>] [--why <reason>]` | start it again in the same worktree on its recorded model, or record and use `--model`. `--continue` keeps its own conversation, `--resume` reopens the one you name (`teamctl status --json` prints each agent's `session_id`); both require the same CLI family. When the team's tmux session is gone (a reboot), `restart lead` starts the team again |
+| `teamctl model <role> <model> [--team <name>] [--now] [--why <reason>]` | record the model for the next start, restart or restore. `--now` also switches a Claude agent by a resume-restart, keeping its conversation, when it is between turns and nobody is at its pane; otherwise it records the choice and explains why the switch waits. It does not change `~/.claude/settings.json` |
 | `teamctl policy lead-model <model>\|default` | the human's choice of default for new leads in this project (Opus unless `WOLFMUX_LEAD_MODEL` says otherwise). `default` returns to the config value. Existing teams keep their lead's model |
 | `teamctl memory [status]` · `teamctl memory enable <team>` · `teamctl memory adopt <team>` · `teamctl memory disable` · `teamctl memory path` · `teamctl memory check` | **team memory**: ONE team's lead keeps a private memory folder, `~/.wolfmux/memory/<project>/<team>/`. `status` (anyone): which team, the folder's size, the `MEMORY.md` index against its 25,000-byte cap, whether the running lead was started with it; never what a note says, and the folder's path and the lead's conversation id only to the human and that lead. `path` and `check` (which writes the index and prints names) are the human's and that lead's only (exit 77 for anyone else). `enable` is the human's alone (an agent gets exit 77): it sets policy `team-memory`, creates the folder (mode 700) from the installed skeleton and runs `mem init`; an existing folder is kept. It refuses a team an agent founded: `adopt` (the human's alone) makes the human its founder first, logged. `disable` (the human or that team's own lead) only sets the policy off; nothing is deleted. Every change reaches a running lead at its next restart |
 | `teamctl policy team-memory <team>\|off` | the same as `teamctl memory enable <team>` / `disable`. That lead gets the folder as Claude Code's `autoMemoryDirectory`, a short "Team memory" block in its system prompt (the folder and its rules, never the card: `ps` and `teamctl _prompt` show a prompt to anyone) and a first prompt that runs `mem boot` at every launch, which prints the card. Only a team the human founded, with a runnable `bin/mem`, gets it. While it is on, every lead's `--continue` needs a stored conversation id (all leads share one transcripts folder). Only the human captures that lead's pane, for as long as the running lead holds the memory. Workers are refused the folder by the worktree guard ([docs/SECURITY.md](docs/SECURITY.md#team-memory-who-can-read-a-leads-private-folder)) |
@@ -718,9 +772,9 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl send <role>\|<team>.<role>\|--all "<subject>" ["<body>"] [--body-file <file>\|-] [--re <bead-id>]` | message an agent, every agent of this team, or reply to a bead |
 | `teamctl mail [<role>] [--peek] [--json]` | your unread mail and open tasks; marks what it shows as read unless `--peek`. An agent reads only its own mail; a lead may look (read-only) at its own team's roles; the human reads anyone's |
 | `teamctl wait [--from <addr>]… [--count <n>] [--timeout <dur>]` | wait for your new mail, print one header line per message and exit (0 mail, 124 timeout); marks nothing read, the body still comes by the hook. Also `teamctl mail --wait` |
-| `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn <model>]` | assign work; `--after` adds a dependency, `--spawn` starts the role if it is not already running |
+| `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn [<model>]] [--class <class>] [--why <reason>] [--review-of <id>]` | assign work; `--after` adds a dependency, `--spawn` starts a new lane only if the role is not on record; restart a parked lane |
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
-| `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty]` | report and close a task: the full report (summary, tests, commits, diff stat, `--body-file`) goes to a file, `<state>/reports/<id>.md`; the lead gets a notice of at most 600 characters, already marked read. With no id it takes the one task you have, if that one is claimed; with more than one open task it refuses and lists them (`--task <id>` names one) |
+| `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty] [--reviewed <sha>]` | report and close a task: the full report (summary, tests, commits, diff stat, `--body-file`) goes to a file, `<state>/reports/<id>.md`; the lead gets a notice of at most 600 characters, already marked read. With no id it takes the one task you have, if that one is claimed; with more than one open task it refuses and lists them (`--task <id>` names one) |
 | `teamctl blocked [<id>] "<why>" [--task <id>]` | mark a task blocked and tell the lead why; the same rule picks the task when no id is given |
 | `teamctl unblock [<id>] ["<why>"] [--task <id>]` | the task's assignee or the lead clears a blocked task back to in_progress; the other side gets one message; a task that is not blocked is refused (64), anyone else (77) |
 | `teamctl tasks [<role>\|--all] [--status <list>] [--json]` | a list of tasks; default is your own team, not closed |
@@ -747,7 +801,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | what happened to tasks and messages: closed, accepted, reopened, blocked time, messages to the human, tokens (an estimate). Native store only; the numbers start at the upgrade ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor --prompts` | prompt health of the project's instruction files; report only, not together with `--probe` ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor [--probe]` | billing and credential isolation report: launchers, inherited keys, settings overrides, Keychain, logins. `--probe` also asks each provider whose key is set up whether its endpoint accepts it: one incomplete request each, nothing billed, only the HTTP status shown. Also the Beads store: its mode, journal and index size, whether it was ever compacted, and how long one bd call takes; past 1 GB of journal, 20 MB of index or 1.5 s a call it prints the compaction command (wolfmux never runs it). It warns about a `claude daemon run` process that carries an agent's identity (TEAM_ROLE, WOLFMUX_TEAM, BEADS_ACTOR; no other variable is printed), with the pid that started it and how to clear it; it never stops it |
-| `teamctl models [--json] [--refresh]` | what `fable`, `opus`, `sonnet` and `haiku` mean today: alias, model id, label ("Opus 5.5") and where the id came from (a config pin, today's probe, the built-in id), then the model each running agent runs, where that is known from (`record`, or `transcript` when its record does not vouch for it) and the restart that moves it to a newer one. `--refresh` asks Claude Code again now. See [Always the newest model](#always-the-newest-model) |
+| `teamctl models [--json] [--refresh]` | The configured task model ladders and what `fable`, `opus`, `sonnet` and `haiku` mean today: alias, model id, label ("Opus 5.5") and where the id came from (a config pin, today's probe, the built-in id), then the model each running agent runs, where that is known from (`record`, or `transcript` when its record does not vouch for it) and the restart that moves it to a newer one. `--refresh` asks Claude Code again now. See [Always the newest model](#always-the-newest-model) |
 | `teamctl version` · `teamctl help [<command> [<sub-command>]]` | since v1.29.4 `teamctl <command> --help` (or `teamctl help <command>`) prints that command's usage, options and what it does |
 
 ### Always the newest model
@@ -893,13 +947,9 @@ For `teamctl start` and `teamctl spawn`:
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `byteplus:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
 
-**Which one to use:** the cheapest model that can do the job. `haiku` for mechanical work,
-`sonnet` for normal implementation and ordinary reviews, `opus` only for hard code, security,
-money, auth and adversarial review, `fable` only when you ask. On the ChatGPT plan: `sol` for
-code work and code reviews, `codex:gpt-6.1-terra` for writing, visual work and second opinions,
-`codex:gpt-6-luna` for simple high-volume work, `astra` only when you ask. Metered
-providers do mechanical work only, never security, money or customer data. The full table, with
-prices and sources, is in the Staff step of [TEAM_PROTOCOL.md](config/wolfmux/TEAM_PROTOCOL.md#lead).
+Use `teamctl models` for the project's effective task ladders. The table above is the
+provider catalog for explicit choices. Fable and Astra are for the owner to select on
+classified work. A classified task can use a metered model only for mechanical work and with the owner's billing setting.
 
 The provider facts (endpoint, model ids, context window, billing) live in one table,
 `config/wolfmux/lib/providers.sh`; `teamctl`, the launchers, `doctor` and this page all

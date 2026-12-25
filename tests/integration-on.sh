@@ -45,7 +45,7 @@ EOF
 chmod +x "$WORK/shim/date"
 
 export WOLFMUX_HOME="$REPO/config/wolfmux" WOLFMUX_BIN_DIR="$REPO/bin" WOLFMUX_DATA="$WORK/data"
-export WOLFMUX_TMUX_SOCKET="$SOCK" PATH="$WORK/shim:$PATH"
+export WOLFMUX_TMUX_SOCKET="$SOCK" PATH="$WORK/shim:$PATH" WOLFMUX_DISK_MIN_GB=0
 export WOLFMUX_LAUNCHER_ASTRA="$REPO/tests/stub-agent" WOLFMUX_LAUNCHER_GLM53="$REPO/tests/stub-agent"
 export WOLFMUX_CLAUDE_PROJECTS="$WORK/claude-projects" WOLFMUX_CODEX_SESSIONS="$WORK/codex-sessions"
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_NOTIFY WOLFMUX_SPLASH WOLFMUX_METERED TMUX TMUX_PANE
@@ -75,7 +75,7 @@ echo "== a task with a contract"
 # process tree agrees (t53 #10), and a suite started from an agent's pane is not the human.
 out="$(as lead task backend "Write hello.txt" -d "a file named hello.txt" -p 1)"; rc=$?
 check "require: a task with no contract is refused" '[ $rc -ne 0 ]'
-out="$(as lead task backend "Write hello.txt" -d "a file named hello.txt" -p 1 --done "hello.txt is in the repository" --check "test -f hello.txt" --authority act)"; rc=$?
+out="$(as lead task backend "Write hello.txt" --class code --why "Use the existing GLM fixture lane" -d "a file named hello.txt" -p 1 --done "hello.txt is in the repository" --check "test -f hello.txt" --authority act)"; rc=$?
 printf '%s\n' "$out" | sed 's/^/    /'
 id="$(printf '%s\n' "$out" | sed -n -E 's/^task ([^ ]+) ->.*/\1/p' | tail -1)"
 check "the task with a contract is created" '[ $rc -eq 0 ] && [ -n "$id" ]'
