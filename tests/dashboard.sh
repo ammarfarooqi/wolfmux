@@ -29,10 +29,20 @@ export WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_TMUX_SOCKET="wolfmux-dash-test-$$"
 export WOLFMUX_LAUNCHER_FABLE="$REPO/tests/stub-agent"
 export WOLFMUX_LAUNCHER_ASTRA="$REPO/tests/stub-agent"
+export WOLFMUX_LAUNCHER_SOL="$REPO/tests/stub-agent"
 export WOLFMUX_LAUNCHER_GLM53="$REPO/tests/stub-agent"
 export WOLFMUX_LAUNCHER_FLASH="$REPO/tests/stub-agent"
+export WOLFMUX_MODEL_POLICY=pinned
 export WOLFMUX_CLAUDE_PROJECTS="$WORK/claude-projects"
 export WOLFMUX_CODEX_SESSIONS="$WORK/codex-sessions"
+export CODEX_HOME="$WORK/codex-home"
+export WOLFMUX_CODEX_BIN="$WORK/fake-codex"
+cat >"$WOLFMUX_CODEX_BIN" <<'EOF'
+#!/bin/sh
+[ "${ROUTING_TEST_CODEX_LOGIN:-}" = yes ] || exit 1
+printf '%s\n' 'Logged in using ChatGPT'
+EOF
+chmod +x "$WOLFMUX_CODEX_BIN"
 # Run from an agent's pane, the environment carries that agent's team and worktree: all of
 # it is dropped, or every command here would act as that agent.
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_NOTIFY WOLFMUX_SPLASH TMUX TMUX_PANE
@@ -647,6 +657,30 @@ check "and it does not trip on TMUX_BIN, WOLFMUX_TMUX_SOCKET or a comment" \
   '! reads_tmux_env "$WORK/guard-clean.sh"'
 tmux -L "$OTHER_SOCKET2" kill-server 2>/dev/null
 /bin/rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$OTHER_SOCKET2"
+
+echo "== worker model mix and availability"
+teamctl --team mix start fable --no-attach --skip-beads >/dev/null 2>&1
+WOLFMUX_LAUNCHER_HAIKU="$REPO/tests/stub-agent" teamctl --team mix spawn scan haiku --no-kickoff >/dev/null 2>&1
+check "an all-Claude team is marked when ChatGPT is signed in" \
+  'for attempt in 1 2 3; do
+    if ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status --json |
+      jq -e ".model_mix | .claude == 1 and .gpt == 0 and .claude_only_with_gpt_available"; then exit 0; fi
+    sleep 1
+  done; exit 1'
+check "status shows the warning in text too" \
+  'ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status | grep -q "all Claude, GPT available"'
+check "the dashboard marks the same team" \
+  'ROUTING_TEST_CODEX_LOGIN=yes teamctl dashboard --json | jq -e ".projects[].teams[] | select(.team == \"mix\") | .model_mix.claude_only_with_gpt_available"'
+check "status displays the recorded reason for a model override" \
+  'lib_eval "team_paths mix; reg_set scan route_why \"offline pairing\"" && teamctl --team mix status | grep -qF "model override \"offline pairing\"" && teamctl --team mix status --json | jq -e ".agents[] | select(.role == \"scan\") | .route_why == \"offline pairing\""'
+check "a locally signed-out Codex CLI suppresses the warning" \
+  'teamctl --team mix status --json | jq -e ".model_mix.claude == 1 and (.model_mix.claude_only_with_gpt_available | not)"'
+teamctl --team mix spawn patch sol --no-kickoff >/dev/null 2>&1
+check "both worker providers are counted and a mixed team is not marked" \
+  'ROUTING_TEST_CODEX_LOGIN=yes teamctl dashboard --json | jq -e ".projects[].teams[] | select(.team == \"mix\") | .model_mix | .claude == 1 and .gpt == 1 and (.claude_only_with_gpt_available | not)"'
+teamctl --team mix stop patch >/dev/null 2>&1
+check "a parked GPT worker does not mask all-Claude staffing" \
+  'ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status --json | jq -e ".model_mix | .claude == 1 and .gpt == 0 and .claude_only_with_gpt_available"'
 
 echo
 echo "result: $passed passed, $failed failed, $skipped skipped"

@@ -120,7 +120,7 @@
 # Precedence: `teamctl start` flags / `teamctl policy` (stored in this project's
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
-POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model task-contract review-gate task-context clocks autonomy stop-gate memory-tidy check-path"
+POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model model-routing model-guard task-contract review-gate task-context clocks autonomy stop-gate memory-tidy check-path"
 
 policy_default() {
   case "$1" in
@@ -141,6 +141,8 @@ policy_default() {
     lead-rotation) printf '%s\n' "${WOLFMUX_LEAD_ROTATION:-off}" ;;
     context-budget) printf '%s\n' "${WOLFMUX_CONTEXT_BUDGET:-150000}" ;;
     reader-model) printf '%s\n' "${WOLFMUX_READER_MODEL:-off}" ;;
+    model-routing) printf 'default\n' ;;
+    model-guard) printf 'refuse\n' ;;
     task-contract) printf '%s\n' "${WOLFMUX_TASK_CONTRACT:-off}" ;;
     review-gate) printf '%s\n' "${WOLFMUX_REVIEW_GATE:-off}" ;;
     task-context) printf '%s\n' "${WOLFMUX_TASK_CONTEXT:-keep}" ;;
@@ -224,7 +226,12 @@ policy_valid() { # <key> <value>
     esac
     return
   fi
+  if [ "$1" = "model-routing" ]; then
+    [ "$2" = default ] || { declare -F routing_policy_valid >/dev/null && routing_policy_valid "$2"; }
+    return
+  fi
   case "$1:$2" in
+    model-guard:refuse | model-guard:warn | model-guard:off) return 0 ;;
     lead-permissions:skip | lead-permissions:ask) return 0 ;;
     worker-permissions:skip | worker-permissions:lead | worker-permissions:ask) return 0 ;;
     browser-writes:ask | browser-writes:allow) return 0 ;;
@@ -284,6 +291,8 @@ policy_choices() {
     context-budget) printf 'a whole number of tokens, at least 60000, no leading zero\n' ;;
     reader-model) printf 'off, or a Claude model (haiku, sonnet, opus, fable, claude:<model-id>)\n' ;;
     check-path) printf "absolute folders separated by ':' ('/opt/homebrew/bin'), or the word none\n" ;;
+    model-routing) printf '%s\n' "default or 'mechanical=luna,haiku;code=sol,sonnet' (ordered class ladders)" ;;
+    model-guard) printf 'refuse|warn|off\n' ;;
     context-exclude) printf "one or more globs of instruction files ('**/rules/pack/zh/**'), or the word none\n" ;;
     disk-guard) printf 'refuse|warn|off\n' ;;
     human-pane-typing) printf 'off|idle\n' ;;
@@ -302,6 +311,11 @@ policy_choices() {
 # meta.json it would be read by that team only, and the default team's goes with `teamctl destroy --purge`.
 project_policy_file() { printf '%s/policy.json\n' "$PROJECT_STATE"; }
 
+policy_is_project_key() {
+  case "$1" in orphan-steward | lead-model | team-memory | model-routing | check-path) return 0 ;; esac
+  return 1
+}
+
 project_policy_get() { # <field>
   [ -n "${PROJECT_STATE:-}" ] && [ -f "$(project_policy_file)" ] || return 1
   "$JQ_BIN" -r --arg f "$1" '.[$f] // empty' "$(project_policy_file)"
@@ -318,7 +332,7 @@ project_policy_put() { # <field> <value>
 # to the safe side (ask / off) instead of silently widening what agents may do.
 policy_get() {
   local key="$1" value
-  if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ] || [ "$key" = "check-path" ]; then
+  if policy_is_project_key "$key"; then
     value="$(project_policy_get "policy_${key//-/_}" 2>/dev/null || true)"
   else
     value="$(meta_get "policy_${key//-/_}" 2>/dev/null || true)"
@@ -382,6 +396,8 @@ policy_get() {
   elif [ "$key" = "lead-model" ]; then
     # A model nobody can start a lead on (a typo in the config file) is the built-in default, not a refused start.
     printf 'opus\n'
+  elif [ "$key" = "model-routing" ] || [ "$key" = "model-guard" ]; then
+    policy_default "$key"
   elif [ "$key" = "lead-rotation" ] || [ "$key" = "reader-model" ]; then
     printf 'off\n' # unreadable never swaps a conversation or changes a model
   elif [ "$key" = "task-contract" ] || [ "$key" = "review-gate" ] || [ "$key" = "clocks" ] || [ "$key" = "stop-gate" ] || [ "$key" = "memory-tidy" ]; then
@@ -442,13 +458,18 @@ a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXC
     return 0
   fi
   policy_valid "$1" "$2" || die_usage "$1 must be one of: $(policy_choices "$1")"
+  if [ "$1" = "model-routing" ]; then
+    require_operator "policy model-routing" "the model ladders of every team in this project" \
+      "teamctl policy model-guard tunes mismatch handling for your own team"
+    _policy_operator_confirm "policy model-routing"
+  fi
   # release 3: autonomy is the human's alone, and clocks on needs the native store
   if declare -F authority_policy_check >/dev/null; then
     authority_policy_check "$1" "$2"
   elif [ "$1" = autonomy ] || [ "$1" = clocks ]; then
     die "teamctl policy $1 is unavailable" 78
   fi
-  if [ "$1" = "orphan-steward" ] || [ "$1" = "lead-model" ] || [ "$1" = "team-memory" ]; then
+  if policy_is_project_key "$1"; then
     project_policy_put "policy_${1//-/_}" "$2"
     return 0
   fi
@@ -644,7 +665,7 @@ caller_is_you() {
 # commands and the new human-only key autonomy always (no v1.28 team sets it), to everything else
 # only while a CTO exists on this machine (a file test).
 _policy_operator_checks() {
-  case "$1" in "cto "* | "policy autonomy") return 0 ;; esac
+  case "$1" in "cto "* | "policy autonomy" | "policy model-routing" | "classified model "*) return 0 ;; esac
   type cto_exists >/dev/null 2>&1 && cto_exists
 }
 
@@ -665,6 +686,11 @@ require_operator() {
   # t48, t53 #13: a check run never acts as the owner (its environment, or its parent processes)
   _policy_refuse_in_check "$1"
   _policy_no_role_refuse "$1"
+  case "$1" in
+    "policy model-routing" | "classified model "*)
+      declare -F operator_is_human >/dev/null ||
+        die "'teamctl $1' requires proof of the human's terminal (lib/operator.sh is missing)" 77 ;;
+  esac
   # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
   # CTO exists on this machine (and always for the cto commands): without one, as in v1.28.
   if type operator_is_human >/dev/null 2>&1 && _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! operator_is_human; then
@@ -1707,8 +1733,7 @@ cmd_policy() {
     cmd_policy_preset "$value"
     return
   fi
-  # orphan-steward and lead-model are the project's, not a team's: they are set without naming a team.
-  if [ "$key" = "orphan-steward" ] || [ "$key" = "lead-model" ] || [ "$key" = "team-memory" ]; then load_project any; else load_project; fi
+  if policy_is_project_key "$key"; then load_project any; else load_project; fi
   if [ -z "$key" ]; then
     say "policy for $(short_path "$ROOT")"
     if declare -F authority_policy_text >/dev/null; then authority_policy_text; fi
@@ -1739,6 +1764,8 @@ cmd_policy() {
     say "  context-budget      $(policy_get context-budget)    (number, tokens)  Claude only: the context size lead-rotation auto swaps at (at least 60000)"
     say "  reader-model        $(policy_get reader-model)       (off|<model>)     Claude only: the cheaper model reading helpers run on. Codex agents get"
     say "                      gpt-6-luna when it is set to any model; not applied to third-party providers."
+    say "  model-routing       $(policy_get model-routing)   $(policy_choices model-routing) (project-wide, human only)"
+    say "  model-guard         $(policy_get model-guard)   (refuse|warn|off) handles requests that differ from the first available model"
     say "  task-contract       $(policy_get task-contract)       (off|warn|require) a task needs a contract (--done, --check or --evidence). Native store only"
     say "  review-gate         $(policy_get review-gate)       (off|on)          done runs the task's checks and moves it to review: teamctl verify, accept, reopen"
     say "  task-context        $(policy_get task-context)      (keep|fresh)      Claude workers: a new conversation for each new task they claim"
@@ -1852,6 +1879,12 @@ cmd_policy() {
     policy_set "$key" "$value"
     event_log policy "" "$key=$value"
     say "policy: lead-model = $(policy_get lead-model)   (for the whole project: what a new lead starts on; a running lead keeps its own: teamctl model lead <model>)"
+    return 0
+  fi
+  if [ "$key" = "model-routing" ]; then
+    policy_set "$key" "$value"
+    event_log policy "" "$key=$value"
+    say "policy: model-routing = $(policy_get model-routing)"
     return 0
   fi
   require_manager policy

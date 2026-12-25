@@ -383,7 +383,7 @@ dash_disk_label() {
 # --- one team's records: ONE read, not one per field ---------------------------------
 # dash_team_records — one line per agent of the loaded team, its fields split by $DASH_US:
 # role, kind, model, label, workdir, session_id, family, branch, spawned_by, model_id,
-# model_context, model_at.
+# model_context, model_at, compact_window, billing.
 #
 # The unit separator, not a tab. A tab is whitespace to `read`, so two in a row (an empty
 # field) collapse into one and every field after it moves up one place. A Codex agent has no
@@ -403,7 +403,7 @@ dash_team_records() {
     | .[]
     | [.role, (.kind // ""), (.model // ""), (.label // ""), (.workdir // ""),
        (.session_id // ""), (.family // ""), (.branch // ""), (.spawned_by // ""),
-       (.model_id // ""), (.model_context // ""), (.model_at // ""), (.compact_window // "")]
+       (.model_id // ""), (.model_context // ""), (.model_at // ""), (.compact_window // ""), (.billing // "")]
     | map(tostring) | join("\u001f")' "$STATE_DIR"/agents/*.json 2>/dev/null || true
 }
 
@@ -416,12 +416,12 @@ dash_team_records() {
 # budget rule: a fast dashboard people open beats a complete one they do not.
 dash_team_json() {
   local panes="$1" snapshot="$2" full="$3" live=0 orphaned=0 rows="" lead_label="" lead_mark="" founder=""
-  local role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact
+  local role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact billing
   local row pane dead pid state cpu rss usage cctx active lead_row="" lanes_kb="" stamp=""
   SESSION="$(dash_meta_session "$STATE_DIR")"
   [ -n "$SESSION" ] || SESSION="$(session_name_for_project)"
   if dash_has_session "$(dash_sessions "$panes")" "$SESSION"; then live=1; fi
-  while IFS="$DASH_US" read -r role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact; do
+  while IFS="$DASH_US" read -r role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact billing; do
     [ -n "$role" ] || continue
     row="$(dash_pane_row "$panes" "$SESSION" "$role")"
     # "pane|dead|pid", picked apart without a process: cut would be two more forks per agent.
@@ -469,7 +469,11 @@ dash_team_json() {
       lead_row="$row"
       founder="$spawned_by"
     fi
-    rows="$rows$role$DASH_TAB$kind$DASH_TAB$model$DASH_TAB$label$DASH_TAB$state$DASH_TAB${pane:--}$DASH_TAB${branch:--}$DASH_TAB$workdir$DASH_TAB$cctx$DASH_TAB$cpu$DASH_TAB$rss$DASH_TAB$active$DASH_TAB$MR_MARK$DASH_TAB$MR_ID$DASH_TAB$MR_HOW$DASH_NL"
+    if [ -z "$billing" ]; then
+      # Older subscription records predate billing. Resolve only those records.
+      billing="$(if model_info "$model"; then printf '%s' "$MODEL_BILLING"; fi)"
+    fi
+    rows="$rows$role$DASH_TAB$kind$DASH_TAB$model$DASH_TAB$label$DASH_TAB$state$DASH_TAB${pane:--}$DASH_TAB${branch:--}$DASH_TAB$workdir$DASH_TAB$cctx$DASH_TAB$cpu$DASH_TAB$rss$DASH_TAB$active$DASH_TAB$MR_MARK$DASH_TAB$MR_ID$DASH_TAB$MR_HOW$DASH_TAB$family$DASH_TAB$billing$DASH_NL"
   done <<EOF
 $(dash_team_records)
 EOF
@@ -482,7 +486,7 @@ EOF
   printf '%s' "$rows" | "$JQ_BIN" -R -s \
     --arg team "$TEAM" --arg session "$SESSION" --arg live "$live" --arg orphaned "$orphaned" \
     --arg lead "$lead_label" --arg lead_mark "$lead_mark" --arg founder "${founder:-operator}" --arg disk "$(dash_disk_label)" \
-    --arg lanes_kb "$lanes_kb" --arg full "$full" '
+    --arg lanes_kb "$lanes_kb" --arg full "$full" "$TEAM_MODEL_MIX_JQ"'
     {team: $team, session: $session, session_running: ($live == "1"),
      state: (if $orphaned == "1" then "orphaned" else (if $live == "1" then "running" else "not running" end) end),
      lead: $lead, lead_mark: $lead_mark, founder: $founder, lanes_disk: $disk,
@@ -491,18 +495,19 @@ EOF
        role: .[0], kind: .[1], model: .[2], label: .[3], label_mark: (.[12] // ""),
        model_id: (if (.[13] // "") == "" then null else .[13] end),
        known_from: (if (.[14] // "") == "" then null else .[14] end),
-       state: .[4], pane: .[5],
+       state: .[4], pane: .[5], family: .[15], billing: .[16],
        branch: .[6], workdir: .[7], context: .[8],
        detail: ($full == "1" or .[4] == "running"),
        cpu_percent: (.[9] | tonumber? // null), rss_kb: (.[10] | tonumber? // null),
-       transcript_written_at: (.[11] | tonumber? // null)}))}'
+       transcript_written_at: (.[11] | tonumber? // null)}))}
+    | .model_mix = (.agents | model_mix(false))'
 }
 
 # --- the whole machine ----------------------------------------------------------------
 # dash_collect [--full] — one JSON document: every project, every team, every agent, and
 # the machine. Both the text view and --json render from this, so the two cannot drift.
 dash_collect() {
-  local full=0 panes snapshot sessions key team out="" skipped="" empty="" rc
+  local full=0 panes snapshot sessions key team out="" skipped="" empty="" rc gpt_available=false
   if [ "${1:-}" = "--full" ]; then full=1; fi
   panes="$(dash_panes)"
   snapshot="$(dash_ps_snapshot)"
@@ -532,10 +537,14 @@ dash_collect() {
         '{project: $key, root: $root, teams: .}'
     )$DASH_NL"
   done
+  # An authentication probe is useful only if a team can display the all-Claude marker.
+  if printf '%s' "$out" | "$JQ_BIN" -se "$TEAM_MODEL_MIX_JQ"'any(.[].teams[].model_mix; all_claude)' >/dev/null; then
+    if routing_gpt_available; then gpt_available=true; fi
+  fi
   printf '%s' "$out" | "$JQ_BIN" -s --arg load "$(dash_load)" --arg mem "$(dash_mem_free_kb)" \
     --arg disk "$(disk_free_kb)" --arg skipped "${skipped# }" --arg empty "${empty# }" \
-    --arg full "$full" --arg at "$(now_iso)" '
-    {at: $at, full: ($full == "1"), projects: .,
+    --arg full "$full" --arg at "$(now_iso)" --argjson gpt_available "$gpt_available" "$TEAM_MODEL_MIX_JQ"'
+    {at: $at, full: ($full == "1"), projects: map(.teams[].model_mix |= mark_claude_only($gpt_available)),
      machine: {load: ($load | tonumber? // null),
                memory_free_kb: ($mem | tonumber? // null),
                disk_free_kb: ($disk | tonumber? // null),
@@ -582,7 +591,7 @@ EOF
     printf ' orphaned teams: %s holding %s%s · why each one, and what ends it: teamctl teams\n' "$o_teams" "$(human_size "${o_kb:-0}")" \
       "$([ "${o_unmeasured:-0}" = "0" ] || printf ' (%s not measured yet: teamctl teams measures)' "$o_unmeasured")"
   fi
-  printf '%s\n' "$doc" | "$JQ_BIN" -r --arg wolf "$WOLFMUX_LEAD_MARK" --arg dog "$WOLFMUX_WORKER_MARK" '
+  printf '%s\n' "$doc" | "$JQ_BIN" -r --arg wolf "$WOLFMUX_LEAD_MARK" --arg dog "$WOLFMUX_WORKER_MARK" "$TEAM_MODEL_MIX_JQ"'
     def pad($n): (. + (" " * 44))[0:$n];
     def gb: if . == null then "-" else "\((. / 1048576 * 10 | round) / 10)G" end;
     def ago($now): if . == null then "-" else ($now - .) as $s |
@@ -595,6 +604,7 @@ EOF
     (if (.teams | length) == 0 then "  no teams on record" else empty end),
     (.teams[] |
       "  TEAM \(.team | pad(20)) \(.state | pad(12)) lead \((if .lead == "" then "-" else .lead + (.lead_mark // "") end) | pad(12)) agents \((.agents | length) | tostring | pad(4)) lanes \(.lanes_disk)",
+      "      \(.model_mix | model_mix_label)",
       (if (.agents | length) == 0 then "      no agents on record" else empty end),
       (.agents[] |
         "      \(if .kind == "lead" then $wolf else $dog end) \(.role | pad(16)) \((.label + (.label_mark // "")) | pad(14)) \(.state | pad(8))" +

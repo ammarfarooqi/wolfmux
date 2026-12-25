@@ -113,6 +113,7 @@ store_backend_ready() {
   esac
 }
 
+# Optional arguments after the body are native contract JSON, routing class, and review target.
 store_task_create() {
   case "${3:-}" in [0-4]) ;; *) return 1 ;; esac
   if [ -n "${6:-}" ]; then # a contract: schema 3, native only
@@ -124,7 +125,7 @@ store_task_create() {
 
 store_task_dep_add() { "store_$(store_kind)_task_dep_add" "$@"; }
 store_item_json() { "store_$(store_kind)_item_json" "$@"; }
-store_tasks_json() { "store_$(store_kind)_tasks_json" "${1:-}" "${2:-}"; }
+store_tasks_json() { "store_$(store_kind)_tasks_json" "${1:-}" "${2:-}" "${3:-}"; }
 store_task_claim() { "store_$(store_kind)_task_claim" "$@"; }
 
 # store_unread_by_recipient — "<recipient><TAB><count>" per line, the most unread first: the
@@ -191,6 +192,7 @@ store_task_rounds_max_set() { _store_v3 task_rounds_max_set "$@"; }
 store_task_contract_json() { _store_v3 task_contract_json "$@"; }
 store_task_children_json() { _store_v3 task_children_json "$@"; }
 store_task_review() { _store_v3 task_review "$@"; }
+store_task_require_opus_review() { _store_v3 task_require_opus_review "$@"; }
 store_check_record() { _store_v3 check_record "$@"; }
 store_task_checks_json() { _store_v3 task_checks_json "$@"; }
 store_task_accept() { _store_v3 task_accept "$@"; }
@@ -419,7 +421,11 @@ _STORE_MSG_V2_KEY=",'task_id',COALESCE('t'||msg.task_id,'')"
 _STORE_TASK_V3_KEY=",'done_when',json(task.done_when),'checks',json(task.checks),'evidence',task.evidence,'authority',task.authority,'review_within',task.review_within,'rounds_max',task.rounds_max,'rounds',task.rounds,'budget_tokens',task.budget_tokens,'parent',task.parent,'reported_sha',task.reported_sha,'reported_at',task.reported_at,'accepted_by',task.accepted_by,'accepted_at',task.accepted_at,'accept_override',task.accept_override,'stop_blocks',task.stop_blocks,'last_verify',json((SELECT json_object('id','v'||cr.id,'sha',cr.sha,'passed',json(CASE cr.passed WHEN 1 THEN 'true' ELSE 'false' END),'at',cr.at,'actor',cr.actor) FROM check_run cr WHERE cr.task_id=task.id AND cr.kind='verify' ORDER BY cr.id DESC LIMIT 1))"
 _STORE_ASK_JSON="json_object('tier',a.tier,'task',COALESCE('t'||a.task_id,''),'default',a.default_text,'within',a.within_min,'due_at',a.due_at,'state',a.state,'answer',COALESCE('m'||a.answer_msg_id,''),'answered_by',a.answered_by,'answered_at',a.answered_at,'defaulted_at',a.defaulted_at)"
 _STORE_MSG_V3_KEY=",'ask',json((SELECT ${_STORE_ASK_JSON} FROM ask a WHERE a.msg_id=msg.id))"
-_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at${_STORE_TASK_V2_KEY}${_STORE_TASK_V3_KEY},'reply_to','','notes',task.notes,'blocked_by',json((SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id))))"
+# task_create is written in the same transaction as the task. Old creation events
+# have empty detail, and all supported schema versions can read this event.
+_STORE_TASK_ROUTE="(SELECT CASE WHEN json_valid(e.detail) THEN e.detail ELSE '{}' END FROM event e WHERE e.kind='task_create' AND e.ref='t'||task.id LIMIT 1)"
+_STORE_OPUS_REVIEW_REQUIRED="EXISTS(SELECT 1 FROM event e WHERE e.kind='opus_review_required' AND e.ref='t'||task.id)"
+_STORE_TASK_JSON="json_object('id','t'||task.id,'issue_type','task','title',task.title,'description',task.description,'status',task.status,'priority',task.priority,'assignee',task.assignee,'created_by',task.created_by,'created_at',task.created_at,'updated_at',task.updated_at${_STORE_TASK_V2_KEY}${_STORE_TASK_V3_KEY},'class',COALESCE(${_STORE_TASK_ROUTE}->>'class',''),'review_of',COALESCE(${_STORE_TASK_ROUTE}->>'review_of',''),'opus_review_required',json(CASE WHEN ${_STORE_OPUS_REVIEW_REQUIRED} THEN 'true' ELSE 'false' END),'reply_to','','notes',task.notes,'blocked_by',json((SELECT COALESCE(json_group_array(bx),'[]') FROM (SELECT 't'||d.blocker_id AS bx FROM task_dep d JOIN task b ON b.id=d.blocker_id WHERE d.task_id=task.id AND b.status<>'closed' ORDER BY d.blocker_id))))"
 _STORE_MSG_JSON="json_object('id','m'||msg.id,'issue_type','message','title',msg.subject,'description',msg.body,'status',msg.status,'priority',2,'assignee',msg.recipient,'created_by',msg.sender,'created_at',msg.created_at,'updated_at',msg.updated_at,'reply_to',COALESCE('m'||msg.reply_to,'')${_STORE_MSG_V2_KEY}${_STORE_MSG_V3_KEY},'notes','')"
 
 _STORE_SCHEMA_SQL="
@@ -701,9 +707,9 @@ store_native_task_create() {
 INSERT INTO task(title,description,status,priority,assignee,created_by,created_at,updated_at)
 SELECT j->>'title', j->>'body', 'open', CAST(j->>'priority' AS INTEGER), j->>'assignee', j->>'creator', j->>'now', j->>'now' FROM p;
 SELECT 't'||last_insert_rowid();
-INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'creator', 'task_create', 't'||last_insert_rowid(), '' FROM p;" \
-    "$("$JQ_BIN" -cn --arg creator "$creator" --arg assignee "$assignee" --arg priority "$priority" --arg title "$title" --arg body "$body" --arg now "$(now_iso)" \
-      '{creator:$creator,assignee:$assignee,priority:$priority,title:$title,body:$body,now:$now}')")"
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'creator', 'task_create', 't'||last_insert_rowid(), j->>'route' FROM p;" \
+    "$("$JQ_BIN" -cn --arg creator "$creator" --arg assignee "$assignee" --arg priority "$priority" --arg title "$title" --arg body "$body" --arg now "$(now_iso)" --arg class "${7:-}" --arg target "${8:-}" \
+      '{creator:$creator,assignee:$assignee,priority:$priority,title:$title,body:$body,now:$now,route:(if $class=="" then "" else {class:$class,review_of:$target} end)}')")" || return 1
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
@@ -768,11 +774,14 @@ store_native_task_close() {
   [ "${3:-}" = "failed" ] && failed=1
   out="$(_sqx "
 UPDATE task SET status='closed', close_reason=(SELECT j->>'reason' FROM p), failed=(SELECT CAST(j->>'failed' AS INTEGER) FROM p), updated_at=(SELECT j->>'now' FROM p)
-  WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND status<>'review';
+  WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND status<>'review'
+    AND ((SELECT j->>'failed' FROM p)='1' OR NOT (${_STORE_OPUS_REVIEW_REQUIRED}));
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), (SELECT j->>'actor' FROM p), 'task_close', 't'||(SELECT j->>'num' FROM p), (SELECT j->>'reason' FROM p) FROM p WHERE changes()=1;
-SELECT 'rc=8' FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND status='review';" \
+SELECT CASE WHEN status='review' THEN 'rc=8' WHEN ${_STORE_OPUS_REVIEW_REQUIRED} AND (SELECT j->>'failed' FROM p)='0' THEN 'rc=9' END
+  FROM task WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p);" \
     "$("$JQ_BIN" -cn --arg num "$num" --arg reason "$2" --arg failed "$failed" --arg actor "${4:-}" --arg now "$(now_iso)" '{num:$num,reason:$reason,failed:$failed,actor:$actor,now:$now}')")" || return 1
   [ "$out" != "rc=8" ] || return 8
+  [ "$out" != "rc=9" ] || return 9
 }
 
 # store_native_task_note <id> <author> <text> — appended with author and time, in one TEXT
@@ -1035,10 +1044,10 @@ INSERT INTO task(title,description,status,priority,assignee,created_by,created_a
 SELECT j->>'title', j->>'body', 'open', CAST(j->>'priority' AS INTEGER), j->>'assignee', j->>'actor', j->>'now', j->>'now' FROM p WHERE (SELECT c FROM r)=0;
 CREATE TEMP TABLE tt AS SELECT last_insert_rowid() AS id;
 SELECT 't'||id FROM tt WHERE (SELECT c FROM r)=0;
-INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task_create', 't'||(SELECT id FROM tt), '' FROM p WHERE (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task_create', 't'||(SELECT id FROM tt), j->>'route' FROM p WHERE (SELECT c FROM r)=0;
 ${_S3_CONTRACT_WRITE}" \
-    "$("$JQ_BIN" -cn --arg actor "$creator" --arg assignee "$assignee" --arg priority "$3" --arg title "$4" --arg body "$5" --arg now "$(now_iso)" --argjson cj "$cj" \
-      '{actor:$actor,assignee:$assignee,priority:$priority,title:$title,body:$body,now:$now,c:$cj.c,k:$cj.k,keys:$cj.keys}')"
+    "$("$JQ_BIN" -cn --arg actor "$creator" --arg assignee "$assignee" --arg priority "$3" --arg title "$4" --arg body "$5" --arg now "$(now_iso)" --argjson cj "$cj" --arg class "${7:-}" --arg target "${8:-}" \
+      '{actor:$actor,assignee:$assignee,priority:$priority,title:$title,body:$body,now:$now,route:(if $class=="" then "" else {class:$class,review_of:$target} end),c:$cj.c,k:$cj.k,keys:$cj.keys}')"
 }
 
 # store_native_task_contract_set <id> <actor> <contract-json>
@@ -1097,18 +1106,81 @@ SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
 }
 
 # --- 7.2 done, review, verify, accept --------------------------------------------------
-# store_native_task_review <id> <identity> <sha> — in_progress to review, by the assignee
-store_native_task_review() {
+# Once a build can run on Sol, every successful close of that task requires Opus approval.
+# The marker remains in force if the worker restarts on Opus or the review policy changes.
+store_native_task_require_opus_review() {
   local num
   num="$(_store_native_num t "$1")" || return 2
-  [ -n "${2:-}" ] && _s3_sha "${3:-}" || return 2
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee<>(SELECT j->>'who' FROM p) THEN 4
-  WHEN t.status<>'in_progress' THEN 5 ELSE 0 END AS c ${_S3_T};
+  WHEN t.status NOT IN ('open','in_progress') THEN 5 ELSE 0 END AS c ${_S3_T};
+INSERT INTO event(at,actor,kind,ref,detail)
+  SELECT j->>'now', j->>'who', 'opus_review_required', 't'||(j->>'num'), '' FROM p WHERE (SELECT c FROM r)=0
+  AND NOT EXISTS(SELECT 1 FROM event e WHERE e.kind='opus_review_required' AND e.ref='t'||(j->>'num'));" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg now "$(now_iso)" '{num:$num,who:$who,now:$now}')"
+}
+
+# A closed task can still have a stale accepted_by after a non-review reopen/close.
+_STORE_CURRENT_ACCEPT="task.status='closed' AND task.close_reason='accepted' AND task.failed=0 AND task.accepted_by<>''"
+
+# The accepted event for a same-team security child, if any. A parent submission
+# binds to this event, so reopening or rejecting the child invalidates the proof.
+store_native_security_child_acceptance() {
+  local num
+  num="$(_store_native_num t "$1")" || return 2
+  _s3r "
+CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 ELSE 0 END AS c ${_S3_T};
+SELECT MAX(e.rowid) FROM task JOIN event e ON e.ref='t'||task.id AND e.kind='task_accept'
+WHERE (SELECT c FROM r)=0 AND task.parent='t'||(SELECT j->>'num' FROM p) AND ${_STORE_CURRENT_ACCEPT}
+  AND ${_STORE_TASK_ROUTE}->>'class'='security' AND task.assignee<>(SELECT j->>'lead' FROM p)
+  AND CASE WHEN (SELECT j->>'prefix' FROM p)=''
+    THEN instr(task.assignee,'.')=0
+    ELSE substr(task.assignee,1,length((SELECT j->>'prefix' FROM p)))=(SELECT j->>'prefix' FROM p)
+  END;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg lead "$2" --arg prefix "$3" '{num:$num,lead:$lead,prefix:$prefix}')"
+}
+
+# Use with the parent task aliased as t and one bound accepted event ID.
+_STORE_SECURITY_CHILD_ACCEPT="
+  SELECT e.rowid FROM task JOIN event e ON e.ref='t'||task.id AND e.kind='task_accept'
+  WHERE task.parent='t'||t.id AND task.assignee<>t.assignee AND ${_STORE_CURRENT_ACCEPT}
+    AND ${_STORE_TASK_ROUTE}->>'class'='security'
+    AND e.rowid=(SELECT MAX(rowid) FROM event WHERE ref=e.ref AND kind='task_accept')
+"
+_STORE_REPORTED_DELEGATION="(SELECT CASE WHEN json_valid(detail) THEN detail->>'delegated_accept' END
+  FROM event WHERE kind='task_review' AND ref='t'||t.id ORDER BY rowid DESC LIMIT 1)"
+
+# store_native_task_review <id> <identity> <sha> [<reviewed-build-sha> <model-id> <delegated-accept-event>] — submit as assignee.
+# The optional exact SHA comes only from a proven Opus review pane. Bind it to the current
+# submission event so reopening and resubmitting the same SHA still requires a fresh review.
+store_native_task_review() {
+  local num reviewed="${4:-}" model="${5:-}" delegated="${6:-}"
+  num="$(_store_native_num t "$1")" || return 2
+  [ -n "${2:-}" ] && _s3_sha "${3:-}" || return 2
+  if [ -n "$reviewed" ]; then
+    [ "${#reviewed}" -eq 40 ] && _s3_sha "$reviewed" && models_parse "$model" && [ "$MP_FAMILY" = opus ] || return 2
+  fi
+  case "$delegated" in *[!0-9]*) return 2 ;; esac
+  _s3 "
+CREATE TEMP TABLE build_report AS
+  SELECT MAX(reported.rowid) AS event_id FROM task JOIN task build ON 't'||build.id=${_STORE_TASK_ROUTE}->>'review_of'
+  JOIN event reported ON reported.kind='task_review' AND reported.ref='t'||build.id
+  WHERE task.id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND ${_STORE_TASK_ROUTE}->>'class'='review'
+    AND build.assignee<>task.assignee AND build.status='review' AND build.reported_sha=(SELECT j->>'reviewed' FROM p);
+CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee<>(SELECT j->>'who' FROM p) THEN 4
+  WHEN t.status<>'in_progress' THEN 5
+  WHEN (SELECT j->>'reviewed' FROM p)<>'' AND (SELECT event_id FROM build_report) IS NULL THEN 9
+  WHEN (SELECT j->>'delegated' FROM p)<>'' AND CAST((SELECT j->>'delegated' FROM p) AS INTEGER) NOT IN (${_STORE_SECURITY_CHILD_ACCEPT}) THEN 10
+  ELSE 0 END AS c ${_S3_T};
 UPDATE task SET status='review', reported_sha=(SELECT j->>'sha' FROM p), reported_at=(SELECT j->>'now' FROM p), updated_at=(SELECT j->>'now' FROM p)
   WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
-INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'task_review', 't'||(j->>'num'), json_object('sha',j->>'sha') FROM p WHERE (SELECT c FROM r)=0;" \
-    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg sha "$3" --arg now "$(now_iso)" '{num:$num,who:$who,sha:$sha,now:$now}')"
+INSERT INTO event(at,actor,kind,ref,detail)
+  SELECT j->>'now', j->>'who', 'task_review', 't'||(j->>'num'),
+    CASE WHEN j->>'delegated'<>'' THEN json_object('sha',j->>'sha','delegated_accept',CAST(j->>'delegated' AS INTEGER))
+      WHEN (SELECT event_id FROM build_report) IS NULL THEN json_object('sha',j->>'sha')
+      ELSE json_object('sha',j->>'sha','build_report',(SELECT event_id FROM build_report),'reviewed_sha',j->>'reviewed','review_model',j->>'model') END
+  FROM p WHERE (SELECT c FROM r)=0;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg sha "$3" --arg reviewed "$reviewed" --arg model "$model" --arg delegated "$delegated" --arg now "$(now_iso)" '{num:$num,who:$who,sha:$sha,reviewed:$reviewed,model:$model,delegated:$delegated,now:$now}')"
 }
 
 # The results array of 5.1. Output: "<passed> <n> <failed> <compact results>" or nothing.
@@ -1164,6 +1236,15 @@ store_native_task_accept() {
   [ "$(_s3_bytes "$ov")" -le 2000 ] || return 2
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee=(SELECT j->>'actor' FROM p) THEN 4 WHEN t.status<>'review' THEN 5
+  WHEN EXISTS(SELECT 1 FROM event e WHERE e.kind='opus_review_required' AND e.ref='t'||t.id) AND NOT EXISTS(
+    SELECT 1 FROM task JOIN event proof ON proof.ref='t'||task.id AND proof.kind='task_review'
+    WHERE ${_STORE_CURRENT_ACCEPT} AND task.assignee<>t.assignee
+      AND ${_STORE_TASK_ROUTE}->>'class'='review' AND ${_STORE_TASK_ROUTE}->>'review_of'='t'||t.id
+      AND proof.rowid=(SELECT MAX(rowid) FROM event WHERE kind='task_review' AND ref=proof.ref)
+      AND (proof.detail->>'build_report')=(SELECT MAX(rowid) FROM event WHERE kind='task_review' AND ref='t'||t.id)
+      AND proof.detail->>'reviewed_sha'=t.reported_sha AND proof.detail->>'review_model' LIKE 'claude-opus-%'
+  ) THEN 9
+  WHEN ${_STORE_REPORTED_DELEGATION} IS NOT NULL AND ${_STORE_REPORTED_DELEGATION} NOT IN (${_STORE_SECURITY_CHILD_ACCEPT}) THEN 10
   WHEN t.checks<>'[]' AND (SELECT j->>'ov' FROM p)='' AND NOT EXISTS(SELECT 1 FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND ${_S3_SAME_SHA}) THEN 6
   ELSE 0 END AS c,
   (SELECT MAX(cr.id) FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND ${_S3_SAME_SHA}) AS vid, t.reported_sha AS sha ${_S3_T};
@@ -1562,14 +1643,18 @@ CREATE TEMP TABLE r AS SELECT CASE WHEN EXISTS(SELECT 1 FROM msg WHERE task_id=(
 _store_bd() { (cd "$ROOT" && "$BD_BIN" "$@"); }
 
 _STORE_ITEM_JQ='{id, issue_type, title, description: (.description // ""), status, priority, assignee: (.assignee // ""), created_by: (.created_by // ""), created_at, updated_at, reply_to: "", notes: (.notes // "")}'
+_STORE_BEADS_TASK_ROUTE_JQ='{class: (.metadata.wolfmux_task_class // ""), review_of: (.metadata.wolfmux_review_of // "")}'
 
 store_beads_ensure() { :; } # lib/beads.sh (beads_ensure) makes the workspace; nothing else to do
 
 # A title travels as --title=<text>, never positional: bd would read one that starts with
 # "-" as a flag (Riley 11). The same holds for a message subject below.
 store_beads_task_create() {
-  local creator="$1" assignee="$2" priority="$3" title="$4" body="$5" id
-  id="$(_store_bd create --title="$title" -t task -p "$priority" -a "$assignee" --actor "$creator" --description "$body" --json 2>/dev/null | "$JQ_BIN" -r '.id // empty')"
+  local creator="$1" assignee="$2" priority="$3" title="$4" body="$5" class="${7:-}" id args=()
+  if [ -n "$class" ]; then
+    args+=(--metadata "$("$JQ_BIN" -cn --arg class "$class" --arg target "${8:-}" '{wolfmux_task_class:$class,wolfmux_review_of:$target}')")
+  fi
+  id="$(_store_bd create --title="$title" -t task -p "$priority" -a "$assignee" --actor "$creator" --description "$body" ${args[@]+"${args[@]}"} --json 2>/dev/null | "$JQ_BIN" -r '.id // empty')"
   [ -n "$id" ] || return 1
   printf '%s\n' "$id"
 }
@@ -1584,7 +1669,7 @@ store_beads_item_json() {
   item="$(printf '%s' "$raw" | "$JQ_BIN" -c ".[0] | $_STORE_ITEM_JQ + {reply_to: ((.dependencies // []) | map(select(.dependency_type==\"replies-to\")) | if length>0 then .[0].id else \"\" end)}")"
   if [ "$kind" = "task" ]; then
     blocked_by="$(printf '%s' "$raw" | "$JQ_BIN" -c '[(.[0].dependencies // [])[] | select(.dependency_type=="blocks" and .status!="closed") | .id]')"
-    item="$(printf '%s' "$item" | "$JQ_BIN" -c --argjson b "${blocked_by:-[]}" '. + {blocked_by: $b}')"
+    item="$(printf '%s' "$raw" | "$JQ_BIN" -c --argjson item "$item" --argjson b "${blocked_by:-[]}" ".[0] | \$item + {blocked_by: \$b} + $_STORE_BEADS_TASK_ROUTE_JQ")"
   fi
   printf '%s\n' "$item"
 }
@@ -1592,12 +1677,16 @@ store_beads_item_json() {
 # store_beads_tasks_json <assignee or ""> <statuses or ""> — --all is only safe to combine
 # with an explicit --status filter; with none, --status itself would otherwise exclude closed.
 store_beads_tasks_json() {
-  local assignee="${1:-}" statuses="${2:-}" args raw items ids status_map
+  local assignee="${1:-}" statuses="${2:-}" strict="${3:-}" args raw items ids status_map
   args=(list --json --include-infra --long --type task --limit 0)
   [ -n "$assignee" ] && args+=(--assignee "$assignee")
   if [ -n "$statuses" ]; then args+=(--status "$statuses"); else args+=(--all); fi
-  raw="$(_store_bd "${args[@]}" 2>/dev/null)" || { printf '[]\n'; return 0; }
-  items="$(printf '%s' "$raw" | "$JQ_BIN" -c "map($_STORE_ITEM_JQ + {_blockers: [(.dependencies // [])[] | select(.type==\"blocks\") | .depends_on_id]})")"
+  raw="$(_store_bd "${args[@]}" 2>/dev/null)" || {
+    [ "$strict" != strict ] || return 1
+    printf '[]\n'
+    return 0
+  }
+  items="$(printf '%s' "$raw" | "$JQ_BIN" -c "map($_STORE_ITEM_JQ + $_STORE_BEADS_TASK_ROUTE_JQ + {_blockers: [(.dependencies // [])[] | select(.type==\"blocks\") | .depends_on_id]})")" || return 1
   ids="$(printf '%s' "$items" | "$JQ_BIN" -r '[.[]._blockers[]] | unique | join(",")')"
   if [ -n "$ids" ]; then
     status_map="$(_store_bd list --id "$ids" --all --json --include-infra --limit 0 2>/dev/null | "$JQ_BIN" -c 'map({(.id): .status}) | add // {}')"
@@ -1738,7 +1827,7 @@ _mig_fail() { _MIG_FAILED="${_MIG_FAILED}  $1"$'\n'; }
 # _store_migrate_tasks — pass 1: every non-closed task with its status (open, in_progress,
 # blocked), assignee, creator, priority and notes; new ids recorded in `migrated`.
 _store_migrate_tasks() {
-  local list ids old_id item title desc assignee prio created_by status notes updated_at new_id
+  local list ids old_id item title desc assignee prio created_by status notes updated_at class review_of new_id
   _MIG_TASKS_SEEN=0
   _MIG_TASKS_WRITTEN=0
   list="$(_store_bd list --type task --all --include-infra --json --limit 0 2>/dev/null)" &&
@@ -1764,7 +1853,9 @@ _store_migrate_tasks() {
     status="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].status // "open"')"
     notes="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].notes // ""')"
     updated_at="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].updated_at // ""')"
-    new_id="$(store_native_task_create "$created_by" "$assignee" "$prio" "$title" "$desc")" && [ -n "$new_id" ] || {
+    class="$(printf '%s' "$item" | "$JQ_BIN" -r ".[0] | $_STORE_BEADS_TASK_ROUTE_JQ | .class")"
+    review_of="$(printf '%s' "$item" | "$JQ_BIN" -r ".[0] | $_STORE_BEADS_TASK_ROUTE_JQ | .review_of")"
+    new_id="$(store_native_task_create "$created_by" "$assignee" "$prio" "$title" "$desc" "" "$class" "$review_of")" && [ -n "$new_id" ] || {
       _mig_fail "task $old_id: could not write it to the native store"
       continue
     }
@@ -1789,6 +1880,29 @@ _store_migrate_tasks() {
     }
     _MIG_TASKS_WRITTEN=$((_MIG_TASKS_WRITTEN + 1))
   done
+}
+
+_store_migrate_review_links() {
+  local links old_review new_review old_build new_build class
+  links="$(_sq "SELECT m.old_id, m.new_id, COALESCE(e.detail->>'review_source', e.detail->>'review_of')
+    FROM migrated m JOIN event e ON e.ref=m.new_id AND e.kind='task_create'
+    WHERE m.kind='task' AND CASE WHEN json_valid(e.detail) THEN e.detail->>'class'='review' AND e.detail->>'review_of'<>'' ELSE 0 END;" '{}')" || {
+    _mig_fail "security review links could not be read"
+    return
+  }
+  while IFS='|' read -r old_review new_review old_build; do
+    [ -n "$old_review" ] || continue
+    new_build="$(_store_migrated_new_id "$old_build")"
+    class="$(store_native_item_json "$new_build" | "$JQ_BIN" -r '.class // empty')" || class=""
+    if [ "$class" != security ]; then
+      _mig_fail "security review $old_review targets $old_build, which has no migrated security task"
+      continue
+    fi
+    _sq "UPDATE event SET detail=json_set(detail, '$.review_of', (SELECT j->>'build' FROM p), '$.review_source', (SELECT j->>'old_build' FROM p))
+      WHERE kind='task_create' AND ref=(SELECT j->>'review' FROM p);" \
+      "$("$JQ_BIN" -cn --arg review "$new_review" --arg build "$new_build" --arg old_build "$old_build" '{review:$review,build:$build,old_build:$old_build}')" ||
+      _mig_fail "security review $old_review could not link to the migrated task $new_build"
+  done <<< "$links"
 }
 
 # _store_migrate_task_deps — pass 2: dependencies between migrated tasks (a blocker that
@@ -1883,6 +1997,7 @@ _store_cmd_migrate() {
   store_native_ensure || die "store: cannot migrate: native store is not usable"
   _MIG_FAILED=""
   _store_migrate_tasks
+  _store_migrate_review_links
   _store_migrate_task_deps
   _store_migrate_messages
   _store_migrate_memories
