@@ -793,4 +793,4 @@ summary: set project-wide class ladders; partial overrides replace only listed c
 
 command: policy model-guard
 usage: teamctl policy model-guard [refuse|warn|off]
-summary: handle explicit ladder mismatches per team; default refuse
+summary: handle choices differing from the first locally available class model; default refuse
