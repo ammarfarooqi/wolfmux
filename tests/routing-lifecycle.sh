@@ -200,7 +200,9 @@ cd "$WORK/no-session" || exit 1
 git init -q -b main || exit 1
 tc store native >/dev/null || exit 1
 out="$(tc task orphan 'launch failure after task creation' --class code --spawn)"; rc=$?
-check 'a failed launch prints the existing task ID and a recovery command' '[ "$rc" -ne 0 ] && [[ "$out" = *"Task t1 is assigned"*"teamctl spawn orphan sol"* ]] && tc tasks orphan --json | jq -e "length == 1"'
+check 'failed automatic launch prints existing task ID and keeps recovery automatic' '[ "$rc" -ne 0 ] && [[ "$out" = *"Task t1 is assigned"* ]] && printf "%s\n" "$out" | grep -q "teamctl spawn orphan$" && tc tasks orphan --json | jq -e "length == 1"'
+out="$(tc task explicit 'explicit launch failure' --class mechanical --spawn haiku --why 'retain this reason')"; rc=$?
+check 'failed explicit launch keeps the model and quoted reason in recovery' '[ "$rc" -ne 0 ] && [[ "$out" = *"teamctl spawn explicit haiku --why retain\\ this\\ reason"* ]]'
 
 if command -v bd >/dev/null; then
   mkdir -p "$WORK/beads"

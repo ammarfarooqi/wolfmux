@@ -320,16 +320,20 @@ cmd_task() {
   mail_announce create "$(store_item_json "$id")" "$creator"
   if [ "$spawn" = 1 ]; then
     if reg_exists "$role"; then
-      say "--spawn ignored: '$role' is already on record. To start it again, use teamctl restart $role."
+      say "--spawn ignored: '$role' is already on record. To start it again, use teamctl restart $role$([ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$TEAM")."
     else
-      local spawn_args=("$role")
+      local spawn_args=("$role") retry team_args=()
       [ -z "$spawn_model" ] || spawn_args+=("$spawn_model")
       [ -z "$why" ] || spawn_args+=(--why "$why")
-      info "Task $id is assigned. If launch fails, staff the existing task with teamctl spawn $role $_o."
+      [ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || team_args+=(--team "$TEAM")
+      printf -v retry ' %q' "${spawn_args[@]}" ${team_args[@]+"${team_args[@]}"}
+      info "Task $id is assigned. If launch fails, staff the existing task with teamctl spawn$retry"
       _agent_spawn "$id" "${spawn_args[@]}"
     fi
   elif ! reg_exists "$role"; then
-    say "no agent named '$role' is on record; the task waits. Staff it: teamctl spawn $role <model>"
+    local model_hint=""
+    [ -n "$class" ] || model_hint=" <model>"
+    say "no agent named '$role' is on record; the task waits. Staff it: teamctl spawn $role$model_hint$([ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$TEAM")"
   fi
   say "task $id -> $me"
 }
