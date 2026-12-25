@@ -131,6 +131,8 @@ expect_choice codex:gpt-6.2-sol code gpt-6.2-sol
 expect_status 64 routing_choose code sonnet
 grep -q "'code' routes to 'sol'" "$WORK/stderr"
 MOCK_CODEX_STATUS='Not logged in' expect_choice sonnet code sonnet
+MOCK_CODEX_STATUS='unknown' MOCK_CLAUDE_STATUS='unknown' expect_status 64 routing_choose code
+grep -q "could not verify local availability for 'code'; retry with explicit model 'sol'" "$WORK/stderr"
 expect_status 64 routing_choose code haiku
 expect_status 64 routing_choose code haiku $' \t\n'
 expect_choice haiku code haiku 'bulk fixture conversion'
