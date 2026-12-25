@@ -20,9 +20,8 @@ option: --worker-spawn on|off | on: a worker may spawn helpers; off: only the le
 option: --resume <session-id> | reopen the conversation you name
 
 command: spawn
-usage: teamctl spawn <role> [<model>] [--class mechanical|code|review|writing|security|reading] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
+usage: teamctl spawn <role> [<model>] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
 summary: add a teammate in its own worktree
-option: --class <class> | route by task class
 option: --why <reason> | record the reason for a manual model exception
 option: --base <ref> | the base to branch from
 option: --from-worktree <role> | reuse a stopped worker's built worktree
@@ -61,7 +60,7 @@ text: on its recorded model, or the one --model records
 text: (ids: teamctl status --json | jq -r '.agents[].session_id')
 
 command: model
-usage: teamctl model <role> <model> [--now]
+usage: teamctl model <role> <model> [--why <reason>] [--now]
 summary: what an agent starts on next; --now switches it when safe
 option: --now | do not wait for the turn to end
 text: what <role> starts on from its next start, restart or restore.
