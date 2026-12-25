@@ -51,7 +51,11 @@ wolfmux_provider_key_exists() {
     /bin/sleep 15 &
     wait
   fi
-  [ "${MOCK_PROVIDER_KEY:-yes}" = yes ]
+  case "${MOCK_PROVIDER_KEY:-yes}" in
+    yes) return 0 ;;
+    no) return 44 ;;
+    *) return 1 ;;
+  esac
 }
 SCRIPT
 cat > "$WOLFMUX_BIN_DIR/codex" <<'SCRIPT'
@@ -74,6 +78,7 @@ if [ "${MOCK_CLAUDE_HANG:-0}" = 1 ]; then
   /bin/sleep 15 &
   wait
 fi
+exit "${MOCK_CLAUDE_RC:-0}"
 SCRIPT
 chmod +x "$WOLFMUX_BIN_DIR/codex" "$WOLFMUX_BIN_DIR/claude-haiku"
 for launcher in claude-fable claude-sonnet claude-opus claude-deepseek codex-astra; do
@@ -140,6 +145,9 @@ expect_status 64 routing_choose mechanical deepseek 'requested with no owner opt
 WOLFMUX_HOME="$keychain_home" metered=yes expect_choice deepseek mechanical deepseek 'owner opted in'
 WOLFMUX_HOME="$keychain_home" MOCK_PROVIDER_KEY=no metered=yes \
   expect_status 64 routing_choose mechanical deepseek 'missing local key'
+WOLFMUX_HOME="$keychain_home" MOCK_PROVIDER_KEY=unknown metered=yes \
+  expect_status 0 routing_choose mechanical deepseek 'owner opted in'
+grep -q 'could not verify local sign-in' "$WORK/stderr"
 
 expect_choice opus security
 expect_choice opus security-review
@@ -188,6 +196,49 @@ meta_put policy_model_guard 'invalid'
 WOLFMUX_READER_MODEL=haiku expect_choice haiku reading
 WOLFMUX_READER_MODEL=fable expect_choice codex:gpt-6-luna reading
 
+# An automatic unchanged relaunch validates only the hard restrictions.
+(
+  actor=lead
+  human=no
+  policy_get() { exit 99; }
+  _routing_model_available() { exit 99; }
+  expect_status 0 routing_relaunch_check code sonnet
+  [ "$(cat "$WORK/stdout")" = sonnet ]
+  expect_status 0 routing_relaunch_check security opus
+  expect_status 64 routing_relaunch_check security sol
+  expect_status 0 routing_relaunch_check security sol security-reviewed
+  expect_status 64 routing_relaunch_check security-review sol security-reviewed
+  expect_status 64 routing_relaunch_check code codex:gpt-6.2-astra
+  expect_status 0 routing_relaunch_check code gpt-6.2-astra '' premium-authorized
+  [ "$(cat "$WORK/stdout")" = codex:gpt-6.2-astra ]
+  expect_status 64 routing_relaunch_check security astra '' premium-authorized
+  expect_status 64 routing_relaunch_check code deepseek
+  metered=yes expect_status 0 routing_relaunch_check mechanical deepseek
+  expect_status 64 routing_relaunch_check mechanical deepseek
+  expect_status 64 routing_relaunch_check '' deepseek
+  metered=yes expect_status 0 routing_relaunch_check '' deepseek
+  expect_status 0 routing_relaunch_check '' astra
+  expect_status 64 routing_relaunch_check '' unavailable
+)
+
+# Assignment does not run a second auth probe for the proven running model.
+(
+  _routing_model_available() {
+    case "$1" in
+      sonnet) : >"$WORK/running-model-probed"; return 2 ;;
+      sol) return "${sol_status:-0}" ;;
+      *) return 1 ;;
+    esac
+  }
+  expect_status 64 routing_choose code sonnet '' '' running
+  expect_choice sonnet code sonnet 'existing lane' '' running
+  sol_status=2 expect_choice sonnet code sonnet '' '' running
+  sol_status=0 expect_choice codex:gpt-6.2-sol code gpt-6.2-sol '' '' running
+  expect_status 64 routing_choose code haiku '' '' running
+  expect_choice haiku code haiku 'existing lane' '' running
+  [ ! -e "$WORK/running-model-probed" ]
+)
+
 # When GPT is missing or its local sign-in fails, look at the next ladder entry.
 mv "$WOLFMUX_BIN_DIR/codex" "$WOLFMUX_BIN_DIR/codex.off"
 expect_status 1 routing_gpt_available
@@ -205,10 +256,30 @@ OPENAI_API_KEY=fake CODEX_API_KEY=fake CODEX_ACCESS_TOKEN=fake expect_status 0 r
 [ ! -s "$WORK/stdout" ] && [ ! -s "$WORK/stderr" ]
 MOCK_CODEX_STATUS='Logged in using an API key (fake-secret)' expect_status 1 routing_gpt_available
 [ ! -s "$WORK/stderr" ]
-MOCK_CODEX_RC=1 expect_status 1 routing_gpt_available
+MOCK_CODEX_RC=1 expect_status 2 routing_gpt_available
+MOCK_CODEX_STATUS='configuration could not be read' MOCK_CODEX_RC=1 expect_status 2 routing_gpt_available
+MOCK_CODEX_STATUS='Not logged in' MOCK_CODEX_RC=1 expect_status 1 routing_gpt_available
+MOCK_CODEX_STATUS='API key configured - fake-secret' MOCK_CODEX_RC=1 \
+  expect_status 64 routing_choose code sol 'explicit'
+[[ "$(cat "$WORK/stdout" "$WORK/stderr")" != *fake-secret* ]]
 MOCK_CODEX_STATUS='Not logged in' expect_choice haiku mechanical
 MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose writing
 MOCK_CLAUDE_STATUS='{"loggedIn":true,"authMethod":"apiKey"}' expect_status 64 routing_choose security
+MOCK_CLAUDE_STATUS='{"loggedIn":false,"authMethod":"none"}' MOCK_CLAUDE_RC=1 \
+  expect_status 64 routing_choose security opus 'explicit'
+MOCK_CLAUDE_STATUS='{"loggedIn":true,"authMethod":"api_key"}' MOCK_CLAUDE_RC=1 \
+  expect_status 64 routing_choose security opus 'explicit'
+MOCK_CLAUDE_STATUS='{unreadable auth from fake-secret' MOCK_CLAUDE_RC=1 \
+  expect_status 0 routing_choose security opus 'explicit'
+[ "$(cat "$WORK/stdout")" = opus ]
+grep -q 'could not verify local sign-in' "$WORK/stderr"
+[[ "$(cat "$WORK/stdout" "$WORK/stderr")" != *fake-secret* ]]
+MOCK_CLAUDE_STATUS='{"loggedIn":true}' expect_status 0 routing_choose security opus
+grep -q 'could not verify local sign-in' "$WORK/stderr"
+MOCK_CLAUDE_STATUS='{"loggedIn":true}' expect_status 64 routing_choose security
+MOCK_CODEX_RC=1 expect_status 64 routing_choose code sol
+MOCK_CODEX_RC=1 expect_status 0 routing_choose code sol 'explicit'
+grep -q 'could not verify local sign-in' "$WORK/stderr"
 probe_start=$SECONDS
 MOCK_CODEX_HANG=1 expect_status 0 routing_choose code
 [ "$((SECONDS - probe_start))" -lt 10 ]
@@ -217,6 +288,11 @@ MOCK_CODEX_HANG=1 expect_status 0 routing_choose code
 probe_start=$SECONDS
 MOCK_CLAUDE_HANG=1 expect_status 64 routing_choose security
 [ "$((SECONDS - probe_start))" -lt 10 ]
+probe_start=$SECONDS
+MOCK_CLAUDE_HANG=1 expect_status 0 routing_choose security opus 'explicit'
+[ "$((SECONDS - probe_start))" -lt 10 ]
+[ "$(cat "$WORK/stdout")" = opus ]
+grep -q 'could not verify local sign-in' "$WORK/stderr"
 
 probe_start=$SECONDS
 WOLFMUX_HOME="$keychain_home" MOCK_PROVIDER_HANG=1 \

@@ -176,23 +176,84 @@ _routing_refuse() {
   return 64
 }
 
-_routing_first_available() {
-  local candidate
+_routing_scan_ladder() {
+  local candidate status
+  ROUTING_FIRST_AVAILABLE=""
+  ROUTING_FIRST_UNKNOWN=""
+  ROUTING_REQUEST_STATUS=""
   while IFS= read -r candidate; do
     [ -n "$candidate" ] || continue
-    if _routing_model_available "$candidate"; then
-      printf '%s\n' "$candidate"
-      return
+    status=0
+    if [ "${2:-}" = running ] && (model_info "$candidate" &&
+      [ "$(_routing_model_identity)" = "$ROUTING_IDENTITY" ]); then
+      : # The lifecycle caller has already verified this model is running.
+    else
+      _routing_model_available "$candidate" || status=$?
     fi
+    if [ "$candidate" = "$ROUTING_KEY" ]; then ROUTING_REQUEST_STATUS="$status"; fi
+    case "$status" in
+      0) ROUTING_FIRST_AVAILABLE="$candidate"; return 0 ;;
+      2) [ -n "$ROUTING_FIRST_UNKNOWN" ] || ROUTING_FIRST_UNKNOWN="$candidate" ;;
+    esac
   done <<< "$1"
-  return 1
+}
+
+# Shared hard checks for fresh choices and unchanged relaunches. Sets the
+# model key and identity in the resolver's subshell.
+_routing_check_explicit() {
+  local class="$1" requested="$2" review="$3" mode="$4" premium="${5:-}"
+  ROUTING_KEY="$requested"
+  if [ -n "$class" ]; then ROUTING_KEY="$(_routing_model_key "$requested")"; fi
+  if ! model_info "$ROUTING_KEY" || ! ROUTING_IDENTITY="$(_routing_model_identity)"; then
+    _routing_refuse "unknown model '$requested' (known: $WOLFMUX_MODEL_KEYS)"
+    return
+  fi
+  if [ -n "$class" ] && ! _routing_class_permits "$class" "$ROUTING_IDENTITY" "$MODEL_BILLING" "$review"; then
+    _routing_refuse "'$requested' cannot be used for '$class'"
+    return
+  fi
+  if [ "$MODEL_BILLING" = metered ] && ! wolfmux_metered_on; then
+    _routing_refuse "'$requested' is metered and the owner has not enabled metered models"
+    return
+  fi
+  if [ -n "$class" ] && _routing_premium "$ROUTING_IDENTITY" "$ROUTING_KEY"; then
+    if [ "$mode" = relaunch ]; then
+      if [ "$premium" != premium-authorized ]; then
+        _routing_refuse "'$requested' requires prior human authorization for this relaunch"
+        return
+      fi
+    elif ! (require_operator "classified model $ROUTING_KEY" "a human-only model" "pick a model in the class ladder"); then
+      return 64
+    fi
+  fi
+}
+
+_routing_class_known() {
+  routing_class_valid "$1" || [ "$1" = security-review ]
+}
+
+# For an unchanged automatic relaunch. The caller must verify the saved
+# model and the review or premium authorization records before passing proof.
+routing_relaunch_check() (
+  local class="${1:-}" ROUTING_KEY ROUTING_IDENTITY
+  if [ -n "$class" ] && ! _routing_class_known "$class"; then
+    _routing_refuse "unknown class '$class'"
+    return
+  fi
+  _routing_check_explicit "$class" "${2:-}" "${3:-}" relaunch "${4:-}" || return
+  printf '%s\n' "$ROUTING_KEY"
+)
+
+_routing_warn() {
+  printf 'model routing: warning: %s\n' "$1" >&2
 }
 
 # The fourth argument must come from a caller that enforces an independent
-# Opus review. It is never a justification or an option a user can pass.
+# Opus review. The fifth is for assignment to an already-proven running model.
 routing_choose() (
   local class="${1:-}" requested="${2:-}" why="${3:-}" review="${4:-}"
-  local key identity first="" expected ladder guard mismatch
+  local viability="${5:-}" reference expected ladder guard mismatch status
+  local ROUTING_KEY="" ROUTING_IDENTITY="" ROUTING_FIRST_AVAILABLE ROUTING_FIRST_UNKNOWN ROUTING_REQUEST_STATUS=""
   if [ -z "$class" ]; then
     if [ -z "$requested" ]; then
       _routing_refuse 'an unclassified role needs an explicit model'
@@ -203,72 +264,74 @@ routing_choose() (
     fi
     return
   fi
-  if ! routing_class_valid "$class" && [ "$class" != security-review ]; then
+  if ! _routing_class_known "$class"; then
     _routing_refuse "unknown class '$class'"
     return
   fi
 
   if [ -z "$requested" ]; then
     ladder="$(_routing_ladder "$class" "$(policy_get model-routing)" "$review")"
-    _routing_first_available "$ladder" || _routing_refuse "no available model for '$class'"
+    _routing_scan_ladder "$ladder"
+    if [ -n "$ROUTING_FIRST_AVAILABLE" ]; then
+      printf '%s\n' "$ROUTING_FIRST_AVAILABLE"
+    else
+      _routing_refuse "no available model for '$class'"
+    fi
     return
   fi
 
-  key="$(_routing_model_key "$requested")"
-  if ! model_info "$key" || ! identity="$(_routing_model_identity)"; then
-    _routing_refuse "unknown model '$requested' (known: $WOLFMUX_MODEL_KEYS)"
-    return
-  fi
-  if ! _routing_class_permits "$class" "$identity" "$MODEL_BILLING" "$review"; then
-    _routing_refuse "'$requested' cannot be used for '$class'"
-    return
-  fi
-  if [ "$MODEL_BILLING" = metered ] && ! wolfmux_metered_on; then
-    _routing_refuse "'$requested' is metered and the owner has not enabled metered models"
-    return
-  fi
-  if _routing_premium "$identity" "$key" &&
-    ! (require_operator "classified model $key" "a human-only model" "pick a model in the class ladder"); then
-    return 64
-  fi
+  _routing_check_explicit "$class" "$requested" "$review" fresh || return
   guard="$(policy_get model-guard)"
   if [ "$guard" != off ] && [[ "$why" != *[![:space:]]* ]]; then
     ladder="$(_routing_ladder "$class" "$(policy_get model-routing)" "$review")"
-    if first="$(_routing_first_available "$ladder")" &&
-      model_info "$first" && expected="$(_routing_model_identity)"; then
-      mismatch="'$class' routes to '$first' now; '$requested' needs --why with a reason"
-    else
-      mismatch="no available model in the '$class' ladder; '$requested' needs --why with a reason"
-      expected=""
-    fi
-    if [ "$identity" != "$expected" ]; then
+    _routing_scan_ladder "$ladder" "$viability"
+    reference="${ROUTING_FIRST_AVAILABLE:-$ROUTING_FIRST_UNKNOWN}"
+    expected=""
+    if [ -n "$reference" ] && model_info "$reference"; then expected="$(_routing_model_identity)"; fi
+    if [ "$ROUTING_IDENTITY" != "$expected" ]; then
+      if [ -n "$ROUTING_FIRST_AVAILABLE" ]; then
+        mismatch="'$class' routes to '$ROUTING_FIRST_AVAILABLE' now; '$requested' needs --why with a reason"
+      elif [ -n "$reference" ]; then
+        mismatch="'$class' could not verify '$reference'; '$requested' needs --why with a reason"
+      else
+        mismatch="no available model in the '$class' ladder; '$requested' needs --why with a reason"
+      fi
       if [ "$guard" = warn ]; then
-        printf 'model routing: warning: %s\n' "$mismatch" >&2
+        _routing_warn "$mismatch"
       else
         _routing_refuse "$mismatch"
         return
       fi
     fi
   fi
-  if [ "$first" != "$key" ] && ! _routing_model_available "$key"; then
-    _routing_refuse "'$requested' is not locally available for '$class'"
-    return
+  if [ "$viability" != running ]; then
+    status="${ROUTING_REQUEST_STATUS:-0}"
+    if [ -z "$ROUTING_REQUEST_STATUS" ]; then _routing_model_available "$ROUTING_KEY" || status=$?; fi
+    case "$status" in
+      0) ;;
+      2) _routing_warn "could not verify local sign-in for '$requested'; continuing with the explicit model" ;;
+      *) _routing_refuse "'$requested' is not locally available for '$class'"; return ;;
+    esac
   fi
-  printf '%s\n' "$key"
+  printf '%s\n' "$ROUTING_KEY"
 )
 
 # Reuse the process-group deadline from checks.sh. Capture status privately
 # in a file so an inherited pipe cannot keep the caller waiting on a child.
 _routing_auth_probe() (
-  local output
+  local output status=0
   [ -n "${CHECKS_PERL:-}" ] || return 1
   output="$(umask 077; mktemp "${TMPDIR:-/tmp}/wm-routing.XXXXXX" 2>/dev/null)" || return 1
   trap '/bin/rm -f "$output"' EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  /usr/bin/perl -e "$CHECKS_PERL" routing-auth 3 "$output" "$@" >/dev/null 2>&1 || return
-  head -c 32768 "$output" 2>/dev/null
+  /usr/bin/perl -e "$CHECKS_PERL" routing-auth 3 "$output" "$@" >/dev/null 2>&1 || status=$?
+  # A command that finished may emit a definite sign-out even on failure.
+  # A timeout or runner failure leaves its partial output uninterpreted.
+  [ "$status" -lt 124 ] || return "$status"
+  head -c 32768 "$output" 2>/dev/null || return 125
+  return "$status"
 )
 
 _routing_provider_key_available() {
@@ -278,24 +341,50 @@ _routing_provider_key_available() {
   ' routing-auth "$WOLFMUX_HOME" "$1" >/dev/null
 }
 
+# Return 0 if available, 1 on definitive local unavailability, 2 when a
+# sign-in probe cannot establish either result.
 _routing_model_available() (
-  local key="$1" launcher provider auth identity
+  local key="$1" launcher provider status=0 identity
   launcher="$(launcher_path "$key")" && [ -x "$launcher" ] || return 1
   model_info "$key" || return 1
   if [ "$MODEL_FAMILY" = codex ]; then
     _routing_codex_available
   elif provider="$(wolfmux_provider_of_model "$key")"; then
     [ "$MODEL_BILLING" != metered ] || wolfmux_metered_on || return 1
-    wolfmux_resolve_claude >/dev/null && _routing_provider_key_available "$provider"
+    wolfmux_resolve_claude >/dev/null || return 1
+    _routing_provider_key_available "$provider" || status=$?
+    case "$status" in
+      0) return 0 ;;
+      44) return 1 ;; # macOS security reports errSecItemNotFound.
+      *) return 2 ;;
+    esac
   else
-    auth="$(WOLFMUX_DRY_RUN=0 _routing_auth_probe /bin/bash -c 'exec "$@" 2>/dev/null' \
-      routing-auth "$launcher" auth status --json)" || return 1
-    "$JQ_BIN" -e '.loggedIn == true and .authMethod == "claude.ai"' >/dev/null 2>&1 <<< "$auth" ||
-      return 1
+    if [ "$launcher" = "$WOLFMUX_BIN_DIR/$MODEL_LAUNCHER" ]; then
+      wolfmux_resolve_claude >/dev/null || return 1
+    fi
     identity="$(_routing_model_identity)" || return 1
-    ! _routing_claude_exhausted "$identity"
+    _routing_claude_available "$launcher" "$identity"
   fi
 )
+
+_routing_claude_available() {
+  local auth verdict status=0
+  auth="$(WOLFMUX_DRY_RUN=0 _routing_auth_probe /bin/bash -c 'exec "$@" 2>/dev/null' \
+    routing-auth "$1" auth status --json)" || status=$?
+  verdict="$("$JQ_BIN" -rs '
+    if length != 1 or (.[0] | type) != "object" then "unknown"
+    else .[0] |
+      if .loggedIn == false or
+        (.authMethod | IN("none", "api_key", "apiKey", "api_key_helper", "oauth_token", "third_party", "console"))
+      then "unavailable"
+      elif .loggedIn == true and .authMethod == "claude.ai" then "available"
+      else "unknown"
+      end
+    end' 2>/dev/null <<< "$auth")" || verdict=unknown
+  if [ "$verdict" = unavailable ] || _routing_claude_exhausted "$2"; then return 1; fi
+  if [ "$verdict" = available ] && [ "$status" -eq 0 ]; then return 0; fi
+  return 2
+}
 
 # Claude's synthetic usage-limit error can carry a quotaLimits object.
 # Scope evidence to tracked subscription conversations of the loaded team.
@@ -362,14 +451,20 @@ routing_gpt_available() {
 
 # Local status only. Do not print login status or run a model request.
 _routing_codex_available() (
-  local bin status
+  local bin login status=0
   bin="$(wolfmux_resolve_codex)" || return 1
   wolfmux_scrub_codex_env
-  status="$(_routing_auth_probe "$bin" -c 'forced_login_method="chatgpt"' \
-    -c 'model_provider="openai"' login status)" ||
-    return 1
-  case "$status" in "Logged in using ChatGPT" | "Logged in using ChatGPT"$'\n'*) ;; *) return 1 ;; esac
-  ! _routing_gpt_exhausted
+  login="$(_routing_auth_probe "$bin" -c 'forced_login_method="chatgpt"' \
+    -c 'model_provider="openai"' login status)" || status=$?
+  login="${login%%$'\n'*}"
+  case "$login" in
+    "Not logged in" | "API key configured - "* | "Logged in using an API key"* | \
+    "Logged in using Amazon Bedrock "* | "Logged in using access token" | \
+    "Logged in using personal access token" | "Logged in using workload identity") return 1 ;;
+  esac
+  if _routing_gpt_exhausted; then return 1; fi
+  if [ "$login" = "Logged in using ChatGPT" ] && [ "$status" -eq 0 ]; then return 0; fi
+  return 2
 )
 
 # Codex persists rate-limit snapshots in token_count events. Only infer
