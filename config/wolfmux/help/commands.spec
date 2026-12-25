@@ -62,6 +62,7 @@ text: (ids: teamctl status --json | jq -r '.agents[].session_id')
 command: model
 usage: teamctl model <role> <model> [--why <reason>] [--now]
 summary: what an agent starts on next; --now switches it when safe
+option: --why <reason> | record the reason for a manual model exception
 option: --now | do not wait for the turn to end
 text: what <role> starts on from its next start, restart or restore.
 text: --now: switch it at once by a resume-restart (same conversation),
