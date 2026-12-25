@@ -50,6 +50,15 @@ git init -q -b main && printf 'test\n' >README.md && git add README.md &&
   git -c user.name=test -c user.email=test@example.invalid commit -qm initial || exit 1
 tc() { "$REPO/bin/teamctl" "$@" 2>&1; }
 as() { local role="$1"; shift; TEAM_ROLE="$role" "$REPO/tests/in-pane" "$@" 2>&1; }
+accept_as_distinct_reviewer() (
+  # Use the real accept command and native store from the test process. The fresh
+  # human identity is a fixture, so this never needs to impersonate a local operator.
+  for module in provider-env common registry tmuxctl worktree beads policy approvals agents store mail review; do
+    . "$WOLFMUX_HOME/lib/$module.sh"
+  done
+  _review_require_reviewer() { REVIEW_ME=fixture-reviewer; }
+  cmd_accept "$@" 2>&1
+)
 task_id() { sed -n -E 's/^task ([^ ]+) ->.*/\1/p'; }
 item() { tc show "$1" --json; }
 spawn_task_id() { printf '%s\n' "$1" | task_id; }
@@ -74,6 +83,8 @@ legacy="$(spawn_task_id "$out")"
 check 'unclassified tasks are still readable' 'item "$legacy" | jq -e ".class == \"\""'
 out="$(as lead spawn legacy)"; rc=$?
 check 'an unclassified worker needs an explicit model' '[ "$rc" -eq 64 ] && [ ! -e "$agents/legacy.json" ]'
+out="$(as lead spawn legacy unsupported-model)"; rc=$?
+check 'legacy unknown-model errors keep the supported model list' '[ "$rc" -eq 64 ] && [[ "$out" = *"qwen:<model-id>"* ]]'
 out="$(as lead spawn legacy haiku)"; rc=$?
 check 'legacy explicit spawning still works' '[ "$rc" -eq 0 ] && [ "$(agent legacy .model)" = haiku ]'
 
@@ -248,7 +259,7 @@ check 'a Sol lead can claim a security task for delegation' '[ "$rc" -eq 0 ]'
 out="$(as lead close "$parent" -r 'try closing without delegation')"; rc=$?
 check 'ordinary lead close cannot accept a security task' '[ "$rc" -eq 77 ] && item "$parent" | jq -e ".status == \"in_progress\""'
 out="$(as lead done "$parent" 'try finishing without delegation')"; rc=$?
-check 'a Sol lead cannot finish security work without an accepted child' '[ "$rc" -eq 77 ] && [[ "$out" = *"accepted same-team"* ]]'
+check 'a Sol lead cannot finish security work without an accepted child' '[ "$rc" -eq 77 ] && [[ "$out" = *"same-team security task"* ]]'
 out="$(as lead task reviewer 'Opus child implementation' --class security --parent "$parent")"
 child="$(spawn_task_id "$out")"
 as reviewer claim "$child" >/dev/null || exit 1
@@ -257,21 +268,25 @@ check 'the independent Opus worker can submit its child task' '[ "$rc" -eq 0 ] &
 out="$(as lead done "$parent" 'try finishing while child awaits acceptance')"; rc=$?
 check 'a submitted but unaccepted child cannot complete the parent' '[ "$rc" -eq 77 ]'
 as lead accept "$child" >/dev/null || exit 1
+as lead policy review-gate off >/dev/null || exit 1
+out="$(as lead done "$parent" 'try completing delegated work with the gate off')"; rc=$?
+check 'delegation requires the native review gate even after child acceptance' '[ "$rc" -eq 77 ] && item "$parent" | jq -e ".status == \"in_progress\""'
+as lead policy review-gate on >/dev/null || exit 1
 out="$(as lead done "$parent" 'Opus child was accepted')"; rc=$?
 check 'an accepted same-team Opus child lets the lead submit the parent' '[ "$rc" -eq 0 ] && item "$parent" | jq -e ".status == \"review\""'
 as lead reopen "$child" 'invalidate its acceptance' >/dev/null || exit 1
-out="$(as lead accept "$parent" --override 'try bypassing child acceptance')"; rc=$?
-check 'reopening the accepted child invalidates the submitted parent proof even with an override' '[ "$rc" -eq 77 ] && item "$parent" | jq -e ".status == \"review\""'
+out="$(accept_as_distinct_reviewer "$parent" --override 'try bypassing child acceptance')"; rc=$?
+check 'reopening the accepted child invalidates the submitted parent proof even with an override' '[ "$rc" -eq 77 ] && [[ "$out" = *"delegated security result"* ]] && item "$parent" | jq -e ".status == \"review\""'
 as lead close "$child" -r 'reject after re-opening' --failed >/dev/null || exit 1
-out="$(as lead accept "$parent" --override 'try bypassing child rejection')"; rc=$?
-check 'a rejected child cannot support parent acceptance' '[ "$rc" -eq 77 ] && item "$parent" | jq -e ".status == \"review\""'
+out="$(accept_as_distinct_reviewer "$parent" --override 'try bypassing child rejection')"; rc=$?
+check 'a rejected child cannot support parent acceptance' '[ "$rc" -eq 77 ] && [[ "$out" = *"delegated security result"* ]] && item "$parent" | jq -e ".status == \"review\""'
 
 as lead model lead opus >/dev/null || exit 1
 out="$(as lead task lead 'Next model has not launched' --class security)"
 pending_lead="$(spawn_task_id "$out")"
 as lead claim "$pending_lead" >/dev/null || exit 1
 out="$(as lead done "$pending_lead" 'the current launch is still Sol')"; rc=$?
-check 'a next-start Opus record does not prove the lead ran on Opus' '[ "$rc" -eq 77 ] && [[ "$out" = *"accepted same-team"* ]]'
+check 'a next-start Opus record does not prove the lead ran on Opus' '[ "$rc" -eq 77 ] && [[ "$out" = *"same-team security task"* ]]'
 out="$(as lead close "$pending_lead" -r 'reject unfinished work' --failed)"; rc=$?
 check 'a lead can still explicitly fail a security task' '[ "$rc" -eq 0 ] && item "$pending_lead" | jq -e ".status == \"closed\""'
 
