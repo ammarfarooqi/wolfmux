@@ -8,7 +8,6 @@ command: start
 usage: teamctl start [<model>] [--no-attach|-d] [--continue] [--resume <session-id>] [--handover <bead-id>] [--ticket <KEY>] [--init-beads|--skip-beads] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]
 summary: start this project's team and its lead pane
 option: --no-attach, -d | start the team without attaching your terminal
-option: --why <reason> | record the reason for a manual model exception
 option: --continue | reopen this agent's own conversation (its stored id)
 option: --handover <bead-id> | the new lead starts by reading it
 option: --ticket <KEY> | the ticket key for the branch name
@@ -49,6 +48,7 @@ text: record); --force discards work that is nowhere else
 command: restart
 usage: teamctl restart <role> [--why <reason>] [--continue] [--resume <session-id>] [--model <model>] [--adopt <session-id>] | --auth-failed [--team <name>]
 summary: run an agent again, fresh or with --continue
+option: --why <reason> | record the reason for a manual model exception
 option: --continue | reopen this agent's own conversation (its stored id)
 option: --resume <session-id> | reopen the conversation you name
 option: --model <model> | record and use this model
