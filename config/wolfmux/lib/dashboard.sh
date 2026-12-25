@@ -486,7 +486,7 @@ EOF
   printf '%s' "$rows" | "$JQ_BIN" -R -s \
     --arg team "$TEAM" --arg session "$SESSION" --arg live "$live" --arg orphaned "$orphaned" \
     --arg lead "$lead_label" --arg lead_mark "$lead_mark" --arg founder "${founder:-operator}" --arg disk "$(dash_disk_label)" \
-    --arg lanes_kb "$lanes_kb" --arg full "$full" --argjson gpt_available "${DASH_GPT_AVAILABLE:-false}" "$TEAM_MODEL_MIX_JQ"'
+    --arg lanes_kb "$lanes_kb" --arg full "$full" "$TEAM_MODEL_MIX_JQ"'
     {team: $team, session: $session, session_running: ($live == "1"),
      state: (if $orphaned == "1" then "orphaned" else (if $live == "1" then "running" else "not running" end) end),
      lead: $lead, lead_mark: $lead_mark, founder: $founder, lanes_disk: $disk,
@@ -500,19 +500,18 @@ EOF
        detail: ($full == "1" or .[4] == "running"),
        cpu_percent: (.[9] | tonumber? // null), rss_kb: (.[10] | tonumber? // null),
        transcript_written_at: (.[11] | tonumber? // null)}))}
-    | .model_mix = (.agents | model_mix($gpt_available))'
+    | .model_mix = (.agents | model_mix(false))'
 }
 
 # --- the whole machine ----------------------------------------------------------------
 # dash_collect [--full] — one JSON document: every project, every team, every agent, and
 # the machine. Both the text view and --json render from this, so the two cannot drift.
 dash_collect() {
-  local full=0 panes snapshot sessions key team out="" skipped="" empty="" rc DASH_GPT_AVAILABLE
+  local full=0 panes snapshot sessions key team out="" skipped="" empty="" rc gpt_available=false
   if [ "${1:-}" = "--full" ]; then full=1; fi
   panes="$(dash_panes)"
   snapshot="$(dash_ps_snapshot)"
   sessions="$(dash_sessions "$panes")"
-  DASH_GPT_AVAILABLE="$(_model_mix_gpt_available)"
   # Collected into a variable, not piped: the loop that builds this used to be the left
   # side of a pipeline, and everything it assigned — the skipped list — stayed behind in
   # that subshell and never reached the output.
@@ -538,10 +537,14 @@ dash_collect() {
         '{project: $key, root: $root, teams: .}'
     )$DASH_NL"
   done
+  # An authentication probe is useful only if a team can display the all-Claude marker.
+  if printf '%s' "$out" | "$JQ_BIN" -se "$TEAM_MODEL_MIX_JQ"'any(.[].teams[].model_mix; all_claude)' >/dev/null; then
+    if routing_gpt_available; then gpt_available=true; fi
+  fi
   printf '%s' "$out" | "$JQ_BIN" -s --arg load "$(dash_load)" --arg mem "$(dash_mem_free_kb)" \
     --arg disk "$(disk_free_kb)" --arg skipped "${skipped# }" --arg empty "${empty# }" \
-    --arg full "$full" --arg at "$(now_iso)" '
-    {at: $at, full: ($full == "1"), projects: .,
+    --arg full "$full" --arg at "$(now_iso)" --argjson gpt_available "$gpt_available" "$TEAM_MODEL_MIX_JQ"'
+    {at: $at, full: ($full == "1"), projects: map(.teams[].model_mix |= mark_claude_only($gpt_available)),
      machine: {load: ($load | tonumber? // null),
                memory_free_kb: ($mem | tonumber? // null),
                disk_free_kb: ($disk | tonumber? // null),

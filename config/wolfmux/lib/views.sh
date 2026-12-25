@@ -17,21 +17,27 @@ _billing_of() {
 # Both views count live workers. Parked lanes and the lead do not affect the staffing signal.
 # Third-party providers can use the Claude CLI without being on the Claude subscription.
 TEAM_MODEL_MIX_JQ='
+  def all_claude: .total > 0 and .claude == .total;
+  def mark_claude_only($gpt_available):
+    .claude_only_with_gpt_available = ($gpt_available and all_claude);
   def model_mix($gpt_available):
     [ .[] | select(.kind == "worker" and (.state == "running" or .state == "backgrounded")) ]
     | {claude: (map(select(.family == "claude" and .billing == "subscription")) | length),
        gpt: (map(select(.family == "codex")) | length),
        total: length}
     | .other = (.total - .claude - .gpt)
-    | .claude_only_with_gpt_available = ($gpt_available and .total > 0 and .claude == .total);
+    | mark_claude_only($gpt_available);
   def model_mix_label:
     "live workers · Claude \(.claude) · GPT \(.gpt) · other \(.other)" +
       (if .claude_only_with_gpt_available then " · all Claude, GPT available" else "" end);
 '
 
-# Status and dashboard ask once per refresh, outside the loop over teams.
-_model_mix_gpt_available() {
-  if routing_gpt_available; then printf 'true\n'; else printf 'false\n'; fi
+# Probe at most once per status invocation, and only if a team could show the marker.
+_status_model_mix_probe() {
+  [ -z "${STATUS_GPT_AVAILABLE:-}" ] || return 0
+  if printf '%s\n' "$1" | "$JQ_BIN" -se "$TEAM_MODEL_MIX_JQ"'model_mix(false) | all_claude' >/dev/null; then
+    if routing_gpt_available; then STATUS_GPT_AVAILABLE=true; else STATUS_GPT_AVAILABLE=false; fi
+  fi
 }
 
 # --- Claude's agent view in an agent's pane --------------------------------------------------
@@ -242,12 +248,14 @@ role_column_width() {
 
 # _status_team_json — one team as an object (needs team_paths to have run)
 _status_team_json() {
-  local orphaned=0
+  local orphaned=0 rows
   SESSION="$(session_name_for_project)"
   SESSION_LIVE=""
   if tm_session_exists "$SESSION"; then SESSION_LIVE=1; fi
   if team_orphaned; then orphaned=1; fi
-  _status_rows | "$JQ_BIN" -s --arg team "$TEAM" --arg root "$ROOT" --arg session "$SESSION" \
+  rows="$(_status_rows)"
+  _status_model_mix_probe "$rows"
+  printf '%s\n' "$rows" | "$JQ_BIN" -s --arg team "$TEAM" --arg root "$ROOT" --arg session "$SESSION" \
     --arg running "${SESSION_LIVE:-0}" --arg founder "$(team_founder)" --arg orphaned "$orphaned" --arg lp "$(policy_get lead-permissions)" \
     --arg wp "$(policy_get worker-permissions)" --arg ws "$(policy_get worker-spawn)" --arg wi "$(policy_get worker-isolation)" --arg wc "$(policy_get worker-context)" --arg lt "$(policy_get lead-teams)" \
     --arg lc "$(policy_get lead-context)" --arg cx "$(policy_get context-exclude)" \
@@ -294,6 +302,7 @@ _status_team_text() {
     say "  no agents on record. Start it: teamctl start <fable|astra>$hint"
     return 0
   fi
+  _status_model_mix_probe "$rows"
   printf '%s\n' "$rows" | "$JQ_BIN" -sr --argjson gpt_available "${STATUS_GPT_AVAILABLE:-false}" \
     "$TEAM_MODEL_MIX_JQ"'model_mix($gpt_available) | "  models  " + model_mix_label'
   width="$(role_column_width)"
@@ -384,7 +393,6 @@ cmd_status() {
 "
   done
   TEAM="$asked"
-  STATUS_GPT_AVAILABLE="$(_model_mix_gpt_available)"
   if [ "$json" -eq 1 ]; then
     if [ -n "$TEAM" ]; then
       _status_team_json
