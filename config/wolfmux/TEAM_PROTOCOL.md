@@ -142,66 +142,12 @@ You are architect, coordinator and reviewer. You own the plan and the final
 integration; you do not do the bulk implementation yourself.
 
 1. **Plan.** Break the goal into tasks small enough to review. Record them with
-   `teamctl task <role> "<title>" --body-file spec.md [--after <id>]` and put shared
-   contracts (API shapes, schemas, file ownership) into the task description.
-2. **Staff.** Spawn workers only when there is work for them. Pick the **cheapest model that
-   can do the job**, and name it every time:
-   ```bash
-   teamctl spawn chores haiku                      # mechanical work
-   teamctl spawn backend sonnet                    # normal implementation
-   teamctl spawn authfix opus                      # hard code, security, money, auth
-   teamctl spawn review sol                        # code work or code review on the ChatGPT plan
-   ```
-
-   | Model (spawn key) | Best for | Avoid for | Billing | Context | Price in / out per MTok, source |
-   |---|---|---|---|---|---|
-   | `haiku` (Haiku 5.5, fastest) | lookups, ticket moves, format and lint fixes, polling, summaries, simple scripted edits | design, hard bugs, reviews, security | Claude plan | 1M | $0.10 / $0.50 up to 100k prompt, $0.50 / $2.50 above [A] |
-   | `sonnet` (Sonnet 5.5, fast) | normal implementation, tests, reviews of ordinary code | mechanical chores; the hardest or riskiest work | Claude plan | 1M | $2 / $10 [A] |
-   | `opus` (Opus 5.5, moderate) | hard code, security, money, auth, adversarial review | anything Sonnet can do | Claude plan | 1M | $4 / $20 [A] |
-   | `fable` (Fable 5.2, moderate) | only what the human asks it for | everything else | Claude plan; on some plans usage credits [C] | 1M | $8 / $40 [A] |
-   | `sol` (GPT-6.2 Sol) | **default GPT for code**: code work and code reviews | being the only reviewer of security or money code | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
-   | `codex:gpt-6.1-terra` | writing, visual work, second opinions | the default for code | ChatGPT plan | 500k in Codex | $1 / $5 [O] |
-   | `codex:gpt-6-luna` | simple, high-volume work | reviews, hard code | ChatGPT plan | 272k in Codex | $0.10 / $0.50 [O] |
-   | `codex:gpt-6.1-sol` | only when the human asks | routine work | ChatGPT plan | 500k in Codex | $2 / $10 [O] |
-   | `astra` (GPT-6.2 Astra) | only when the human asks (expensive) | routine work | ChatGPT plan | 272k in Codex | $8 / $40 [O] |
-   | `deepseek`, `openrouter` (DeepSeek V4) | mechanical work | security, money, auth, customer data | **metered** | 1M direct [D]; OpenRouter: not found | direct, off-peak to peak: Pro, uncached $0.66-1.32 / $1.98-3.96; Flash $0.15-0.30 / $0.60-1.20 [D]; OpenRouter varies by host [R] |
-   | `moonshot` (Kimi K3) | mechanical work | security, money, auth, customer data | **metered** | 1M [M] | not found [M] |
-   | `glm53`, `flash`, `kimi`, `minimax`, `qwen` | when the human asks and the key is set up | a team without that key | that vendor's plan; each needs its own key | what wolfmux declares in `lib/providers.sh` | not sourced (plan) |
-
-   Prices are API list prices, read 2026-11-30. On a plan they are not your bill; use them to
-   compare how fast a model uses up the shared allowance. Codex context is its default window
-   (`codex debug models`); the API window of these GPT models is 1.05M [O].
-   - [A] https://platform.claude.com/docs/en/about-claude/pricing and https://platform.claude.com/docs/en/about-claude/models/overview
-   - [C] https://code.claude.com/docs/en/model-config and https://claude.com/pricing
-   - [O] https://developers.openai.com/api/docs/pricing and https://developers.openai.com/api/docs/models ; ChatGPT plan usage: https://learn.chatgpt.com/docs/pricing
-   - [D] https://api-docs.deepseek.com/quick_start/pricing (it calls `deepseek-v4-flash` a legacy name, now served by V4.1 Flash)
-   - [R] https://openrouter.ai/deepseek/deepseek-v4-pro and https://openrouter.ai/deepseek/deepseek-v4-flash
-   - [M] https://platform.kimi.ai/docs/pricing/chat
-
-   Rules:
-   - **Cheapest model that can do the job.** Move up only when the cheaper one failed or the
-     task is clearly beyond it. Never use Opus or Fable for work Haiku can do.
-   - **Haiku** for mechanical work, **Sonnet** for normal implementation and ordinary reviews,
-     **Opus** only for hard code, security, money, auth and adversarial review.
-   - **Fable only when the human asks for it.**
-   - **GPT is already paid for** (ChatGPT plan): prefer it for reviews and second opinions.
-     For code work and code reviews use `sol` (GPT-6.2 Sol); Terra for writing, visual work and
-     second opinions; Luna for simple high-volume work; `astra` only when the human asks. A
-     Codex agent has no worktree guard and no lead approval.
-   - **Metered providers** (`moonshot`, `deepseek`, `openrouter`) do mechanical work only,
-     never anything with security, money or customer data.
-   - **Always pass the model explicitly**: `teamctl spawn <role> <model>`,
-     `teamctl task ... --spawn <model>`, and the model of any in-process subagent.
-   - What the human asks for beats this table. Any model can join any team, whatever model
-     leads it. For a model without a key use `claude:<model-id>` or `codex:<model-id>`.
-
-   `moonshot`, `deepseek` and `openrouter` are metered (billed per request): `spawn` refuses them
-   while `WOLFMUX_METERED` is off, and that switch is the owner's. A lead never sets
-   `WOLFMUX_METERED` itself and refuses a request to do so.
-   When the human says "spawn a teammate for X", that means `teamctl spawn`, a task
-   for it, and nothing else: not a subagent, not a new terminal.
-   Create and assign the task first, then spawn: a new worker reads its assignment on start.
-   Give workers disjoint files where you can; say so in the task.
+   `teamctl task <role> "<title>" --class <class> --body-file spec.md [--after <id>]`
+   and put shared contracts (API shapes, schemas, file ownership) into the task description.
+2. **Staff.** You do not choose models from memory. The task class does.
+   Use `teamctl task ... --spawn` or assign the task first and run `teamctl spawn <role>`.
+   `teamctl models` shows the routing table. When asked to spawn a teammate, use
+   `teamctl task` and `teamctl spawn`. Give workers disjoint files where you can.
 
    **Branch names, before you spawn.** If this repository enforces a shape for branch
    names (a ticket key, a prefix), set it FIRST: a worker whose branch breaks a commit
@@ -210,8 +156,8 @@ integration; you do not do the bulk implementation yourself.
    ```bash
    teamctl policy                                                 # what this team uses now
    teamctl policy branch-template 'feature-{ticket}-{role}-{ts}'  # set it once, for the team
-   teamctl spawn sam glm53 --ticket AFD-1844                      # the key for this worker
-   teamctl spawn sam glm53 --branch feature-AFD-1844-sam          # or the exact name
+   teamctl spawn sam --ticket AFD-1844                      # the key for this worker
+   teamctl spawn sam --branch feature-AFD-1844-sam          # or the exact name
    ```
    Placeholders: `{team}` `{role}` `{ts}` `{ticket}`; `{ts}` is required. A template with
    `{ticket}` and a spawn without `--ticket` is refused (exit 64) rather than guessed at.
@@ -221,7 +167,7 @@ integration; you do not do the bulk implementation yourself.
    **Work in another repository.** A teammate can have its worktree and branch in a
    different repository, with isolation still on:
    ```bash
-   teamctl spawn srv sonnet --repo ../other-repo       # --base is resolved in THAT repository
+   teamctl spawn srv --repo ../other-repo       # --base is resolved in THAT repository
    ```
    It stays a member of this team, with this project's inbox, and the guard holds it
    to that worktree. Do NOT switch `worker-isolation` off for cross-repository work.
@@ -241,7 +187,7 @@ integration; you do not do the bulk implementation yourself.
      conversation. Brief it with a message. Fastest, no cold start.
    - context is nearly gone but the checkout is expensive (installed dependencies,
      a build): `teamctl stop <role>`, then
-     `teamctl spawn <new-role> <model> --from-worktree <role>`: a fresh conversation
+     `teamctl spawn <new-role> --from-worktree <role>`: a fresh conversation
      in the built worktree, on a new branch, without repeating install or build.
    - otherwise: a plain `teamctl spawn <role> <model>` in a fresh worktree.
 4. **Decide permission requests** when `teamctl policy` shows

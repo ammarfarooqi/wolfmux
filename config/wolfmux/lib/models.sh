@@ -741,9 +741,13 @@ EOF
   fi
   if [ "$json" -eq 1 ]; then
     printf '%s' "$aliases" | "$JQ_BIN" -s --arg policy "$(models_policy)" --argjson agents "$(printf '%s' "$agents" | "$JQ_BIN" -s '.')" \
-      '{policy: $policy, aliases: ., agents: $agents}'
+      --argjson routing "$(_models_routing "$root" --json)" \
+      '{policy: $policy, routing: $routing, aliases: ., agents: $agents}'
     return 0
   fi
+  say 'task model routing (first available in each ladder):'
+  _models_routing "$root"
+  say ""
   say "policy:  $(models_policy)   (WOLFMUX_MODEL_POLICY. latest: the newest model Claude Code serves you, probed at most once a day; pinned: the built-in ids)"
   say ""
   printf '  %-7s %-26s %-11s %s\n' ALIAS ID LABEL FROM
@@ -770,6 +774,16 @@ EOF
     done
   say "  KNOWN FROM  record: its record names that model, and no later answer of its says otherwise · transcript: its last answer names it, and its record does not (teamctl status marks it *)"
 }
+
+# Read the same project and reader policy as spawn, without requiring a project for models.
+_models_routing() (
+  local root="$1"
+  shift
+  if [ -n "$root" ]; then
+    load_project any
+  fi
+  routing_table "$@"
+)
 
 # --- teamctl _model-badge <root> <team> -------------------------------------------------
 # The status bar's word on models, for the team of the session being drawn: how many of its

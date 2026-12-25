@@ -143,7 +143,7 @@ EOF
 complete_first_word() {
   local prefix="$1"
   complete_emit "$prefix" start "<model>: start this project's team and its lead pane"
-  complete_emit "$prefix" spawn "<role> <model>: add a teammate in its own worktree"
+  complete_emit "$prefix" spawn "<role> [<model>]: add a teammate in its own worktree"
   complete_emit "$prefix" stop "<role>: close a pane; worktree, branch and record stay"
   complete_emit "$prefix" remove "<role>...: take stopped workers off the books"
   complete_emit "$prefix" restart "<role>: run an agent again, fresh or with --continue"
@@ -223,9 +223,9 @@ complete_options() {
   local cmd="$1" prefix="$2" options="" option
   case "$cmd" in
     start) options="--no-attach --continue --handover --ticket --init-beads --skip-beads --lead-permissions --worker-permissions --worker-spawn --resume" ;;
-    spawn) options="--base --from-worktree --branch --ticket --repo --no-kickoff --resume --link-node-modules" ;;
-    restart) options="--continue --resume --adopt --auth-failed --model" ;;
-    model) options="--now" ;;
+    spawn) options="--why --base --from-worktree --branch --ticket --repo --no-kickoff --resume --link-node-modules" ;;
+    restart) options="--why --continue --resume --adopt --auth-failed --model" ;;
+    model) options="--why --now" ;;
     remove) options="--force --yes" ;;
     destroy) options="--worktrees --purge --force --keep-transcripts --memory --yes" ;;
     prune) options="--dry-run --keep-node-modules --all-teams" ;;
@@ -248,7 +248,7 @@ complete_options() {
     mail) options="--peek --json" ;;
     checkpoint) options="--body-file --show" ;;
     rotate) options="--reason --now" ;;
-    task) options="--after --body-file --spawn --done --check --evidence --authority --review-within --rounds --budget-tokens --parent" ;;
+    task) options="--class --review-of --why --after --body-file --spawn --done --check --evidence --authority --review-within --rounds --budget-tokens --parent" ;;
     contract) options="--done --check --evidence --authority --review-within --rounds --budget-tokens" ;;
     reopen) options="--rounds" ;;
     accept) options="--override" ;;
@@ -290,7 +290,10 @@ complete_options() {
       --body-file) complete_emit "$prefix" "$option" "<file>: read the body from it (- for stdin)" ;;
       --re) complete_emit "$prefix" "$option" "<bead-id>: this message replies to it" ;;
       --after) complete_emit "$prefix" "$option" "<bead-id>: this task waits on it" ;;
-      --spawn) complete_emit "$prefix" "$option" "<model>: spawn the role if it is not already running" ;;
+      --spawn) complete_emit "$prefix" "$option" "[<model>]: spawn the role, using task class routing by default" ;;
+      --review-of) complete_emit "$prefix" "$option" "<task-id>: the security task under review" ;;
+      --class) complete_emit "$prefix" "$option" "<class>: route the worker model for this task" ;;
+      --why) complete_emit "$prefix" "$option" "<reason>: record a model routing exception" ;;
       --tests) complete_emit "$prefix" "$option" "\"<command: result>\"" ;;
       --status) complete_emit "$prefix" "$option" "<list>: statuses to include" ;;
       --key) complete_emit "$prefix" "$option" "<slug>: this note's key (shared team notes)" ;;
@@ -383,7 +386,7 @@ cmd_complete() {
         fi
         ;;
       --team=*) COMPLETE_TEAM="${w#--team=}" ;;
-      --base | --branch | --repo | --from-worktree | --handover | --ticket | --id | --lines | -n | --lead-permissions | --worker-permissions | --worker-spawn | --resume | --timeout | --model)
+      --base | --branch | --repo | --from-worktree | --handover | --ticket | --id | --lines | -n | --lead-permissions | --worker-permissions | --worker-spawn | --resume | --timeout | --model | --class | --review-of | --why)
         # The option's value may stand after it, or be the word under the cursor.
         [ $((i + 1)) -lt $((count - 1)) ] && i=$((i + 1))
         ;;
@@ -406,11 +409,20 @@ cmd_complete() {
       ;;
   esac
   case "$prev" in
-    --model)
+    --model | --spawn)
       case "$cur" in
         -*) ;;
         *)
           complete_models "$cur"
+          exit 0
+          ;;
+      esac
+      ;;
+    --class)
+      case "$cur" in
+        -*) ;;
+        *)
+          complete_policy_choices "$cur" $(routing_classes)
           exit 0
           ;;
       esac
@@ -428,7 +440,7 @@ cmd_complete() {
   # An option that takes free text (a conversation id, a bead id, a ticket key, a line count): nothing
   # can be offered for it, and above all not the roles or models of the position it stands in.
   case "$prev" in
-    --resume | --id | --handover | --ticket | --lines | -n | --timeout)
+    --resume | --id | --handover | --ticket | --lines | -n | --timeout | --review-of | --why)
       case "$cur" in
         -*) ;;
         *) exit 0 ;;
@@ -492,6 +504,8 @@ cmd_complete() {
             1)
               if [ "${pos[0]}" = "preset" ]; then
                 complete_policy_choices "$cur" delivery classic
+              elif [ "${pos[0]}" = "model-routing" ]; then
+                complete_emit "$cur" default
               elif [ "${pos[0]}" = "lead-model" ]; then
                 complete_models "$cur"
                 complete_emit "$cur" default

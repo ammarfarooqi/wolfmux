@@ -14,6 +14,26 @@ _billing_of() {
   printf '%s\n' "$billing"
 }
 
+# Both views count live workers. Parked lanes and the lead do not affect the staffing signal.
+# Third-party providers can use the Claude CLI without being on the Claude subscription.
+TEAM_MODEL_MIX_JQ='
+  def model_mix($gpt_available):
+    [ .[] | select(.kind == "worker" and (.state == "running" or .state == "backgrounded")) ]
+    | {claude: (map(select(.family == "claude" and .billing == "subscription")) | length),
+       gpt: (map(select(.family == "codex")) | length),
+       total: length}
+    | .other = (.total - .claude - .gpt)
+    | .claude_only_with_gpt_available = ($gpt_available and .total > 0 and .claude == .total);
+  def model_mix_label:
+    "live workers · Claude \(.claude) · GPT \(.gpt) · other \(.other)" +
+      (if .claude_only_with_gpt_available then " · all Claude, GPT available" else "" end);
+'
+
+# Status and dashboard ask once per refresh, outside the loop over teams.
+_model_mix_gpt_available() {
+  if routing_gpt_available; then printf 'true\n'; else printf 'false\n'; fi
+}
+
 # --- Claude's agent view in an agent's pane --------------------------------------------------
 # /bg sends a Claude conversation to the background: Claude Code turns the pane's own process
 # into its agent view (`claude agents`), and the conversation goes on as a background chat of
@@ -146,11 +166,12 @@ _status_rows() { # emits one JSON object per agent
       --arg ct "$CTX_TOKENS" --arg cw "$CTX_WINDOW" --arg cl "$CTX_LIMIT" --arg cr "$CTX_REQUESTS" --arg cctx "$cctx" \
       --arg session_id "$shown_id" --arg keep "$(reg_field "$role" keep_build)" \
       --arg model_id "$MR_ID" --arg recorded_id "$recorded_id" --arg known_from "$MR_HOW" --arg mark "$MR_MARK" \
-      --arg model_source "$(reg_field "$role" model_source)" \
+      --arg model_source "$(reg_field "$role" model_source)" --arg route_why "$(reg_field "$role" route_why)" \
       --arg hw "$(reg_field "$role" hold_why)" --arg hk "$(reg_field "$role" hold_kb)" --arg ha "$(reg_field "$role" hold_at)" \
       --arg held_n "$held_n" --arg held_oldest "$held_oldest" --arg wake "$wake" --arg wake_since "$WAKE_SINCE" \
       --arg continued "$shown_continued" --arg hint "$(if [ "$state" = "backgrounded" ]; then agent_view_hint "$shown_continued"; fi)" \
       '{role: $role, kind: $kind, model: $model, label: $label, label_mark: $mark, family: $family, billing: $billing, state: $state, pane: $pane,
+        route_why: (if $route_why == "" then null else $route_why end),
         keep_build: (if $keep == "on" then "on" else "off" end),
         holding: (if $kind == "worker" and $state != "running" and $state != "backgrounded" and $hw != "" then
                     {kb: (($hk | tonumber?) // null), reason: $hw,
@@ -234,7 +255,8 @@ _status_team_json() {
     --arg dg "$(policy_get disk-guard)" --arg dmin "$(policy_get disk-min-gb)" --arg lnm "$(policy_get link-node-modules)" \
     --arg ap "$(policy_get auto-prune)" --arg ar "$(policy_get auto-reclaim)" \
     --arg free "$(disk_free_kb)" --arg trees "$(disk_team_kb_cached)" --arg parked "$(disk_parked_kb "$STATE_DIR")" \
-    '{team: $team, root: $root, session: $session, session_running: ($running == "1"), manager: "lead",
+    --argjson gpt_available "${STATUS_GPT_AVAILABLE:-false}" "$TEAM_MODEL_MIX_JQ"'
+    {team: $team, root: $root, session: $session, session_running: ($running == "1"), manager: "lead",
       founder: $founder, orphaned: ($orphaned == "1"),
       policy: {lead_permissions: $lp, worker_permissions: $wp, worker_spawn: $ws, worker_isolation: $wi, worker_context: $wc, lead_teams: $lt,
                lead_context: $lc, context_exclude: ($cx | split(" ") | map(select(length > 0))),
@@ -242,7 +264,7 @@ _status_team_json() {
       disk: {free_kb: (if $free == "" then null else ($free | tonumber) end),
              worktrees_kb: (if $trees == "" then null else ($trees | tonumber) end),
              parked_kb: (if $parked == "" then null else ($parked | tonumber) end)},
-      approvals_pending: ($pending | tonumber), agents: .}'
+      approvals_pending: ($pending | tonumber), model_mix: model_mix($gpt_available), agents: .}'
 }
 
 # _status_team_text — one team as a small tree: the team, its wolf, its dogs
@@ -272,6 +294,8 @@ _status_team_text() {
     say "  no agents on record. Start it: teamctl start <fable|astra>$hint"
     return 0
   fi
+  printf '%s\n' "$rows" | "$JQ_BIN" -sr --argjson gpt_available "${STATUS_GPT_AVAILABLE:-false}" \
+    "$TEAM_MODEL_MIX_JQ"'model_mix($gpt_available) | "  models  " + model_mix_label'
   width="$(role_column_width)"
   # The REPO column costs a whole column on every team, and almost every team has none:
   # it appears only when a teammate really works in another repository (teamctl spawn --repo).
@@ -292,12 +316,13 @@ _status_team_text() {
   # CONTEXT is what the agent's transcript says the conversation holds, the limit its CLI
   # compacts at, and the share of that limit (tokens alone when the limit is unknown: see
   # ctx_display). A stopped worker's line is the reuse-or-respawn signal.
-  # The three hold fields come last, and the reason last of all: it is the one free text in
-  # the row, and `read` gives whatever is left to its final variable.
+  # JSON quoting keeps override reasons on one line, including any control characters.
+  # Keep the raw holding reason last so it can contain the field delimiter.
   printf '%s\n' "$rows" | "$JQ_BIN" -r '[.kind, .role, (.label + .label_mark + (if .billing == "metered" then "$" else "" end)), .state, (if .pane == "" then "-" else .pane end), .permissions, .spawned_by, .branch, .commits_ahead, .uncommitted, .context, .workdir, (.repo // ""), (.continued_in // ""),
       (.held.count | tostring), ((.held.oldest_epoch // "") | tostring), (.held.wake // ""), ((.held.wake_since // "") | tostring),
-      ((.holding.kb // "") | tostring), ((.holding.checked_epoch // "") | tostring), (.holding.reason // "")] | join("|")' |
-    while IFS='|' read -r kind role label state pane permissions spawned_by branch ahead dirty cctx workdir repo continued held_n held_oldest wake wake_since hold_kb hold_epoch hold_why; do
+      ((.holding.kb // "") | tostring), ((.holding.checked_epoch // "") | tostring),
+      ((.route_why // "") | @json | gsub("\\|"; "\\u007c")), (.holding.reason // "")] | join("|")' |
+    while IFS='|' read -r kind role label state pane permissions spawned_by branch ahead dirty cctx workdir repo continued held_n held_oldest wake wake_since hold_kb hold_epoch route_why hold_why; do
       if [ "$kind" = "lead" ]; then
         printf '  %s %-*s' "$WOLFMUX_LEAD_MARK" "$((width + 2))" "$role"
       else
@@ -307,6 +332,9 @@ _status_team_text() {
         printf ' %-14s %-12s %-5s %-5s %-10s %-16s %-30s %-6s %-6s %-14s %s\n' "$label" "$state" "$pane" "$permissions" "$spawned_by" "$([ -n "$repo" ] && basename "$repo" || printf -- '-')" "$branch" "$ahead" "$dirty" "$cctx" "$(short_path "$workdir")"
       else
         printf ' %-14s %-12s %-5s %-5s %-10s %-30s %-6s %-6s %-14s %s\n' "$label" "$state" "$pane" "$permissions" "$spawned_by" "$branch" "$ahead" "$dirty" "$cctx" "$(short_path "$workdir")"
+      fi
+      if [ "$route_why" != '""' ]; then
+        printf '        model override %s\n' "$route_why"
       fi
       # A parked lane that could not be taken off the books says what it holds and why, right
       # under its own row: space nobody can see is the complaint this line answers. A parked
@@ -340,7 +368,7 @@ _status_team_text() {
 
 # teamctl status [--json] — every team of the project, or the one named with --team
 cmd_status() {
-  local json=0 teams team first=1 stalled role asked
+  local json=0 teams team first=1 stalled role asked STATUS_GPT_AVAILABLE
   if [ "${1:-}" = "--json" ]; then json=1; fi
   require_tools
   load_project any
@@ -356,6 +384,7 @@ cmd_status() {
 "
   done
   TEAM="$asked"
+  STATUS_GPT_AVAILABLE="$(_model_mix_gpt_available)"
   if [ "$json" -eq 1 ]; then
     if [ -n "$TEAM" ]; then
       _status_team_json
