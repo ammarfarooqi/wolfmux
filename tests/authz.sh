@@ -26,7 +26,7 @@ export HOME="$WORK/home"
 /bin/mkdir -p "$HOME"
 unset WOLFMUX_IN_CHECK WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_STORE WOLFMUX_SQLITE_BIN TMUX TMUX_PANE WOLFMUX_NOTIFY BEADS_DIR WOLFMUX_ORPHAN_STEWARD
 
-for module in provider-env common registry tmuxctl worktree beads policy approvals agents store preset; do
+for module in provider-env common registry tmuxctl worktree beads policy routing approvals agents store preset; do
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
