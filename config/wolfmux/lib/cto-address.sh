@@ -301,11 +301,11 @@ $body}"
   printf '%s:%s\n' "$name" "$id"
 }
 
-# cto_task_remote <word> <creator> <priority> <title> <desc> [<parent>] — prints "<project>:t<n>".
+# cto_task_remote <word> <creator> <priority> <title> <desc> [<parent> [<class>]] — prints "<project>:t<n>".
 # The CTO lead only, to a team's lead only (the CTO manages leads, design 5.6). Creator: cto.
 # <parent> (t<n> or <project>:t<n>) goes into the schema 3 contract; empty by default.
 cto_task_remote() {
-  local word="${1:-}" priority="${3:-}" title="${4:-}" desc="${5:-}" parent="${6:-}"
+  local word="${1:-}" priority="${3:-}" title="${4:-}" desc="${5:-}" parent="${6:-}" class="${7:-}"
   local root name assignee id contract=""
   _cto_on || return 1
   case "$word" in *:* | cto | cto.*) ;; *) return 1 ;; esac
@@ -331,16 +331,13 @@ cto_task_remote() {
   name="$CTO_A_PROJECT"
   root="$(_cto_target_root "$name")" || exit 77
   _cto_enter_or_die "$root" "$CTO_A_TEAM" "$name"
+  _tasks_require_class "$class"
   if ! reg_exists "$WOLFMUX_LEAD_ROLE"; then
     cto_leave
     die_usage "team '$CTO_A_TEAM' of '$name' has no lead on record (start it first: teamctl start --project $name --team $CTO_A_TEAM)"
   fi
   assignee="$(team_identity "$CTO_A_TEAM" "$WOLFMUX_LEAD_ROLE")"
-  if [ -n "$contract" ]; then
-    id="$(store_task_create cto "$assignee" "$priority" "$title" "$desc" "$contract")"
-  else
-    id="$(store_task_create cto "$assignee" "$priority" "$title" "$desc")"
-  fi
+  id="$(store_task_create cto "$assignee" "$priority" "$title" "$desc" "$contract" "$class")" || id=""
   [ -n "$id" ] || {
     cto_leave
     die "could not write the task into '$name'"

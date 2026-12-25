@@ -210,21 +210,38 @@ review_done_gate() {
 # review_submit <id> <identity> <full-sha> — in_progress to review, by the assignee only. The sha
 # is the gate's (REVIEW_GATE_SHA), not a second read of HEAD.
 review_submit() {
-  local id="$1" me="$2" sha="$3" rc=0
+  local id="$1" me="$2" sha="$3" reviewed="${4:-}" rc=0
   [ -n "$sha" ] || { warn "no tested commit to report for $id; run teamctl done again"; return 1; }
   if _review_sha256 "$sha"; then
     warn "${sha:0:12}... $REVIEW_SHA256_TEXT"
     return 1
   fi
-  store_task_review "$id" "$me" "$sha" || rc=$?
+  store_task_review "$id" "$me" "$sha" "$reviewed" || rc=$?
   case "$rc" in
     0) ;;
     2) warn "the task store refused the commit name $sha for $id"; return 1 ;;
     4) warn "$id is not assigned to $me; a lead closes somebody else's task with teamctl close"; return 1 ;;
     5) warn "$id is not in progress"; return 1 ;;
+    9) warn "the linked security build no longer awaits review of ${reviewed:0:12}"; return 1 ;;
     *) return 1 ;;
   esac
   mail_announce update "$(store_item_json "$id")" "$me"
+}
+
+review_security_attest() {
+  local build="$1" role="$2" path="$3" sha="$4" item attested_at launched_at transcript
+  review_on || die "--reviewed needs the native review gate"
+  item="$(store_item_json "$build")" || die "cannot read linked security build $build"
+  attested_at="$(printf '%s' "$item" | "$JQ_BIN" -er --arg sha "$sha" 'select(.status == "review" and .reported_sha == $sha) | .reported_at')" ||
+    die "$build has not submitted that exact commit for review"
+  "$GIT_BIN" -C "$path" cat-file -e "$sha^{commit}" 2>/dev/null || die "the reviewed build commit $sha is unavailable in this repository"
+  launched_at="$(reg_field "$role" launched_at)"
+  transcript="$(session_transcript "$(reg_field "$role" session_id)" "$path")"
+  models_transcript_tail "$transcript"
+  if ! _models_before "$attested_at" "$MT_MODEL_AT" || ! _models_before "$launched_at" "$MT_MODEL_AT" ||
+     ! _agent_security_model_matches security-review "claude:$MT_MODEL"; then
+    die "the review needs an Opus response in this worker's transcript from after $build submitted $sha" 77
+  fi
 }
 
 # review_ladder_next <model> — the next model up for a Claude agent that failed verify twice;
@@ -371,6 +388,7 @@ cmd_accept() {
     4) die "$id $REVIEW_OWN_ACCEPT teamctl accept $id" 77 ;;
     5) die "$id is not waiting for review; there is nothing to accept" ;;
     6) die "$id has checks and no passing verify on its reported commit ${sha:0:12}. Run: teamctl verify $id (or accept --override \"<why>\")" ;;
+    9) die "$id requires an accepted, independent Opus review of its current submission ${sha:0:12}. The reviewer submits it with teamctl done --reviewed $sha." 77 ;;
     *) die "could not accept $id" ;;
   esac
   mail_announce close "$(store_item_json "$id")" "$me"

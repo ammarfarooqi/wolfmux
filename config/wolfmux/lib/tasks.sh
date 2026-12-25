@@ -8,10 +8,8 @@
 # own hook already delivers). The functions below name what each one means for a task;
 # nothing else in this file knows a bead's JSON shape beyond id, title and status.
 
-# tasks_store_create <creator> <assignee> <priority> <title> [<description>] — prints the new id.
-tasks_store_create() {
-  if [ -n "${6:-}" ]; then store_task_create "$1" "$2" "$3" "$4" "${5:-}" "$6"; else store_task_create "$1" "$2" "$3" "$4" "${5:-}"; fi
-}
+# tasks_store_create <creator> <assignee> <priority> <title> [<body> [<contract> [<class> [<review target>]]]]
+tasks_store_create() { store_task_create "$1" "$2" "$3" "$4" "${5:-}" "${6:-}" "${7:-}" "${8:-}"; }
 
 # tasks_store_add_dependency <id> <blocker-id> — <id> cannot start before <blocker-id> is closed.
 tasks_store_add_dependency() { store_task_dep_add "$1" "$2"; }
@@ -130,9 +128,55 @@ _tasks_commit_report() {
   "$GIT_BIN" -C "$path" log --oneline -n 30 "$base..HEAD" 2>/dev/null
 }
 
-# teamctl task <role> "<title>" [-d "<text>" | --body-file <file> | -] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]
+_tasks_require_class() {
+  [ -z "$1" ] || return 0
+  case "$(policy_get task-contract)" in
+    require) die "this team requires a task class; give --class mechanical|code|review|writing|security|reading" ;;
+    warn) warn "this task has no class; give --class mechanical|code|review|writing|security|reading" ;;
+  esac
+}
+
+_tasks_validate_reviewer() {
+  local target="$1" reviewer="$2" assignee
+  assignee="$(printf '%s' "$target" | "$JQ_BIN" -r '.assignee // empty')"
+  identity_split "$assignee"
+  [ "$ID_TEAM" = "$TEAM" ] && [ -n "$ID_ROLE" ] && [ "$ID_ROLE" != "$WOLFMUX_LEAD_ROLE" ] ||
+    die_usage "--review-of must name a security task assigned to a worker in this team"
+  [ "$ID_ROLE" != "$reviewer" ] || die_usage "the reviewer must be independent of the security build worker"
+}
+
+# Check assignment again at claim and done because blockers can clear after staffing,
+# and Claude can switch its live model independently of the recorded next model.
+_tasks_check_security_worker() {
+  local role="$1" item="$2" class target id who model required
+  [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || return 0
+  class="$(printf '%s' "$item" | "$JQ_BIN" -r '.class // empty')"
+  target="$(printf '%s' "$item" | "$JQ_BIN" -r '.review_of // empty')"
+  case "$class" in
+    security) ;;
+    review) [ -n "$target" ] || return 0; class=security-review ;;
+    *) return 0 ;;
+  esac
+  caller_require_proven
+  [ "$CALLER_ROLE" = "$role" ] && [ "$CALLER_TEAM" = "$TEAM" ] || die "security work must be taken in the assigned worker's own pane" 77
+  who="$(team_identity "$TEAM" "$role")"
+  id="$(printf '%s' "$item" | "$JQ_BIN" -er --arg who "$who" 'select(.assignee == $who) | .id')" ||
+    die "security work must be taken by its assigned worker" 77
+  model="$(_agent_running_model "$role")" || exit $?
+  if _agent_security_model_matches "$class" "$model"; then return 0; fi
+  _agent_security_model_matches "$class" "$model" security-reviewed ||
+    die "$id requires Opus. Restart '$role' on Opus before taking this assignment." 64
+  required="$(printf '%s' "$item" | "$JQ_BIN" -r '.opus_review_required // false')"
+  if [ "$required" != true ]; then
+    _agent_security_review_ready "$id" "$role" || die "$id requires a running linked Opus reviewer for a Sol build" 64
+    store_task_require_opus_review "$id" "$who" || die "could not record the required Opus review for $id"
+  fi
+}
+
+# teamctl task <role> "<title>" [--class <class>] [--review-of <task>] [--spawn [<model>]] [--why <reason>]
 cmd_task() {
-  local role="" title="" desc="" body_file="" priority="2" spawn_model="" after=() positional=0 id me creator blocker parent="" _o
+  local role="" title="" desc="" body_file="" priority="2" spawn=0 spawn_model="" why="" after=() positional=0
+  local id me creator blocker parent="" contract="" class="" route_class="" review_of="" target _o
   # Release 2: contract options (lib/contract.sh) are only collected here; contract_precheck refuses them.
   if declare -F contract_reset >/dev/null; then contract_reset; fi
   while [ "$#" -gt 0 ]; do
@@ -169,9 +213,29 @@ cmd_task() {
         parent="$2"
         shift
         ;;
+      --class)
+        [ "$#" -ge 2 ] || die_usage "--class needs a task class"
+        routing_class_valid "$2" || die_usage "unknown task class '$2' (mechanical|code|review|writing|security|reading)"
+        class="$2"
+        shift
+        ;;
+      --review-of)
+        [ "$#" -ge 2 ] && valid_bead_id "$2" || die_usage "--review-of needs a local task id"
+        review_of="$2"
+        shift
+        ;;
       --spawn)
-        [ "$#" -ge 2 ] || die_usage "--spawn needs a model"
-        spawn_model="$2"
+        spawn=1
+        if [ "$positional" -eq 2 ] && [ "$#" -ge 2 ]; then
+          case "$2" in -*) ;; *) spawn_model="$2"; shift ;; esac
+        elif [ "$#" -ge 2 ] && model_info "$2"; then
+          spawn_model="$2"
+          shift
+        fi
+        ;;
+      --why)
+        [ "$#" -ge 2 ] && [[ "$2" = *[![:space:]]* ]] || die_usage "--why needs a nonempty reason"
+        why="$2"
         shift
         ;;
       -*) die_usage "unknown option for task: $1" ;;
@@ -187,11 +251,15 @@ cmd_task() {
     shift
   done
   [ -n "$role" ] && [ -n "$title" ] ||
-    die_usage 'usage: teamctl task <role> "<title>" [-d "<text>" | --body-file <file> | -] [-p <0-4>] [--after <bead-id>]... [--spawn <model>]'
+    die_usage 'usage: teamctl task <role> "<title>" [--class <class>] [--review-of <task>] [--spawn [<model>]] [--why <reason>]'
+  [ -z "$why" ] || [ "$spawn" = 1 ] || die_usage "task --why needs --spawn"
+  [ -z "$review_of" ] || [ "$class" = review ] || die_usage "--review-of needs --class review"
   # release 5 (P9, t28): a task for another project goes through the CTO's routing
   if type cto_route_target >/dev/null 2>&1 && cto_route_target "$role"; then
+    [ "$spawn" = 0 ] || die_usage "--spawn is for local workers; assign the remote lead directly"
+    [ -z "$review_of" ] || die_usage "--review-of is for local workers in the target task's team"
     if [ "$body_file" = "-" ]; then desc="$(/bin/cat)"; elif [ -n "$body_file" ]; then desc="$(/bin/cat "$body_file" 2>/dev/null)" || die "cannot read --body-file: $body_file"; fi
-    _o="$(cto_task_remote "$role" "${BEADS_ACTOR:-${TEAM_ROLE:-}}" "$priority" "$title" "$desc" "$parent")" || exit $?
+    _o="$(cto_task_remote "$role" "${BEADS_ACTOR:-${TEAM_ROLE:-}}" "$priority" "$title" "$desc" "$parent" "$class")" || exit $?
     say "$_o"
     return 0
   fi
@@ -209,12 +277,39 @@ cmd_task() {
   elif [ -n "$body_file" ]; then
     desc="$(/bin/cat "$body_file" 2>/dev/null)" || die "cannot read --body-file: $body_file"
   fi
+  _tasks_require_class "$class"
   if declare -F contract_precheck >/dev/null; then contract_precheck "$me" "$(_contract_actor)"; fi
-  if [ -n "$parent" ]; then
-    id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc" "$("$JQ_BIN" -cn --arg p "$parent" '{parent:$p}')")" || die "could not create the task (--parent needs the native store and an existing task)"
-  else
-    id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc")" || die "could not create the task"
+  route_class="$class"
+  if [ -n "$review_of" ]; then
+    [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "--review-of needs an independent worker as reviewer"
+    target="$(store_item_json "$review_of")" || die "no such task: $review_of"
+    printf '%s' "$target" | "$JQ_BIN" -e '.issue_type == "task" and .class == "security"' >/dev/null ||
+      die_usage "--review-of must name a security task"
+    _tasks_validate_reviewer "$target" "$role"
+    route_class=security-review
   fi
+  if [ "$spawn" = 1 ]; then
+    require_new_role_arg "$role"
+    [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "--spawn needs a worker role"
+    if [ -n "$spawn_model$route_class" ] || ! reg_exists "$role"; then
+      _o="$(agent_route_model "$role" "$spawn_model" "$why" @new "$route_class")" || exit $?
+      model_info "$_o" || die_usage "unknown model '$_o'"
+      require_metered_ok
+    fi
+  fi
+  case "$route_class" in
+    security | security-review)
+      local SESSION="$(session_name_for_project)"
+      if [ "$role" != "$WOLFMUX_LEAD_ROLE" ] && reg_exists "$role" && [ "$(agent_state "$role")" = running ]; then
+        agent_require_security_model "$role" "$route_class"
+      fi
+      ;;
+  esac
+  if [ -n "$parent" ]; then
+    contract="$("$JQ_BIN" -cn --arg p "$parent" '{parent:$p}')"
+  fi
+  id="$(tasks_store_create "$creator" "$me" "$priority" "$title" "$desc" "$contract" "$class" "$review_of")" ||
+    die "could not create the task${parent:+ (--parent needs the native store and an existing task)}"
   id="$(printf '%s' "$id" | tr -d '[:space:]')"
   [ -n "$id" ] || die "task creation produced no id"
   for blocker in "${after[@]:-}"; do
@@ -223,11 +318,14 @@ cmd_task() {
   done
   if declare -F contract_save >/dev/null; then contract_save "$id" "$creator" || die "could not save the contract of $id"; fi
   mail_announce create "$(store_item_json "$id")" "$creator"
-  if [ -n "$spawn_model" ]; then
+  if [ "$spawn" = 1 ]; then
     if reg_exists "$role"; then
-      say "--spawn ignored: '$role' is already running; it is already told."
+      say "--spawn ignored: '$role' is already on record."
     else
-      cmd_spawn "$role" "$spawn_model"
+      local spawn_args=("$role")
+      [ -z "$spawn_model" ] || spawn_args+=("$spawn_model")
+      [ -z "$why" ] || spawn_args+=(--why "$why")
+      _agent_spawn "$id" "${spawn_args[@]}"
     fi
   elif ! reg_exists "$role"; then
     say "no agent named '$role' is on record; the task waits. Staff it: teamctl spawn $role <model>"
@@ -239,7 +337,7 @@ cmd_task() {
 cmd_done() {
   local id="" summary="" tests="" body_file="" allow_dirty=0 args=() task_opt=""
   local role me path branch base_commit title tests_line commits_block stat_line short_sha report extra lead_id item blocked_by force="" lead=0
-  local report_path notice gate_out="" gated=0
+  local report_path notice gate_out="" gated=0 reviewed="" target_work
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --tests)
@@ -256,6 +354,12 @@ cmd_done() {
       --task)
         [ "$#" -ge 2 ] || die_usage "--task needs a task id"
         task_opt="$2"
+        shift
+        ;;
+      --reviewed)
+        [ "$#" -ge 2 ] && [ "${#2}" -eq 40 ] && [[ "$2" != *[!0-9a-f]* ]] ||
+          die_usage "--reviewed needs the full 40-character build commit SHA"
+        reviewed="$2"
         shift
         ;;
       -*) die_usage "unknown option for done: $1" ;;
@@ -292,6 +396,19 @@ cmd_done() {
   if declare -F review_refuse_if_waiting >/dev/null; then review_refuse_if_waiting "$id" done; fi
   path="$(reg_field "$role" workdir)"
   [ -d "$path" ] || die "working directory is gone: $path"
+  _tasks_check_security_worker "$role" "$item"
+  target_work="$(printf '%s' "$item" | "$JQ_BIN" -r '.review_of // empty')"
+  if [ -n "$reviewed" ]; then
+    [ -n "$target_work" ] || die_usage "--reviewed applies to a linked security review task"
+    review_security_attest "$target_work" "$role" "$path" "$reviewed"
+  elif [ -n "$target_work" ] && [ "$(store_kind)" = native ]; then
+    if [ "$(store_item_json "$target_work" | "$JQ_BIN" -r '.opus_review_required // false')" = true ]; then
+      die_usage "submit the exact security build commit: teamctl done $id \"<review findings>\" --reviewed <full build SHA>"
+    fi
+  fi
+  if [ "$(store_item_json "$id" | "$JQ_BIN" -r '.opus_review_required // false')" = true ] && ! review_on; then
+    die "$id requires Opus review. Enable the native review gate before submitting this Sol build."
+  fi
   if [ "$allow_dirty" -eq 0 ] && [ -n "$("$GIT_BIN" -C "$path" status --porcelain 2>/dev/null)" ]; then
     die "uncommitted changes in $(short_path "$path"); commit first, or pass --allow-dirty."
   fi
@@ -339,7 +456,8 @@ $(checks_report "$gate_out" "${REVIEW_GATE_TOTAL:-}")"; fi
   # The worker's Done: report below already tells the lead; the close is not announced to it
   # a second time (D7, one notice per event; lib/mail.sh reads WOLFMUX_MAIL_CLOSE_REPORTED).
   if [ "$gated" = 1 ]; then
-    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" || die "could not move $id to review"
+    if [ -n "$reviewed" ]; then review_security_attest "$target_work" "$role" "$path" "$reviewed"; fi
+    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" "$reviewed" || die "could not move $id to review"
   else
     WOLFMUX_MAIL_CLOSE_REPORTED="$([ "$lead" != 1 ] && printf 1)" \
       _tasks_close "$id" "commit $short_sha; $(printf '%s' "$summary" | head -1)" "$me" "" "$force" || die "could not close $id"
@@ -474,6 +592,7 @@ cmd_claim() {
   item="$(store_item_json "$id")" || die "no such task: $id"
   blocked_by="$(printf '%s' "$item" | "$JQ_BIN" -r '[.blocked_by[]?] | join(", ")' 2>/dev/null)"
   [ -z "$blocked_by" ] || die "$id is waiting on unclosed blockers: $blocked_by"
+  _tasks_check_security_worker "$role" "$item"
   store_task_claim "$id" "$me" || die "could not claim $id (already claimed by someone else, or not open)"
   mail_announce update "$(store_item_json "$id")" "$me"
   title="$(printf '%s' "$item" | "$JQ_BIN" -r '.title // empty')"
@@ -563,7 +682,7 @@ cmd_tasks() {
 
 # _show_render_task <item-json> — plain-text view: heading, waiting-on, body, notes.
 _show_render_task() {
-  local item="$1" id title status prio assignee desc notes blocked
+  local item="$1" id title status prio assignee desc notes blocked class review_of
   id="$(printf '%s' "$item" | "$JQ_BIN" -r '.id')"
   title="$(printf '%s' "$item" | "$JQ_BIN" -r '.title')"
   status="$(printf '%s' "$item" | "$JQ_BIN" -r '.status')"
@@ -572,7 +691,11 @@ _show_render_task() {
   desc="$(printf '%s' "$item" | "$JQ_BIN" -r '.description // ""')"
   notes="$(printf '%s' "$item" | "$JQ_BIN" -r '.notes // ""')"
   blocked="$(printf '%s' "$item" | "$JQ_BIN" -r '[.blocked_by[]?] | join(", ")')"
+  class="$(printf '%s' "$item" | "$JQ_BIN" -r '.class // empty')"
+  review_of="$(printf '%s' "$item" | "$JQ_BIN" -r '.review_of // empty')"
   say "$id  P$prio  $status  $assignee  $title"
+  [ -z "$class" ] || say "class: $class"
+  [ -z "$review_of" ] || say "reviews: $review_of"
   [ -z "$blocked" ] || say "waiting on: $blocked"
   [ -z "$desc" ] || {
     say ""
@@ -748,8 +871,10 @@ cmd_close() {
   title="$(tasks_store_title "$id")"
   [ -n "$title" ] || die "no such task: $id"
   _tasks_close "$id" "$reason" "$me" "$failed" force || {
-    # t53 #8: the store refuses a task in review (8): accept or reopen it
-    [ $? -ne 8 ] || { declare -F review_close_refused >/dev/null && review_close_refused "$id"; die "$id is in review: accept it, accept --override, or reopen it" 77; }
+    case "$?" in
+      8) declare -F review_close_refused >/dev/null && review_close_refused "$id"; die "$id is in review: accept it, accept --override, or reopen it" 77 ;;
+      9) die "$id requires an independent Opus review. Submit it with teamctl done, then use teamctl accept after its linked review is accepted. Use --failed to reject unfinished work." 77 ;;
+    esac
     die "could not close $id"
   }
   say "closed: $id"
