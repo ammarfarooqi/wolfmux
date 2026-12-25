@@ -661,7 +661,10 @@ cmd_start() {
   if [ -n "$stopped" ]; then
     say "stopped:      $stopped   (worktrees and branches kept; bring one back with: teamctl restart <role> [--continue])"
   fi
-  say "next:          teamctl spawn backend glm53 · teamctl status · teamctl attach"
+  local code_route
+  code_route="$(routing_table --json | "$JQ_BIN" -r '.code | join(" → ")')"
+  say "next:          teamctl task backend '<title>' --class code --done '<condition>' --spawn"
+  say "code route:    $code_route · teamctl models · teamctl status · teamctl attach"
   if [ "$attach" -eq 1 ] && [ -t 0 ] && [ -t 1 ]; then
     cmd_attach
   fi
@@ -938,7 +941,7 @@ build_role_prompt() {
       printf -- '- Worktree isolation is ON: a tool call that changes files outside your worktree, reads another teammate'"'"'s worktree, switches or deletes branches, or writes into the lead'"'"'s checkout is refused. That is by design; when something outside has to change, message the lead.\n'
     fi
     if [ "$(policy_get worker-spawn)" = "on" ]; then
-      printf -- '- Worker spawning is ON: you may run `teamctl spawn <role> <glm53|flash>` when the work needs it; the lead is told automatically.\n'
+      printf -- '- Worker spawning is ON: you may run `teamctl spawn <role>` when the work needs it; the lead is told automatically.\n'
     else
       printf -- '- Worker spawning is OFF: you cannot add teammates. If you need one, message the lead.\n'
     fi
@@ -975,6 +978,11 @@ build_role_prompt() {
   else
     printf 'Team protocol file is missing: %s/TEAM_PROTOCOL.md\n' "$WOLFMUX_HOME"
   fi
+  if [ "$kind" = "lead" ]; then
+    printf '\n## Task model routing\n\n'
+    printf 'For each task class, teamctl starts the first available model in this ladder. See `teamctl models` for the current policy.\n\n'
+    routing_table | sed 's/^/    /'
+  fi
   # Releases 2 to 4: a sentence for each policy that is on; nothing at all with every one off.
   _role_policy_protocol "$kind"
   if declare -F authority_protocol >/dev/null; then authority_protocol "$kind"; fi
@@ -996,7 +1004,7 @@ _role_policy_protocol() {
   local kind="$1" text="" gate
   if declare -F contract_on >/dev/null && contract_on; then
     if [ "$kind" = "lead" ]; then
-      text="$text- Write the contract before you assign: --done, and --check or --evidence. A brief names the task id and does not retell the contract. Security, money and auth tasks start on Opus; others start on the cheapest model that fits.
+      text="$text- Classify the task with --class. Write the contract before you assign: --done, and --check or --evidence. A brief names the task id and does not retell the contract.
 "
     else
       text="$text- Your task has a contract (teamctl show <id>). You cannot change it. Ask the lead if it is wrong.
@@ -1055,11 +1063,11 @@ handover_text() {
   founder="$(reg_field "$WOLFMUX_LEAD_ROLE" spawned_by)"
   # A team on Beads is told what v1.23.0 told it (D8); a native one gets the teamctl verbs.
   if [ "$(store_kind)" = "beads" ]; then
-    printf 'You are the lead of the new team "%s". %s founded this team to hand work over to you. Read the handover first: run `bd show %s`. Then check your inbox: `bd list --assignee %s --status open,in_progress,blocked --include-infra`. Staff your team with `teamctl spawn <role> <model>` as the work needs, and report back to %s through Beads (-a %s) when the handover asks for it.' \
+    printf 'You are the lead of the new team "%s". %s founded this team to hand work over to you. Read the handover first: run `bd show %s`. Then check your inbox: `bd list --assignee %s --status open,in_progress,blocked --include-infra`. Classify each task with `teamctl task --class` and staff it with `teamctl spawn <role>`, and report back to %s through Beads (-a %s) when the handover asks for it.' \
       "$TEAM" "$founder" "$bead" "$me" "$founder" "$founder"
     return 0
   fi
-  printf 'You are the lead of the new team "%s". %s founded this team to hand work over to you. Read the handover first: run `teamctl show %s`. Then read your mail: `teamctl mail`. Staff your team with `teamctl spawn <role> <model>` as the work needs, and report back to %s with `teamctl send %s "<subject>" "<body>"` when the handover asks for it.' \
+  printf 'You are the lead of the new team "%s". %s founded this team to hand work over to you. Read the handover first: run `teamctl show %s`. Then read your mail: `teamctl mail`. Classify each task with `teamctl task --class` and staff it with `teamctl spawn <role>`, and report back to %s with `teamctl send %s "<subject>" "<body>"` when the handover asks for it.' \
     "$TEAM" "$founder" "$bead" "$me" "$founder" "$founder"
 }
 

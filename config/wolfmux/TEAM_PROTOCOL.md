@@ -85,7 +85,7 @@ teamctl tasks [<role>|--all] [--status <list>]        a table: id, status, prior
 teamctl show <id> [--json]                            one task in full, or one message with its thread
 teamctl note <id> "<text>"                            a durable note on a task (notifies nobody)
 teamctl send <role>|<team>.<role>|--all "<subject>" ["<body>"] [--re <id>]    message someone
-teamctl task <role> "<title>" -d "<text>" [-p <0-4>] [--after <id>] [--spawn <model>]    lead only: assign work
+teamctl task <role> "<title>" -d "<text>" [-p <0-4>] [--after <id>] [--class <class>] [--spawn [<model>]]    lead only: assign work
 teamctl done "<summary>" --tests "<cmd: result>"      worker: report to the lead + close, one command
 teamctl blocked "<why>"                                worker: say why, tell the lead
 teamctl reopen <id> "<why>"    teamctl close <id> -r "<reason>" [--failed]    lead only
