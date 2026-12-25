@@ -31,12 +31,42 @@ numbers. The watch says nothing inside an in-process subagent.
 
 ## Task model routing (v1.30.0)
 
-Tasks can use `--class mechanical|code|review|writing|security|reading` and `--spawn` without a model; `teamctl spawn ROLE` can also select a model. Class-less explicit model choices remain available outside a require policy. `task --spawn` starts a new lane only when the role is not on record; restart a parked lane. Use `--why REASON` to record a manual exception or restart reason. `teamctl models` shows model information and routing guidance.
+Give each task a class: `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
+With `task-contract require`, the class is required alongside the contract.
 
-The project-wide policy sets ordered ladders, for example `teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. A partial override replaces only the named classes; `teamctl policy model-routing default` resets them. The per-team `teamctl policy model-guard refuse|warn|off` compares explicit choices with the first locally available model in the class (default `refuse`); a later choice requires `--why` in refuse mode while an earlier model is available. Defaults are mechanical: luna, haiku; code: sol, sonnet; review: sol; writing: terra; security: opus; reading: configured reader-model, then luna (an off reader is skipped). Luna and Terra resolve to `codex:gpt-6-luna` and `codex:gpt-6.1-terra`. A security review task can use `--class review --review-of ID` to link to a same-team security task. Dashboard and status model mix counts include live workers only. Local quota signals include Codex login and rollout data and structured Claude quota reports from tracked team conversations. They can be unknown, including for text-only Claude reports, and cannot establish remote plan eligibility prospectively.
+```bash
+teamctl task backend "Add pagination" --class code --done "List endpoint accepts a cursor" --spawn
+teamctl models
+```
 
+`--spawn` creates a worker when the role is new. To pick the model after assigning a task,
+run `teamctl spawn <role>`. Use `teamctl restart <role>` for a parked worker.
+Classless tasks outside require mode still support explicit models.
 
-For a Sol security builder, turn on the native review gate. Create the security build task and a distinct same-team review task with `--class review --review-of BUILD`. Have the Opus reviewer running before routing the builder to Sol. Once the builder submits the build for review, the reviewer reports `teamctl done REVIEW "review summary" --reviewed SHA`, using the full 40-character build SHA for that exact submission review round. The SHA must be available in the reviewer repository, and the proof requires a new Opus transcript response after the build submission. A new submission requires a fresh review even if the SHA is unchanged; an override cannot bypass these requirements. Accept the reviewer report, then accept the build. An Opus security builder remains supported without a linked review. Beads supports linked Opus reviews but not Sol security builds. If ready tasks have mixed classes, supply an explicit or effective model and `--why`; every class still applies.
+Wolfmux chooses the first locally available model in each ladder. The default code route
+starts with Sol and falls back to Sonnet. Mechanical work uses Luna, then Haiku.
+`teamctl models` shows every ladder. Status and the dashboard count live workers by
+provider and flag an all-Claude team when GPT is locally available. Local sign-in and
+bounded quota records can support fallbacks when a limit is known. Remote plan eligibility
+can still be unknown.
+
+The owner can configure the whole project with
+`teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. Unlisted classes
+keep their defaults. `teamctl policy model-routing default` restores all defaults.
+`teamctl policy model-guard refuse|warn|off` applies to one team. In the default
+`refuse` mode an explicit choice that differs from the first available model needs a
+recorded `--why <reason>`. Mixed ready classes also need an explicit model, or the
+recorded model on restart, with `--why`. Each class's hard restrictions still apply.
+
+Opus can build a security task directly. To use Sol, turn on the native review gate,
+create the build task, then assign an independent worker with `--class review --review-of BUILD`.
+Start that reviewer on Opus before starting the builder. When the build is submitted,
+the reviewer reviews that commit and records it with
+`teamctl done REVIEW "Review summary" --reviewed SHA`. Use the full build SHA and make
+it available in the reviewer's repository. Wolfmux checks for a new Opus response after
+the build submission. Accept the review before accepting the build. Each resubmission
+requires fresh evidence even if the SHA is unchanged. This requirement applies to
+`accept --override` too. Linked Opus reviews work on Beads. Sol builds use the native store.
 
 ## Upgrading from v1.24
 
@@ -137,14 +167,14 @@ commands yourself at any time):
 
 ```bash
 # 1. plan: tasks with owners, acceptance criteria and dependencies
-teamctl task backend "Reset API: POST /reset, POST /reset/confirm" -p 1 --body-file api-spec.md
-teamctl task frontend "Reset screens" -p 1 -d "Two screens, contract in the API task"
-teamctl task qa "E2E: reset flow" -p 2 -d "Happy path + expired token" --after <api-task> --after <ui-task>
+teamctl task backend "Reset API" --class security -p 1 --body-file api-spec.md --done "API checks pass"
+teamctl task frontend "Reset screens" --class code -p 1 --done "Both screens are wired up"
+teamctl task qa "Reset flow checks" --class code -p 2 --done "Happy path and expired token covered" --after <api-task> --after <ui-task>
 
 # 2. staff: one pane, branch and worktree each
-teamctl spawn backend glm53
-teamctl spawn frontend glm53
-teamctl spawn qa flash
+teamctl spawn backend
+teamctl spawn frontend
+teamctl spawn qa
 ```
 
 Each worker boots, reads its inbox, claims its task and starts. They coordinate
@@ -1227,22 +1257,8 @@ A worker gets exit 77. `--team <name>` goes with any command, before or after it
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable) | the same plan, or the same metered account |
 
-**Which one to use:** the cheapest model that can do the job, always named explicitly.
-
-| Work | Model | Billing |
-|------|-------|---------|
-| Mechanical: lookups, ticket moves, format and lint fixes, polling, summaries, simple scripted edits | `haiku` | Claude plan |
-| Normal implementation, reviews of ordinary code | `sonnet` | Claude plan |
-| Hard code, security, money, auth, adversarial review | `opus` | Claude plan |
-| Code work and code reviews on the already-paid plan (default GPT for code) | `sol` | ChatGPT plan |
-| Writing, visual work, second opinions | `codex:gpt-6.1-terra` | ChatGPT plan |
-| Simple, high-volume work on that plan | `codex:gpt-6-luna` | ChatGPT plan |
-| Only when the human asks | `fable`, `astra` | Claude or ChatGPT plan |
-| Mechanical work only, never security, money or customer data | `moonshot`, `deepseek`, `openrouter` | metered |
-
-The other plan keys (`glm53`, `flash`, `kimi`, `minimax`, `qwen`) are still supported; each
-needs its own key. Context windows, prices and their sources are in the table in the Staff
-step of [TEAM_PROTOCOL.md](../config/wolfmux/TEAM_PROTOCOL.md#lead).
+Assign a class and check the effective order with `teamctl models`. The provider table
+above lists model keys for explicit choices. Other provider plans require their own keys.
 
 New leads run Opus unless you name another model or set `teamctl policy lead-model <model>`.
 Existing leads keep their recorded model on start, restart and restore. For example, the

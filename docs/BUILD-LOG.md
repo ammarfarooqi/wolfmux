@@ -1,12 +1,5 @@
 # Build log
 
-## v1.30.0
-
-Task class model routing adds project-wide ladders and a per-team guard policy, model selection for spawning, and recorded reasons for manual exceptions.
-
-How this system was built on 2026-09-20, in order, including what went wrong.
-Decisions are explained in [adr/](adr/README.md).
-
 ## 0. Audit — nothing modified
 
 | Found | Consequence |
@@ -2814,6 +2807,18 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - **Codex (#44 #45).** Each Codex role keeps its own conversation (`restart <role> --adopt <id>`
   records it). A Codex pane whose login failed shows `auth-failed`, and after `codex login`
   `teamctl restart --auth-failed [--team <name>]` brings those agents back on `--continue`.
+
+## 57. Task model routing (v1.30.0)
+
+- Tasks store their class on native and Beads backends. Required contracts now include
+  a class. Founded teams inherit their project's routing policy.
+- Worker launch and restart apply the class ladder and record any `--why` exception.
+  Code and mechanical work prefer the ChatGPT plan when locally available.
+- Sol security builds need native review-gate and an independent Opus review tied to
+  the exact submission. Standalone security builds route to Opus.
+- `teamctl models`, the lead prompt and the startup hint read the same routing table.
+  Status and the dashboard show the live worker split. The two routing suites cover
+  model selection, local fallbacks, overrides, task persistence and review evidence.
 
 ## Footprint on the machine
 
