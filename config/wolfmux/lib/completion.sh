@@ -254,7 +254,7 @@ complete_options() {
     accept) options="--override" ;;
     ask) options="--default --within --task" ;;
     metrics) options="--since --team" ;;
-    done) options="--task --tests --body-file --allow-dirty" ;;
+    done) options="--task --tests --reviewed --body-file --allow-dirty" ;;
     blocked) options="--task" ;;
     tasks) options="--all --status --json" ;;
     show) options="--json --report" ;;
@@ -291,6 +291,7 @@ complete_options() {
       --re) complete_emit "$prefix" "$option" "<bead-id>: this message replies to it" ;;
       --after) complete_emit "$prefix" "$option" "<bead-id>: this task waits on it" ;;
       --spawn) complete_emit "$prefix" "$option" "[<model>]: spawn the role, using task class routing by default" ;;
+      --reviewed) complete_emit "$prefix" "$option" "<sha>: exact security build commit reviewed" ;;
       --review-of) complete_emit "$prefix" "$option" "<task-id>: the security task under review" ;;
       --class) complete_emit "$prefix" "$option" "<class>: route the worker model for this task" ;;
       --why) complete_emit "$prefix" "$option" "<reason>: record a model routing exception" ;;
@@ -386,7 +387,7 @@ cmd_complete() {
         fi
         ;;
       --team=*) COMPLETE_TEAM="${w#--team=}" ;;
-      --base | --branch | --repo | --from-worktree | --handover | --ticket | --id | --lines | -n | --lead-permissions | --worker-permissions | --worker-spawn | --resume | --timeout | --model | --class | --review-of | --why)
+      --base | --branch | --repo | --from-worktree | --handover | --ticket | --id | --lines | -n | --lead-permissions | --worker-permissions | --worker-spawn | --resume | --timeout | --model | --class | --review-of | --reviewed | --why)
         # The option's value may stand after it, or be the word under the cursor.
         [ $((i + 1)) -lt $((count - 1)) ] && i=$((i + 1))
         ;;
@@ -440,7 +441,7 @@ cmd_complete() {
   # An option that takes free text (a conversation id, a bead id, a ticket key, a line count): nothing
   # can be offered for it, and above all not the roles or models of the position it stands in.
   case "$prev" in
-    --resume | --id | --handover | --ticket | --lines | -n | --timeout | --review-of | --why)
+    --resume | --id | --handover | --ticket | --lines | -n | --timeout | --review-of | --reviewed | --why)
       case "$cur" in
         -*) ;;
         *) exit 0 ;;
