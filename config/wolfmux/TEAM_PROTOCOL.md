@@ -189,7 +189,7 @@ integration; you do not do the bulk implementation yourself.
      a build): `teamctl stop <role>`, then
      `teamctl spawn <new-role> --from-worktree <role>`: a fresh conversation
      in the built worktree, on a new branch, without repeating install or build.
-   - otherwise: a plain `teamctl spawn <role> <model>` in a fresh worktree.
+   - otherwise: a plain `teamctl spawn <role>` in a fresh worktree.
 4. **Decide permission requests** when `teamctl policy` shows
    `worker-permissions lead`. A notice `[wolfmux] Permission request A7 from backend`
    means a worker is blocked until you answer:

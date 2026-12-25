@@ -1077,7 +1077,14 @@ refused_for() {
     fi
   done
 }
-as_agent review lead start fable --team child --no-attach --skip-beads --handover abc-88 >/dev/null 2>&1
+PROJECT_POLICY="$(ls -d "$WOLFMUX_DATA"/state/* | head -1)/policy.json"
+printf '%s\n' '{"policy_model_routing":"code=sonnet,sol"}' >"$PROJECT_POLICY"
+CHILD_START="$(as_agent review lead start fable --team child --no-attach --skip-beads --handover abc-88 2>&1)"
+check "founder: the start hint follows the project code ladder" \
+  'printf "%s\n" "$CHILD_START" | grep -Fq "code route:    sonnet → sol" && printf "%s\n" "$CHILD_START" | grep -q -- "--class code"'
+check "founder: the inherited model table is shared by the new lead prompt and models JSON" \
+  'teamctl --team child _prompt lead | grep -Eq "^    code +sonnet → sol$" && teamctl models --json --team child | jq -e ".routing.code == [\"sonnet\",\"sol\"]"'
+/bin/rm -f "$PROJECT_POLICY"
 teamctl spawn kid flash --team child --no-kickoff >/dev/null 2>&1
 sleep 2
 CHILD_DIR="$(ls -d "$WOLFMUX_DATA"/state/*/teams/child)"
