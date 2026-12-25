@@ -140,7 +140,7 @@ _tasks_validate_reviewer() {
   local target="$1" reviewer="$2" assignee
   assignee="$(printf '%s' "$target" | "$JQ_BIN" -r '.assignee // empty')"
   identity_split "$assignee"
-  [ "$ID_TEAM" = "$TEAM" ] && [ -n "$ID_ROLE" ] && [ "$ID_ROLE" != "$WOLFMUX_LEAD_ROLE" ] ||
+  [ "$ID_TEAM" = "$TEAM" ] && known_role_name "$ID_ROLE" && [ "$ID_ROLE" != "$WOLFMUX_LEAD_ROLE" ] ||
     die_usage "--review-of must name a security task assigned to a worker in this team"
   [ "$ID_ROLE" != "$reviewer" ] || die_usage "the reviewer must be independent of the security build worker"
 }
@@ -289,9 +289,9 @@ cmd_task() {
     route_class=security-review
   fi
   if [ "$spawn" = 1 ]; then
-    require_new_role_arg "$role"
-    [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "--spawn needs a worker role"
-    if [ -n "$spawn_model$route_class" ] || ! reg_exists "$role"; then
+    if ! reg_exists "$role"; then
+      require_new_role_arg "$role"
+      [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "--spawn needs a worker role"
       _o="$(agent_route_model "$role" "$spawn_model" "$why" @new "$route_class")" || exit $?
       model_info "$_o" || die_usage "unknown model '$_o'"
       require_metered_ok
@@ -320,11 +320,12 @@ cmd_task() {
   mail_announce create "$(store_item_json "$id")" "$creator"
   if [ "$spawn" = 1 ]; then
     if reg_exists "$role"; then
-      say "--spawn ignored: '$role' is already on record."
+      say "--spawn ignored: '$role' is already on record. To start it again, use teamctl restart $role."
     else
       local spawn_args=("$role")
       [ -z "$spawn_model" ] || spawn_args+=("$spawn_model")
       [ -z "$why" ] || spawn_args+=(--why "$why")
+      info "Task $id is assigned. If launch fails, staff the existing task with teamctl spawn $role $_o."
       _agent_spawn "$id" "${spawn_args[@]}"
     fi
   elif ! reg_exists "$role"; then
@@ -337,7 +338,7 @@ cmd_task() {
 cmd_done() {
   local id="" summary="" tests="" body_file="" allow_dirty=0 args=() task_opt=""
   local role me path branch base_commit title tests_line commits_block stat_line short_sha report extra lead_id item blocked_by force="" lead=0
-  local report_path notice gate_out="" gated=0 reviewed="" target_work
+  local report_path notice gate_out="" gated=0 reviewed="" target_work review_model=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --tests)
@@ -400,7 +401,7 @@ cmd_done() {
   target_work="$(printf '%s' "$item" | "$JQ_BIN" -r '.review_of // empty')"
   if [ -n "$reviewed" ]; then
     [ -n "$target_work" ] || die_usage "--reviewed applies to a linked security review task"
-    review_security_attest "$target_work" "$role" "$path" "$reviewed"
+    review_model="$(review_security_attest "$target_work" "$role" "$path" "$reviewed")" || exit $?
   elif [ -n "$target_work" ] && [ "$(store_kind)" = native ]; then
     if [ "$(store_item_json "$target_work" | "$JQ_BIN" -r '.opus_review_required // false')" = true ]; then
       die_usage "submit the exact security build commit: teamctl done $id \"<review findings>\" --reviewed <full build SHA>"
@@ -456,8 +457,8 @@ $(checks_report "$gate_out" "${REVIEW_GATE_TOTAL:-}")"; fi
   # The worker's Done: report below already tells the lead; the close is not announced to it
   # a second time (D7, one notice per event; lib/mail.sh reads WOLFMUX_MAIL_CLOSE_REPORTED).
   if [ "$gated" = 1 ]; then
-    if [ -n "$reviewed" ]; then review_security_attest "$target_work" "$role" "$path" "$reviewed"; fi
-    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" "$reviewed" || die "could not move $id to review"
+    if [ -n "$reviewed" ]; then review_model="$(review_security_attest "$target_work" "$role" "$path" "$reviewed")" || exit $?; fi
+    review_submit "$id" "$me" "${REVIEW_GATE_SHA:-}" "$reviewed" "$review_model" || die "could not move $id to review"
   else
     WOLFMUX_MAIL_CLOSE_REPORTED="$([ "$lead" != 1 ] && printf 1)" \
       _tasks_close "$id" "commit $short_sha; $(printf '%s' "$summary" | head -1)" "$me" "" "$force" || die "could not close $id"

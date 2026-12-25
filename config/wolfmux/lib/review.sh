@@ -210,13 +210,13 @@ review_done_gate() {
 # review_submit <id> <identity> <full-sha> — in_progress to review, by the assignee only. The sha
 # is the gate's (REVIEW_GATE_SHA), not a second read of HEAD.
 review_submit() {
-  local id="$1" me="$2" sha="$3" reviewed="${4:-}" rc=0
+  local id="$1" me="$2" sha="$3" reviewed="${4:-}" model="${5:-}" rc=0
   [ -n "$sha" ] || { warn "no tested commit to report for $id; run teamctl done again"; return 1; }
   if _review_sha256 "$sha"; then
     warn "${sha:0:12}... $REVIEW_SHA256_TEXT"
     return 1
   fi
-  store_task_review "$id" "$me" "$sha" "$reviewed" || rc=$?
+  store_task_review "$id" "$me" "$sha" "$reviewed" "$model" || rc=$?
   case "$rc" in
     0) ;;
     2) warn "the task store refused the commit name $sha for $id"; return 1 ;;
@@ -242,6 +242,7 @@ review_security_attest() {
      ! _agent_security_model_matches security-review "claude:$MT_MODEL"; then
     die "the review needs an Opus response in this worker's transcript from after $build submitted $sha" 77
   fi
+  printf '%s\n' "$MT_MODEL"
 }
 
 # review_ladder_next <model> — the next model up for a Claude agent that failed verify twice;

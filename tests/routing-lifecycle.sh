@@ -1,0 +1,220 @@
+#!/bin/bash
+# Exercise the task and lifecycle commands with real tmux panes and local auth stubs.
+set -u
+
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-routing-lifecycle.XXXXXX")"
+WORK="$(cd "$WORK" && pwd -P)"
+SOCK="wolfmux-routing-lifecycle-$$"
+cleanup() {
+  tmux -L "$SOCK" kill-server >/dev/null 2>&1 || true
+  /bin/rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+for required in tmux jq git sqlite3; do
+  command -v "$required" >/dev/null || { printf 'routing-lifecycle: %s missing, skipped\n' "$required"; exit 0; }
+done
+
+unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_NOTIFY TMUX TMUX_PANE
+unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL WOLFMUX_EXTRA_SETTINGS
+export WOLFMUX_HOME="$REPO/config/wolfmux" WOLFMUX_BIN_DIR="$REPO/bin" WOLFMUX_DATA="$WORK/data"
+export WOLFMUX_TMUX_SOCKET="$SOCK" WOLFMUX_STORE=native WOLFMUX_MODEL_POLICY=pinned WOLFMUX_READER_MODEL=off
+export WOLFMUX_CLAUDE_PROJECTS="$WORK/claude-projects" WOLFMUX_CODEX_SESSIONS="$WORK/codex-sessions"
+export CODEX_HOME="$WORK/codex-home" ROUTING_TEST_STUB="$REPO/tests/stub-agent"
+unset WOLFMUX_OPUS_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_FABLE_MODEL
+
+mkdir -p "$WORK/project" "$CODEX_HOME"
+cat >"$WORK/launcher" <<'SCRIPT'
+#!/bin/bash
+case "$*" in
+  'auth status --json') printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai"}'; exit ;;
+  *'login status') printf '%s\n' 'Logged in using ChatGPT'; exit ;;
+esac
+exec "$ROUTING_TEST_STUB" "$@"
+SCRIPT
+chmod +x "$WORK/launcher"
+export WOLFMUX_CODEX_BIN="$WORK/launcher" WOLFMUX_LAUNCHER_CODEX="$WORK/launcher"
+export WOLFMUX_LAUNCHER_OPUS="$WORK/launcher" WOLFMUX_LAUNCHER_HAIKU="$WORK/launcher"
+export WOLFMUX_LAUNCHER_SONNET="$WORK/launcher" WOLFMUX_LAUNCHER_SOL="$WORK/launcher"
+
+cd "$WORK/project" || exit 1
+git init -q -b main && printf 'test\n' >README.md && git add README.md &&
+  git -c user.name=test -c user.email=test@example.invalid commit -qm initial || exit 1
+tc() { "$REPO/bin/teamctl" "$@" 2>&1; }
+as() { local role="$1"; shift; TEAM_ROLE="$role" "$REPO/tests/in-pane" "$@" 2>&1; }
+task_id() { sed -n -E 's/^task ([^ ]+) ->.*/\1/p'; }
+item() { tc show "$1" --json; }
+spawn_task_id() { printf '%s\n' "$1" | task_id; }
+agent() { jq -er "$2" "$agents/$1.json"; }
+failed=0
+passed=0
+check() {
+  if eval "$2" >/dev/null 2>&1; then
+    passed=$((passed + 1)); printf '  pass  %s\n' "$1"
+  else
+    failed=$((failed + 1)); printf '  FAIL  %s\n' "$1"
+    printf '    %s\n' "${out:-}"
+  fi
+}
+
+tc start opus --no-attach --skip-beads || exit 1
+agents="$(find "$WOLFMUX_DATA/state" -name agents -type d | head -1)"
+out="$(as lead policy model-guard refuse)" || { printf '%s\n' "$out"; exit 1; }
+
+out="$(as lead task legacy 'Old-style task')"
+legacy="$(spawn_task_id "$out")"
+check 'unclassified tasks are still readable' 'item "$legacy" | jq -e ".class == \"\""'
+out="$(as lead spawn legacy)"; rc=$?
+check 'an unclassified worker needs an explicit model' '[ "$rc" -eq 64 ] && [ ! -e "$agents/legacy.json" ]'
+out="$(as lead spawn legacy haiku)"; rc=$?
+check 'legacy explicit spawning still works' '[ "$rc" -eq 0 ] && [ "$(agent legacy .model)" = haiku ]'
+
+out="$(as lead task invalid 'bad class' --class unknown)"; rc=$?
+check 'unknown classes are refused' '[ "$rc" -eq 64 ] && [[ "$out" = *"unknown task class"* ]]'
+out="$(as lead task wrong 'forbidden spawn' --class security --spawn haiku --why urgent)"; rc=$?
+check 'a refused security launch leaves neither task nor worker' '[ "$rc" -eq 64 ] && [ ! -e "$agents/wrong.json" ] && ! tc tasks wrong --json | jq -e "length > 0"'
+out="$(as lead task legacy 'forbidden running lane' --class security)"; rc=$?
+check 'a running Haiku lane cannot be assigned security work' '[ "$rc" -eq 64 ] && [[ "$out" = *"incompatible model"* ]]'
+
+out="$(as lead task auto 'Route this exact task' --class code --spawn)"; rc=$?
+auto="$(spawn_task_id "$out")"
+check 'task --spawn routes using the stored class' '[ "$rc" -eq 0 ] && [ "$(agent auto .model)" = sol ] && item "$auto" | jq -e ".class == \"code\""'
+out="$(as lead task choices 'mechanical work' --class mechanical)"; choices="$(spawn_task_id "$out")"
+out="$(as lead task choices 'code work' --class code)"; choice2="$(spawn_task_id "$out")"
+out="$(as lead spawn choices)"; rc=$?
+check 'standalone spawn refuses automatic routing across mixed ready classes' '[ "$rc" -eq 64 ] && [[ "$out" = *"multiple ready task classes"* ]]'
+out="$(as lead task choices 'specific mechanical task' --class mechanical --spawn haiku --why 'Fixture reason')"; rc=$?
+check 'a specific task can staff a lane with mixed ordinary classes' '[ "$rc" -eq 0 ] && [ "$(agent choices .route_why)" = "Fixture reason" ]'
+out="$(as lead restart choices)"; rc=$?
+check 'restart refuses ambiguous active classes' '[ "$rc" -eq 64 ] && [[ "$out" = *"multiple ready task classes"* ]]'
+out="$(as lead restart choices --model haiku --why 'This model serves both assignments')"; rc=$?
+check 'restart can recover mixed work with a compatible explicit choice and reason' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
+as lead close "$choice2" -r 'fixture complete' >/dev/null || exit 1
+out="$(as lead restart choices)"; rc=$?
+check 'restart does not reuse a reason from the registry' '[ "$rc" -eq 64 ] && [[ "$out" = *"--why"* ]]'
+out="$(as lead restart choices --why 'Fresh decision')"; rc=$?
+check 'a fresh restart reason is recorded' '[ "$rc" -eq 0 ] && [ "$(agent choices .route_why)" = "Fresh decision" ]'
+
+out="$(as lead task locked 'security first' --class security)"; locked="$(spawn_task_id "$out")"
+out="$(as lead task locked 'unrelated edit' --class mechanical --spawn haiku --why fixture)"; rc=$?
+check 'task-specific spawn cannot evade unrelated ready security work' '[ "$rc" -eq 64 ] && [ ! -e "$agents/locked.json" ]'
+out="$(as lead spawn locked)"; rc=$?
+check 'a standalone security role routes to Opus' '[ "$rc" -eq 0 ] && [ "$(agent locked .model)" = opus ]'
+record_route='{model,model_id,session_id,route_why}'
+before="$(agent locked "$record_route")"
+out="$(as lead restart locked --model haiku --why fixture)"; rc=$?
+check 'security restart refusal leaves the model and conversation intact' '[ "$rc" -eq 64 ] && [ "$(agent locked "$record_route")" = "$before" ]'
+out="$(as lead model locked haiku --now --why fixture)"; rc=$?
+check 'model --now refusal leaves the model and conversation intact' '[ "$rc" -eq 64 ] && [ "$(agent locked "$record_route")" = "$before" ]'
+out="$(as lead task legacy 'assignment to an existing lane' --class writing --spawn haiku)"; rc=$?
+check 'task --spawn skips preflight when the worker is already on record' '[ "$rc" -eq 0 ] && [[ "$out" = *"--spawn ignored"* ]] && [ "$(agent legacy .model)" = haiku ]'
+
+out="$(as lead task blocker 'first')"; blocker="$(spawn_task_id "$out")"
+out="$(as lead task queued 'waiting security' --class security --after "$blocker")"; queued="$(spawn_task_id "$out")"
+out="$(as lead task queued 'ready mechanical work' --class mechanical --spawn haiku --why fixture)"; rc=$?
+check 'a waiting security task does not displace ready work' '[ "$rc" -eq 0 ] && [ "$(agent queued .model)" = haiku ]'
+as lead close "$blocker" -r 'fixture complete' >/dev/null || exit 1
+out="$(as queued claim "$queued")"; rc=$?
+check 'a security task is rechecked after its blocker closes' '[ "$rc" -eq 64 ] && [[ "$out" = *"requires Opus"* ]]'
+out="$(as lead restart queued --model haiku --why 'mixed work')"; rc=$?
+check 'mixed recovery still enforces the ready security route' '[ "$rc" -eq 64 ] && [[ "$out" = *"cannot be used for"* ]]'
+
+as lead policy review-gate on >/dev/null || exit 1
+out="$(as lead task builder 'security build' --class security)"; build="$(spawn_task_id "$out")"
+out="$(as lead spawn builder sol)"; rc=$?
+check 'Sol cannot start a security build without linked review' '[ "$rc" -eq 64 ] && [ ! -e "$agents/builder.json" ]'
+out="$(as lead task builder 'self review' --class review --review-of "$build")"; rc=$?
+check 'the security reviewer must be independent' '[ "$rc" -eq 64 ] && [[ "$out" = *independent* ]]'
+out="$(as lead task reviewer 'linked review' --class review --review-of "$build" --spawn haiku --why fixture)"; rc=$?
+check 'linked review cannot launch on Haiku' '[ "$rc" -eq 64 ] && [ ! -e "$agents/reviewer.json" ]'
+out="$(as lead task reviewer 'linked review' --class review --review-of "$build" --spawn)"; rc=$?
+review="$(spawn_task_id "$out")"
+check 'a linked review routes to Opus and exposes the target' '[ "$rc" -eq 0 ] && [ "$(agent reviewer .model)" = opus ] && item "$review" | jq -e --arg build "$build" ".review_of == \$build"'
+
+out="$(as lead spawn builder sol)"; rc=$?
+check 'Sol can start with its linked, running Opus reviewer' '[ "$rc" -eq 0 ] && [ "$(agent builder .model)" = sol ]'
+out="$(as builder claim "$build")"; rc=$?
+check 'the reviewed Sol requirement is durable on the task' '[ "$rc" -eq 0 ] && item "$build" | jq -e .opus_review_required'
+out="$(as lead close "$build" -r bypass)"; rc=$?
+check 'a successful direct close cannot bypass Opus review' '[ "$rc" -eq 77 ] && [[ "$out" = *"Opus review"* ]]'
+as lead policy review-gate off >/dev/null || exit 1
+out="$(as builder done "$build" 'attempt without review gate')"; rc=$?
+check 'turning off the review policy does not remove the Sol obligation' '[ "$rc" -ne 0 ] && [[ "$out" = *"requires Opus review"* ]]'
+as lead policy review-gate on >/dev/null || exit 1
+out="$(as builder done "$build" 'implemented change')"; rc=$?
+check 'the security build can report its exact commit' '[ "$rc" -eq 0 ] && item "$build" | jq -e ".status == \"review\""'
+sha="$(item "$build" | jq -er .reported_sha)"
+out="$(as lead accept "$build" --override bypass)"; rc=$?
+check 'even accept --override waits for independent Opus review' '[ "$rc" -eq 77 ] && [[ "$out" = *"independent Opus review"* ]]'
+out="$(as reviewer claim "$review")"; rc=$?
+check 'linked reviewer can claim on Opus' '[ "$rc" -eq 0 ]'
+out="$(as reviewer done "$review" 'reviewed change' --reviewed "$sha")"; rc=$?
+check 'a registry model alone does not attest to the review' '[ "$rc" -eq 77 ] && [[ "$out" = *"Opus response"* ]]'
+
+sid="$(agent reviewer .session_id)"
+mkdir -p "$WOLFMUX_CLAUDE_PROJECTS/fixture"
+transcript="$WOLFMUX_CLAUDE_PROJECTS/fixture/$sid.jsonl"
+sleep 1
+record_model() {
+  jq -cn --arg model "$1" --arg at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+    '{type:"assistant",timestamp:$at,message:{model:$model}}' >>"$transcript"
+}
+record_model claude-haiku-4-5-20251001
+out="$(as reviewer done "$review" 'reviewed change' --reviewed "$sha")"; rc=$?
+check 'a more recent non-Opus model cannot submit the review' '[ "$rc" -eq 64 ] && [[ "$out" = *"requires Opus"* ]]'
+record_model "$(agent reviewer .model_id)"
+out="$(as reviewer done "$review" 'wrong commit' --reviewed 9999999999999999999999999999999999999999)"; rc=$?
+check 'the review must identify the exact reported commit' '[ "$rc" -ne 0 ] && [[ "$out" = *"exact commit"* ]]'
+out="$(as reviewer done "$review" 'reviewed exact change' --reviewed "$sha")"; rc=$?
+check 'an Opus reviewer can submit exact SHA evidence' '[ "$rc" -eq 0 ] && item "$review" | jq -e ".status == \"review\""'
+out="$(as lead accept "$build")"; rc=$?
+check 'submitted review evidence needs acceptance before the build' '[ "$rc" -eq 77 ]'
+out="$(as lead accept "$review")"; rc=$?
+check 'the lead can accept the independent reviewer report' '[ "$rc" -eq 0 ]'
+out="$(as lead accept "$build")"; rc=$?
+check 'accepted exact Opus proof permits build acceptance' '[ "$rc" -eq 0 ] && item "$build" | jq -e ".status == \"closed\""'
+as lead reopen "$build" 'new submission' >/dev/null || exit 1
+out="$(as builder done "$build" 'repeat same commit')"; rc=$?
+check 'the same build can submit another review round' '[ "$rc" -eq 0 ]'
+out="$(as lead accept "$build")"; rc=$?
+check 'resubmitting the same SHA requires fresh review evidence' '[ "$rc" -eq 77 ]'
+
+as lead policy task-contract warn >/dev/null || exit 1
+out="$(as lead task warned 'missing class')"; rc=$?
+check 'warn policy reports the missing class' '[ "$rc" -eq 0 ] && [[ "$out" = *"has no class"* ]]'
+as lead policy task-contract require >/dev/null || exit 1
+out="$(as lead task required 'missing class' --done test --evidence test)"; rc=$?
+check 'require policy refuses an otherwise complete task without a class' '[ "$rc" -ne 0 ] && [[ "$out" = *"requires a task class"* ]]'
+out="$(as lead task required 'complete classified task' --class code --done test --evidence test)"; rc=$?
+classified="$(spawn_task_id "$out")"
+check 'native contract and class coexist on a task' '[ "$rc" -eq 0 ] && item "$classified" | jq -e ".class == \"code\" and .evidence == \"test\""'
+
+mkdir -p "$WORK/no-session"
+cd "$WORK/no-session" || exit 1
+git init -q -b main || exit 1
+tc store native >/dev/null || exit 1
+out="$(tc task orphan 'launch failure after task creation' --class code --spawn)"; rc=$?
+check 'a failed launch prints the existing task ID and a recovery command' '[ "$rc" -ne 0 ] && [[ "$out" = *"Task t1 is assigned"*"teamctl spawn orphan sol"* ]] && tc tasks orphan --json | jq -e "length == 1"'
+
+if command -v bd >/dev/null; then
+  mkdir -p "$WORK/beads"
+  cd "$WORK/beads" || exit 1
+  git init -q -b main && bd init --stealth --skip-hooks --skip-agents --non-interactive >/dev/null || exit 1
+  export WOLFMUX_STORE=beads
+  out="$(tc task bead-builder 'Beads security task' --class security)"; rc=$?
+  bead="$(spawn_task_id "$out")"
+  check 'Beads task show preserves routing class' '[ "$rc" -eq 0 ] && item "$bead" | jq -e ".class == \"security\""'
+  out="$(tc task bead-reviewer 'Beads review task' --class review --review-of "$bead")"; rc=$?
+  check 'Beads assigned task lists preserve review linkage' '[ "$rc" -eq 0 ] && tc tasks bead-reviewer --json | jq -e --arg build "$bead" ".[0].class == \"review\" and .[0].review_of == \$build"'
+  tc close "$bead" -r 'temporarily closed for migration fixture' >/dev/null || exit 1
+  out="$(tc store native --migrate)"; rc=$?
+  check 'migration refuses to lose a live review link to an unmapped target' '[ "$rc" -ne 0 ] && [[ "$out" = *"no migrated security task"* ]] && [[ $(tc store) = *"beads"* ]]'
+  bd update "$bead" --status open --json >/dev/null || exit 1
+  out="$(tc store native --migrate)"; rc=$?
+  migrated="$(tc tasks bead-builder --json | jq -er '.[0].id')"
+  check 'migration retry remaps the review link to the native task' '[ "$rc" -eq 0 ] && tc tasks bead-reviewer --json | jq -e --arg build "$migrated" "length == 1 and .[0].review_of == \$build"'
+fi
+
+printf '\nrouting-lifecycle: %s passed, %s failed\n' "$passed" "$failed"
+[ "$failed" -eq 0 ]

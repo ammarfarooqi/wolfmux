@@ -689,7 +689,7 @@ _agent_route_tasks() {
 }
 
 _agent_running_model() {
-  local role="$1" key id launched transcript
+  local role="$1" key id launched transcript seen sid
   key="$(reg_field "$role" launched_model)"
   id="$(reg_field "$role" launched_model_id)"
   launched="$(reg_field "$role" launched_at)"
@@ -701,9 +701,15 @@ _agent_running_model() {
   if models_is_alias "$key" || [[ "$key" = claude:* ]]; then
     transcript="$(session_transcript "$(reg_field "$role" session_id)" "$(reg_field "$role" workdir)")"
     models_transcript_tail "$transcript"
-    if _models_before "$launched" "$MT_MODEL_AT"; then id="$MT_MODEL"; fi
+    if [ -n "$MT_MODEL" ] && ! _models_before "$MT_MODEL_AT" "$launched"; then id="$MT_MODEL"; fi
     if [ -n "$id" ]; then printf 'claude:%s\n' "$id"; return; fi
   elif [ -n "$id" ] && model_info "$key" && [ "$MODEL_FAMILY" = codex ]; then
+    sid="$(reg_field "$role" session_id)"
+    if [ -n "$sid" ] && transcript="$(codex_rollout_of "$sid")"; then
+      seen="$(tail -n 400 "$transcript" | "$JQ_BIN" -Rr --arg at "${launched:0:19}" '
+        fromjson? | objects | select(.type == "turn_context" and (.timestamp // "")[0:19] >= $at) | .payload.model // empty' | tail -1)"
+      [ -z "$seen" ] || id="$seen"
+    fi
     printf 'codex:%s\n' "$id"
     return
   fi
@@ -754,6 +760,16 @@ _agent_route_choose() {
   routing_choose "$class" "$model" "$why" "$authorized"
 }
 
+_agent_route_each() {
+  local rows="$1" role="$2" model="$3" why="$4" entries class id selected=""
+  entries="$(printf '%s' "$rows" | "$JQ_BIN" -r '.[] | select(.route != "") | [.route, .id] | @tsv')" || return 1
+  while IFS=$'\t' read -r class id; do
+    [ -n "$class" ] || continue
+    selected="$(_agent_route_choose "$class" "$model" "$why" "$id" "$role")" || return $?
+  done <<< "$entries"
+  printf '%s\n' "$selected"
+}
+
 # An internal task-spawn focus may select a particular task. Every other ready security
 # assignment still constrains that launch, including when the selected task is waiting.
 agent_route_model() {
@@ -765,10 +781,20 @@ agent_route_model() {
     '')
       routes="$(printf '%s' "$rows" | "$JQ_BIN" -r '[.[].route | select(. != "")] | unique[]')" || exit $?
       case "$routes" in
-        *$'\n'*) die "'$role' has multiple ready task classes ($(printf '%s' "$routes" | paste -sd ',' -)). Finish or move tasks until the ready work has one class." 64 ;;
+        *$'\n'*)
+          if [ -n "$model" ] && [[ "$why" = *[![:space:]]* ]]; then
+            _agent_route_each "$rows" "$role" "$model" "$why"
+            return
+          fi
+          die "'$role' has multiple ready task classes ($(printf '%s' "$routes" | paste -sd ',' -)). Choose a compatible model and give --why, or finish tasks until the ready work has one class." 64
+          ;;
       esac
       class="$routes"
       focus="$(printf '%s' "$rows" | "$JQ_BIN" -r --arg class "$class" '[.[] | select(.route == $class)] | if length == 1 then .[0].id else "" end')"
+      if [ "$class" = security ] && [ -z "$focus" ] && [ -n "$model" ]; then
+        _agent_route_each "$rows" "$role" "$model" "$why"
+        return
+      fi
       ;;
     *)
       item="$(store_item_json "$focus")" || die "cannot read task $focus for '$role'"
@@ -786,6 +812,19 @@ agent_route_model() {
     fi
   done <<< "$security"
   printf '%s\n' "$selected"
+}
+
+_agent_launch_model() {
+  local role="$1" key id
+  key="$(reg_field "$role" model)"
+  id="$(reg_field "$role" model_id)"
+  if [ -n "$id" ] && model_info "$key"; then
+    if [ "$MODEL_FAMILY" = codex ] || models_is_alias "$key" || [[ "$key" = claude:* ]]; then
+      printf '%s:%s\n' "$MODEL_FAMILY" "$id"
+      return
+    fi
+  fi
+  printf '%s\n' "$key"
 }
 
 _agent_guard_security_launch() {
@@ -1397,7 +1436,7 @@ cmd_run_agent() {
   require_tools
   load_project
   reg_exists "$role" || die "no registry record for role '$role' in $(short_path "$ROOT")"
-  _agent_guard_security_launch "$role" "$(reg_field "$role" model)" "$(reg_field "$role" route_task)"
+  _agent_guard_security_launch "$role" "$(_agent_launch_model "$role")" "$(reg_field "$role" route_task)"
   # A new session of the lead: how the last one ended no longer describes the team.
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then team_end_clear; fi
   launcher="$(reg_field "$role" launcher)"

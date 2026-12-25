@@ -75,7 +75,7 @@ echo "== a task with a contract"
 # process tree agrees (t53 #10), and a suite started from an agent's pane is not the human.
 out="$(as lead task backend "Write hello.txt" -d "a file named hello.txt" -p 1)"; rc=$?
 check "require: a task with no contract is refused" '[ $rc -ne 0 ]'
-out="$(as lead task backend "Write hello.txt" -d "a file named hello.txt" -p 1 --done "hello.txt is in the repository" --check "test -f hello.txt" --authority act)"; rc=$?
+out="$(as lead task backend "Write hello.txt" --class code -d "a file named hello.txt" -p 1 --done "hello.txt is in the repository" --check "test -f hello.txt" --authority act)"; rc=$?
 printf '%s\n' "$out" | sed 's/^/    /'
 id="$(printf '%s\n' "$out" | sed -n -E 's/^task ([^ ]+) ->.*/\1/p' | tail -1)"
 check "the task with a contract is created" '[ $rc -eq 0 ] && [ -n "$id" ]'

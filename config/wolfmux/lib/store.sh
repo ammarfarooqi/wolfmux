@@ -1104,14 +1104,16 @@ INSERT INTO event(at,actor,kind,ref,detail)
     "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg now "$(now_iso)" '{num:$num,who:$who,now:$now}')"
 }
 
-# store_native_task_review <id> <identity> <sha> [<reviewed-build-sha>] — submit as assignee.
+# store_native_task_review <id> <identity> <sha> [<reviewed-build-sha> <model-id>] — submit as assignee.
 # The optional exact SHA comes only from a proven Opus review pane. Bind it to the current
 # submission event so reopening and resubmitting the same SHA still requires a fresh review.
 store_native_task_review() {
-  local num reviewed="${4:-}"
+  local num reviewed="${4:-}" model="${5:-}"
   num="$(_store_native_num t "$1")" || return 2
   [ -n "${2:-}" ] && _s3_sha "${3:-}" || return 2
-  if [ -n "$reviewed" ]; then [ "${#reviewed}" -eq 40 ] && _s3_sha "$reviewed" || return 2; fi
+  if [ -n "$reviewed" ]; then
+    [ "${#reviewed}" -eq 40 ] && _s3_sha "$reviewed" && models_parse "$model" && [ "$MP_FAMILY" = opus ] || return 2
+  fi
   _s3 "
 CREATE TEMP TABLE build_report AS
   SELECT MAX(reported.rowid) AS event_id FROM task JOIN task build ON 't'||build.id=${_STORE_TASK_ROUTE}->>'review_of'
@@ -1124,9 +1126,11 @@ CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee<>(SE
 UPDATE task SET status='review', reported_sha=(SELECT j->>'sha' FROM p), reported_at=(SELECT j->>'now' FROM p), updated_at=(SELECT j->>'now' FROM p)
   WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
 INSERT INTO event(at,actor,kind,ref,detail)
-  SELECT j->>'now', j->>'who', 'task_review', 't'||(j->>'num'), json_object('sha',j->>'sha','build_report',(SELECT event_id FROM build_report))
+  SELECT j->>'now', j->>'who', 'task_review', 't'||(j->>'num'),
+    CASE WHEN (SELECT event_id FROM build_report) IS NULL THEN json_object('sha',j->>'sha')
+      ELSE json_object('sha',j->>'sha','build_report',(SELECT event_id FROM build_report),'reviewed_sha',j->>'reviewed','review_model',j->>'model') END
   FROM p WHERE (SELECT c FROM r)=0;" \
-    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg sha "$3" --arg reviewed "$reviewed" --arg now "$(now_iso)" '{num:$num,who:$who,sha:$sha,reviewed:$reviewed,now:$now}')"
+    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg sha "$3" --arg reviewed "$reviewed" --arg model "$model" --arg now "$(now_iso)" '{num:$num,who:$who,sha:$sha,reviewed:$reviewed,model:$model,now:$now}')"
 }
 
 # The results array of 5.1. Output: "<passed> <n> <failed> <compact results>" or nothing.
@@ -1188,6 +1192,7 @@ CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.assignee=(SEL
       AND ${_STORE_TASK_ROUTE}->>'class'='review' AND ${_STORE_TASK_ROUTE}->>'review_of'='t'||t.id
       AND proof.rowid=(SELECT MAX(rowid) FROM event WHERE kind='task_review' AND ref=proof.ref)
       AND (proof.detail->>'build_report')=(SELECT MAX(rowid) FROM event WHERE kind='task_review' AND ref='t'||t.id)
+      AND proof.detail->>'reviewed_sha'=t.reported_sha AND proof.detail->>'review_model' LIKE 'claude-opus-%'
   ) THEN 9
   WHEN t.checks<>'[]' AND (SELECT j->>'ov' FROM p)='' AND NOT EXISTS(SELECT 1 FROM check_run cr WHERE cr.task_id=t.id AND cr.kind='verify' AND cr.passed=1 AND ${_S3_SAME_SHA}) THEN 6
   ELSE 0 END AS c,
@@ -1771,7 +1776,7 @@ _mig_fail() { _MIG_FAILED="${_MIG_FAILED}  $1"$'\n'; }
 # _store_migrate_tasks — pass 1: every non-closed task with its status (open, in_progress,
 # blocked), assignee, creator, priority and notes; new ids recorded in `migrated`.
 _store_migrate_tasks() {
-  local list ids old_id item title desc assignee prio created_by status notes updated_at class new_id
+  local list ids old_id item title desc assignee prio created_by status notes updated_at class review_of new_id
   _MIG_TASKS_SEEN=0
   _MIG_TASKS_WRITTEN=0
   list="$(_store_bd list --type task --all --include-infra --json --limit 0 2>/dev/null)" &&
@@ -1798,7 +1803,8 @@ _store_migrate_tasks() {
     notes="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].notes // ""')"
     updated_at="$(printf '%s' "$item" | "$JQ_BIN" -r '.[0].updated_at // ""')"
     class="$(printf '%s' "$item" | "$JQ_BIN" -r ".[0] | $_STORE_BEADS_TASK_ROUTE_JQ | .class")"
-    new_id="$(store_native_task_create "$created_by" "$assignee" "$prio" "$title" "$desc" "" "$class")" && [ -n "$new_id" ] || {
+    review_of="$(printf '%s' "$item" | "$JQ_BIN" -r ".[0] | $_STORE_BEADS_TASK_ROUTE_JQ | .review_of")"
+    new_id="$(store_native_task_create "$created_by" "$assignee" "$prio" "$title" "$desc" "" "$class" "$review_of")" && [ -n "$new_id" ] || {
       _mig_fail "task $old_id: could not write it to the native store"
       continue
     }
@@ -1823,6 +1829,29 @@ _store_migrate_tasks() {
     }
     _MIG_TASKS_WRITTEN=$((_MIG_TASKS_WRITTEN + 1))
   done
+}
+
+_store_migrate_review_links() {
+  local links old_review new_review old_build new_build class
+  links="$(_sq "SELECT m.old_id, m.new_id, COALESCE(e.detail->>'review_source', e.detail->>'review_of')
+    FROM migrated m JOIN event e ON e.ref=m.new_id AND e.kind='task_create'
+    WHERE m.kind='task' AND CASE WHEN json_valid(e.detail) THEN e.detail->>'class'='review' AND e.detail->>'review_of'<>'' ELSE 0 END;" '{}')" || {
+    _mig_fail "security review links could not be read"
+    return
+  }
+  while IFS='|' read -r old_review new_review old_build; do
+    [ -n "$old_review" ] || continue
+    new_build="$(_store_migrated_new_id "$old_build")"
+    class="$(store_native_item_json "$new_build" | "$JQ_BIN" -r '.class // empty')" || class=""
+    if [ "$class" != security ]; then
+      _mig_fail "security review $old_review targets $old_build, which has no migrated security task"
+      continue
+    fi
+    _sq "UPDATE event SET detail=json_set(detail, '$.review_of', (SELECT j->>'build' FROM p), '$.review_source', (SELECT j->>'old_build' FROM p))
+      WHERE kind='task_create' AND ref=(SELECT j->>'review' FROM p);" \
+      "$("$JQ_BIN" -cn --arg review "$new_review" --arg build "$new_build" --arg old_build "$old_build" '{review:$review,build:$build,old_build:$old_build}')" ||
+      _mig_fail "security review $old_review could not link to the migrated task $new_build"
+  done <<< "$links"
 }
 
 # _store_migrate_task_deps — pass 2: dependencies between migrated tasks (a blocker that
@@ -1917,6 +1946,7 @@ _store_cmd_migrate() {
   store_native_ensure || die "store: cannot migrate: native store is not usable"
   _MIG_FAILED=""
   _store_migrate_tasks
+  _store_migrate_review_links
   _store_migrate_task_deps
   _store_migrate_messages
   _store_migrate_memories
