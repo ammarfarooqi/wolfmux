@@ -147,7 +147,7 @@ as premium tasks >/dev/null || exit 1
 # This test runs under a Wolfmux pane and cannot create a human-authorized premium decision.
 sqlite3 "$(dirname "$agents")/store.db" "UPDATE event SET detail=json_object('class','code') WHERE kind='task_create' AND ref='$premium_task';" || exit 1
 out="$(as lead rotate premium --now)"; rc=$?
-check 'maintenance cannot treat a legacy premium route as classified authorization' '[ "$rc" -ne 0 ] && [[ "$out" = *"authorized"* ]]'
+check 'maintenance cannot treat a legacy premium route as classified authorization' '[ "$rc" -ne 0 ] && [[ "$out" = *"requires prior human authorization"* ]]'
 out="$(as lead restart premium --why fixture)"; rc=$?
 check 'a manual premium restart still requires the operator' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
 jq --arg task "$premium_task" '.route_tasks = $task' "$agents/premium.json" >"$WORK/approved-premium.json" &&
