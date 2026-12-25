@@ -357,10 +357,10 @@ was not run against a real lead. Both were tested with stand-ins.
 ## Task model routing (v1.30.0)
 
 Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
-With `task-contract require`, the class is required alongside the contract.
+With `task-contract require`, add the class, `--done` and either `--check` or `--evidence`.
 
 ```bash
-teamctl task backend "Add pagination" --class code --done "List endpoint accepts a cursor" --spawn
+teamctl task backend "Add pagination" --class code -d "List endpoint accepts a cursor" --spawn
 teamctl models
 ```
 
@@ -412,8 +412,8 @@ teamctl doctor                                # no "!! WARNING !!" lines = ready
 
 cd ~/code/your-project
 teamctl start                                 # a new lead runs Opus; Fable only when asked: teamctl start fable
-teamctl task backend "Add pagination" --class code --done "List endpoint accepts a cursor" --spawn
-teamctl task qa "Check examples" --class mechanical --done "Broken examples listed" --spawn
+teamctl task backend "Add pagination" --class code -d "List endpoint accepts a cursor" --spawn
+teamctl task qa "Check examples" --class mechanical -d "List broken examples" --spawn
 teamctl start --team review                   # a further team in the same project, named by you; teamctl status shows them all
 teamctl spawn fe-review sol                   # any model can join any team (fable · opus · sonnet · haiku · astra · claude:<id> · codex:<id>)
 teamctl spawn review kimi                     # …and the provider keys: kimi · moonshot · deepseek · minimax · qwen · openrouter

@@ -116,10 +116,10 @@ That is a choice for that team, not a built-in exception to the Opus default.
 ## Task model routing (v1.30.0)
 
 Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
-With `task-contract require`, the class is required alongside the contract.
+With `task-contract require`, add the class, `--done` and either `--check` or `--evidence`.
 
 ```bash
-teamctl task backend "Add pagination" --class code --done "List endpoint accepts a cursor" --spawn
+teamctl task backend "Add pagination" --class code -d "List endpoint accepts a cursor" --spawn
 teamctl models
 ```
 
@@ -164,9 +164,9 @@ a recorded Opus launch.
 ## Spawning workers
 
 ```bash
-teamctl task chores "Check docs links" --class mechanical --done "Broken links listed"
+teamctl task chores "Check docs links" --class mechanical -d "List broken links"
 teamctl spawn chores
-teamctl task review "Review pagination" --class review --done "Findings reported" --spawn
+teamctl task review "Review pagination" --class review -d "Report findings" --spawn
 ```
 
 Each worker gets its own branch `ai/<role>-<timestamp>`, its own worktree under

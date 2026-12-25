@@ -32,10 +32,10 @@ numbers. The watch says nothing inside an in-process subagent.
 ## Task model routing (v1.30.0)
 
 Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
-With `task-contract require`, the class is required alongside the contract.
+With `task-contract require`, add the class, `--done` and either `--check` or `--evidence`.
 
 ```bash
-teamctl task backend "Add pagination" --class code --done "List endpoint accepts a cursor" --spawn
+teamctl task backend "Add pagination" --class code -d "List endpoint accepts a cursor" --spawn
 teamctl models
 ```
 
@@ -176,9 +176,9 @@ commands yourself at any time):
 
 ```bash
 # 1. plan: tasks with owners, acceptance criteria and dependencies
-teamctl task backend "Reset API" --class security -p 1 --body-file api-spec.md --done "API checks pass"
-teamctl task frontend "Reset screens" --class code -p 1 --done "Both screens are wired up"
-teamctl task qa "Reset flow checks" --class code -p 2 --done "Happy path and expired token covered" --after <api-task> --after <ui-task>
+teamctl task backend "Reset API" --class security -p 1 --body-file api-spec.md
+teamctl task frontend "Reset screens" --class code -p 1 -d "Wire up both screens"
+teamctl task qa "Reset flow checks" --class code -p 2 -d "Cover happy path and expired token" --after <api-task> --after <ui-task>
 
 # 2. staff: one pane, branch and worktree each
 teamctl spawn backend

@@ -662,9 +662,10 @@ cmd_start() {
   if [ -n "$stopped" ]; then
     say "stopped:      $stopped   (worktrees and branches kept; bring one back with: teamctl restart <role> [--continue])"
   fi
-  local code_route
+  local code_route contract_hint=""
   code_route="$(routing_table --json | "$JQ_BIN" -r '.code | join(" → ")')"
-  say "next:          teamctl task backend '<title>' --class code --done '<condition>' --spawn"
+  if contract_on; then contract_hint=" --done '<condition>' --evidence '<proof>'"; fi
+  say "next:          teamctl task backend '<title>' --class code$contract_hint --spawn"
   say "code route:    $code_route · teamctl models · teamctl status · teamctl attach"
   if [ "$attach" -eq 1 ] && [ -t 0 ] && [ -t 1 ]; then
     cmd_attach
