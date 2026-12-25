@@ -121,9 +121,14 @@ check 'rotation preserves an earlier exception without reusing its reason as aut
 as choices tasks >/dev/null || exit 1
 choices_sid="$(agent choices .session_id)"
 as lead model choices sonnet --why 'Apply at next rotation' >/dev/null || exit 1
+mkdir -p "$WOLFMUX_CLAUDE_PROJECTS/fixture"
+jq -cn --argjson at "$(( $(date +%s) + 1 ))" \
+  '{type:"assistant",timestamp:($at|todateiso8601),message:{model:"claude-haiku-4-4"}}' >"$WOLFMUX_CLAUDE_PROJECTS/fixture/$choices_sid.jsonl"
+out="$(as lead status --json)"; rc=$?
+check 'status preserves the pending model when the launch family serves a different version' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = sonnet ] && [ "$(agent choices .launched_model)" = haiku ]'
 out="$(as lead rotate choices --now)"; rc=$?
 as choices tasks >/dev/null
-check 'rotation applies an approved pending model in the same CLI family' '[ "$rc" -eq 0 ] && [ "$(agent choices .launched_model)" = sonnet ] && [ "$(agent choices .session_id)" != "$choices_sid" ]'
+check 'rotation applies an approved pending model after an answer from the old model' '[ "$rc" -eq 0 ] && [ "$(agent choices .launched_model)" = sonnet ] && [ "$(agent choices .session_id)" != "$choices_sid" ]'
 
 choices_sid="$(agent choices .session_id)"
 mkdir -p "$(dirname "$agents")/auth" "$WOLFMUX_CLAUDE_PROJECTS/fixture"

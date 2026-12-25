@@ -367,7 +367,7 @@ agent_set_model() {
 # (status, teams, restart, start), never on a timer; and never under somebody else's project lock: the next read
 # does it then. Sets MR_HOW to record (and MR_MARK to nothing) when it adopted, as the record now says that.
 agent_adopt_live() {
-  local role="$1" key id seen at recorded_at family took=0
+  local role="$1" key id seen at recorded_at family launched_id took=0
   [ "${MR_HOW:-}" = "transcript" ] || return 0
   seen="$MR_ID" at="${2:-}"
   key="$(reg_field "$role" model 2>/dev/null || true)"
@@ -381,6 +381,12 @@ agent_adopt_live() {
   # proof that it followed this start. Missing ids or times, and answers in the same
   # second as the start, cannot prove that; keep them as transcript evidence only.
   [ -n "$id" ] && _models_before "$recorded_at" "$at" || return 0
+  if [ "$family" != "$key" ] && [ "$(reg_field "$role" route_model)" = "$key" ]; then
+    # An answer from the launch family can describe a different serving version.
+    # Preserve an explicitly recorded next model until it is launched.
+    launched_id="$(reg_field "$role" launched_model_id)"
+    if models_parse "$launched_id" && [ "$family" = "$MP_FAMILY" ]; then return 0; fi
+  fi
   if [ "$family" = "$key" ]; then
     # The key is right already (a `teamctl model` the agent has not been restarted for, then /model to that very
     # family). What runs is on record only when the recorded id is of another family.
