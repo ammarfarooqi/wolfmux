@@ -21,6 +21,7 @@ mkdir -p "$WOLFMUX_BIN_DIR" "$CODEX_HOME" "$PROJECT_STATE"
 . "$WOLFMUX_HOME/lib/common.sh"
 . "$WOLFMUX_HOME/lib/registry.sh"
 . "$WOLFMUX_HOME/lib/policy.sh"
+. "$WOLFMUX_HOME/lib/checks.sh"
 . "$WOLFMUX_HOME/lib/routing.sh"
 
 # Use genuine policy resolution and storage under synthetic caller identities.
@@ -36,23 +37,43 @@ meta_get() {
 }
 meta_put() { "$JQ_BIN" -n --arg key "$1" --arg value "$2" '{($key): $value}' >"$WORK/team.json"; }
 wolfmux_metered_on() { [ "${metered:-no}" = yes ]; }
-wolfmux_provider_key_exists() { [ "${provider_key:-yes}" = yes ]; }
 wolfmux_resolve_claude() { printf '%s\n' "$WOLFMUX_BIN_DIR/claude-haiku"; }
 wolfmux_resolve_codex() {
   [ -x "$WOLFMUX_BIN_DIR/codex" ] && printf '%s\n' "$WOLFMUX_BIN_DIR/codex"
 }
 
+keychain_home="$WORK/mock-keychain"
+mkdir -p "$keychain_home/lib"
+cat > "$keychain_home/lib/providers.sh" <<'SCRIPT'
+wolfmux_provider_key_exists() {
+  [ "$1" = deepseek ] || return 1
+  if [ "${MOCK_PROVIDER_HANG:-0}" = 1 ]; then
+    /bin/sleep 15 &
+    wait
+  fi
+  [ "${MOCK_PROVIDER_KEY:-yes}" = yes ]
+}
+SCRIPT
 cat > "$WOLFMUX_BIN_DIR/codex" <<'SCRIPT'
 #!/bin/bash
 [ "$#" -eq 6 ] && [ "$5 $6" = "login status" ] || exit 2
 [ -z "${OPENAI_API_KEY:-}${CODEX_API_KEY:-}${CODEX_ACCESS_TOKEN:-}" ] || exit 3
 printf '%s\n' "${MOCK_CODEX_STATUS:-Logged in using ChatGPT}" >&2
+if [ "${MOCK_CODEX_HANG:-0}" = 1 ]; then
+  trap '' TERM
+  /bin/sleep 15 &
+  wait
+fi
 exit "${MOCK_CODEX_RC:-0}"
 SCRIPT
 cat > "$WOLFMUX_BIN_DIR/claude-haiku" <<'SCRIPT'
 #!/bin/bash
 [ "$*" = "auth status --json" ] || exit 2
 printf '%s\n' "${MOCK_CLAUDE_STATUS:-}"
+if [ "${MOCK_CLAUDE_HANG:-0}" = 1 ]; then
+  /bin/sleep 15 &
+  wait
+fi
 SCRIPT
 chmod +x "$WOLFMUX_BIN_DIR/codex" "$WOLFMUX_BIN_DIR/claude-haiku"
 for launcher in claude-fable claude-sonnet claude-opus claude-deepseek codex-astra; do
@@ -116,8 +137,9 @@ expect_choice haiku code haiku
 expect_choice sol code
 expect_status 64 routing_choose code deepseek 'cheaper'
 expect_status 64 routing_choose mechanical deepseek 'requested with no owner opt-in'
-metered=yes expect_choice deepseek mechanical deepseek 'owner opted in'
-provider_key=no metered=yes expect_status 64 routing_choose mechanical deepseek 'missing local key'
+WOLFMUX_HOME="$keychain_home" metered=yes expect_choice deepseek mechanical deepseek 'owner opted in'
+WOLFMUX_HOME="$keychain_home" MOCK_PROVIDER_KEY=no metered=yes \
+  expect_status 64 routing_choose mechanical deepseek 'missing local key'
 
 expect_choice opus security
 expect_choice opus security-review
@@ -171,6 +193,14 @@ mv "$WOLFMUX_BIN_DIR/codex" "$WOLFMUX_BIN_DIR/codex.off"
 expect_status 1 routing_gpt_available
 expect_choice sonnet code
 mv "$WOLFMUX_BIN_DIR/codex.off" "$WOLFMUX_BIN_DIR/codex"
+(
+  # Even a signed-in CLI cannot route GPT when none of its launchers exist.
+  export WOLFMUX_LAUNCHER_SOL="$WORK/missing" WOLFMUX_LAUNCHER_ASTRA="$WORK/missing"
+  export WOLFMUX_LAUNCHER_CODEX="$WORK/missing"
+  wolfmux_resolve_codex() { printf 'sign-in probe should have been skipped\n' >&2; return 1; }
+  expect_status 1 routing_gpt_available
+  [ ! -s "$WORK/stderr" ]
+)
 OPENAI_API_KEY=fake CODEX_API_KEY=fake CODEX_ACCESS_TOKEN=fake expect_status 0 routing_gpt_available
 [ ! -s "$WORK/stdout" ] && [ ! -s "$WORK/stderr" ]
 MOCK_CODEX_STATUS='Logged in using an API key (fake-secret)' expect_status 1 routing_gpt_available
@@ -179,6 +209,20 @@ MOCK_CODEX_RC=1 expect_status 1 routing_gpt_available
 MOCK_CODEX_STATUS='Not logged in' expect_choice haiku mechanical
 MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose writing
 MOCK_CLAUDE_STATUS='{"loggedIn":true,"authMethod":"apiKey"}' expect_status 64 routing_choose security
+probe_start=$SECONDS
+MOCK_CODEX_HANG=1 expect_status 0 routing_choose code
+[ "$((SECONDS - probe_start))" -lt 10 ]
+[ "$(cat "$WORK/stdout")" = sonnet ]
+[ ! -s "$WORK/stderr" ]
+probe_start=$SECONDS
+MOCK_CLAUDE_HANG=1 expect_status 64 routing_choose security
+[ "$((SECONDS - probe_start))" -lt 10 ]
+
+probe_start=$SECONDS
+WOLFMUX_HOME="$keychain_home" MOCK_PROVIDER_HANG=1 \
+  expect_status 124 _routing_provider_key_available deepseek
+[ "$((SECONDS - probe_start))" -lt 10 ]
+[ ! -s "$WORK/stderr" ]
 
 # Only the latest attributable, structured Codex usage window with a future
 # reset counts. No real account, credentials or model request is used.
@@ -236,13 +280,14 @@ expect_status 0 routing_gpt_available
 STATE_DIR="$WORK/team"
 mkdir -p "$STATE_DIR/agents"
 sid=00000000-1111-2222-3333-444444444444
+sid2=00000000-1111-2222-3333-555555555555
 claude_transcript="$WORK/$sid.jsonl"
-valid_session_id() { [ "$1" = "$sid" ]; }
-session_transcript() { valid_session_id "$1" && printf '%s\n' "$claude_transcript"; }
+valid_session_id() { [ "$1" = "$sid" ] || [ "$1" = "$sid2" ]; }
+session_transcript() { valid_session_id "$1" && printf '%s/%s.jsonl\n' "$WORK" "$1"; }
 agent_record() {
-  "$JQ_BIN" -cn --arg sid "$sid" --arg wd "$WORK" --arg billing "$1" --argjson at "$2" '
+  "$JQ_BIN" -cn --arg sid "${3:-$sid}" --arg wd "$WORK" --arg billing "$1" --argjson at "$2" '
     {family: "claude", billing: $billing, session_id: $sid, workdir: $wd, model_at: ($at | todateiso8601)}
-  ' >"$STATE_DIR/agents/w1.json"
+  ' >"$STATE_DIR/agents/${4:-w1}.json"
 }
 quota_event() {
   "$JQ_BIN" -cn --arg rate "$1" --argjson reset "$2" --argjson at "$3" '
@@ -250,13 +295,16 @@ quota_event() {
       quotaLimits: {status: "rejected", rateLimitType: $rate, resetsAt: $reset}}
   ' >"$claude_transcript"
 }
+response_event() {
+  "$JQ_BIN" -cn --arg model "$1" --argjson at "$2" '
+    {type: "assistant", timestamp: ($at | todateiso8601),
+      message: {model: $model, usage: {output_tokens: 10}}}
+  ' >>"${3:-$claude_transcript}"
+}
 agent_record subscription "$((now - 90))"
 quota_event five_hour "$((now + 3600))" "$((now - 60))"
 MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose mechanical
-"$JQ_BIN" -cn --argjson at "$((now - 30))" '
-  {type: "assistant", timestamp: ($at | todateiso8601),
-    message: {model: "claude-opus-5-5", usage: {output_tokens: 10}}}
-' >>"$claude_transcript"
+response_event claude-opus-5-5 "$((now - 30))"
 expect_choice opus security
 quota_event seven_day_sonnet "$((now + 3600))" "$((now - 60))"
 MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose code
@@ -264,10 +312,7 @@ MOCK_CODEX_STATUS='Not logged in' expect_choice haiku mechanical
 expect_choice opus security
 quota_event seven_day_opus "$((now + 3600))" "$((now - 60))"
 expect_status 64 routing_choose security-review
-"$JQ_BIN" -cn --argjson at "$((now - 30))" '
-  {type: "assistant", timestamp: ($at | todateiso8601),
-    message: {model: "claude-sonnet-5-5", usage: {output_tokens: 10}}}
-' >>"$claude_transcript"
+response_event claude-sonnet-5-5 "$((now - 30))"
 expect_status 64 routing_choose security-review
 MOCK_CODEX_STATUS='Not logged in' expect_choice sonnet code
 quota_event five_hour "$((now - 1))" "$((now - 60))"
@@ -282,5 +327,16 @@ expect_choice opus security
 agent_record subscription "$((now - 90))"
 printf '%s\n' '{"type":"assistant","isApiErrorMessage":true,"error":"rate_limit","message":{"content":[{"text":"limit resets tomorrow"}]}}' >"$claude_transcript"
 expect_choice opus security
+
+agent_record subscription "$((now - 90))" "$sid2" w2
+quota_event five_hour "$((now + 3600))" "$((now - 60))"
+response_event claude-opus-5-5 "$((now - 80))" "$WORK/$sid2.jsonl"
+expect_status 64 routing_choose security
+response_event claude-opus-5-5 "$((now - 30))" "$WORK/$sid2.jsonl"
+expect_choice opus security
+quota_event seven_day_opus "$((now + 3600))" "$((now - 60))"
+expect_choice opus security
+quota_event seven_day_sonnet "$((now + 3600))" "$((now - 60))"
+MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose code
 
 printf '%s\n' 'routing policy, security and local availability checks passed'

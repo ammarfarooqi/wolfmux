@@ -257,17 +257,39 @@ routing_choose() (
   printf '%s\n' "$key"
 )
 
+# Reuse the process-group deadline from checks.sh. Capture status privately
+# in a file so an inherited pipe cannot keep the caller waiting on a child.
+_routing_auth_probe() (
+  local output
+  [ -n "${CHECKS_PERL:-}" ] || return 1
+  output="$(umask 077; mktemp "${TMPDIR:-/tmp}/wm-routing.XXXXXX" 2>/dev/null)" || return 1
+  trap '/bin/rm -f "$output"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  /usr/bin/perl -e "$CHECKS_PERL" routing-auth 3 "$output" "$@" >/dev/null 2>&1 || return
+  head -c 32768 "$output" 2>/dev/null
+)
+
+_routing_provider_key_available() {
+  _routing_auth_probe /bin/bash -c '
+    . "$1/lib/providers.sh"
+    wolfmux_provider_key_exists "$2"
+  ' routing-auth "$WOLFMUX_HOME" "$1" >/dev/null
+}
+
 _routing_model_available() (
   local key="$1" launcher provider auth identity
   launcher="$(launcher_path "$key")" && [ -x "$launcher" ] || return 1
   model_info "$key" || return 1
   if [ "$MODEL_FAMILY" = codex ]; then
-    routing_gpt_available
+    _routing_codex_available
   elif provider="$(wolfmux_provider_of_model "$key")"; then
     [ "$MODEL_BILLING" != metered ] || wolfmux_metered_on || return 1
-    wolfmux_resolve_claude >/dev/null && wolfmux_provider_key_exists "$provider"
+    wolfmux_resolve_claude >/dev/null && _routing_provider_key_available "$provider"
   else
-    auth="$(WOLFMUX_DRY_RUN=0 "$launcher" auth status --json 2>/dev/null)" || return 1
+    auth="$(WOLFMUX_DRY_RUN=0 _routing_auth_probe /bin/bash -c 'exec "$@" 2>/dev/null' \
+      routing-auth "$launcher" auth status --json)" || return 1
     "$JQ_BIN" -e '.loggedIn == true and .authMethod == "claude.ai"' >/dev/null 2>&1 <<< "$auth" ||
       return 1
     identity="$(_routing_model_identity)" || return 1
@@ -294,40 +316,57 @@ _routing_claude_exhausted() (
     valid_session_id "$sid" || continue
     transcript="$(session_transcript "$sid" "$wd" 2>/dev/null)" || continue
     [ -f "$transcript" ] && [ ! -L "$transcript" ] || continue
-    if tail -c 65536 "$transcript" 2>/dev/null |
-      "$JQ_BIN" -Rne --argjson now "$now" --arg since "$since" --arg family "$family" '
-        def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+    tail -c 65536 "$transcript" 2>/dev/null |
+      "$JQ_BIN" -Rnc --argjson now "$now" --arg since "$since" --arg family "$family" '
+        def epoch:
+          capture("^(?<whole>[^.]+)(?<fraction>\\.[0-9]+)?Z$") |
+          ((.whole + "Z") | fromdateiso8601) + (("0" + (.fraction // "")) | tonumber);
         ($since | epoch?) as $start |
-        reduce (inputs | fromjson? | objects | select(.type == "assistant") |
-          (.timestamp | epoch?) as $at | select($at >= $start and $at <= $now) |
-          if .isApiErrorMessage == true and .error == "rate_limit" then
-            .quotaLimits | select(type == "object") |
-            select(.status == "rejected" and (.resetsAt | type) == "number" and .resetsAt > $now) |
-            if .rateLimitType == "five_hour" or .rateLimitType == "seven_day" then {blocked: "shared"}
-            elif ($family == "opus" and .rateLimitType == "seven_day_opus")
-              or ($family == "sonnet" and .rateLimitType == "seven_day_sonnet") then {blocked: "model"}
-            else empty end
-          elif .isApiErrorMessage != true and .error == null
-            and ((.message.usage.output_tokens // 0) | numbers) > 0 then
-            .message.model | strings | capture("^claude-(?<served>[a-z]+)-[0-9]")
-          else empty end) as $event ({};
-            if $event.blocked then .[$event.blocked] = true
-            elif $event.served == $family then {}
-            else del(.shared) end)
-        | length > 0
-      ' >/dev/null 2>&1; then
-      return 0
-    fi
-  done < <(ls -1t "$STATE_DIR"/agents/*.json 2>/dev/null | head -n 8)
-  return 1
+        inputs | fromjson? | objects | select(.type == "assistant") |
+        (.timestamp | epoch?) as $at | select($at >= $start and ($at | floor) <= $now) |
+        if .isApiErrorMessage == true and .error == "rate_limit" then
+          .quotaLimits | select(type == "object") |
+          select(.status == "rejected" and (.resetsAt | type) == "number" and .resetsAt > $now) |
+          if .rateLimitType == "five_hour" or .rateLimitType == "seven_day" then {blocked: "shared"}
+          elif ($family == "opus" and .rateLimitType == "seven_day_opus")
+            or ($family == "sonnet" and .rateLimitType == "seven_day_sonnet") then {blocked: "model"}
+          else empty end
+        elif .isApiErrorMessage != true and .error == null
+          and ((.message.usage.output_tokens // 0) | numbers) > 0 then
+          .message.model | strings | capture("^claude-(?<served>[a-z]+)-[0-9]")
+        else empty end | .at = $at
+      ' 2>/dev/null || true
+  done < <(ls -1t "$STATE_DIR"/agents/*.json 2>/dev/null | head -n 8) |
+    "$JQ_BIN" -se --arg family "$family" '
+      # A same-time success leaves the rejection ambiguous.
+      sort_by(.at, has("served")) |
+      reduce .[] as $event ({};
+        if $event.blocked then .[$event.blocked] = true
+        elif $event.served == $family then {}
+        else del(.shared) end)
+      | length > 0
+    ' >/dev/null 2>&1
 )
 
+# The views have no selected model. Check the available launcher keys before
+# looking up CLI sign-in, including the shared launcher for pinned Codex IDs.
+routing_gpt_available() {
+  local key launcher
+  for key in sol astra codex:gpt-6-luna; do
+    launcher="$(launcher_path "$key")" && [ -x "$launcher" ] || continue
+    _routing_codex_available
+    return
+  done
+  return 1
+}
+
 # Local status only. Do not print login status or run a model request.
-routing_gpt_available() (
+_routing_codex_available() (
   local bin status
   bin="$(wolfmux_resolve_codex)" || return 1
   wolfmux_scrub_codex_env
-  status="$("$bin" -c 'forced_login_method="chatgpt"' -c 'model_provider="openai"' login status 2>&1)" ||
+  status="$(_routing_auth_probe "$bin" -c 'forced_login_method="chatgpt"' \
+    -c 'model_provider="openai"' login status)" ||
     return 1
   case "$status" in "Logged in using ChatGPT" | "Logged in using ChatGPT"$'\n'*) ;; *) return 1 ;; esac
   ! _routing_gpt_exhausted
