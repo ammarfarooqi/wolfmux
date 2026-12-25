@@ -20,6 +20,7 @@ unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_NOTIFY TMUX TMUX_PANE
 unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL WOLFMUX_EXTRA_SETTINGS
 export WOLFMUX_HOME="$REPO/config/wolfmux" WOLFMUX_BIN_DIR="$REPO/bin" WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_TMUX_SOCKET="$SOCK" WOLFMUX_STORE=native WOLFMUX_MODEL_POLICY=pinned WOLFMUX_READER_MODEL=off
+export WOLFMUX_DISK_GUARD=off ROUTING_TEST_DIR="$WORK"
 export WOLFMUX_CLAUDE_PROJECTS="$WORK/claude-projects" WOLFMUX_CODEX_SESSIONS="$WORK/codex-sessions"
 export CODEX_HOME="$WORK/codex-home" ROUTING_TEST_STUB="$REPO/tests/stub-agent"
 unset WOLFMUX_OPUS_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_FABLE_MODEL
@@ -29,7 +30,9 @@ cat >"$WORK/launcher" <<'SCRIPT'
 #!/bin/bash
 case "$*" in
   'auth status --json') printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai"}'; exit ;;
-  *'login status') printf '%s\n' 'Logged in using ChatGPT'; exit ;;
+  *'login status')
+    [ ! -e "$ROUTING_TEST_DIR/codex-unavailable" ] || exit 1
+    printf '%s\n' 'Logged in using ChatGPT'; exit ;;
 esac
 exec "$ROUTING_TEST_STUB" "$@"
 SCRIPT
@@ -40,6 +43,7 @@ export WOLFMUX_CLAUDE_BIN="$WORK/launcher" WOLFMUX_LAUNCHER_CLAUDE="$WORK/launch
 # Stub worktrees need no build space. Leave the production disk guard to tests/disk.sh.
 export WOLFMUX_DISK_MIN_GB=0
 export WOLFMUX_LAUNCHER_SONNET="$WORK/launcher" WOLFMUX_LAUNCHER_SOL="$WORK/launcher"
+export WOLFMUX_LAUNCHER_FABLE="$WORK/launcher"
 
 cd "$WORK/project" || exit 1
 git init -q -b main && printf 'test\n' >README.md && git add README.md &&
@@ -91,6 +95,8 @@ out="$(as lead task choices 'specific mechanical task' --class mechanical --spaw
 check 'a specific task can staff a lane with mixed ordinary classes' '[ "$rc" -eq 0 ] && [ "$(agent choices .route_why)" = "Fixture reason" ]'
 out="$(as lead restart choices)"; rc=$?
 check 'restart refuses ambiguous active classes' '[ "$rc" -eq 64 ] && [[ "$out" = *"multiple ready task classes"* ]]'
+out="$(as lead rotate choices --now)"; rc=$?
+check 'rotation can relaunch a recorded model for compatible mixed work' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
 out="$(as lead restart choices --model haiku --why 'This model serves both assignments')"; rc=$?
 check 'restart can recover mixed work with a compatible explicit choice and reason' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
 as lead close "$choice2" -r 'fixture complete' >/dev/null || exit 1
@@ -98,6 +104,37 @@ out="$(as lead restart choices)"; rc=$?
 check 'restart does not reuse a reason from the registry' '[ "$rc" -eq 64 ] && [[ "$out" = *"--why"* ]]'
 out="$(as lead restart choices --why 'Fresh decision')"; rc=$?
 check 'a fresh restart reason is recorded' '[ "$rc" -eq 0 ] && [ "$(agent choices .route_why)" = "Fresh decision" ]'
+out="$(as lead rotate choices --now)"; rc=$?
+check 'rotation preserves an earlier exception without reusing its reason as authorization' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
+
+: >"$WORK/codex-unavailable"
+out="$(as lead task fallback 'Use the available provider' --class code --spawn)"; rc=$?
+check 'an unavailable first provider selects a fallback' '[ "$rc" -eq 0 ] && [ "$(agent fallback .model)" = sonnet ]'
+mv "$WORK/codex-unavailable" "$WORK/codex-previously-unavailable"
+out="$(as lead restart fallback)"; rc=$?
+check 'a manual fallback restart needs a new reason after the preferred model recovers' '[ "$rc" -eq 64 ] && [[ "$out" = *"--why"* ]]'
+mkdir -p "$(dirname "$agents")/auth" "$WOLFMUX_CLAUDE_PROJECTS/fixture"
+fallback_sid="$(agent fallback .session_id)"
+fallback_log="$WOLFMUX_CLAUDE_PROJECTS/fixture/$fallback_sid.jsonl"
+printf '{}\n' >"$fallback_log"
+: >"$(dirname "$agents")/auth/fallback"
+out="$(as lead restart --auth-failed)"; rc=$?
+check 'auth recovery continues the recorded fallback after preferred provider recovery' '[ "$rc" -eq 0 ] && [[ "$out" = *"restarted 1 auth-failed"* ]] && [ "$(agent fallback .model)" = sonnet ]'
+sleep 1
+jq -cn --arg at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" --argjson reset "$(( $(date +%s) + 3600 ))" \
+  '{type:"assistant",timestamp:$at,isApiErrorMessage:true,error:"rate_limit",quotaLimits:{status:"rejected",rateLimitType:"seven_day_sonnet",resetsAt:$reset}}' >>"$fallback_log"
+out="$(as lead restart fallback --why 'manual quota check')"; rc=$?
+check 'manual restart honors current provider exhaustion' '[ "$rc" -eq 64 ] && [[ "$out" = *"not locally available"* ]]'
+out="$(as lead rotate fallback --now)"; rc=$?
+check 'rotation does not treat exhaustion as a change to the staffing decision' '[ "$rc" -eq 0 ] && [ "$(agent fallback .model)" = sonnet ]'
+
+as lead task premium 'Previously authorized premium' --class code >/dev/null || exit 1
+out="$(tc spawn premium fable --why 'Operator-approved fixture')"; rc=$?
+check 'an operator can authorize an explicit premium route' '[ "$rc" -eq 0 ] && [ "$(agent premium .model)" = fable ]'
+out="$(as lead restart premium --why fixture)"; rc=$?
+check 'a manual premium restart still requires the operator' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
+out="$(as lead rotate premium --now)"; rc=$?
+check 'maintenance keeps the same previously authorized premium model and tasks' '[ "$rc" -eq 0 ] && [ "$(agent premium .model)" = fable ]'
 
 out="$(as lead task locked 'security first' --class security)"; locked="$(spawn_task_id "$out")"
 out="$(as lead task locked 'unrelated edit' --class mechanical --spawn haiku --why fixture)"; rc=$?
@@ -115,8 +152,12 @@ out="$(as lead restart locked --model haiku --why fixture)"; rc=$?
 check 'security restart refusal leaves the model and conversation intact' '[ "$rc" -eq 64 ] && [ "$(agent locked "$record_route")" = "$before" ]'
 out="$(as lead model locked haiku --now --why fixture)"; rc=$?
 check 'model --now refusal leaves the model and conversation intact' '[ "$rc" -eq 64 ] && [ "$(agent locked "$record_route")" = "$before" ]'
-out="$(as lead task legacy 'assignment to an existing lane' --class writing --spawn haiku)"; rc=$?
-check 'task --spawn skips preflight when the worker is already on record' '[ "$rc" -eq 0 ] && [[ "$out" = *"--spawn ignored"* ]] && [ "$(agent legacy .model)" = haiku ]'
+out="$(as lead task auto 'assignment to an existing lane' --class code --spawn unsupported-model)"; rc=$?
+check 'task --spawn ignores an unsupported requested model on a compatible running lane' '[ "$rc" -eq 0 ] && [[ "$out" = *"--spawn ignored"* ]] && [ "$(agent auto .model)" = sol ]'
+out="$(as lead task legacy 'writing on Haiku' --class writing)"; rc=$?
+check 'assignment checks a running model against the writing route' '[ "$rc" -eq 64 ] && [[ "$out" = *"--why"* ]]'
+out="$(as lead task legacy 'writing on Haiku with approval' --class writing --why 'Fixture exception')"; rc=$?
+check 'a reason allows the ordinary running-model assignment exception' '[ "$rc" -eq 0 ] && [ -n "$(spawn_task_id "$out")" ]'
 
 out="$(as lead task blocker 'first')"; blocker="$(spawn_task_id "$out")"
 out="$(as lead task queued 'waiting security' --class security --after "$blocker")"; queued="$(spawn_task_id "$out")"
@@ -183,10 +224,42 @@ check 'the lead can accept the independent reviewer report' '[ "$rc" -eq 0 ]'
 out="$(as lead accept "$build")"; rc=$?
 check 'accepted exact Opus proof permits build acceptance' '[ "$rc" -eq 0 ] && item "$build" | jq -e ".status == \"closed\""'
 as lead reopen "$build" 'new submission' >/dev/null || exit 1
+out="$(as lead restart builder --model sol)"; rc=$?
+check 'a recorded Opus review requirement allows Sol relaunch after its reviewer closes' '[ "$rc" -eq 0 ] && [ "$(agent builder .model)" = sol ]'
 out="$(as builder done "$build" 'repeat same commit')"; rc=$?
 check 'the same build can submit another review round' '[ "$rc" -eq 0 ]'
 out="$(as lead accept "$build")"; rc=$?
 check 'resubmitting the same SHA requires fresh review evidence' '[ "$rc" -eq 77 ]'
+
+out="$(as lead restart lead --model sol)"; rc=$?
+check 'lead selection can still launch Sol and record its actual launch' '[ "$rc" -eq 0 ] && [ "$(agent lead .model)" = sol ]'
+out="$(as lead task lead 'Delegate a security task' --class security)"
+parent="$(spawn_task_id "$out")"
+out="$(as lead claim "$parent")"; rc=$?
+check 'a Sol lead can claim a security task for delegation' '[ "$rc" -eq 0 ]'
+out="$(as lead close "$parent" -r 'try closing without delegation')"; rc=$?
+check 'ordinary lead close cannot accept a security task' '[ "$rc" -eq 77 ] && item "$parent" | jq -e ".status == \"in_progress\""'
+out="$(as lead done "$parent" 'try finishing without delegation')"; rc=$?
+check 'a Sol lead cannot finish security work without an accepted child' '[ "$rc" -eq 77 ] && [[ "$out" = *"accepted same-team"* ]]'
+out="$(as lead task reviewer 'Opus child implementation' --class security --parent "$parent")"
+child="$(spawn_task_id "$out")"
+as reviewer claim "$child" >/dev/null || exit 1
+out="$(as reviewer done "$child" 'implemented on Opus')"; rc=$?
+check 'the independent Opus worker can submit its child task' '[ "$rc" -eq 0 ] && item "$child" | jq -e ".status == \"review\""'
+out="$(as lead done "$parent" 'try finishing while child awaits acceptance')"; rc=$?
+check 'a submitted but unaccepted child cannot complete the parent' '[ "$rc" -eq 77 ]'
+as lead accept "$child" >/dev/null || exit 1
+out="$(as lead done "$parent" 'Opus child was accepted')"; rc=$?
+check 'an accepted same-team Opus child lets the lead submit the parent' '[ "$rc" -eq 0 ] && item "$parent" | jq -e ".status == \"review\""'
+
+as lead model lead opus >/dev/null || exit 1
+out="$(as lead task lead 'Next model has not launched' --class security)"
+pending_lead="$(spawn_task_id "$out")"
+as lead claim "$pending_lead" >/dev/null || exit 1
+out="$(as lead done "$pending_lead" 'the current launch is still Sol')"; rc=$?
+check 'a next-start Opus record does not prove the lead ran on Opus' '[ "$rc" -eq 77 ] && [[ "$out" = *"accepted same-team"* ]]'
+out="$(as lead close "$pending_lead" -r 'reject unfinished work' --failed)"; rc=$?
+check 'a lead can still explicitly fail a security task' '[ "$rc" -eq 0 ] && item "$pending_lead" | jq -e ".status == \"closed\""'
 
 as lead policy task-contract warn >/dev/null || exit 1
 out="$(as lead task warned 'missing class')"; rc=$?
@@ -217,7 +290,7 @@ if command -v bd >/dev/null; then
   check 'Beads task show preserves routing class' '[ "$rc" -eq 0 ] && item "$bead" | jq -e ".class == \"security\""'
   out="$(tc task bead-reviewer 'Beads review task' --class review --review-of "$bead")"; rc=$?
   check 'Beads assigned task lists preserve review linkage' '[ "$rc" -eq 0 ] && tc tasks bead-reviewer --json | jq -e --arg build "$bead" ".[0].class == \"review\" and .[0].review_of == \$build"'
-  tc close "$bead" -r 'temporarily closed for migration fixture' >/dev/null || exit 1
+  tc close "$bead" -r 'temporarily closed for migration fixture' --failed >/dev/null || exit 1
   out="$(tc store native --migrate)"; rc=$?
   check 'migration refuses to lose a live review link to an unmapped target' '[ "$rc" -ne 0 ] && [[ "$out" = *"no migrated security task"* ]] && [[ $(tc store) = *"beads"* ]]'
   bd update "$bead" --status open --json >/dev/null || exit 1

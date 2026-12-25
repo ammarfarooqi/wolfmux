@@ -752,11 +752,23 @@ _agent_security_review_ready() {
   return 1
 }
 
+_agent_security_review_allowed() {
+  local id="$1" role="$2" item
+  if [ -n "$id" ] && [ "$id" != @new ] && [ "$(store_kind)" = native ]; then
+    item="$(store_item_json "$id")" || return 1
+    if printf '%s' "$item" | "$JQ_BIN" -e --arg who "$(team_identity "$TEAM" "$role")" \
+      '.class == "security" and .assignee == $who and .opus_review_required == true' >/dev/null; then
+      return 0
+    fi
+  fi
+  _agent_security_review_ready "$id" "$role"
+}
+
 # Resolve one task's route. A specific task id is essential to an exception for Sol.
 _agent_route_choose() {
   local class="$1" model="$2" why="$3" id="$4" role="$5" authorized=""
   if [ "$class" = security ]; then
-    if _agent_security_review_ready "$id" "$role"; then authorized=security-reviewed; fi
+    if _agent_security_review_allowed "$id" "$role"; then authorized=security-reviewed; fi
   fi
   routing_choose "$class" "$model" "$why" "$authorized"
 }
@@ -774,9 +786,9 @@ _agent_route_each() {
 # An internal task-spawn focus may select a particular task. Every other ready security
 # assignment still constrains that launch, including when the selected task is waiting.
 agent_route_model() {
-  local role="$1" model="$2" why="$3" focus="${4:-}" class="${5:-}" rows selected routes id item security
+  local role="$1" model="$2" why="$3" focus="${4:-}" class="${5:-}" rows="${6:-}" selected routes id item security
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then printf '%s\n' "$model"; return; fi
-  rows="$(_agent_route_tasks "$role")" || exit $?
+  if [ -z "$rows" ]; then rows="$(_agent_route_tasks "$role")" || exit $?; fi
   case "$focus" in
     @new) ;;
     '')
@@ -808,10 +820,50 @@ agent_route_model() {
   while IFS=$'\t' read -r id class; do
     [ -n "$id" ] || continue
     if ! _agent_security_model_matches "$class" "$selected"; then
-      _agent_security_review_ready "$id" "$role" && _agent_security_model_matches "$class" "$selected" security-reviewed ||
+      _agent_security_review_allowed "$id" "$role" && _agent_security_model_matches "$class" "$selected" security-reviewed ||
         die "'$role' also has ready $class task $id, which requires Opus or an eligible linked Opus review for Sol." 64
     fi
   done <<< "$security"
+  printf '%s\n' "$selected"
+}
+
+# A manual decision can authorize a premium choice only for the task IDs it routed.
+# Keep this separate from the displayed reason, which is never used to authorize a relaunch.
+_agent_route_ids() {
+  local rows="$1" focus="${2:-}" item
+  if [ -n "$focus" ]; then
+    item="$(store_item_json "$focus")" || return 1
+    printf '%s' "$item" | "$JQ_BIN" -r 'select((.class // "") != "") | .id'
+  else
+    printf '%s' "$rows" | "$JQ_BIN" -r '[.[] | select(.route != "") | .id] | join(" ")'
+  fi
+}
+
+_agent_record_route() {
+  local role="$1" model="$2" why="$3" focus="$4" ids="$5" model_id
+  [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || return 0
+  model_id="$(model_info "$model" && printf '%s' "$MODEL_ID")" || return 1
+  reg_set "$role" route_why "$why" route_task "$focus" route_model "$model" route_model_id "$model_id" route_tasks "$ids"
+}
+
+# Maintenance can restart an unchanged recorded model through a period of quota exhaustion,
+# or with mixed ready work. Apply hard rules independently to each of those tasks.
+_agent_relaunch_model() {
+  local role="$1" model="$2" rows entries id class reviewed premium selected="" approved="" model_id
+  if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then printf '%s\n' "$model"; return; fi
+  rows="$(_agent_route_tasks "$role")" || return 1
+  entries="$(printf '%s' "$rows" | "$JQ_BIN" -r '.[] | select(.route != "") | [.route, .id] | @tsv')" || return 1
+  if [ -z "$entries" ]; then routing_relaunch_check "" "$model"; return; fi
+  model_id="$(model_info "$model" && printf '%s' "$MODEL_ID")" || return 1
+  if [ "$(reg_field "$role" route_model)" = "$model" ] && [ "$(reg_field "$role" route_model_id)" = "$model_id" ]; then
+    approved="$(reg_field "$role" route_tasks)"
+  fi
+  while IFS=$'\t' read -r class id; do
+    reviewed="" premium=""
+    if [ "$class" = security ] && _agent_security_review_allowed "$id" "$role"; then reviewed=security-reviewed; fi
+    if [[ " $approved " = *" $id "* ]]; then premium=premium-authorized; fi
+    selected="$(routing_relaunch_check "$class" "$model" "$reviewed" "$premium")" || return $?
+  done <<< "$entries"
   printf '%s\n' "$selected"
 }
 
@@ -842,7 +894,7 @@ _agent_guard_security_launch() {
   while IFS=$'\t' read -r id class; do
     [ -n "$id" ] || continue
     if _agent_security_model_matches "$class" "$model"; then continue; fi
-    _agent_security_model_matches "$class" "$model" security-reviewed && _agent_security_review_ready "$id" "$role" ||
+    _agent_security_model_matches "$class" "$model" security-reviewed && _agent_security_review_allowed "$id" "$role" ||
       die "cannot launch '$role' on $model for $id. Use Opus, or staff an eligible linked Opus review for a Sol build." 64
     store_task_require_opus_review "$id" "$(team_identity "$TEAM" "$role")" ||
       die "cannot record the required Opus review for $id; the Sol build was not started"
@@ -856,7 +908,7 @@ _agent_guard_security_launch() {
 cmd_spawn() { _agent_spawn "" "$@"; }
 
 _agent_spawn() {
-  local route_focus="$1" why="" requested_model
+  local route_focus="$1" why="" requested_model route_rows route_ids
   shift
   local role="" model="" base="HEAD" kickoff=1 stamp path branch base_commit base_ref target pane spawner
   local from_tree="" old_record="" old_branch="" old_keep="" old_pane dirty
@@ -944,8 +996,10 @@ _agent_spawn() {
   if reg_exists "$role"; then
     die "role '$role' already exists ($(agent_state "$role")). Use: teamctl restart $role — or choose another role name."
   fi
-  [ "$model" = "$(agent_route_model "$role" "$requested_model" "$why" "$route_focus")" ] ||
+  route_rows="$(_agent_route_tasks "$role")" || exit $?
+  [ "$model" = "$(agent_route_model "$role" "$requested_model" "$why" "$route_focus" "" "$route_rows")" ] ||
     die "the route for '$role' changed during spawn; retry with the current assignment"
+  route_ids="$(_agent_route_ids "$route_rows" "$route_focus")" || exit $?
   # A worktree handed over is checked completely before anything is changed.
   if [ -n "$from_tree" ]; then
     known_role_name "$from_tree" || die_usage "invalid role '$from_tree'"
@@ -1033,7 +1087,7 @@ _agent_spawn() {
     if disk_link_wanted "$link" && disk_link_node_modules "$spawn_repo" "$path"; then linked=1; fi
   fi
   new_record "$role" worker "$model" "$path" "$branch" "$base_ref" "$base_commit" "$kickoff" "${spawner:-operator}" "$repo" 1
-  if [ -n "$why$route_focus" ]; then reg_set "$role" route_why "$why" route_task "$route_focus"; fi
+  _agent_record_route "$role" "$model" "$why" "$route_focus" "$route_ids"
   if [ -n "$pin" ]; then reg_set "$role" session_id "$pin"; fi
   if [ "$old_keep" = "on" ]; then reg_set "$role" keep_build on; fi
   agent_compact_asked "$role"
@@ -1473,9 +1527,7 @@ cmd_run_agent() {
   fi
   WOLFMUX_SESSION="$(meta_get session || true)"
   WOLFMUX_MODEL="$(reg_field "$role" model)"
-  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
-    reg_set "$role" launched_model "$WOLFMUX_MODEL" launched_model_id "$(reg_field "$role" model_id)" launched_at "$(now_iso)"
-  fi
+  reg_set "$role" launched_model "$WOLFMUX_MODEL" launched_model_id "$(reg_field "$role" model_id)" launched_at "$(now_iso)"
   # Where the turn hooks keep this agent's mail, memory and turn state (lib/hooks.sh). The hot
   # path in bin/teamctl reads it from the environment: it loads nothing that could work it out.
   WOLFMUX_RUN_DIR="$(run_dir_ensure "$role")"
@@ -1742,7 +1794,11 @@ restart_undone() {
   die "$4"
 }
 
-cmd_restart() {
+cmd_restart() { _agent_restart manual "$@"; }
+
+_agent_restart() {
+  local restart_kind="$1" route_check=agent_route_model launched route_rows="" route_ids=""
+  shift
   local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on="" all_auth=0
   local route_why="" live_model="" planned_model has_session=0
   RESTART_PREV_RECORD="" RESTART_PREV_LEAD_MODEL=""
@@ -1788,7 +1844,7 @@ cmd_restart() {
     for r in $(reg_list 2>/dev/null); do agent_auth_failed "$r" && failed_roles="$failed_roles $r"; done
     [ -n "$failed_roles" ] || { say "no agent of team ${TEAM:-$WOLFMUX_DEFAULT_TEAM} is auth-failed (teamctl status shows the state)"; return 0; }
     for r in $failed_roles; do
-      if (cmd_restart "$r" --continue); then n=$((n + 1)); else bad=$((bad + 1)); say "  $r: not restarted (see the reason above)"; fi
+      if (_agent_restart automatic "$r" --continue); then n=$((n + 1)); else bad=$((bad + 1)); say "  $r: not restarted (see the reason above)"; fi
     done
     say "restarted $n auth-failed agent(s) on --continue"
     [ "$bad" -eq 0 ]
@@ -1825,7 +1881,11 @@ cmd_restart() {
   if tm_session_exists "$SESSION"; then
     has_session=1
     [ -n "${ROTATE_ACTING:-}" ] || require_manager restart "$role" # teamctl rotate asked already (lib/rotate.sh)
-    model="$(agent_route_model "$role" "$planned_model" "$route_why")" || exit $?
+    if [ "$restart_kind" = automatic ] && [ -z "$new_model$live_model$route_why" ]; then
+      launched="$(reg_field "$role" launched_model)"
+      if [ -z "$launched" ] || [ "$launched" = "$planned_model" ]; then route_check=_agent_relaunch_model; fi
+    fi
+    model="$("$route_check" "$role" "$planned_model" "$route_why")" || exit $?
   fi
   if [ -n "$new_model" ]; then
     model_info "$model" || die_usage "--model: unknown model '$new_model' (known: $WOLFMUX_MODEL_KEYS)"
@@ -1861,7 +1921,11 @@ cmd_restart() {
   fi
   [ -n "$new_model" ] || [ "$planned_model" = "$(reg_field "$role" model)" ] ||
     die "the recorded model of '$role' changed during restart; try the restart again"
-  [ "$model" = "$(agent_route_model "$role" "$planned_model" "$route_why")" ] ||
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ] && [ "$route_check" = agent_route_model ]; then
+    route_rows="$(_agent_route_tasks "$role")" || exit $?
+    route_ids="$(_agent_route_ids "$route_rows")" || exit $?
+  fi
+  [ "$model" = "$("$route_check" "$role" "$planned_model" "$route_why" "" "" "$route_rows")" ] ||
     die "the route for '$role' changed during restart; retry with the current assignment"
   # restart --model: that model is recorded first, as what this agent starts on from now on (the restore lane's
   # restore-on-limit uses it). It is put back if no pane comes of the restart (restart_undone).
@@ -1872,10 +1936,9 @@ cmd_restart() {
     agent_set_model "$role" "$new_model"
     on=" on $new_model"
   fi
-  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ] && [ "$route_check" = agent_route_model ]; then
     if [ -z "$RESTART_PREV_RECORD" ]; then RESTART_PREV_RECORD="$(reg_get "$role")"; fi
-    # Reasons explain a single route decision and are never inputs to a later decision.
-    reg_set "$role" route_why "$route_why" route_task ""
+    _agent_record_route "$role" "$model" "$route_why" "" "$route_ids"
   fi
   # A restart picks up the current policy, and a compact window this command was given.
   agent_compact_asked "$role"
@@ -1948,7 +2011,7 @@ cmd_restart() {
 # restart. Who may run it: whoever may restart that agent (require_manager).
 cmd_model() {
   local role="" model="" now=0 old old_family state="stopped" pane="" running_id session_id transcript why="" scope="" running_label
-  local route_why="" restart_args
+  local route_why="" restart_args route_rows="" route_ids=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --now) now=1 ;;
@@ -1980,7 +2043,11 @@ cmd_model() {
   require_manager model "$role"
   if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then scope=" --team $TEAM"; fi
   SESSION="$(session_name_for_project)"
-  model="$(agent_route_model "$role" "$model" "$route_why")" || exit $?
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
+    route_rows="$(_agent_route_tasks "$role")" || exit $?
+    route_ids="$(_agent_route_ids "$route_rows")" || exit $?
+  fi
+  model="$(agent_route_model "$role" "$model" "$route_why" "" "" "$route_rows")" || exit $?
   model_info "$model" || die_usage "unknown model '$model' (known: $WOLFMUX_MODEL_KEYS)"
   require_metered_ok
   if tm_session_exists "$SESSION"; then
@@ -2001,13 +2068,14 @@ cmd_model() {
     if [ "$state" != "running" ] ||
       { models_is_alias "$model" && models_parse "$running_id" && [ "$MP_FAMILY" = "$model" ]; } ||
       { ! models_is_alias "$model" && [ "$running_id" = "$MODEL_ID" ]; }; then
+      _agent_record_route "$role" "$model" "$route_why" "" "$route_ids"
       say "$role: already on $model ($running_label). Nothing to change."
       return 0
     fi
   fi
   lock_acquire
   if [ "$state" = "running" ]; then agent_set_model "$role" "$model"; else agent_set_model "$role" "$model" all; fi
-  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then reg_set "$role" route_why "$route_why"; fi
+  _agent_record_route "$role" "$model" "$route_why" "" "$route_ids"
   event_log model "$role" "recorded $model (was $old)"
   lock_release
   if [ "$state" != "running" ]; then
