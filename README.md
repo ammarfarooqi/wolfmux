@@ -356,7 +356,7 @@ was not run against a real lead. Both were tested with stand-ins.
 
 ## Task model routing (v1.30.0)
 
-Give each task a class: `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
+Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
 With `task-contract require`, the class is required alongside the contract.
 
 ```bash
@@ -834,7 +834,7 @@ For `teamctl start` and `teamctl spawn`:
 
 Use `teamctl models` for the project's effective task ladders. The table above is the
 provider catalog for explicit choices. Fable and Astra are for the owner to select on
-classified work. Metered models require the owner's billing setting and a mechanical task.
+classified work. A classified task can use a metered model only for mechanical work and with the owner's billing setting.
 
 The provider facts (endpoint, model ids, context window, billing) live in one table,
 `config/wolfmux/lib/providers.sh`; `teamctl`, the launchers, `doctor` and this page all

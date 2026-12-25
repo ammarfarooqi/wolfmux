@@ -31,7 +31,7 @@ numbers. The watch says nothing inside an in-process subagent.
 
 ## Task model routing (v1.30.0)
 
-Give each task a class: `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
+Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
 With `task-contract require`, the class is required alongside the contract.
 
 ```bash
