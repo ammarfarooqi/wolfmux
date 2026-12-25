@@ -423,7 +423,7 @@ option: --body-file <file> | read the body from it (- for stdin)
 option: --spawn [<model>] | start a new lane if the role is not on record; restart a parked lane
 option: --class <class> | classify and route this task
 option: --review-of <id> | link a review to a same-team security task
-option: --why <reason> | record the reason for a manual model exception
+option: --why <reason> | record a model route exception for a new or running worker
 option: --done "<text>" | a done-when line (repeatable)
 option: --check "<command>" | a check that must exit 0 (repeatable)
 option: --evidence "<text>" | what proves it is done

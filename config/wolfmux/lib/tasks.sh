@@ -920,6 +920,9 @@ cmd_close() {
   item="$(store_item_json "$id")" || die "no such task: $id"
   [ -n "$item" ] || die "no such task: $id"
   if [ -z "$failed" ] && printf '%s' "$item" | "$JQ_BIN" -e '.class == "security"' >/dev/null; then
+    if printf '%s' "$item" | "$JQ_BIN" -e '.opus_review_required' >/dev/null; then
+      die "$id requires an independent Opus review. Submit it with teamctl done, then use teamctl accept after its linked review is accepted." 77
+    fi
     die "$id is security work. Have the authorized assignee submit it with teamctl done, or close it with --failed." 77
   fi
   _tasks_close "$id" "$reason" "$me" "$failed" force || {

@@ -41,7 +41,10 @@ teamctl models
 
 `--spawn` creates a worker when the role is new. To pick the model after assigning a task,
 run `teamctl spawn <role>`. Use `teamctl restart <role>` for a parked worker.
-Classless tasks outside require mode still support explicit models.
+Classless tasks outside require mode retain their explicit-model behavior. The
+human-only premium model check applies to classified work. For a classified
+assignment to a running worker, the guard checks the model that worker is using.
+`teamctl task ... --why <reason>` records an assignment exception on the task.
 
 Wolfmux chooses the first locally available model in each ladder. The default code route
 starts with Sol and falls back to Sonnet. Mechanical work uses Luna, then Haiku.
@@ -65,8 +68,14 @@ the reviewer reviews that commit and records it with
 `teamctl done REVIEW "Review summary" --reviewed SHA`. Use the full build SHA and make
 it available in the reviewer's repository. Wolfmux checks for a new Opus response after
 the build submission. Accept the review before accepting the build. Each resubmission
-requires fresh evidence even if the SHA is unchanged. This requirement applies to
+requires fresh evidence even if the SHA is unchanged. Accepting the review attests
+that the reviewer approved that submission. This requirement applies to
 `accept --override` too. Linked Opus reviews work on Beads. Sol builds use the native store.
+
+A lead can claim security work to delegate it. To report that task on a different
+model, delegate to a same-team security worker using `--parent` and accept the
+worker's result in the native store. A lead reporting direct security work needs
+a recorded Opus launch.
 
 ## Upgrading from v1.24
 
