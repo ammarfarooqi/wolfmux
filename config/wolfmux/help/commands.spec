@@ -8,6 +8,7 @@ command: start
 usage: teamctl start [<model>] [--no-attach|-d] [--continue] [--resume <session-id>] [--handover <bead-id>] [--ticket <KEY>] [--init-beads|--skip-beads] [--lead-permissions skip|ask] [--worker-permissions skip|lead|ask] [--worker-spawn on|off]
 summary: start this project's team and its lead pane
 option: --no-attach, -d | start the team without attaching your terminal
+option: --why <reason> | record the reason for a manual model exception
 option: --continue | reopen this agent's own conversation (its stored id)
 option: --handover <bead-id> | the new lead starts by reading it
 option: --ticket <KEY> | the ticket key for the branch name
@@ -19,8 +20,10 @@ option: --worker-spawn on|off | on: a worker may spawn helpers; off: only the le
 option: --resume <session-id> | reopen the conversation you name
 
 command: spawn
-usage: teamctl spawn <role> <model> [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
+usage: teamctl spawn <role> [<model>] [--class mechanical|code|review|writing|security|reading] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
 summary: add a teammate in its own worktree
+option: --class <class> | route by task class
+option: --why <reason> | record the reason for a manual model exception
 option: --base <ref> | the base to branch from
 option: --from-worktree <role> | reuse a stopped worker's built worktree
 option: --branch <name> | that exact branch name
@@ -45,7 +48,7 @@ text: take a stopped worker off the books (worktree, branch,
 text: record); --force discards work that is nowhere else
 
 command: restart
-usage: teamctl restart <role> [--continue] [--resume <session-id>] [--model <model>] [--adopt <session-id>] | --auth-failed [--team <name>]
+usage: teamctl restart <role> [--why <reason>] [--continue] [--resume <session-id>] [--model <model>] [--adopt <session-id>] | --auth-failed [--team <name>]
 summary: run an agent again, fresh or with --continue
 option: --continue | reopen this agent's own conversation (its stored id)
 option: --resume <session-id> | reopen the conversation you name
@@ -195,6 +198,7 @@ text: --keep: leave them marked new
 command: policy
 usage: teamctl policy [<key> [<value>]]
 summary: show or set what the team may do (permissions, spawning, isolation)
+text: model-routing <class>=<model>,<model>;... | default · model-guard refuse|warn|off
 text: lead-permissions · worker-permissions · browser-writes ask|allow
 text: (DEFAULT ask; allow writes a Chrome-write ALLOW rule into every agent's
 text: settings) · worker-spawn ·
@@ -410,13 +414,15 @@ text: unread mail + open tasks; marks messages
 text: read for you, unless --peek
 
 command: task
-usage: teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn <model>] [--parent <id>] [--done "<text>"]... [--check "<command>"]... [--evidence "<text>"] [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
+usage: teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn [<model>]] [--class mechanical|code|review|writing|security|reading] [--why <reason>] [--parent <id>] [--done "<text>"]... [--check "<command>"]... [--evidence "<text>"] [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
 summary: assign work
 option: -d "<text>" | the body, inline
 option: -p <0-4> | the task's priority (default 2)
 option: --after <bead-id> | this task waits on it
 option: --body-file <file> | read the body from it (- for stdin)
-option: --spawn <model> | spawn the role if it is not already running
+option: --spawn [<model>] | spawn the role if it is not already running
+option: --class <class> | classify and route this task
+option: --why <reason> | record the reason for a manual model exception
 option: --done "<text>" | a done-when line (repeatable)
 option: --check "<command>" | a check that must exit 0 (repeatable)
 option: --evidence "<text>" | what proves it is done
@@ -779,3 +785,11 @@ summary: the folder's path (exit 1 when off); yours or that team's own lead's (7
 command: memory check
 usage: teamctl memory check
 summary: the folder's own lint (mem check); yours or that team's own lead's (77 for anyone else)
+
+command: policy model-routing
+usage: teamctl policy model-routing [<class>=<model>,<model>;...|default]
+summary: set class ladders; partial overrides replace only listed classes
+
+command: policy model-guard
+usage: teamctl policy model-guard [refuse|warn|off]
+summary: handle explicit ladder mismatches; default refuse

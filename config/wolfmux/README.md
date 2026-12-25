@@ -113,6 +113,12 @@ teamctl model lead fable --team deployment-manager
 
 That is a choice for that team, not a built-in exception to the Opus default.
 
+## Task model routing (v1.30.0)
+
+Tasks can use `--class mechanical|code|review|writing|security|reading` and `--spawn` without a model; `teamctl spawn ROLE` can also select a model. Explicit model choices remain available. Use `--why REASON` to record a manual exception or restart reason. `teamctl models` shows model information and routing guidance.
+
+The per-team policy sets ordered ladders, for example `teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. A partial override replaces only the named classes; `teamctl policy model-routing default` resets them. `teamctl policy model-guard refuse|warn|off` controls explicit ladder mismatches (default `refuse`). Defaults are mechanical: luna, haiku; code: sol, sonnet; review: sol; writing: terra; security: opus; reading: configured reader-model, then luna (an off reader is skipped). Luna and Terra resolve to `codex:gpt-6-luna` and `codex:gpt-6.1-terra`. Local signals cannot establish remote plan eligibility prospectively.
+
 ## Spawning workers
 
 ```bash

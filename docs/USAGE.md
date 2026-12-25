@@ -29,6 +29,12 @@ watch looks at every tool call instead of every tenth, so the warning comes befo
 CLI compacts. Two compactions within 10 tool calls send the lead one message with the
 numbers. The watch says nothing inside an in-process subagent.
 
+## Task model routing (v1.30.0)
+
+Tasks can use `--class mechanical|code|review|writing|security|reading` and `--spawn` without a model; `teamctl spawn ROLE` can also select a model. Explicit model choices remain available. Use `--why REASON` to record a manual exception or restart reason. `teamctl models` shows model information and routing guidance.
+
+The per-team policy sets ordered ladders, for example `teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. A partial override replaces only the named classes; `teamctl policy model-routing default` resets them. `teamctl policy model-guard refuse|warn|off` controls explicit ladder mismatches (default `refuse`). Defaults are mechanical: luna, haiku; code: sol, sonnet; review: sol; writing: terra; security: opus; reading: configured reader-model, then luna (an off reader is skipped). Luna and Terra resolve to `codex:gpt-6-luna` and `codex:gpt-6.1-terra`. Local signals cannot establish remote plan eligibility prospectively.
+
 ## Upgrading from v1.24
 
 `./install.sh` changes nothing in a running agent's settings: an agent's settings file is written
