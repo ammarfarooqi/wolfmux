@@ -420,7 +420,7 @@ option: -d "<text>" | the body, inline
 option: -p <0-4> | the task's priority (default 2)
 option: --after <bead-id> | this task waits on it
 option: --body-file <file> | read the body from it (- for stdin)
-option: --spawn [<model>] | spawn the role if it is not already running
+option: --spawn [<model>] | start a new lane if the role is not on record; restart a parked lane
 option: --class <class> | classify and route this task
 option: --review-of <id> | link a review to a same-team security task
 option: --why <reason> | record the reason for a manual model exception
