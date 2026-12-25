@@ -24,6 +24,11 @@ mkdir -p "$WOLFMUX_BIN_DIR" "$CODEX_HOME" "$PROJECT_STATE"
 . "$WOLFMUX_HOME/lib/checks.sh"
 . "$WOLFMUX_HOME/lib/routing.sh"
 
+# Keep auth classification independent of machine load. The hung command
+# tests below use the unchanged production budget and assert elapsed time.
+production_auth_seconds="$ROUTING_AUTH_PROBE_SECONDS"
+ROUTING_AUTH_PROBE_SECONDS=10
+
 # Use genuine policy resolution and storage under synthetic caller identities.
 actor=lead
 human=no
@@ -243,6 +248,7 @@ WOLFMUX_READER_MODEL=fable expect_choice codex:gpt-6-luna reading
 mv "$WOLFMUX_BIN_DIR/codex" "$WOLFMUX_BIN_DIR/codex.off"
 expect_status 1 routing_gpt_available
 expect_choice sonnet code
+expect_status 64 routing_choose code sol 'missing executable'
 mv "$WOLFMUX_BIN_DIR/codex.off" "$WOLFMUX_BIN_DIR/codex"
 (
   # Even a signed-in CLI cannot route GPT when none of its launchers exist.
@@ -281,21 +287,22 @@ MOCK_CODEX_RC=1 expect_status 64 routing_choose code sol
 MOCK_CODEX_RC=1 expect_status 0 routing_choose code sol 'explicit'
 grep -q 'could not verify local sign-in' "$WORK/stderr"
 probe_start=$SECONDS
-MOCK_CODEX_HANG=1 expect_status 0 routing_choose code
+ROUTING_AUTH_PROBE_SECONDS="$production_auth_seconds" MOCK_CODEX_HANG=1 expect_status 0 routing_choose code
 [ "$((SECONDS - probe_start))" -lt 10 ]
 [ "$(cat "$WORK/stdout")" = sonnet ]
 [ ! -s "$WORK/stderr" ]
 probe_start=$SECONDS
-MOCK_CLAUDE_HANG=1 expect_status 64 routing_choose security
+ROUTING_AUTH_PROBE_SECONDS="$production_auth_seconds" MOCK_CLAUDE_HANG=1 expect_status 64 routing_choose security
 [ "$((SECONDS - probe_start))" -lt 10 ]
 probe_start=$SECONDS
-MOCK_CLAUDE_HANG=1 expect_status 0 routing_choose security opus 'explicit'
+ROUTING_AUTH_PROBE_SECONDS="$production_auth_seconds" MOCK_CLAUDE_HANG=1 \
+  expect_status 0 routing_choose security opus 'explicit'
 [ "$((SECONDS - probe_start))" -lt 10 ]
 [ "$(cat "$WORK/stdout")" = opus ]
 grep -q 'could not verify local sign-in' "$WORK/stderr"
 
 probe_start=$SECONDS
-WOLFMUX_HOME="$keychain_home" MOCK_PROVIDER_HANG=1 \
+ROUTING_AUTH_PROBE_SECONDS="$production_auth_seconds" WOLFMUX_HOME="$keychain_home" MOCK_PROVIDER_HANG=1 \
   expect_status 124 _routing_provider_key_available deepseek
 [ "$((SECONDS - probe_start))" -lt 10 ]
 [ ! -s "$WORK/stderr" ]
@@ -323,6 +330,7 @@ session_meta openai
 rate_event 100 "$((now + 3600))" "$((now - 60))"
 expect_status 1 routing_gpt_available
 expect_choice sonnet code
+expect_status 64 routing_choose code sol 'currently exhausted'
 rate_event 80 "$((now + 3600))" "$((now - 30))"
 expect_status 0 routing_gpt_available
 rate_event 100 "$((now + 3600))" "$((now - 20))" unrelated-model
@@ -380,6 +388,7 @@ response_event() {
 agent_record subscription "$((now - 90))"
 quota_event five_hour "$((now + 3600))" "$((now - 60))"
 MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose mechanical
+expect_status 64 routing_choose security opus 'currently exhausted'
 response_event claude-opus-5-5 "$((now - 30))"
 expect_choice opus security
 quota_event seven_day_sonnet "$((now + 3600))" "$((now - 60))"

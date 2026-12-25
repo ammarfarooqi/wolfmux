@@ -318,6 +318,7 @@ routing_choose() (
 
 # Reuse the process-group deadline from checks.sh. Capture status privately
 # in a file so an inherited pipe cannot keep the caller waiting on a child.
+ROUTING_AUTH_PROBE_SECONDS=3
 _routing_auth_probe() (
   local output status=0
   [ -n "${CHECKS_PERL:-}" ] || return 1
@@ -326,7 +327,8 @@ _routing_auth_probe() (
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  /usr/bin/perl -e "$CHECKS_PERL" routing-auth 3 "$output" "$@" >/dev/null 2>&1 || status=$?
+  /usr/bin/perl -e "$CHECKS_PERL" routing-auth "$ROUTING_AUTH_PROBE_SECONDS" \
+    "$output" "$@" >/dev/null 2>&1 || status=$?
   # A command that finished may emit a definite sign-out even on failure.
   # A timeout or runner failure leaves its partial output uninterpreted.
   [ "$status" -lt 124 ] || return "$status"
