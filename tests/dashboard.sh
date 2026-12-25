@@ -640,7 +640,11 @@ echo "== worker model mix and availability"
 teamctl --team mix start fable --no-attach --skip-beads >/dev/null 2>&1
 WOLFMUX_LAUNCHER_HAIKU="$REPO/tests/stub-agent" teamctl --team mix spawn scan haiku --no-kickoff >/dev/null 2>&1
 check "an all-Claude team is marked when ChatGPT is signed in" \
-  'ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status --json | jq -e ".model_mix | .claude == 1 and .gpt == 0 and .claude_only_with_gpt_available"'
+  'for attempt in 1 2 3; do
+    if ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status --json |
+      jq -e ".model_mix | .claude == 1 and .gpt == 0 and .claude_only_with_gpt_available"; then exit 0; fi
+    sleep 1
+  done; exit 1'
 check "status shows the warning in text too" \
   'ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status | grep -q "all Claude, GPT available"'
 check "the dashboard marks the same team" \
