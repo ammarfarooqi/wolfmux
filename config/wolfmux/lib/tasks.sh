@@ -173,6 +173,35 @@ _tasks_check_security_worker() {
   fi
 }
 
+# A lead can claim a security task to coordinate it. Reporting it requires direct
+# Opus execution or accepted security work delegated to a worker in the same team.
+_tasks_check_security_lead_done() {
+  local item="$1" id me model
+  if printf '%s' "$item" | "$JQ_BIN" -e '.class == "review" and (.review_of // "") != ""' >/dev/null; then
+    die "a linked security review must be submitted by its assigned Opus worker" 77
+  fi
+  printf '%s' "$item" | "$JQ_BIN" -e '.class == "security"' >/dev/null || return 0
+  caller_require_proven
+  [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "$CALLER_TEAM" = "$TEAM" ] ||
+    die "report security work from the assigned agent's own pane" 77
+  me="$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")"
+  id="$(printf '%s' "$item" | "$JQ_BIN" -er --arg me "$me" 'select(.assignee == $me) | .id')" ||
+    die "a security task must be submitted by its assigned agent" 77
+  if [ -n "$(reg_field "$WOLFMUX_LEAD_ROLE" launched_at)" ]; then
+    model="$(_agent_running_model "$WOLFMUX_LEAD_ROLE")" || exit $?
+    if _agent_security_model_matches security "$model"; then return 0; fi
+  fi
+  if [ "$(store_kind)" = native ] &&
+    store_task_children_json "$id" | "$JQ_BIN" -e --arg lead "$me" --arg prefix "$(team_identity "$TEAM" "")" '
+      any(.[]; .class == "security" and .status == "closed" and (.accepted_by // "") != ""
+        and .assignee != $lead
+        and (if $prefix == "" then (.assignee | contains(".") | not)
+          else (.assignee | startswith($prefix)) end))' >/dev/null; then
+    return 0
+  fi
+  die "$id requires direct Opus work or an accepted same-team security worker task linked with --parent $id" 77
+}
+
 # teamctl task <role> "<title>" [--class <class>] [--review-of <task>] [--spawn [<model>]] [--why <reason>]
 cmd_task() {
   local role="" title="" desc="" body_file="" priority="2" spawn=0 spawn_model="" why="" after=() positional=0
@@ -252,11 +281,10 @@ cmd_task() {
   done
   [ -n "$role" ] && [ -n "$title" ] ||
     die_usage 'usage: teamctl task <role> "<title>" [--class <class>] [--review-of <task>] [--spawn [<model>]] [--why <reason>]'
-  [ -z "$why" ] || [ "$spawn" = 1 ] || die_usage "task --why needs --spawn"
   [ -z "$review_of" ] || [ "$class" = review ] || die_usage "--review-of needs --class review"
   # release 5 (P9, t28): a task for another project goes through the CTO's routing
   if type cto_route_target >/dev/null 2>&1 && cto_route_target "$role"; then
-    [ "$spawn" = 0 ] || die_usage "--spawn is for local workers; assign the remote lead directly"
+    [ "$spawn" = 0 ] && [ -z "$why" ] || die_usage "--spawn and --why are for local worker staffing; assign the remote lead directly"
     [ -z "$review_of" ] || die_usage "--review-of is for local workers in the target task's team"
     if [ "$body_file" = "-" ]; then desc="$(/bin/cat)"; elif [ -n "$body_file" ]; then desc="$(/bin/cat "$body_file" 2>/dev/null)" || die "cannot read --body-file: $body_file"; fi
     _o="$(cto_task_remote "$role" "${BEADS_ACTOR:-${TEAM_ROLE:-}}" "$priority" "$title" "$desc" "$parent" "$class")" || exit $?
@@ -279,6 +307,7 @@ cmd_task() {
   fi
   _tasks_require_class "$class"
   if declare -F contract_precheck >/dev/null; then contract_precheck "$me" "$(_contract_actor)"; fi
+  local SESSION="$(session_name_for_project)" running_model="" assign_why=""
   route_class="$class"
   if [ -n "$review_of" ]; then
     [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "--review-of needs an independent worker as reviewer"
@@ -286,6 +315,11 @@ cmd_task() {
     printf '%s' "$target" | "$JQ_BIN" -e '.issue_type == "task" and .class == "security"' >/dev/null ||
       die_usage "--review-of must name a security task"
     _tasks_validate_reviewer "$target" "$role"
+    for blocker in "${after[@]:-}"; do
+      if [ "$blocker" = "$review_of" ]; then
+        warn "this review waits on the build it reviews, so it cannot qualify that build for Sol"
+      fi
+    done
     route_class=security-review
   fi
   if [ "$spawn" = 1 ]; then
@@ -297,14 +331,19 @@ cmd_task() {
       require_metered_ok
     fi
   fi
-  case "$route_class" in
-    security | security-review)
-      local SESSION="$(session_name_for_project)"
-      if [ "$role" != "$WOLFMUX_LEAD_ROLE" ] && reg_exists "$role" && [ "$(agent_state "$role")" = running ]; then
-        agent_require_security_model "$role" "$route_class"
-      fi
-      ;;
-  esac
+  if [ -n "$route_class" ] && [ "$role" != "$WOLFMUX_LEAD_ROLE" ] &&
+    reg_exists "$role" && [ "$(agent_state "$role")" = running ]; then
+    case "$route_class" in
+      security | security-review) agent_require_security_model "$role" "$route_class" ;;
+      *)
+        running_model="$(_agent_running_model "$role")" || exit $?
+        routing_choose "$route_class" "$running_model" "$why" "" running >/dev/null || exit $?
+        assign_why="$why"
+        ;;
+    esac
+  elif [ -n "$why" ] && [ "$spawn" = 0 ]; then
+    die_usage "task --why needs a classified task for a running worker, or --spawn"
+  fi
   if [ -n "$parent" ]; then
     contract="$("$JQ_BIN" -cn --arg p "$parent" '{parent:$p}')"
   fi
@@ -317,6 +356,10 @@ cmd_task() {
     tasks_store_add_dependency "$id" "$blocker" || die "could not add dependency $id -> $blocker"
   done
   if declare -F contract_save >/dev/null; then contract_save "$id" "$creator" || die "could not save the contract of $id"; fi
+  if [ -n "$assign_why" ]; then
+    store_task_note "$id" "$creator" "Model routing override for running worker ($running_model): $assign_why" ||
+      die "task $id was created but its model override note could not be written"
+  fi
   mail_announce create "$(store_item_json "$id")" "$creator"
   if [ "$spawn" = 1 ]; then
     if reg_exists "$role"; then
@@ -402,6 +445,7 @@ cmd_done() {
   path="$(reg_field "$role" workdir)"
   [ -d "$path" ] || die "working directory is gone: $path"
   _tasks_check_security_worker "$role" "$item"
+  if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then _tasks_check_security_lead_done "$item"; fi
   target_work="$(printf '%s' "$item" | "$JQ_BIN" -r '.review_of // empty')"
   if [ -n "$reviewed" ]; then
     [ -n "$target_work" ] || die_usage "--reviewed applies to a linked security review task"
@@ -852,7 +896,7 @@ cmd_reopen() {
 
 # teamctl close <id> -r "<reason>" [--failed] — the lead closes or rejects any task of its team.
 cmd_close() {
-  local id="" reason="" failed="" positional=() me title
+  local id="" reason="" failed="" positional=() me item
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -r)
@@ -873,8 +917,11 @@ cmd_close() {
   load_project
   require_manager close
   me="$(_tasks_manager_actor)"
-  title="$(tasks_store_title "$id")"
-  [ -n "$title" ] || die "no such task: $id"
+  item="$(store_item_json "$id")" || die "no such task: $id"
+  [ -n "$item" ] || die "no such task: $id"
+  if [ -z "$failed" ] && printf '%s' "$item" | "$JQ_BIN" -e '.class == "security"' >/dev/null; then
+    die "$id is security work. Have the authorized assignee submit it with teamctl done, or close it with --failed." 77
+  fi
   _tasks_close "$id" "$reason" "$me" "$failed" force || {
     case "$?" in
       8) declare -F review_close_refused >/dev/null && review_close_refused "$id"; die "$id is in review: accept it, accept --override, or reopen it" 77 ;;
