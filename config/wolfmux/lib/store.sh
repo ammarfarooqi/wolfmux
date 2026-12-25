@@ -1113,8 +1113,9 @@ store_native_security_child_acceptance() {
   local num
   num="$(_store_native_num t "$1")" || return 2
   _s3r "
+CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 ELSE 0 END AS c ${_S3_T};
 SELECT MAX(e.rowid) FROM task JOIN event e ON e.ref='t'||task.id AND e.kind='task_accept'
-WHERE task.parent='t'||(SELECT j->>'num' FROM p) AND ${_STORE_CURRENT_ACCEPT}
+WHERE (SELECT c FROM r)=0 AND task.parent='t'||(SELECT j->>'num' FROM p) AND ${_STORE_CURRENT_ACCEPT}
   AND ${_STORE_TASK_ROUTE}->>'class'='security' AND task.assignee<>(SELECT j->>'lead' FROM p)
   AND CASE WHEN (SELECT j->>'prefix' FROM p)=''
     THEN instr(task.assignee,'.')=0
