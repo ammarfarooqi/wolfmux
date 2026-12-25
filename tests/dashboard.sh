@@ -643,6 +643,8 @@ check "status shows the warning in text too" \
   'ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status | grep -q "all Claude, GPT available"'
 check "the dashboard marks the same team" \
   'ROUTING_TEST_CODEX_LOGIN=yes teamctl dashboard --json | jq -e ".projects[].teams[] | select(.team == \"mix\") | .model_mix.claude_only_with_gpt_available"'
+check "status displays the recorded reason for a model override" \
+  'lib_eval "team_paths mix; reg_set scan route_why \"offline pairing\"" && teamctl --team mix status | grep -qF "model override \"offline pairing\"" && teamctl --team mix status --json | jq -e ".agents[] | select(.role == \"scan\") | .route_why == \"offline pairing\""'
 check "a locally signed-out Codex CLI suppresses the warning" \
   'teamctl --team mix status --json | jq -e ".model_mix.claude == 1 and (.model_mix.claude_only_with_gpt_available | not)"'
 teamctl --team mix spawn patch sol --no-kickoff >/dev/null 2>&1
