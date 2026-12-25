@@ -2147,18 +2147,24 @@ cmd_model() {
   running_id="$(reg_field "$role" model_id)"
   models_refresh "$model" # what an alias means today, as spawn and restart ask: at most one probe a day
   model_info "$model"
-  # Nothing to do: that key on record, and the pane (if any) already on that model.
+  lock_acquire
+  acting_recheck model # Ask again before either writing a new model or refreshing its receipt.
+  [ "$(reg_field "$role" model)" = "$old" ] ||
+    die "the recorded model of '$role' changed; retry the model command"
+  if [ "$role" != "$WOLFMUX_LEAD_ROLE" ] && [ "$route_rows" != "$(_agent_route_tasks "$role")" ]; then
+    die "the assignments for '$role' changed; retry the model command"
+  fi
+  # The model key is already on record. A worker can still renew its route receipt.
   if [ "$old" = "$model" ]; then
     if [ "$state" != "running" ] ||
       { models_is_alias "$model" && models_parse "$running_id" && [ "$MP_FAMILY" = "$model" ]; } ||
       { ! models_is_alias "$model" && [ "$running_id" = "$MODEL_ID" ]; }; then
       _agent_record_route "$role" "$model" "$route_why" "" "$route_ids"
+      lock_release
       say "$role: already on $model ($running_label). Nothing to change."
       return 0
     fi
   fi
-  lock_acquire
-  acting_recheck model # t80 review r1 #3: asked again under the lock
   if [ "$state" = "running" ]; then agent_set_model "$role" "$model"; else agent_set_model "$role" "$model" all; fi
   _agent_record_route "$role" "$model" "$route_why" "" "$route_ids"
   event_log model "$role" "recorded $model (was $old)"

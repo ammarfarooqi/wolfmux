@@ -806,6 +806,12 @@ check "[r1#3] the founder's restart of r3's lead, another start of it while the 
 OUT="$( (load_at "$P1" r3; export WOLFMUX_TEAM_ARG=r3; cmd_model w3 sonnet) 2>&1)"
 RC=$?
 check "[r1#3] control: the founder's model change of r3's worker, nobody back: 0, recorded" '[ "$RC" = 0 ] && [ "$(load_at "$P1" r3; reg_field w3 model)" = sonnet ]'
+# Choosing the current model still writes a receipt, so it has the same fence.
+running
+OUT="$( (load_at "$P1" r3; export WOLFMUX_TEAM_ARG=r3; lock_acquire() { running r3; }; lock_release() { :; }; cmd_model w3 sonnet --why 'test receipt') 2>&1)"
+RC=$?
+running
+check "[r1#3] a founder cannot renew a worker model receipt after its lead returns" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again" && [ -z "$(load_at "$P1" r3; reg_field w3 route_why)" ]'
 # r3 #3: remove, destroy and destroy --purge by the founder are asked again under the lock too
 as_human
 (load_at "$P1" release && add_agent r6 lead lead release.lead && add_agent r6 w6 worker release.lead && team_paths r6 && reg_set lead workdir "$P1")
