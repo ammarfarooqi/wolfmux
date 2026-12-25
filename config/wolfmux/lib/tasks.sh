@@ -495,6 +495,9 @@ $(checks_report "$gate_out" "${REVIEW_GATE_TOTAL:-}")"; fi
     /bin/rm -f "$gate_out"
   fi
 
+  if [ -n "$delegated_accept" ] && [ "$gated" = 0 ]; then
+    die "$id needs the native review gate for delegated security work; enable it before submitting"
+  fi
   # Close first, report after: a close that fails must not leave the lead holding a "Done"
   # report for a task that is still open.
   [ "$lead" = 1 ] && force="force"
