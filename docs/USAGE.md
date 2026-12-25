@@ -50,7 +50,10 @@ Wolfmux chooses the first locally available model in each ladder. The default co
 starts with Sol and falls back to Sonnet. Mechanical work uses Luna, then Haiku.
 `teamctl models` shows every ladder. Status and the dashboard count live workers by
 provider and flag an all-Claude team when GPT is locally available. Local sign-in and
-bounded quota records can support fallbacks when a limit is known. Remote plan eligibility
+bounded quota records can support fallbacks when a limit is known. A timed-out or
+inconclusive check is treated as unknown. An explicit choice can proceed with a
+warning if it satisfies the guard. Codex checks recent local session evidence for
+its plan and Claude checks recent tracked team sessions. Remote plan eligibility
 can still be unknown.
 
 The owner can configure the whole project with
@@ -60,6 +63,8 @@ keep their defaults. `teamctl policy model-routing default` restores all default
 `refuse` mode an explicit choice that differs from the first available model needs a
 recorded `--why <reason>`. Mixed ready classes also need an explicit model, or the
 recorded model on restart, with `--why`. Each class's hard restrictions still apply.
+Automatic context rotation and auth recovery can reuse an unchanged authorized
+model even if the first available preference has moved.
 
 Opus can build a security task directly. To use Sol, turn on the native review gate,
 create the build task, then assign an independent worker with `--class review --review-of BUILD`.
@@ -74,8 +79,9 @@ that the reviewer approved that submission. This requirement applies to
 
 A lead can claim security work to delegate it. To report that task on a different
 model, delegate to a same-team security worker using `--parent` and accept the
-worker's result in the native store. A lead reporting direct security work needs
-a recorded Opus launch.
+worker's result with the native review gate enabled. Wolfmux checks that exact
+worker acceptance when the lead reports and again when the parent is accepted.
+A lead reporting direct security work needs a recorded Opus launch.
 
 ## Upgrading from v1.24
 
