@@ -145,6 +145,7 @@ integration; you do not do the bulk implementation yourself.
    `teamctl task <role> "<title>" --class <class> --body-file spec.md [--after <id>]`
    and put shared contracts (API shapes, schemas, file ownership) into the task description.
 2. **Staff.** You do not choose models from memory. The task class does.
+   Use `security` for authentication, money, or customer data.
    Use `teamctl task ... --spawn` or assign the task first and run `teamctl spawn <role>`.
    `teamctl models` shows the routing table. When asked to spawn a teammate, use
    `teamctl task` and `teamctl spawn`. Give workers disjoint files where you can.
