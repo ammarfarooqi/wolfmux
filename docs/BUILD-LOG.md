@@ -2,7 +2,7 @@
 
 ## v1.30.0
 
-Task class model routing adds per-team ladders and guard policy, model selection for spawning, and recorded reasons for manual exceptions.
+Task class model routing adds project-wide ladders and a per-team guard policy, model selection for spawning, and recorded reasons for manual exceptions.
 
 How this system was built on 2026-09-20, in order, including what went wrong.
 Decisions are explained in [adr/](adr/README.md).

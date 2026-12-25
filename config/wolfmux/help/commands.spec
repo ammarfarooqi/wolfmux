@@ -414,7 +414,7 @@ text: unread mail + open tasks; marks messages
 text: read for you, unless --peek
 
 command: task
-usage: teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn [<model>]] [--class mechanical|code|review|writing|security|reading] [--why <reason>] [--parent <id>] [--done "<text>"]... [--check "<command>"]... [--evidence "<text>"] [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
+usage: teamctl task <role> "<title>" [-d "<text>"|--body-file <file>|-] [-p <0-4>] [--after <bead-id>]... [--spawn [<model>]] [--class mechanical|code|review|writing|security|reading] [--review-of <id>] [--why <reason>] [--parent <id>] [--done "<text>"]... [--check "<command>"]... [--evidence "<text>"] [--authority act|propose|human] [--review-within <minutes>] [--rounds <n>] [--budget-tokens <n>]
 summary: assign work
 option: -d "<text>" | the body, inline
 option: -p <0-4> | the task's priority (default 2)
@@ -422,6 +422,7 @@ option: --after <bead-id> | this task waits on it
 option: --body-file <file> | read the body from it (- for stdin)
 option: --spawn [<model>] | spawn the role if it is not already running
 option: --class <class> | classify and route this task
+option: --review-of <id> | link a review to a same-team security task
 option: --why <reason> | record the reason for a manual model exception
 option: --done "<text>" | a done-when line (repeatable)
 option: --check "<command>" | a check that must exit 0 (repeatable)
@@ -788,8 +789,8 @@ summary: the folder's own lint (mem check); yours or that team's own lead's (77 
 
 command: policy model-routing
 usage: teamctl policy model-routing [<class>=<model>,<model>;...|default]
-summary: set class ladders; partial overrides replace only listed classes
+summary: set project-wide class ladders; partial overrides replace only listed classes
 
 command: policy model-guard
 usage: teamctl policy model-guard [refuse|warn|off]
-summary: handle explicit ladder mismatches; default refuse
+summary: handle explicit ladder mismatches per team; default refuse
