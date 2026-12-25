@@ -441,12 +441,13 @@ summary: claim your only open task, or the one you name
 text: the caller's only open task, if none is named
 
 command: done
-usage: teamctl done [--task <id> | <id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty]
+usage: teamctl done [--task <id> | <id>] "<summary>" [--tests "<cmd: result>"] [--body-file <file>] [--allow-dirty] [--reviewed <sha>]
 summary: close a task and report it
 option: --task <id> | the task to close (same as giving the id; not both)
 option: --tests | "<command: result>"
 option: --body-file <file> | read the body from it (- for stdin)
 option: --allow-dirty | report although the worktree has uncommitted changes
+option: --reviewed <sha> | attest the full 40-character build SHA for the linked security review round
 
 command: blocked
 usage: teamctl blocked [--task <id> | <id>] "<why>"
