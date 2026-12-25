@@ -128,11 +128,19 @@ check 'manual restart honors current provider exhaustion' '[ "$rc" -eq 64 ] && [
 out="$(as lead rotate fallback --now)"; rc=$?
 check 'rotation does not treat exhaustion as a change to the staffing decision' '[ "$rc" -eq 0 ] && [ "$(agent fallback .model)" = sonnet ]'
 
-as lead task premium 'Previously authorized premium' --class code >/dev/null || exit 1
-out="$(tc spawn premium fable --why 'Operator-approved fixture')"; rc=$?
-check 'an operator can authorize an explicit premium route' '[ "$rc" -eq 0 ] && [ "$(agent premium .model)" = fable ]'
+out="$(as lead task premium 'Legacy premium worker')"
+premium_task="$(spawn_task_id "$out")"
+as lead spawn premium fable >/dev/null || exit 1
+as premium tasks >/dev/null || exit 1
+# Simulate the two registry states while the real operator proof stays in force.
+# This test runs under a Wolfmux pane and cannot create a human-authorized premium decision.
+sqlite3 "$(dirname "$agents")/store.db" "UPDATE event SET detail=json_object('class','code') WHERE kind='task_create' AND ref='$premium_task';" || exit 1
+out="$(as lead rotate premium --now)"; rc=$?
+check 'maintenance cannot treat a legacy premium route as classified authorization' '[ "$rc" -ne 0 ] && [[ "$out" = *"authorized"* ]]'
 out="$(as lead restart premium --why fixture)"; rc=$?
 check 'a manual premium restart still requires the operator' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
+jq --arg task "$premium_task" '.route_tasks = $task' "$agents/premium.json" >"$WORK/approved-premium.json" &&
+  mv "$WORK/approved-premium.json" "$agents/premium.json" || exit 1
 out="$(as lead rotate premium --now)"; rc=$?
 check 'maintenance keeps the same previously authorized premium model and tasks' '[ "$rc" -eq 0 ] && [ "$(agent premium .model)" = fable ]'
 
@@ -186,7 +194,7 @@ check 'Sol can start with its linked, running Opus reviewer' '[ "$rc" -eq 0 ] &&
 out="$(as builder claim "$build")"; rc=$?
 check 'the reviewed Sol requirement is durable on the task' '[ "$rc" -eq 0 ] && item "$build" | jq -e .opus_review_required'
 out="$(as lead close "$build" -r bypass)"; rc=$?
-check 'a successful direct close cannot bypass Opus review' '[ "$rc" -eq 77 ] && [[ "$out" = *"Opus review"* ]]'
+check 'a successful direct close cannot bypass Opus review' '[ "$rc" -eq 77 ] && item "$build" | jq -e ".status == \"in_progress\""'
 as lead policy review-gate off >/dev/null || exit 1
 out="$(as builder done "$build" 'attempt without review gate')"; rc=$?
 check 'turning off the review policy does not remove the Sol obligation' '[ "$rc" -ne 0 ] && [[ "$out" = *"requires Opus review"* ]]'
