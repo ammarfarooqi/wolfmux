@@ -118,6 +118,35 @@ check 'a fresh restart reason is recorded' '[ "$rc" -eq 0 ] && [ "$(agent choice
 out="$(as lead rotate choices --now)"; rc=$?
 check 'rotation preserves an earlier exception without reusing its reason as authorization' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
 
+as choices tasks >/dev/null || exit 1
+choices_sid="$(agent choices .session_id)"
+as lead model choices sonnet --why 'Apply at next rotation' >/dev/null || exit 1
+out="$(as lead rotate choices --now)"; rc=$?
+as choices tasks >/dev/null
+check 'rotation applies an approved pending model in the same CLI family' '[ "$rc" -eq 0 ] && [ "$(agent choices .launched_model)" = sonnet ] && [ "$(agent choices .session_id)" != "$choices_sid" ]'
+
+choices_sid="$(agent choices .session_id)"
+mkdir -p "$(dirname "$agents")/auth" "$WOLFMUX_CLAUDE_PROJECTS/fixture"
+printf '{}\n' >"$WOLFMUX_CLAUDE_PROJECTS/fixture/$choices_sid.jsonl"
+as lead model choices haiku --why 'Apply at next auth recovery' >/dev/null || exit 1
+: >"$(dirname "$agents")/auth/choices"
+out="$(as lead restart --auth-failed)"; rc=$?
+as choices tasks >/dev/null
+check 'auth recovery applies an approved pending model and resumes the same conversation' '[ "$rc" -eq 0 ] && [[ "$out" = *"restarted 1 auth-failed"* ]] && [ "$(agent choices .launched_model)" = haiku ] && [ "$(agent choices .session_id)" = "$choices_sid" ]'
+
+out="$(as lead task blocker 'Gate for a separate assignment')"; pending_blocker="$(spawn_task_id "$out")"
+as lead task choices 'Later mechanical work' --class mechanical --after "$pending_blocker" --why 'Keep the current worker' >/dev/null || exit 1
+as lead model choices sonnet --why 'Approve only the ready work' >/dev/null || exit 1
+as lead close "$pending_blocker" -r 'fixture complete' >/dev/null || exit 1
+out="$(as lead rotate choices --now)"; rc=$?
+check 'an assignment outside the pending receipt prevents automatic model switching' '[ "$rc" -ne 0 ] && [[ "$out" = *"--why"* ]] && [ "$(agent choices .launched_model)" = haiku ] && [ "$(agent choices .session_id)" = "$choices_sid" ]'
+
+as lead model choices sol --why 'Switch CLIs when restarted fresh' >/dev/null || exit 1
+: >"$(dirname "$agents")/auth/choices"
+out="$(as lead restart --auth-failed)"; rc=$?
+check 'auth recovery refuses a pending model in a different CLI family' '[ "$rc" -ne 0 ] && [[ "$out" = *"conversation belongs to claude"*"without --continue or --resume"* ]] && [ "$(agent choices .launched_model)" = haiku ] && [ "$(agent choices .session_id)" = "$choices_sid" ]'
+/bin/rm "$(dirname "$agents")/auth/choices"
+
 : >"$WORK/codex-unavailable"
 out="$(as lead task fallback 'Use the available provider' --class code --spawn)"; rc=$?
 check 'an unavailable first provider selects a fallback' '[ "$rc" -eq 0 ] && [ "$(agent fallback .model)" = sonnet ]'

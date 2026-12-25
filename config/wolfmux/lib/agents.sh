@@ -846,18 +846,27 @@ _agent_record_route() {
   reg_set "$role" route_why "$why" route_task "$focus" route_model "$model" route_model_id "$model_id" route_tasks "$ids"
 }
 
-# Maintenance can restart an unchanged recorded model through a period of quota exhaustion,
-# or with mixed ready work. Apply hard rules independently to each of those tasks.
+# Maintenance can relaunch an unchanged model through a period of quota exhaustion.
+# A pending model can use the same path when its recorded decision covers all ready work.
 _agent_relaunch_model() {
   local role="$1" model="$2" rows entries id class reviewed premium selected="" approved="" model_id
+  local launched receipt=0
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then printf '%s\n' "$model"; return; fi
+  launched="$(reg_field "$role" launched_model)"
   rows="$(_agent_route_tasks "$role")" || return 1
   entries="$(printf '%s' "$rows" | "$JQ_BIN" -r '.[] | select(.route != "") | [.route, .id] | @tsv')" || return 1
-  if [ -z "$entries" ]; then routing_relaunch_check "" "$model"; return; fi
   model_id="$(model_info "$model" && printf '%s' "$MODEL_ID")" || return 1
   if [ "$(reg_field "$role" route_model)" = "$model" ] && [ "$(reg_field "$role" route_model_id)" = "$model_id" ]; then
     approved="$(reg_field "$role" route_tasks)"
+    receipt=1
   fi
+  if [ -n "$launched" ] && [ "$launched" != "$model" ]; then
+    while IFS=$'\t' read -r class id; do
+      if [ -n "$id" ] && [[ " $approved " != *" $id "* ]]; then receipt=0; break; fi
+    done <<< "$entries"
+    if [ "$receipt" = 0 ]; then agent_route_model "$role" "$model" "" "" "" "$rows"; return; fi
+  fi
+  if [ -z "$entries" ]; then routing_relaunch_check "" "$model"; return; fi
   while IFS=$'\t' read -r class id; do
     reviewed="" premium=""
     if [ "$class" = security ] && _agent_security_review_allowed "$id" "$role"; then reviewed=security-reviewed; fi
@@ -1797,7 +1806,7 @@ restart_undone() {
 cmd_restart() { _agent_restart manual "$@"; }
 
 _agent_restart() {
-  local restart_kind="$1" route_check=agent_route_model launched route_rows="" route_ids=""
+  local restart_kind="$1" route_check=agent_route_model launched launched_family model_arg route_rows="" route_ids=""
   shift
   local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on="" all_auth=0
   local route_why="" live_model="" planned_model has_session=0
@@ -1883,7 +1892,14 @@ _agent_restart() {
     [ -n "${ROTATE_ACTING:-}" ] || require_manager restart "$role" # teamctl rotate asked already (lib/rotate.sh)
     if [ "$restart_kind" = automatic ] && [ -z "$new_model$live_model$route_why" ]; then
       launched="$(reg_field "$role" launched_model)"
-      if [ -z "$launched" ] || [ "$launched" = "$planned_model" ]; then route_check=_agent_relaunch_model; fi
+      if [ "$resume" -eq 1 ] && [ -n "$launched" ] && [ "$launched" != "$planned_model" ]; then
+        launched_family="$(model_info "$launched" && printf '%s' "$MODEL_FAMILY")" || exit $?
+        if [ "$launched_family" != "$family" ]; then
+          printf -v model_arg '%q' "$planned_model"
+          die_usage "'$role' has a pending $family model but its conversation belongs to $launched_family. Run 'teamctl restart $role --model $model_arg$([ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$TEAM")' without --continue or --resume. Supply a fresh --why if the route requires it."
+        fi
+      fi
+      route_check=_agent_relaunch_model
     fi
     model="$("$route_check" "$role" "$planned_model" "$route_why")" || exit $?
   fi
