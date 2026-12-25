@@ -1743,7 +1743,7 @@ restart_undone() {
 
 cmd_restart() {
   local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on="" all_auth=0
-  local route_why="" live_model="" planned_model
+  local route_why="" live_model="" planned_model has_session=0
   RESTART_PREV_RECORD="" RESTART_PREV_LEAD_MODEL=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -1763,8 +1763,7 @@ cmd_restart() {
         shift
         ;;
       --model)
-        [ "$#" -ge 2 ] || die_usage "--model needs the model to restart on (models: $WOLFMUX_MODEL_KEYS)"
-        model_info "$2" || die_usage "--model: unknown model '$2' (known: $WOLFMUX_MODEL_KEYS)"
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--model needs the model to restart on (models: $WOLFMUX_MODEL_KEYS)"
         new_model="$2"
         shift
         ;;
@@ -1796,10 +1795,6 @@ cmd_restart() {
   fi
   require_role_arg "$role"
   role="$ROLE_ARG"
-  if [ -n "$new_model" ]; then
-    model_info "$new_model"
-    require_metered_ok
-  fi
   require_tools
   load_project
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
@@ -1818,17 +1813,28 @@ cmd_restart() {
     return 0
   fi
   family="$(reg_field "$role" family)"
+  if [ -z "$new_model" ]; then
+    # Resolve a possible transcript adoption before writing it back.
+    agent_model "$role"
+    live_model="$(agent_adopt_live "$role" "${MT_MODEL_AT:-}" preview)"
+  fi
+  planned_model="${new_model:-${live_model:-$(reg_field "$role" model)}}"
+  model="$planned_model"
+  SESSION="$(session_name_for_project)"
+  if tm_session_exists "$SESSION"; then
+    has_session=1
+    [ -n "${ROTATE_ACTING:-}" ] || require_manager restart "$role" # teamctl rotate asked already (lib/rotate.sh)
+    model="$(agent_route_model "$role" "$planned_model" "$route_why")" || exit $?
+  fi
   if [ -n "$new_model" ]; then
-    model_info "$new_model"
+    model_info "$model" || die_usage "--model: unknown model '$new_model' (known: $WOLFMUX_MODEL_KEYS)"
+    require_metered_ok
+    new_model="$model"
     # A conversation belongs to the CLI that held it: Claude Code cannot reopen a Codex one, nor Codex a Claude one.
     if [ "$resume" -eq 1 ] && [ "$MODEL_FAMILY" != "$family" ]; then
       die_usage "--model $new_model: a $family conversation cannot be continued on a $MODEL_FAMILY model. Restart it fresh (no --continue or --resume), with a handover in Beads"
     fi
     family="$MODEL_FAMILY"
-  else
-    # Resolve a possible transcript adoption before writing it back.
-    agent_model "$role"
-    live_model="$(agent_adopt_live "$role" "${MT_MODEL_AT:-}" preview)"
   fi
   require_pin "$pin" "$family" "$role"
   continue_id=""
@@ -1838,14 +1844,10 @@ cmd_restart() {
   fi
   workdir="$(reg_field "$role" workdir)"
   [ -d "$workdir" ] || die "cannot restart '$role': its working directory is gone ($workdir)"
-  SESSION="$(session_name_for_project)"
-  if ! tm_session_exists "$SESSION"; then
+  if [ "$has_session" = 0 ]; then
     restart_without_session "$role" "$resume" "$pin" "$new_model"
     return
   fi
-  [ -n "${ROTATE_ACTING:-}" ] || require_manager restart "$role" # teamctl rotate asked already (lib/rotate.sh)
-  planned_model="${new_model:-${live_model:-$(reg_field "$role" model)}}"
-  model="$(agent_route_model "$role" "$planned_model" "$route_why")" || exit $?
   if [ -n "$live_model" ]; then agent_adopt_live "$role" "${MT_MODEL_AT:-}"; fi
   memory_require_pinned "$role" "$resume" "$pin" "$(reg_field "$role" session_id)" "$family"
   models_refresh "$model" # fable/opus/sonnet/haiku: a restart is how an agent moves to a newer model
@@ -1971,15 +1973,15 @@ cmd_model() {
   [ -n "$role" ] && [ -n "$model" ] || die_usage "usage: teamctl model <role> <model> [--now]   (models: $WOLFMUX_MODEL_KEYS)"
   require_role_arg "$role"
   role="$ROLE_ARG"
-  model_info "$model" || die_usage "unknown model '$model' (known: $WOLFMUX_MODEL_KEYS)"
-  require_metered_ok
   require_tools
   load_project
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
   require_manager model "$role"
   if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then scope=" --team $TEAM"; fi
   SESSION="$(session_name_for_project)"
-  agent_route_model "$role" "$model" "$route_why" >/dev/null || exit $?
+  model="$(agent_route_model "$role" "$model" "$route_why")" || exit $?
+  model_info "$model" || die_usage "unknown model '$model' (known: $WOLFMUX_MODEL_KEYS)"
+  require_metered_ok
   if tm_session_exists "$SESSION"; then
     pane="$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)"
     if [ "$(tm_pane_state "$pane")" = "running" ]; then state="running"; fi

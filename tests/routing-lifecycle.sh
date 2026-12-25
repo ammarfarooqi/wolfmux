@@ -101,6 +101,11 @@ out="$(as lead task locked 'unrelated edit' --class mechanical --spawn haiku --w
 check 'task-specific spawn cannot evade unrelated ready security work' '[ "$rc" -eq 64 ] && [ ! -e "$agents/locked.json" ]'
 out="$(as lead spawn locked)"; rc=$?
 check 'a standalone security role routes to Opus' '[ "$rc" -eq 0 ] && [ "$(agent locked .model)" = opus ]'
+raw_opus="$(agent locked .model_id)"
+out="$(as lead restart locked --model "$raw_opus")"; rc=$?
+check 'classified restart canonicalizes the raw Opus ID' '[ "$rc" -eq 0 ] && [ "$(agent locked .model)" = "claude:$raw_opus" ]'
+out="$(as lead model locked "$raw_opus")"; rc=$?
+check 'classified model command accepts the same raw Opus ID' '[ "$rc" -eq 0 ] && [ "$(agent locked .model)" = "claude:$raw_opus" ]'
 record_route='{model,model_id,session_id,route_why}'
 before="$(agent locked "$record_route")"
 out="$(as lead restart locked --model haiku --why fixture)"; rc=$?
