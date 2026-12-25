@@ -1163,7 +1163,7 @@ cmd_policy() {
     say "  reader-model        $(policy_get reader-model)       (off|<model>)     Claude only: the cheaper model reading helpers run on. Codex agents get"
     say "                      gpt-6-luna when it is set to any model; not applied to third-party providers."
     say "  model-routing       $(policy_get model-routing)   $(policy_choices model-routing) (project-wide, human only)"
-    say "  model-guard         $(policy_get model-guard)   (refuse|warn|off) handles explicit models outside their class ladder"
+    say "  model-guard         $(policy_get model-guard)   (refuse|warn|off) handles requests that differ from the first available model"
     say "  task-contract       $(policy_get task-contract)       (off|warn|require) a task needs a contract (--done, --check or --evidence). Native store only"
     say "  review-gate         $(policy_get review-gate)       (off|on)          done runs the task's checks and moves it to review: teamctl verify, accept, reopen"
     say "  task-context        $(policy_get task-context)      (keep|fresh)      Claude workers: a new conversation for each new task they claim"

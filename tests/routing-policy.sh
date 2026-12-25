@@ -89,13 +89,17 @@ routing_table --json | "$JQ_BIN" -e '
   . == {
     mechanical: ["codex:gpt-6-luna", "haiku"],
     code: ["sol", "sonnet"], review: ["sol"], writing: ["codex:gpt-6.1-terra"],
-    security: ["opus"], reading: ["codex:gpt-6-luna"], "security-review": ["opus"]
+    security: ["opus"], reading: ["codex:gpt-6-luna"], "security-review": ["opus"],
+    "security-reviewed": ["sol", "opus"]
   }' >/dev/null
-routing_table | grep -q '^security-review .*opus'
+routing_table | grep '^security-review .*opus' >/dev/null
 expect_choice codex:gpt-6-luna mechanical
 expect_choice sol code
 expect_choice codex:gpt-6.1-terra writing
 expect_choice codex:gpt-6.2-sol code gpt-6.2-sol
+expect_status 64 routing_choose code sonnet
+grep -q "'code' routes to 'sol'" "$WORK/stderr"
+MOCK_CODEX_STATUS='Not logged in' expect_choice sonnet code sonnet
 expect_status 64 routing_choose code haiku
 expect_status 64 routing_choose code haiku $' \t\n'
 expect_choice haiku code haiku 'bulk fixture conversion'
@@ -128,6 +132,8 @@ expect_status 64 routing_choose security sol 'unreviewed'
 expect_status 64 routing_choose security-review sol 'review path' security-reviewed
 expect_status 64 routing_choose security-review sonnet 'ordinary reviewer'
 expect_choice sol security sol '' security-reviewed
+expect_choice sol security '' '' security-reviewed
+MOCK_CODEX_STATUS='Not logged in' expect_choice opus security '' '' security-reviewed
 WOLFMUX_OPUS_MODEL=claude-fable-5-2 expect_status 64 routing_choose security opus
 WOLFMUX_HAIKU_MODEL=claude-fable-5-2 expect_status 64 routing_choose mechanical haiku
 
@@ -247,11 +253,21 @@ quota_event() {
 agent_record subscription "$((now - 90))"
 quota_event five_hour "$((now + 3600))" "$((now - 60))"
 MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose mechanical
+"$JQ_BIN" -cn --argjson at "$((now - 30))" '
+  {type: "assistant", timestamp: ($at | todateiso8601),
+    message: {model: "claude-opus-5-5", usage: {output_tokens: 10}}}
+' >>"$claude_transcript"
+expect_choice opus security
 quota_event seven_day_sonnet "$((now + 3600))" "$((now - 60))"
 MOCK_CODEX_STATUS='Not logged in' expect_status 64 routing_choose code
 MOCK_CODEX_STATUS='Not logged in' expect_choice haiku mechanical
 expect_choice opus security
 quota_event seven_day_opus "$((now + 3600))" "$((now - 60))"
+expect_status 64 routing_choose security-review
+"$JQ_BIN" -cn --argjson at "$((now - 30))" '
+  {type: "assistant", timestamp: ($at | todateiso8601),
+    message: {model: "claude-sonnet-5-5", usage: {output_tokens: 10}}}
+' >>"$claude_transcript"
 expect_status 64 routing_choose security-review
 MOCK_CODEX_STATUS='Not logged in' expect_choice sonnet code
 quota_event five_hour "$((now - 1))" "$((now - 60))"

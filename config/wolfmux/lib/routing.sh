@@ -104,7 +104,7 @@ _routing_default_ladder() {
     review) printf '%s\n' sol ;;
     writing) printf '%s\n' terra ;;
     security)
-      if [ "${2:-}" = security-reviewed ]; then printf '%s\n' opus,sol
+      if [ "${2:-}" = security-reviewed ]; then printf '%s\n' sol,opus
       else printf '%s\n' opus
       fi
       ;;
@@ -123,6 +123,7 @@ _routing_default_ladder() {
 # security choices the calling workflow is allowed to make.
 _routing_ladder() (
   local class="$1" policy="$2" review="${3:-}" entries entry ladder="" model identity previous=""
+  if [ "$class" = security-reviewed ]; then class=security; review=security-reviewed; fi
   entries="$policy"
   while [ -n "$entries" ]; do
     entry="${entries%%;*}"
@@ -150,7 +151,7 @@ routing_table() {
   local policy class model ladder display
   policy="$(policy_get model-routing)"
   if [ "${1:-}" = --json ]; then
-    for class in $(routing_classes) security-review; do
+    for class in $(routing_classes) security-review security-reviewed; do
       printf '%s\n' "$class"
       _routing_ladder "$class" "$policy"
       printf '\n'
@@ -159,7 +160,7 @@ routing_table() {
       else .[$line] = [] | ._class = $line end)'
     return
   fi
-  for class in $(routing_classes) security-review; do
+  for class in $(routing_classes) security-review security-reviewed; do
     ladder="$(_routing_ladder "$class" "$policy")"
     display=""
     while IFS= read -r model; do
@@ -175,11 +176,23 @@ _routing_refuse() {
   return 64
 }
 
+_routing_first_available() {
+  local candidate
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    if _routing_model_available "$candidate"; then
+      printf '%s\n' "$candidate"
+      return
+    fi
+  done <<< "$1"
+  return 1
+}
+
 # The fourth argument must come from a caller that enforces an independent
 # Opus review. It is never a justification or an option a user can pass.
 routing_choose() (
   local class="${1:-}" requested="${2:-}" why="${3:-}" review="${4:-}"
-  local key identity candidate candidate_id ladder permitted=no guard
+  local key identity first="" expected ladder guard mismatch
   if [ -z "$class" ]; then
     if [ -z "$requested" ]; then
       _routing_refuse 'an unclassified role needs an explicit model'
@@ -195,16 +208,9 @@ routing_choose() (
     return
   fi
 
-  ladder="$(_routing_ladder "$class" "$(policy_get model-routing)" "$review")"
   if [ -z "$requested" ]; then
-    while IFS= read -r candidate; do
-      [ -n "$candidate" ] || continue
-      if _routing_model_available "$candidate"; then
-        printf '%s\n' "$candidate"
-        return
-      fi
-    done <<< "$ladder"
-    _routing_refuse "no available model for '$class'"
+    ladder="$(_routing_ladder "$class" "$(policy_get model-routing)" "$review")"
+    _routing_first_available "$ladder" || _routing_refuse "no available model for '$class'"
     return
   fi
 
@@ -225,23 +231,26 @@ routing_choose() (
     ! (require_operator "classified model $key" "a human-only model" "pick a model in the class ladder"); then
     return 64
   fi
-  while IFS= read -r candidate; do
-    [ -n "$candidate" ] || continue
-    if model_info "$candidate" && candidate_id="$(_routing_model_identity)" &&
-      [ "$identity" = "$candidate_id" ]; then
-      permitted=yes
-      break
+  guard="$(policy_get model-guard)"
+  if [ "$guard" != off ] && [[ "$why" != *[![:space:]]* ]]; then
+    ladder="$(_routing_ladder "$class" "$(policy_get model-routing)" "$review")"
+    if first="$(_routing_first_available "$ladder")" &&
+      model_info "$first" && expected="$(_routing_model_identity)"; then
+      mismatch="'$class' routes to '$first' now; '$requested' needs --why with a reason"
+    else
+      mismatch="no available model in the '$class' ladder; '$requested' needs --why with a reason"
+      expected=""
     fi
-  done <<< "$ladder"
-  if [ "$permitted" = no ] && [[ "$why" != *[![:space:]]* ]]; then
-    guard="$(policy_get model-guard)"
-    case "$guard" in
-      off) ;;
-      warn) printf "model routing: warning: '%s' is outside the '%s' ladder\n" "$requested" "$class" >&2 ;;
-      *) _routing_refuse "'$requested' is outside the '$class' ladder; supply --why with a reason"; return ;;
-    esac
+    if [ "$identity" != "$expected" ]; then
+      if [ "$guard" = warn ]; then
+        printf 'model routing: warning: %s\n' "$mismatch" >&2
+      else
+        _routing_refuse "$mismatch"
+        return
+      fi
+    fi
   fi
-  if ! _routing_model_available "$key"; then
+  if [ "$first" != "$key" ] && ! _routing_model_available "$key"; then
     _routing_refuse "'$requested' is not locally available for '$class'"
     return
   fi
@@ -289,14 +298,23 @@ _routing_claude_exhausted() (
       "$JQ_BIN" -Rne --argjson now "$now" --arg since "$since" --arg family "$family" '
         def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
         ($since | epoch?) as $start |
-        any(inputs | fromjson? | objects |
-          select(.type == "assistant" and .isApiErrorMessage == true and .error == "rate_limit") |
+        reduce (inputs | fromjson? | objects | select(.type == "assistant") |
           (.timestamp | epoch?) as $at | select($at >= $start and $at <= $now) |
-          .quotaLimits | select(type == "object");
-          .status == "rejected" and (.resetsAt | type) == "number" and .resetsAt > $now
-          and (.rateLimitType == "five_hour" or .rateLimitType == "seven_day"
-            or ($family == "opus" and .rateLimitType == "seven_day_opus")
-            or ($family == "sonnet" and .rateLimitType == "seven_day_sonnet")))
+          if .isApiErrorMessage == true and .error == "rate_limit" then
+            .quotaLimits | select(type == "object") |
+            select(.status == "rejected" and (.resetsAt | type) == "number" and .resetsAt > $now) |
+            if .rateLimitType == "five_hour" or .rateLimitType == "seven_day" then {blocked: "shared"}
+            elif ($family == "opus" and .rateLimitType == "seven_day_opus")
+              or ($family == "sonnet" and .rateLimitType == "seven_day_sonnet") then {blocked: "model"}
+            else empty end
+          elif .isApiErrorMessage != true and .error == null
+            and ((.message.usage.output_tokens // 0) | numbers) > 0 then
+            .message.model | strings | capture("^claude-(?<served>[a-z]+)-[0-9]")
+          else empty end) as $event ({};
+            if $event.blocked then .[$event.blocked] = true
+            elif $event.served == $family then {}
+            else del(.shared) end)
+        | length > 0
       ' >/dev/null 2>&1; then
       return 0
     fi
