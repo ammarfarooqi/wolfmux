@@ -251,6 +251,12 @@ check 'a submitted but unaccepted child cannot complete the parent' '[ "$rc" -eq
 as lead accept "$child" >/dev/null || exit 1
 out="$(as lead done "$parent" 'Opus child was accepted')"; rc=$?
 check 'an accepted same-team Opus child lets the lead submit the parent' '[ "$rc" -eq 0 ] && item "$parent" | jq -e ".status == \"review\""'
+as lead reopen "$child" 'invalidate its acceptance' >/dev/null || exit 1
+out="$(as lead accept "$parent" --override 'try bypassing child acceptance')"; rc=$?
+check 'reopening the accepted child invalidates the submitted parent proof even with an override' '[ "$rc" -eq 77 ] && item "$parent" | jq -e ".status == \"review\""'
+as lead close "$child" -r 'reject after re-opening' --failed >/dev/null || exit 1
+out="$(as lead accept "$parent" --override 'try bypassing child rejection')"; rc=$?
+check 'a rejected child cannot support parent acceptance' '[ "$rc" -eq 77 ] && item "$parent" | jq -e ".status == \"review\""'
 
 as lead model lead opus >/dev/null || exit 1
 out="$(as lead task lead 'Next model has not launched' --class security)"
