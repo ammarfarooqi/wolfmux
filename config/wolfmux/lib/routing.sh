@@ -41,6 +41,7 @@ _routing_model_identity() {
 }
 
 _routing_premium() {
+  case "${2:-}" in fable | astra) return 0 ;; esac
   case "$1" in
     claude:fable | claude:claude-fable* | codex:*astra* | codex:gpt-6.1-sol | codex:gpt-6.1-sol-*)
       return 0 ;;
@@ -85,7 +86,7 @@ routing_policy_valid() (
       model="$(_routing_model_key "${ladder%%,*}")"
       model_info "$model" || return 1
       identity="$(_routing_model_identity)" || return 1
-      _routing_premium "$identity" && return 1
+      _routing_premium "$identity" "$model" && return 1
       _routing_class_permits "$class" "$identity" "$MODEL_BILLING" security-reviewed || return 1
       case "$seen" in *";$identity;"*) return 1 ;; esac
       seen="$seen$identity;"
@@ -135,7 +136,7 @@ _routing_ladder() (
   while [ -n "$ladder" ]; do
     model="$(_routing_model_key "${ladder%%,*}")"
     if model_info "$model" && identity="$(_routing_model_identity)" &&
-      ! _routing_premium "$identity" &&
+      ! _routing_premium "$identity" "$model" &&
       _routing_class_permits "$class" "$identity" "$MODEL_BILLING" "$review" &&
       [ "$identity" != "$previous" ]; then
       printf '%s\n' "$model"
@@ -220,7 +221,7 @@ routing_choose() (
     _routing_refuse "'$requested' is metered and the owner has not enabled metered models"
     return
   fi
-  if _routing_premium "$identity" &&
+  if _routing_premium "$identity" "$key" &&
     ! (require_operator "classified model $key" "a human-only model" "pick a model in the class ladder"); then
     return 64
   fi
@@ -248,7 +249,7 @@ routing_choose() (
 )
 
 _routing_model_available() (
-  local key="$1" launcher provider auth
+  local key="$1" launcher provider auth identity
   launcher="$(launcher_path "$key")" && [ -x "$launcher" ] || return 1
   model_info "$key" || return 1
   if [ "$MODEL_FAMILY" = codex ]; then
@@ -258,8 +259,49 @@ _routing_model_available() (
     wolfmux_resolve_claude >/dev/null && wolfmux_provider_key_exists "$provider"
   else
     auth="$(WOLFMUX_DRY_RUN=0 "$launcher" auth status --json 2>/dev/null)" || return 1
-    "$JQ_BIN" -e '.loggedIn == true and .authMethod == "claude.ai"' >/dev/null 2>&1 <<< "$auth"
+    "$JQ_BIN" -e '.loggedIn == true and .authMethod == "claude.ai"' >/dev/null 2>&1 <<< "$auth" ||
+      return 1
+    identity="$(_routing_model_identity)" || return 1
+    ! _routing_claude_exhausted "$identity"
   fi
+)
+
+# Claude's synthetic usage-limit error can carry a quotaLimits object.
+# Scope evidence to tracked subscription conversations of the loaded team.
+# Ignore older text-only records, unrecognized windows, and paid overage.
+_routing_claude_exhausted() (
+  local identity="$1" family="" now record info sid wd since transcript
+  [ -n "${STATE_DIR:-}" ] && [ -d "$STATE_DIR/agents" ] || return 1
+  declare -F session_transcript >/dev/null || return 1
+  if models_parse "${identity#claude:}"; then family="$MP_FAMILY"; fi
+  now="$(date +%s)" || return 1
+  while IFS= read -r record; do
+    [ -f "$record" ] && [ ! -L "$record" ] || continue
+    info="$("$JQ_BIN" -er '
+      select(.family == "claude" and .billing == "subscription") |
+      select((.session_id // "") != "" and (.workdir // "") != "" and (.model_at // "") != "") |
+      [.session_id, .workdir, .model_at] | @tsv' "$record" 2>/dev/null)" || continue
+    IFS=$'\t' read -r sid wd since <<< "$info"
+    valid_session_id "$sid" || continue
+    transcript="$(session_transcript "$sid" "$wd" 2>/dev/null)" || continue
+    [ -f "$transcript" ] && [ ! -L "$transcript" ] || continue
+    if tail -c 65536 "$transcript" 2>/dev/null |
+      "$JQ_BIN" -Rne --argjson now "$now" --arg since "$since" --arg family "$family" '
+        def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+        ($since | epoch?) as $start |
+        any(inputs | fromjson? | objects |
+          select(.type == "assistant" and .isApiErrorMessage == true and .error == "rate_limit") |
+          (.timestamp | epoch?) as $at | select($at >= $start and $at <= $now) |
+          .quotaLimits | select(type == "object");
+          .status == "rejected" and (.resetsAt | type) == "number" and .resetsAt > $now
+          and (.rateLimitType == "five_hour" or .rateLimitType == "seven_day"
+            or ($family == "opus" and .rateLimitType == "seven_day_opus")
+            or ($family == "sonnet" and .rateLimitType == "seven_day_sonnet")))
+      ' >/dev/null 2>&1; then
+      return 0
+    fi
+  done < <(ls -1t "$STATE_DIR"/agents/*.json 2>/dev/null | head -n 8)
+  return 1
 )
 
 # Local status only. Do not print login status or run a model request.
@@ -280,8 +322,8 @@ routing_gpt_available() (
 _routing_gpt_exhausted() (
   local base="${CODEX_HOME:-$HOME/.codex}" auth_at now today yesterday file
   [ -f "$base/auth.json" ] || return 1
-  auth_at="$(stat -f %m "$base/auth.json" 2>/dev/null || stat -c %Y "$base/auth.json" 2>/dev/null)" ||
-    return 1
+  auth_at="$(stat -f %m "$base/auth.json" 2>/dev/null)" ||
+    auth_at="$(stat -c %Y "$base/auth.json" 2>/dev/null)" || return 1
   case "$auth_at" in "" | *[!0123456789]*) return 1 ;; esac
   now="$(date +%s)" || return 1
   today="$(date +%Y/%m/%d)" || return 1
@@ -306,7 +348,7 @@ _routing_gpt_exhausted() (
       def exhausted:
         type == "object" and (.used_percent | type) == "number" and .used_percent >= 100
         and (.resets_at | type) == "number" and .resets_at > $now;
-      [inputs | fromjson? |
+      [inputs | fromjson? | objects |
         select(.type == "event_msg" and .payload.type == "token_count") |
         . as $row | .payload.rate_limits |
         select(type == "object" and (.limit_id // "codex") == "codex") |

@@ -659,6 +659,11 @@ require_operator() {
   # t48, t53 #13: a check run never acts as the owner (its environment, or its parent processes)
   _policy_refuse_in_check "$1"
   _policy_no_role_refuse "$1"
+  case "$1" in
+    "policy model-routing" | "classified model "*)
+      declare -F operator_is_human >/dev/null ||
+        die "'teamctl $1' requires proof of the human's terminal (lib/operator.sh is missing)" 77 ;;
+  esac
   # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
   # CTO exists on this machine (and always for the cto commands): without one, as in v1.28.
   if type operator_is_human >/dev/null 2>&1 && _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! operator_is_human; then
