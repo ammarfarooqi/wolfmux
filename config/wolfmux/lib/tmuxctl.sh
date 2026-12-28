@@ -503,7 +503,7 @@ TM_BUSY_REASON="" # which check said busy; the deferral message names it
 # Every delay is bounded by the caller's deferral limit.
 tm_pane_human_busy() {
   local pane="$1" window="${2:-}" family="${3:-}" fields rest in_mode pane_active win_active
-  local cy cx sess idle idle_rc row suggestion prefix suffix
+  local cy cx sess idle idle_rc row suggestion prefix suffix padding
   TM_BUSY_REASON=""
   [ -n "$pane" ] || return 1
   [ "${WOLFMUX_NUDGE_COLLISION_CHECK:-1}" = "1" ] || return 1
@@ -548,14 +548,16 @@ tm_pane_human_busy() {
   case "$cy" in "" | *[!0-9]*) return 0 ;; esac
   row="$(tmx capture-pane -p -J -e -t "$pane" -S "$cy" -E "$cy" 2>/dev/null)" || return 0
   if [ "$family" = claude ] && [ "$cx" = 2 ]; then
-    # The prompt and one grey run starting at the caret. tmux omits a default
-    # foreground transition at a row boundary when it has no cells to paint.
-    # Any further styling, trailing visible text, or wrapped continuation falls through.
+    # The prompt and one grey run starting at the caret. tmux retains trailing
+    # blank cells and emits default foreground transitions only when needed.
+    # Further styling or trailing visible text falls through.
     prefix="❯${_TM_NBSP}${_TM_ESC}[38;5;240m"
     suffix="${_TM_ESC}[39m"
     suggestion="${row#"$suffix"}"
     if [ "${suggestion#"$prefix"}" != "$suggestion" ]; then
       suggestion="${suggestion#"$prefix"}"
+      padding="${suggestion##*[! ]}"
+      suggestion="${suggestion%"$padding"}"
       case "${suggestion%"$suffix"}" in
         "" | *"$_TM_ESC"* | *$'\n'*) ;;
         *) TM_BUSY_REASON=""; return 1 ;;
