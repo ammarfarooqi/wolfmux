@@ -85,8 +85,21 @@ check() {
   fi
 }
 
+wait_for_lead_stub() {
+  local attempt screen
+  # The tmux pane exists before the launcher has opened its in-pane request server.
+  for attempt in {1..40}; do
+    screen="$(tc capture lead --all)"
+    case "$screen" in *'STUB role=lead '*) return 0 ;; esac
+    sleep 0.25
+  done
+  printf 'routing-lifecycle: lead stub did not start\n%s\n' "$screen" >&2
+  return 1
+}
+
 tc start opus --no-attach --skip-beads || exit 1
 agents="$(find "$WOLFMUX_DATA/state" -name agents -type d | head -1)"
+wait_for_lead_stub || exit 1
 out="$(as lead policy model-guard refuse)" || { printf '%s\n' "$out"; exit 1; }
 
 out="$(as lead task legacy 'Old-style task')"
