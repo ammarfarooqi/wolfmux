@@ -134,10 +134,24 @@ as designlane tasks >/dev/null || exit 1
 out="$(cat "$WORK/launch-designlane")"
 check 'the actual Codex launcher passes gpt-6.3-astra to the stub executable' '[ "$out" = '\''model="gpt-6.3-astra"'\'' ]'
 # Reproduce a reassignment between the parent preflight and the child launch.
-sqlite3 "$(dirname "$agents")/store.db" "UPDATE task SET assignee='legacy' WHERE id=${design_task#t};" || exit 1
+design_state="$(dirname "$agents")"
+design_launch_stamp="$design_state/run/designlane/launched"
+design_auth_marker="$design_state/auth/designlane"
+design_launch_fields='{launched_model,launched_model_id,launched_at}'
+jq '.launched_at = "2000-01-01T00:00:00Z"' "$agents/designlane.json" >"$WORK/prior-design.json" &&
+  mv "$WORK/prior-design.json" "$agents/designlane.json" || exit 1
+design_previous_launch="$(agent designlane "$design_launch_fields")"
+mkdir -p "$design_state/auth"
+: >"$design_auth_marker"
+printf '%s\n' 'previous launch' >"$design_launch_stamp"
+sqlite3 "$design_state/store.db" "UPDATE task SET assignee='legacy' WHERE id=${design_task#t};" || exit 1
 out="$(tc _run-agent "$PWD" designlane </dev/null)"; rc=$?
 check 'child startup refuses the reassigned design focus before invoking the launcher' '[ "$rc" -eq 64 ] && [[ "$out" = *"no longer an active design assignment"* ]] && [ "$(wc -l <"$WORK/launch-designlane" | tr -d '\'' '\'')" -eq 1 ]'
-sqlite3 "$(dirname "$agents")/store.db" "UPDATE task SET assignee='designlane' WHERE id=${design_task#t};" || exit 1
+check 'the refused child preserves the previous launch record, launch stamp and auth failure' '
+  [ "$(agent designlane "$design_launch_fields")" = "$design_previous_launch" ] &&
+  [ "$(cat "$design_launch_stamp")" = "previous launch" ] && [ -f "$design_auth_marker" ]'
+/bin/rm "$design_auth_marker"
+sqlite3 "$design_state/store.db" "UPDATE task SET assignee='designlane' WHERE id=${design_task#t};" || exit 1
 as lead close "$design_blocker" -r 'fixture dependency cleared' >/dev/null || exit 1
 out="$(as lead restart designlane)"; rc=$?
 check 'an unchanged restart uses ready design work and retains policy provenance' '

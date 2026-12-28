@@ -1591,6 +1591,14 @@ write_agent_settings() {
   printf '%s\n' "$path"
 }
 
+_agent_mark_launched() {
+  local role="$1" model="$2" model_id="$3"
+  reg_set "$role" launched_model "$model" launched_model_id "$model_id" launched_at "$(now_iso)"
+  # This pane has started, so the sign-in verdict of the previous one is void.
+  : >"$WOLFMUX_RUN_DIR/launched" 2>/dev/null || true
+  /bin/rm -rf "$STATE_DIR/auth/$role" "$STATE_DIR/auth/told.$role."* "$STATE_DIR/auth/.seen.$role" 2>/dev/null || true
+}
+
 cmd_run_agent() {
   local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir reader
   local route_policy
@@ -1637,13 +1645,12 @@ cmd_run_agent() {
   fi
   WOLFMUX_SESSION="$(meta_get session || true)"
   WOLFMUX_MODEL="$(reg_field "$role" model)"
-  reg_set "$role" launched_model "$WOLFMUX_MODEL" launched_model_id "$(reg_field "$role" model_id)" launched_at "$(now_iso)"
   # Where the turn hooks keep this agent's mail, memory and turn state (lib/hooks.sh). The hot
   # path in bin/teamctl reads it from the environment: it loads nothing that could work it out.
   WOLFMUX_RUN_DIR="$(run_dir_ensure "$role")"
-  # When this pane started, and the sign-in verdict of the one before it is void (lib/stall.sh auth_scan).
-  : >"$WOLFMUX_RUN_DIR/launched" 2>/dev/null || true
-  /bin/rm -rf "$STATE_DIR/auth/$role" "$STATE_DIR/auth/told.$role."* "$STATE_DIR/auth/.seen.$role" 2>/dev/null || true
+  if [ "$route_policy" != design-astra ]; then
+    _agent_mark_launched "$role" "$WOLFMUX_MODEL" "$(reg_field "$role" model_id)"
+  fi
   export WOLFMUX_SESSION WOLFMUX_MODEL WOLFMUX_RUN_DIR
   path_prepend "$HOME/.local/bin"
   path_prepend "$WOLFMUX_BIN_DIR"
@@ -1763,7 +1770,10 @@ $prompt
   # when the team started (the environment outranks the config file). The record already says which
   # model this agent runs; the launcher reads the config file afresh for whatever else it needs.
   unset WOLFMUX_FABLE_MODEL WOLFMUX_OPUS_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_MODEL_POLICY
-  if [ "$route_policy" = design-astra ]; then _agent_guard_design_launch "$role"; fi
+  if [ "$route_policy" = design-astra ]; then
+    _agent_guard_design_launch "$role"
+    _agent_mark_launched "$role" "$WOLFMUX_MODEL" "$model_id"
+  fi
   exec "$launcher" "${args[@]}"
 }
 
