@@ -159,6 +159,7 @@ nudge_end() { /bin/rm -rf "$STATE_DIR/nudge/$1.lock"; }
 #
 # The marker is a directory, created with the same atomic mkdir as nudge_begin:
 #   ts     when it was claimed        beat   the waiter's heartbeat
+#   token  identifies this claim to its detached waiter
 #   bead   the newest bead id         mixed  present once two ids collapsed
 #   lines  queued fixed notices, one per line
 NUDGE_PENDING_SLACK_SECONDS=15
@@ -173,6 +174,7 @@ _nudge_num() {
 }
 
 nudge_pending_exists() { [ -d "$STATE_DIR/nudge/$1.pending" ]; }
+nudge_pending_token() { /bin/cat "$STATE_DIR/nudge/$1.pending/token" 2>/dev/null; }
 nudge_pending_clear() { /bin/rm -rf "$STATE_DIR/nudge/$1.pending"; }
 nudge_pending_beat() { now_epoch >"$STATE_DIR/nudge/$1.pending/beat" 2>/dev/null || true; }
 
@@ -208,6 +210,8 @@ nudge_pending_open() {
   fi
   now_epoch >"$marker/ts"
   now_epoch >"$marker/beat"
+  NUDGE_PENDING_TOKEN="$$.$RANDOM.$RANDOM"
+  printf '%s\n' "$NUDGE_PENDING_TOKEN" >"$marker/token"
 }
 
 # nudge_pending_reap <role> — 0 when a marker with no waiter behind it was removed.

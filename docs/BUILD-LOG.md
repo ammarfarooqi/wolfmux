@@ -2863,6 +2863,26 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
   Status and the dashboard show the live worker split. The two routing suites cover
   model selection, local fallbacks, overrides, task persistence and review evidence.
 
+## 61. Claude suggestions and deferred notices (v1.30.1)
+
+- Two idle Claude captures showed indexed foreground 240. Claude Code 2.1.358
+  with the light-daltonized theme rendered an after-turn suggestion in truecolor
+  RGB 95/95/95. Both used a single colour run after `❯` and a non-breaking space,
+  with the cursor at column 2. Later 180-column captures in both palettes showed
+  default-colour padding to the pane edge. The notice guard requires the coloured
+  run to end before the edge. When default padding fills the remaining cells,
+  a two-row capture must show the same first row and a separate next row.
+  tmux joins a wrapped draft to the first row, so it stays protected. Dim
+  placeholders still work, and the SGR parser reads the truecolor mode parameter
+  as part of the colour sequence so styled input remains visible to the guard.
+- On Bash 3.2, the in-process waiter inherited the descriptor Bash saved when it
+  redirected the notifier function. That held native send's id capture open for the
+  duration of the retry. The waiter now starts in a fresh process with closed caller
+  streams, checks that the role still owns the pane, and clips retry sleeps to the
+  remaining deferral time. Cleanup checks ownership of the pending marker under
+  the same lock used to replace it. At expiry, the stored item and filed notice
+  remain available through `teamctl mail` and `teamctl inbox`.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

@@ -468,6 +468,140 @@ echo "== the checks themselves"
 DIRTY_STATUS=$?
 check "input line: an empty prompt, a bare box and a dim placeholder are clean; typing is not" '[ "$DIRTY_STATUS" -eq 0 ]'
 (
+  . "$WOLFMUX_HOME/lib/tmuxctl.sh"
+  prompt=$'\033[39m❯\302\240'
+  suggestion=$'\033[38;5;240mcheck if the Vercel deployments finished on both PRs\033[39m'
+  test_row="$prompt$suggestion"
+  test_two_rows=""
+  cursor_x=2
+  test_width=100
+  tm_client_idle() { return 1; }
+  tmx() {
+    case "$1" in
+      display-message)
+        case "${!#}" in
+          *pane_width*) printf '0|1|1|0|%s|%s|fake-session\n' "$cursor_x" "$test_width" ;;
+          *cursor_x*) printf '0|1|1|0|%s|fake-session\n' "$cursor_x" ;;
+          *) printf '0|1|1|0|fake-session\n' ;;
+        esac
+        ;;
+      capture-pane)
+        if [ "${!#}" = 1 ]; then
+          [ -n "$test_two_rows" ] || return 1
+          printf '%s\n' "$test_two_rows"
+        else
+          printf '%s\n' "$test_row"
+        fi
+        ;;
+      *) return 1 ;;
+    esac
+  }
+  tm_pane_human_busy %0 5 claude && exit 1
+  test_row="${prompt#$'\033[39m'}${suggestion%$'\033[39m'}"
+  tm_pane_human_busy %0 5 claude && exit 1
+  test_row="$prompt$suggestion   "
+  tm_pane_human_busy %0 5 claude && exit 1
+  # The two-cell prompt and fifteen ASCII digits occupy exactly 17 columns.
+  # Keep this row and the caret fixed so only the pane width affects the result.
+  test_row="$prompt"$'\033[38;5;240m123456789012345\033[39m'
+  test_width=17
+  if ! tm_pane_human_busy %0 5 claude; then
+    printf '%s\n' 'A grey row spanning the full pane width must stay busy.'
+    exit 1
+  fi
+  test_width=18
+  if tm_pane_human_busy %0 5 claude; then
+    printf '%s\n' 'A grey row one column short of the pane edge must be eligible.'
+    exit 1
+  fi
+  test_width=100
+  test_row="$prompt$suggestion"
+  tm_pane_human_busy %0 5 codex || exit 1
+  test_width=""
+  tm_pane_human_busy %0 5 claude || exit 1
+  test_width=100
+  cursor_x=3
+  tm_pane_human_busy %0 5 claude || exit 1
+  cursor_x=2
+  test_row="${prompt}half typed"
+  tm_pane_human_busy %0 5 claude || exit 1
+  test_row="${prompt}${suggestion}half typed"
+  tm_pane_human_busy %0 5 claude || exit 1
+  # After-turn capture from Claude Code 2.1.358 with the light-daltonized theme.
+  rgb_suggestion=$'❯\302\240\033[38;2;95;95;95mCreate a small imaginary menu with both teas\033[39m'
+  test_row="$rgb_suggestion"
+  if tm_pane_human_busy %0 5 claude; then
+    printf '%s\n' 'The captured Claude RGB 95 suggestion must be eligible at column 2.'
+    exit 1
+  fi
+  # Live 180-column -Je captures include default cells painted up to the right edge.
+  test_width=180
+  indexed_suggestion=$'❯\302\240\033[38;5;240mNow make the small imaginary menu\033[39m'
+  printf -v rgb_padding '%134s' ''
+  printf -v indexed_padding '%145s' ''
+  printf -v border '%180s' ''
+  border=$'\033[38;5;245m'"${border// /─}"
+  for test_row in "$rgb_suggestion$rgb_padding" "$indexed_suggestion$indexed_padding"; do
+    test_two_rows="$test_row"$'\n'"$border"
+    if tm_pane_human_busy %0 5 claude; then
+      printf '%s\n' 'A captured suggestion padded to the edge with a separate next row must be eligible.'
+      exit 1
+    fi
+    test_two_rows="$test_row" # capture clamped at the last pane row
+    tm_pane_human_busy %0 5 claude || exit 1
+    test_two_rows="changed"$'\n'"$border"
+    tm_pane_human_busy %0 5 claude || exit 1
+    test_two_rows=""
+    tm_pane_human_busy %0 5 claude || exit 1
+  done
+  test_width=100
+  test_row="${rgb_suggestion}half typed"
+  tm_pane_human_busy %0 5 claude || exit 1
+  cursor_x=12
+  test_row="$prompt"$'\033[38;2;95;95;95mtyped text\033[39m'
+  tm_pane_human_busy %0 5 claude || exit 1
+  cursor_x=2
+  test_row="${prompt}"$'\033[38;2;88;88;88mtyping\033[39m'
+  tm_pane_human_busy %0 5 claude || exit 1
+  test_row="${prompt}"$'\033[38;5;241mtyping\033[39m'
+  tm_pane_human_busy %0 5 claude || exit 1
+  test_row="$prompt$suggestion"
+  tm_client_idle() { printf '0\n'; }
+  tm_pane_human_busy %0 5 claude || exit 1
+  exit 0
+)
+GREY_STATUS=$?
+check "Claude at column 2: grey suggestion is clean and genuine input stays busy" '[ "$GREY_STATUS" -eq 0 ]'
+(
+  . "$WOLFMUX_HOME/lib/provider-env.sh"
+  . "$WOLFMUX_HOME/lib/common.sh"
+  . "$WOLFMUX_HOME/lib/tmuxctl.sh"
+  wrap_pane="$(tmx new-session -d -P -F '#{pane_id}' -s wrapped-draft -x 17 -y 5 'sleep 20')" || exit 1
+  trap 'tmx kill-session -t =wrapped-draft >/dev/null 2>&1 || true' EXIT
+  wrap_tty="$(tmx display-message -p -t "$wrap_pane" '#{pane_tty}')" || exit 1
+  printf '❯\302\240\033[38;5;240m123456789012345\033[39mreal input\033[H\033[2C' >"$wrap_tty"
+  sleep 0.2
+  [ "$(tmx display-message -p -t "$wrap_pane" '#{cursor_x}|#{cursor_y}|#{pane_width}')" = '2|0|17' ] || exit 1
+  tmx capture-pane -p -S 1 -E 1 -t "$wrap_pane" | grep -q 'real input' || exit 1
+  tm_pane_human_busy "$wrap_pane" 5 claude || exit 1
+  padded_hint=$'❯\302\240\033[38;5;240mshort hint\033[39m     '
+  printf '\033[H\033[2J%sreal input\033[H\033[2C' "$padded_hint" >"$wrap_tty"
+  sleep 0.2
+  [ "$(tmx capture-pane -p -Je -S 0 -E 0 -t "$wrap_pane")" = "$padded_hint" ] || exit 1
+  tmx capture-pane -p -S 1 -E 1 -t "$wrap_pane" | grep -q 'real input' || exit 1
+  tm_pane_human_busy "$wrap_pane" 5 claude || exit 1
+  printf '\033[H\033[2J%s\r\nfooter\033[H\033[2C' "$padded_hint" >"$wrap_tty"
+  sleep 0.2
+  [ "$(tmx capture-pane -p -Je -S 0 -E 0 -t "$wrap_pane")" = "$padded_hint" ] || exit 1
+  tm_pane_human_busy "$wrap_pane" 5 claude && exit 1
+  printf '\033[H\033[2J❯\302\240\033[38;5;240mshort hint\033[39m\033[H\033[2C' >"$wrap_tty"
+  sleep 0.2
+  tm_pane_human_busy "$wrap_pane" 5 claude && exit 1
+  exit 0
+)
+WRAP_STATUS=$?
+check "Claude at Home: wrapped input stays busy, and padding before a separate row is eligible in real tmux" '[ "$WRAP_STATUS" -eq 0 ]'
+(
   . "$WOLFMUX_HOME/lib/provider-env.sh"
   . "$WOLFMUX_HOME/lib/common.sh"
   . "$WOLFMUX_HOME/lib/registry.sh"
@@ -498,6 +632,54 @@ check "client list: no client returns 1, a failed read returns 2, so a broken re
 ) >/dev/null 2>&1
 RETRY_STATUS=$?
 check "WOLFMUX_NUDGE_RETRY: 0 and nonsense are floored, so a waiter can never spin for ever" '[ "$RETRY_STATUS" -eq 0 ]'
+
+echo "== native send with a permanently ineligible pane"
+# The rest of this suite exercises Beads notices. Switch this disposable project's
+# store for the synchronous native send path, including the captured message id.
+(
+  PROJECT_STATE="$STATE_DIR"
+  . "$WOLFMUX_HOME/lib/provider-env.sh"
+  . "$WOLFMUX_HOME/lib/common.sh"
+  . "$WOLFMUX_HOME/lib/store.sh"
+  store_native_ensure && store_set_kind native
+) || exit 1
+type_text "$PANE" "$HALF2"
+sleep 0.5
+check "native send setup: the draft is on the cursor row" 'cursor_row "$PANE" | grep -qF "$HALF2"'
+SEND_START=$SECONDS
+SEND_ID="$(WOLFMUX_NUDGE_DEFER_MAX=8 WOLFMUX_NUDGE_RETRY=20 teamctl send qa 'Deferred native mail' 'Keep this body' 2>"$WORK/native-send.log")"
+SEND_STATUS=$?
+SEND_ELAPSED=$((SECONDS - SEND_START))
+check "native send returns before the waiter or its retry interval ends" '[ "$SEND_STATUS" -eq 0 ] && [ "$SEND_ELAPSED" -lt 7 ]'
+check "native send files the notice before its waiter expires" \
+  '[ -n "$SEND_ID" ] && [ -d "$(pending_dir qa)" ] && grep -qF "($SEND_ID)" "$STATE_DIR/inbox/qa"'
+while [ -d "$(pending_dir qa)" ] && [ "$((SECONDS - SEND_START))" -lt 13 ]; do sleep 0.2; done
+check "native send deferral expires even when retry exceeds the cap" '[ ! -d "$(pending_dir qa)" ]'
+(
+  PROJECT_STATE="$STATE_DIR"
+  . "$WOLFMUX_HOME/lib/provider-env.sh"
+  . "$WOLFMUX_HOME/lib/common.sh"
+  . "$WOLFMUX_HOME/lib/store.sh"
+  store_item_json "$SEND_ID"
+) >"$WORK/native-item.json" 2>/dev/null
+check "native send leaves both the draft and the durable mail available after expiry" \
+  'cursor_row "$PANE" | grep -qF "$HALF2" && grep -qF "($SEND_ID)" "$STATE_DIR/inbox/qa" && grep -qF "Keep this body" "$WORK/native-item.json"'
+
+echo "== native send to another team's pane"
+teamctl --team dest start fable --no-attach --skip-beads >"$WORK/dest-start.log" 2>&1
+DEST_PANE="$(teamctl --team dest status --json | jq -r '.agents[] | select(.role == "lead") | .pane')"
+DEST_STATE="$STATE_DIR/teams/dest"
+type_text "$DEST_PANE" "$HALF2"
+sleep 0.5
+DEST_ID="$(teamctl --team default send dest.lead 'Cross-team deferred mail')"
+check "cross-team send parks the notice in the destination team" \
+  '[ -n "$DEST_ID" ] && grep -qF "($DEST_ID)" "$DEST_STATE/inbox/lead" && [ -d "$DEST_STATE/nudge/lead.pending" ]'
+submit "$DEST_PANE"
+DEST_START=$SECONDS
+while [ -d "$DEST_STATE/nudge/lead.pending" ] && [ "$((SECONDS - DEST_START))" -lt 10 ]; do sleep 0.2; done
+check "the fresh waiter wakes the destination lead after its draft is submitted" \
+  '[ ! -d "$DEST_STATE/nudge/lead.pending" ] && teamctl --team dest capture lead --all | grep -qF "New mail for dest.lead ($DEST_ID)"'
+teamctl --team dest destroy --worktrees --yes >/dev/null 2>&1
 
 teamctl destroy --worktrees --yes >/dev/null 2>&1
 
