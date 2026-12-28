@@ -469,26 +469,39 @@ EOF
 
 TM_BUSY_REASON="" # which check said busy; the deferral message names it
 
+# tm_claude_suggestion_row <row> <width> <pane> <row-number>
 # A Claude suggestion is one grey run immediately after the two-cell prompt.
 # tmux retains painted blank cells and emits foreground transitions as needed.
 tm_claude_suggestion_row() {
-  local LC_ALL=C row="$1" width="$2" suggestion padding
+  local LC_ALL=C row="$1" width="$2" pane="$3" cy="$4"
+  local prompt_row suggestion before_padding padding cells joined
   local reset="${_TM_ESC}[39m" prompt="❯${_TM_NBSP}"
   case "$width" in "" | *[!0-9]*) return 1 ;; esac
-  row="${row#"$reset"}"
-  suggestion="${row#"$prompt"}"
-  [ "$suggestion" != "$row" ] || return 1
+  prompt_row="${row#"$reset"}"
+  suggestion="${prompt_row#"$prompt"}"
+  [ "$suggestion" != "$prompt_row" ] || return 1
   case "$suggestion" in
     "${_TM_ESC}[38;5;240m"* | "${_TM_ESC}[38;2;95;95;95m"*) suggestion="${suggestion#*m}" ;;
     *) return 1 ;;
   esac
   padding="${suggestion##*[! ]}"
-  suggestion="${suggestion%"$padding"}"
-  suggestion="${suggestion%"$reset"}"
+  before_padding="${suggestion%"$padding"}"
+  suggestion="${before_padding%"$reset"}"
   case "$suggestion" in "" | *[[:cntrl:]]*) return 1 ;; esac
   # capture-pane can show only the first physical row of a wrapped draft.
   # Count UTF-8 bytes to conservatively bound the number of terminal cells.
-  [ "$((2 + ${#suggestion} + ${#padding}))" -lt "$width" ]
+  cells=$((2 + ${#suggestion}))
+  [ "$cells" -lt "$width" ] || return 1
+  [ "$((cells + ${#padding}))" -ge "$width" ] || return 0
+  [ "$suggestion" != "$before_padding" ] || return 1 # only post-reset padding
+  # With -J, tmux joins a wrapped continuation to the first row. Require the
+  # unchanged first row and two separators. The sentinel preserves newlines
+  # and lets us reject a capture clamped at the last row of the pane.
+  joined="$(tmx capture-pane -p -J -e -t "$pane" -S "$cy" -E "$((cy + 1))" 2>/dev/null && printf '.')" || return 1
+  case "$joined" in
+    "$row"$'\n'*$'\n.') return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # tm_pane_human_busy <pane> [idle-seconds] [family] — 0 when a human may be typing in this pane
@@ -570,7 +583,7 @@ tm_pane_human_busy() {
   TM_BUSY_REASON="the input line is not empty"
   case "$cy" in "" | *[!0-9]*) return 0 ;; esac
   row="$(tmx capture-pane -p -J -e -t "$pane" -S "$cy" -E "$cy" 2>/dev/null)" || return 0
-  if [ "$family" = claude ] && [ "$cx" = 2 ] && tm_claude_suggestion_row "$row" "$width"; then
+  if [ "$family" = claude ] && [ "$cx" = 2 ] && tm_claude_suggestion_row "$row" "$width" "$pane" "$cy"; then
     TM_BUSY_REASON=""
     return 1
   fi

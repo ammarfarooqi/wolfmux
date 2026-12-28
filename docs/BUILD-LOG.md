@@ -2868,10 +2868,12 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 - Two idle Claude captures showed indexed foreground 240. Claude Code 2.1.358
   with the light-daltonized theme rendered an after-turn suggestion in truecolor
   RGB 95/95/95. Both used a single colour run after `❯` and a non-breaking space,
-  with the cursor at column 2. The notice guard recognizes those exact colours
-  when the row ends before the pane edge. A full row may have a wrapped draft
-  below it. Dim placeholders still work, and mixed input and other colours stay
-  subject to the input check. The SGR parser reads the truecolor mode parameter
+  with the cursor at column 2. Later 180-column captures in both palettes showed
+  default-colour padding to the pane edge. The notice guard requires the coloured
+  run to end before the edge. When default padding fills the remaining cells,
+  a two-row capture must show the same first row and a separate next row.
+  tmux joins a wrapped draft to the first row, so it stays protected. Dim
+  placeholders still work, and the SGR parser reads the truecolor mode parameter
   as part of the colour sequence so styled input remains visible to the guard.
 - On Bash 3.2, the in-process waiter inherited the descriptor Bash saved when it
   redirected the notifier function. That held native send's id capture open for the
