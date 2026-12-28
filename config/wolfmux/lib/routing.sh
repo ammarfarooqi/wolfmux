@@ -298,6 +298,8 @@ routing_choose() (
     _routing_scan_ladder "$ladder"
     if [ -n "$ROUTING_FIRST_AVAILABLE" ]; then
       printf '%s\n' "$ROUTING_FIRST_AVAILABLE"
+    elif [ "$ROUTING_FIRST_UNKNOWN" = astra ]; then
+      _routing_refuse "could not verify local availability for Astra; check local Codex sign-in and retry design staffing"
     elif [ -n "$ROUTING_FIRST_UNKNOWN" ]; then
       _routing_refuse "could not verify local availability for '$class'; retry with explicit model '$ROUTING_FIRST_UNKNOWN' to attempt its launch"
     else

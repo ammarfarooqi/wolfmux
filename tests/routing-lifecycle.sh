@@ -135,8 +135,11 @@ out="$(owner policy model-routing default)"; rc=$?
 check 'owner undo restores the complete baseline ladder table' '[ "$rc" -eq 0 ] && [[ "$out" = *"policy: model-routing = default"* ]] && [ "$(tc models --json | jq -cS '\''.routing'\'')" = "$before_design" ]'
 out="$(as lead task undone-design 'A design task after undo' --class design --spawn)"; rc=$?
 check 'a new automatic design launch is refused after undo' '[ "$rc" -eq 64 ] && [ ! -e "$agents/undone-design.json" ]'
-out="$(as lead rotate designlane --now)"; rc=$?
-check 'maintenance refuses to relaunch the policy-derived model after undo' '[ "$rc" -ne 0 ] && [[ "$out" = *"grant is no longer active"* ]] && as designlane tasks'
+mkdir -p "$(dirname "$agents")/auth"
+: >"$(dirname "$agents")/auth/designlane"
+out="$(as lead restart --auth-failed)"; rc=$?
+check 'auth recovery refuses to relaunch the policy-derived model after undo' '[ "$rc" -ne 0 ] && [[ "$out" = *"grant is no longer active"* ]] && as designlane tasks'
+/bin/rm "$(dirname "$agents")/auth/designlane"
 as lead close "$design_task" -r 'fixture complete' >/dev/null || exit 1
 out="$(as lead model designlane astra)"; rc=$?
 check 'closing the design task does not convert the former grant into an unclassified approval' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
