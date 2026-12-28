@@ -266,7 +266,7 @@ _TM_NBSP=$'\302\240'
 # every byte of a multibyte character is >= 0x80, so none of them can match by accident.
 # A row with no escapes in it comes back unchanged, which is the plain-text fallback.
 tm_visible_text() {
-  local LC_ALL=C row="$1" out="" dim=0 i=0 n c params
+  local LC_ALL=C row="$1" out="" dim=0 i=0 n c params param skip
   n="${#row}"
   while [ "$i" -lt "$n" ]; do
     c="${row:$i:1}"
@@ -284,14 +284,29 @@ tm_visible_text() {
       i=$((i + 1))
       case "$c" in [0-9\;]) params="$params$c" ;; *) break ;; esac
     done
-    # Only SGR ("m") changes how the text looks. 2 turns dim on; 0, 22 and a bare
-    # ESC[m turn it off. Any other parameter leaves dim as it was.
-    if [ "$c" = "m" ]; then
-      case ";$params;" in
-        *";2;"*) dim=1 ;;
-        *";0;"* | *";22;"* | ";;") dim=0 ;;
+    [ "$c" = "m" ] || continue
+    # Color mode and component numbers belong to the preceding 38/48/58 command.
+    # In particular, truecolor's mode 2 does not set dim.
+    params="$params;"
+    while [ -n "$params" ]; do
+      param="${params%%;*}"
+      params="${params#*;}"
+      case "$param" in
+        2) dim=1 ;;
+        "" | 0 | 22) dim=0 ;;
+        38 | 48 | 58)
+          case "$params" in
+            5\;*) skip=2 ;;
+            2\;*) skip=4 ;;
+            *) skip=0 ;;
+          esac
+          while [ "$skip" -gt 0 ]; do
+            params="${params#*;}"
+            skip=$((skip - 1))
+          done
+          ;;
       esac
-    fi
+    done
   done
   printf '%s' "$out"
 }
@@ -454,7 +469,7 @@ EOF
 
 TM_BUSY_REASON="" # which check said busy; the deferral message names it
 
-# tm_pane_human_busy <pane> [idle-seconds] — 0 when a human may be typing in this pane
+# tm_pane_human_busy <pane> [idle-seconds] [family] — 0 when a human may be typing in this pane
 # right now, so nothing may be typed into it. A few tmux reads, no sleeps, no output of
 # its own. Sets TM_BUSY_REASON.
 #
@@ -478,15 +493,8 @@ TM_BUSY_REASON="" # which check said busy; the deferral message names it
 # then detach (or just walk away from `teamctl attach`), and the notice was typed over
 # the half-typed line and submitted with it. Reproduced in review round 2.
 #
-# What tells a TUI's own furniture apart from somebody's typing is DIM, not the client
-# list: tm_visible_text strips dim runs, a placeholder is dim, typed text carries no SGR
-# at all (measured — see tm_visible_text). So (b) can run unconditionally without
-# bringing back the regression it was gated for, which was an idle agent whose hint made
-# it read busy for as long as the hint showed. The price is the other direction: a
-# placeholder drawn in a PLAIN colour rather than dim now reads as typing on a detached
-# pane too, so that agent's nudges wait out the cap and are dropped. Nobody has seen
-# such a placeholder (every Claude Code one measured was ESC[2m; Codex is unmeasured),
-# and WOLFMUX_NUDGE_COLLISION_CHECK=0 is the way out. ROADMAP names it as a known limit.
+# Dim placeholders are ignored by tm_visible_text. Claude's indexed-grey suggestion
+# also has a measured full-row form, accepted only at its empty input column.
 #
 # A false "busy" only delays the notice, so everything from the point where we look at
 # the row fails CLOSED: a capture that fails, a cursor row we cannot make sense of, and
@@ -494,7 +502,8 @@ TM_BUSY_REASON="" # which check said busy; the deferral message names it
 # display-message: if that fails there is no session and no pane to fail closed for.
 # Every delay is bounded by the caller's deferral limit.
 tm_pane_human_busy() {
-  local pane="$1" window="${2:-}" fields rest in_mode pane_active win_active cy sess idle idle_rc row
+  local pane="$1" window="${2:-}" family="${3:-}" fields rest in_mode pane_active win_active
+  local cy cx sess idle idle_rc row suggestion prefix suffix
   TM_BUSY_REASON=""
   [ -n "$pane" ] || return 1
   [ "${WOLFMUX_NUDGE_COLLISION_CHECK:-1}" = "1" ] || return 1
@@ -504,11 +513,12 @@ tm_pane_human_busy() {
   # Without this read we know neither the session nor whether anybody is attached to
   # it, so there is no client to fail closed for.
   fields="$(tmx display-message -p -t "$pane" \
-    '#{pane_in_mode}|#{pane_active}|#{window_active}|#{cursor_y}|#{session_name}' 2>/dev/null)" || return 1
+    '#{pane_in_mode}|#{pane_active}|#{window_active}|#{cursor_y}|#{cursor_x}|#{session_name}' 2>/dev/null)" || return 1
   in_mode="${fields%%|*}" rest="${fields#*|}"
   pane_active="${rest%%|*}" rest="${rest#*|}"
   win_active="${rest%%|*}" rest="${rest#*|}"
-  cy="${rest%%|*}" sess="${rest#*|}"
+  cy="${rest%%|*}" rest="${rest#*|}"
+  cx="${rest%%|*}" sess="${rest#*|}"
   # (c) copy mode / scrollback: keys would go to the mode, attached or not
   if [ "$in_mode" = "1" ]; then
     TM_BUSY_REASON="copy mode"
@@ -537,6 +547,19 @@ tm_pane_human_busy() {
   TM_BUSY_REASON="the input line is not empty"
   case "$cy" in "" | *[!0-9]*) return 0 ;; esac
   row="$(tmx capture-pane -p -J -e -t "$pane" -S "$cy" -E "$cy" 2>/dev/null)" || return 0
+  if [ "$family" = claude ] && [ "$cx" = 2 ]; then
+    # The prompt, one grey run starting at the caret, then a foreground reset.
+    # Any other style, trailing text, or wrapped continuation falls through.
+    prefix="${_TM_ESC}[39m❯${_TM_NBSP}${_TM_ESC}[38;5;240m"
+    suffix="${_TM_ESC}[39m"
+    suggestion="${row#"$prefix"}"
+    if [ "$suggestion" != "$row" ] && [ "${suggestion%"$suffix"}" != "$suggestion" ]; then
+      case "${suggestion%"$suffix"}" in
+        "" | *"$_TM_ESC"* | *$'\n'*) ;;
+        *) TM_BUSY_REASON=""; return 1 ;;
+      esac
+    fi
+  fi
   tm_input_line_dirty "$row" && return 0
   TM_BUSY_REASON=""
   return 1

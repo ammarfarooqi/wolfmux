@@ -2863,6 +2863,19 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
   Status and the dashboard show the live worker split. The two routing suites cover
   model selection, local fallbacks, overrides, task persistence and review evidence.
 
+## 61. Claude suggestions and deferred notices (v1.30.1)
+
+- Two idle Claude captures showed one indexed foreground 240 run after `❯` and a
+  non-breaking space, with the cursor at column 2. The notice guard now recognizes
+  that row. Dim placeholders still work. Other colours and mixed input stay subject
+  to the input check, including when the cursor has been moved to the start.
+- On Bash 3.2, the in-process waiter inherited the descriptor Bash saved when it
+  redirected the notifier function. That held native send's id capture open for the
+  duration of the retry. The waiter now starts in a fresh process with closed caller
+  streams, checks that the role still owns the pane, and clips retry sleeps to the
+  remaining deferral time. At expiry, the stored item and filed notice remain
+  available through `teamctl mail` and `teamctl inbox`.
+
 ## Footprint on the machine
 
 | Created | `~/bin/*`, `~/.config/wolfmux/`, `~/.wolfmux/`, `~/.local/bin/bd`, `~/.codex/rules/wolfmux.rules`; Beads' own `~/.beads`, `~/.dolt`, `~/.config/bd` |

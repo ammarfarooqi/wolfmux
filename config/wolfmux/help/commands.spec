@@ -182,6 +182,7 @@ option: --all | every agent of the team
 option: --id <bead-id> | the bead this is about
 text: one fixed notification line in a pane
 text: (--quiet: nobody to notify is not an error; the Beads hook uses it)
+text: If typing stays deferred, use teamctl inbox to see the filed notice.
 
 command: inbox, notices
 usage: teamctl inbox [<role>] [--all] [--json] [--keep]
@@ -398,6 +399,7 @@ text: and memory live in; no argument shows it
 command: send
 usage: teamctl send <role>|<team>.<role>|human|--all "<subject>" ["<body>"] [--body-file <file>|-] [--re <bead-id>]
 summary: message an agent
+text: The recipient can read stored messages with teamctl mail while a pane notice waits.
 option: --all | send to every agent
 option: --body-file <file> | read the body from it (- for stdin)
 option: --re <bead-id> | this message replies to it

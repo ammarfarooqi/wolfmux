@@ -671,6 +671,7 @@ main() {
     _guard) cmd_guard "$@" ;;
     _hook) cmd_hook "$@" ;;
     _deliver) cmd_deliver "$@" ;;
+    _nudge-defer) cmd_nudge_defer "$@" ;;
     store) cmd_store "$@" ;;
     send) cmd_send "$@" ;;
     cto) cmd_cto "$@" ;;

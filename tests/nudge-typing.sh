@@ -471,7 +471,7 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
   . "$WOLFMUX_HOME/lib/tmuxctl.sh"
   prompt=$'\033[39m❯\302\240'
   suggestion=$'\033[38;5;240mcheck if the Vercel deployments finished on both PRs\033[39m'
-  row="$prompt$suggestion"
+  test_row="$prompt$suggestion"
   cursor_x=2
   tm_client_idle() { return 1; }
   tmx() {
@@ -482,7 +482,7 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
           *) printf '0|1|1|0|fake-session\n' ;;
         esac
         ;;
-      capture-pane) printf '%s\n' "$row" ;;
+      capture-pane) printf '%s\n' "$test_row" ;;
       *) return 1 ;;
     esac
   }
@@ -491,15 +491,15 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
   cursor_x=3
   tm_pane_human_busy %0 5 claude || exit 1
   cursor_x=2
-  row="${prompt}half typed"
+  test_row="${prompt}half typed"
   tm_pane_human_busy %0 5 claude || exit 1
-  row="${prompt}${suggestion}half typed"
+  test_row="${prompt}${suggestion}half typed"
   tm_pane_human_busy %0 5 claude || exit 1
-  row="${prompt}"$'\033[38;2;88;88;88mtyping\033[39m'
+  test_row="${prompt}"$'\033[38;2;88;88;88mtyping\033[39m'
   tm_pane_human_busy %0 5 claude || exit 1
-  row="${prompt}"$'\033[38;5;241mtyping\033[39m'
+  test_row="${prompt}"$'\033[38;5;241mtyping\033[39m'
   tm_pane_human_busy %0 5 claude || exit 1
-  row="$prompt$suggestion"
+  test_row="$prompt$suggestion"
   tm_client_idle() { printf '0\n'; }
   tm_pane_human_busy %0 5 claude || exit 1
   exit 0
@@ -537,6 +537,54 @@ check "client list: no client returns 1, a failed read returns 2, so a broken re
 ) >/dev/null 2>&1
 RETRY_STATUS=$?
 check "WOLFMUX_NUDGE_RETRY: 0 and nonsense are floored, so a waiter can never spin for ever" '[ "$RETRY_STATUS" -eq 0 ]'
+
+echo "== native send with a permanently ineligible pane"
+# The rest of this suite exercises Beads notices. Switch this disposable project's
+# store for the synchronous native send path, including the captured message id.
+(
+  PROJECT_STATE="$STATE_DIR"
+  . "$WOLFMUX_HOME/lib/provider-env.sh"
+  . "$WOLFMUX_HOME/lib/common.sh"
+  . "$WOLFMUX_HOME/lib/store.sh"
+  store_native_ensure && store_set_kind native
+) || exit 1
+type_text "$PANE" "$HALF2"
+sleep 0.5
+check "native send setup: the draft is on the cursor row" 'cursor_row "$PANE" | grep -qF "$HALF2"'
+SEND_START=$SECONDS
+SEND_ID="$(WOLFMUX_NUDGE_DEFER_MAX=8 WOLFMUX_NUDGE_RETRY=20 teamctl send qa 'Deferred native mail' 'Keep this body' 2>"$WORK/native-send.log")"
+SEND_STATUS=$?
+SEND_ELAPSED=$((SECONDS - SEND_START))
+check "native send returns before the waiter or its retry interval ends" '[ "$SEND_STATUS" -eq 0 ] && [ "$SEND_ELAPSED" -lt 7 ]'
+check "native send files the notice before its waiter expires" \
+  '[ -n "$SEND_ID" ] && [ -d "$(pending_dir qa)" ] && grep -qF "($SEND_ID)" "$STATE_DIR/inbox/qa"'
+while [ -d "$(pending_dir qa)" ] && [ "$((SECONDS - SEND_START))" -lt 13 ]; do sleep 0.2; done
+check "native send deferral expires even when retry exceeds the cap" '[ ! -d "$(pending_dir qa)" ]'
+(
+  PROJECT_STATE="$STATE_DIR"
+  . "$WOLFMUX_HOME/lib/provider-env.sh"
+  . "$WOLFMUX_HOME/lib/common.sh"
+  . "$WOLFMUX_HOME/lib/store.sh"
+  store_item_json "$SEND_ID"
+) >"$WORK/native-item.json" 2>/dev/null
+check "native send leaves both the draft and the durable mail available after expiry" \
+  'cursor_row "$PANE" | grep -qF "$HALF2" && grep -qF "($SEND_ID)" "$STATE_DIR/inbox/qa" && grep -qF "Keep this body" "$WORK/native-item.json"'
+
+echo "== native send to another team's pane"
+teamctl --team dest start fable --no-attach --skip-beads >"$WORK/dest-start.log" 2>&1
+DEST_PANE="$(teamctl --team dest status --json | jq -r '.agents[] | select(.role == "lead") | .pane')"
+DEST_STATE="$STATE_DIR/teams/dest"
+type_text "$DEST_PANE" "$HALF2"
+sleep 0.5
+DEST_ID="$(teamctl --team default send dest.lead 'Cross-team deferred mail')"
+check "cross-team send parks the notice in the destination team" \
+  '[ -n "$DEST_ID" ] && grep -qF "($DEST_ID)" "$DEST_STATE/inbox/lead" && [ -d "$DEST_STATE/nudge/lead.pending" ]'
+submit "$DEST_PANE"
+DEST_START=$SECONDS
+while [ -d "$DEST_STATE/nudge/lead.pending" ] && [ "$((SECONDS - DEST_START))" -lt 10 ]; do sleep 0.2; done
+check "the fresh waiter wakes the destination lead after its draft is submitted" \
+  '[ ! -d "$DEST_STATE/nudge/lead.pending" ] && teamctl --team dest capture lead --all | grep -qF "New mail for dest.lead ($DEST_ID)"'
+teamctl --team dest destroy --worktrees --yes >/dev/null 2>&1
 
 teamctl destroy --worktrees --yes >/dev/null 2>&1
 

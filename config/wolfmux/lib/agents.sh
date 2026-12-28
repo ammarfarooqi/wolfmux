@@ -2888,7 +2888,7 @@ _notice_pane_busy() {
     TM_BUSY_REASON="a human is watching this pane: $INBOX_HUMAN_REASON"
     return 0
   fi
-  tm_pane_human_busy "$2" "${3:-}"
+  tm_pane_human_busy "$2" "${3:-}" "$(reg_field "$1" family)"
 }
 
 # _notify_type_or_park <role> <pane> <text> <cap> <kind> — type one fixed notice into a
@@ -3132,36 +3132,44 @@ _nudge_one() {
   nudge_end "$role"
 }
 
-# _nudge_defer_start <role> <pane> — the one waiter for a role, fully detached: the
-# caller (a Beads hook, already backgrounded) must never wait on it and nothing it
-# does may reach the caller's terminal.
+# _nudge_defer_start <role> <pane> — exec a waiter with no inherited caller streams.
+# Bash 3.2 saves a function's redirected stdout on a close-on-exec descriptor.
+# A background shell function retains that descriptor and can hold the sender's
+# command substitution open. Exec releases it before the waiter's first retry.
 _nudge_defer_start() {
-  # errexit off inside the waiter: one tmux read that fails in passing must not
-  # abandon a notice somebody is waiting for.
-  #
-  # macOS ships no setsid(1), so the waiter is kept alive the way that does work here:
-  # it ignores HUP, INT and TERM, so closing the terminal that ran teamctl, or a Ctrl-C
-  # in it, cannot kill it. A killed waiter leaves its marker behind, and before the reap
-  # (nudge_pending_reap) that marker swallowed every later notice for the role.
+  local token
+  token="$(nudge_pending_token "$1")" || return 0
   (
-    set +e
     trap '' HUP INT TERM
-    _nudge_defer_wait "$1" "$2" >/dev/null 2>&1 &
+    WOLFMUX_ROOT="$ROOT" WOLFMUX_TEAM_ARG="$TEAM" WOLFMUX_PROJECT_ARG="" \
+      WOLFMUX_TMUX_SOCKET="$WOLFMUX_TMUX_SOCKET" WOLFMUX_ADOPT_LEGACY=0 \
+      "$TEAMCTL_SELF" _nudge-defer "$1" "$2" "$token" </dev/null >/dev/null 2>&1 &
   )
   return 0
 }
 
-# _nudge_defer_wait <role> <pane> — look again every WOLFMUX_NUDGE_RETRY seconds for at
+cmd_nudge_defer() {
+  local role="${1:-}" pane="${2:-}" token="${3:-}"
+  known_role_name "$role" || return 0
+  [ -n "$token" ] || return 0
+  _load_project_team
+  SESSION="$(session_name_for_project)"
+  set +e # transient tmux failures must not abort a pending notice
+  _nudge_defer_wait "$role" "$pane" "$token"
+}
+
+# _nudge_defer_wait <role> <pane> <token> — look again every WOLFMUX_NUDGE_RETRY seconds for at
 # most the marker's cap (WOLFMUX_NUDGE_DEFER_MAX, or less for an approval notice). It
 # looks BEFORE the first sleep, so a pane that is already idle is notified at once.
 # First look that comes back idle: deliver what the marker holds, exactly once, and
 # remove it. On expiry: remove it and log that. Nothing is lost either way, because
 # every notice ends with the agent's own inbox command.
 _nudge_defer_wait() {
-  local role="$1" pane="$2" who waited=0 tries bead line delivered busy_again cap idlew
+  local role="$1" pane="$2" token="$3" who waited=0 bead line delivered busy_again cap idlew remaining
+  local started=$SECONDS
   who="$(team_identity "$TEAM" "$role")"
   while :; do
-    nudge_pending_exists "$role" || return 0 # someone else cleaned up
+    [ "$(nudge_pending_token "$role")" = "$token" ] || return 0
     nudge_pending_beat "$role"
     cap="$(nudge_pending_cap "$role" "$WOLFMUX_NUDGE_DEFER_MAX")"
     case "$cap" in "" | *[!0-9]*) cap="$WOLFMUX_NUDGE_DEFER_MAX" ;; esac
@@ -3170,23 +3178,26 @@ _nudge_defer_wait() {
     # window even if the waiter was started by a worker-rule notice (nudge_pending_idle).
     idlew="$(nudge_pending_idle "$role" "$WOLFMUX_NUDGE_HUMAN_IDLE")"
     case "$idlew" in "" | *[!0-9]*) idlew="$WOLFMUX_NUDGE_HUMAN_IDLE" ;; esac
-    if [ "$waited" -ge "$cap" ]; then break; fi
-    if [ "$(tm_pane_state "$pane")" != "running" ]; then
+    waited=$((SECONDS - started))
+    remaining=$((cap - waited))
+    [ "$remaining" -gt 0 ] || break
+    if [ "$(tm_pane_for_role "$SESSION" "$role")" != "$pane" ] ||
+      [ "$(tm_pane_state "$pane")" != "running" ]; then
       nudge_pending_clear "$role"
       event_log nudge-defer-dropped "$role" "pane ended after ${waited}s"
       return 0
     fi
-    if _notice_pane_busy "$role" "$pane" "$idlew"; then
-      sleep "$WOLFMUX_NUDGE_RETRY"
-      waited=$((waited + WOLFMUX_NUDGE_RETRY))
+    if _notice_pane_busy "$role" "$pane" "$idlew" || ! nudge_begin "$role"; then
+      remaining=$((cap - (SECONDS - started)))
+      if [ "$remaining" -gt 0 ]; then
+        sleep "$((remaining < WOLFMUX_NUDGE_RETRY ? remaining : WOLFMUX_NUDGE_RETRY))"
+      fi
       continue
     fi
-    tries=0
-    until nudge_begin "$role"; do
-      tries=$((tries + 1))
-      [ "$tries" -lt 30 ] || break
-      sleep 0.2
-    done
+    if [ "$(nudge_pending_token "$role")" != "$token" ]; then
+      nudge_end "$role"
+      return 0
+    fi
     delivered=0 busy_again=0
     # Fixed notices first, in the order they happened; each names its own event. The
     # pane is asked again before EVERY line, because the moment a notice appears is
@@ -3197,7 +3208,7 @@ _nudge_defer_wait() {
     # under this same nudge lock, cmd_inbox_wake) is dropped, not typed: typing it would
     # deliver it twice (inbox_text_delivered).
     while nudge_pending_has_lines "$role"; do
-      if _notice_pane_busy "$role" "$pane" "$idlew"; then
+      if [ "$((SECONDS - started))" -ge "$cap" ] || _notice_pane_busy "$role" "$pane" "$idlew"; then
         busy_again=1
         break
       fi
@@ -3212,7 +3223,7 @@ _nudge_defer_wait() {
       delivered=$((delivered + 1))
     done
     if [ "$busy_again" -eq 0 ] && nudge_pending_has_bead "$role"; then
-      if _notice_pane_busy "$role" "$pane" "$idlew"; then
+      if [ "$((SECONDS - started))" -ge "$cap" ] || _notice_pane_busy "$role" "$pane" "$idlew"; then
         busy_again=1
       else
         bead="$(nudge_pending_bead "$role")"
@@ -3235,8 +3246,10 @@ _nudge_defer_wait() {
     if [ "$busy_again" -eq 1 ]; then
       nudge_end "$role"
       event_log nudge-defer-partial "$role" "typed ${delivered}, rest still waiting (${TM_BUSY_REASON:-busy})"
-      sleep "$WOLFMUX_NUDGE_RETRY"
-      waited=$((waited + WOLFMUX_NUDGE_RETRY))
+      remaining=$((cap - (SECONDS - started)))
+      if [ "$remaining" -gt 0 ]; then
+        sleep "$((remaining < WOLFMUX_NUDGE_RETRY ? remaining : WOLFMUX_NUDGE_RETRY))"
+      fi
       continue
     fi
     nudge_pending_clear "$role"
