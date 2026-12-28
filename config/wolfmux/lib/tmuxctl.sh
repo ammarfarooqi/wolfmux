@@ -548,12 +548,14 @@ tm_pane_human_busy() {
   case "$cy" in "" | *[!0-9]*) return 0 ;; esac
   row="$(tmx capture-pane -p -J -e -t "$pane" -S "$cy" -E "$cy" 2>/dev/null)" || return 0
   if [ "$family" = claude ] && [ "$cx" = 2 ]; then
-    # The prompt, one grey run starting at the caret, then a foreground reset.
-    # Any other style, trailing text, or wrapped continuation falls through.
-    prefix="${_TM_ESC}[39m❯${_TM_NBSP}${_TM_ESC}[38;5;240m"
+    # The prompt and one grey run starting at the caret. tmux omits a default
+    # foreground transition at a row boundary when it has no cells to paint.
+    # Any further styling, trailing visible text, or wrapped continuation falls through.
+    prefix="❯${_TM_NBSP}${_TM_ESC}[38;5;240m"
     suffix="${_TM_ESC}[39m"
-    suggestion="${row#"$prefix"}"
-    if [ "$suggestion" != "$row" ] && [ "${suggestion%"$suffix"}" != "$suggestion" ]; then
+    suggestion="${row#"$suffix"}"
+    if [ "${suggestion#"$prefix"}" != "$suggestion" ]; then
+      suggestion="${suggestion#"$prefix"}"
       case "${suggestion%"$suffix"}" in
         "" | *"$_TM_ESC"* | *$'\n'*) ;;
         *) TM_BUSY_REASON=""; return 1 ;;

@@ -487,6 +487,9 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
     esac
   }
   tm_pane_human_busy %0 5 claude && exit 1
+  test_row="${prompt#$'\033[39m'}${suggestion%$'\033[39m'}"
+  tm_pane_human_busy %0 5 claude && exit 1
+  test_row="$prompt$suggestion"
   tm_pane_human_busy %0 5 codex || exit 1
   cursor_x=3
   tm_pane_human_busy %0 5 claude || exit 1
