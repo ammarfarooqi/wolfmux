@@ -519,6 +519,19 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
   tm_pane_human_busy %0 5 claude || exit 1
   test_row="${prompt}${suggestion}half typed"
   tm_pane_human_busy %0 5 claude || exit 1
+  # After-turn capture from Claude Code 2.1.358 with the light-daltonized theme.
+  rgb_suggestion=$'❯\302\240\033[38;2;95;95;95mCreate a small imaginary menu with both teas\033[39m'
+  test_row="$rgb_suggestion"
+  if tm_pane_human_busy %0 5 claude; then
+    printf '%s\n' 'The captured Claude RGB 95 suggestion must be eligible at column 2.'
+    exit 1
+  fi
+  test_row="${rgb_suggestion}half typed"
+  tm_pane_human_busy %0 5 claude || exit 1
+  cursor_x=12
+  test_row="$prompt"$'\033[38;2;95;95;95mtyped text\033[39m'
+  tm_pane_human_busy %0 5 claude || exit 1
+  cursor_x=2
   test_row="${prompt}"$'\033[38;2;88;88;88mtyping\033[39m'
   tm_pane_human_busy %0 5 claude || exit 1
   test_row="${prompt}"$'\033[38;5;241mtyping\033[39m'
