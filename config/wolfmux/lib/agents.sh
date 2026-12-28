@@ -3134,7 +3134,8 @@ _nudge_one() {
   nudge_end "$role"
 }
 
-# _nudge_defer_start <role> <pane> <token> — exec a waiter with no inherited caller streams.
+# _nudge_defer_start <role> <pane> <token> — start a detached background child.
+# The child execs teamctl _nudge-defer with its standard streams redirected to /dev/null.
 # Bash 3.2 saves a function's redirected stdout on a close-on-exec descriptor.
 # A background shell function retains that descriptor and can hold the sender's
 # command substitution open. Exec releases it before the waiter's first retry.

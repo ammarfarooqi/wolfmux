@@ -493,6 +493,20 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
   tm_pane_human_busy %0 5 claude && exit 1
   test_row="$prompt$suggestion   "
   tm_pane_human_busy %0 5 claude && exit 1
+  # The two-cell prompt and fifteen ASCII digits occupy exactly 17 columns.
+  # Keep this row and the caret fixed so only the pane width affects the result.
+  test_row="$prompt"$'\033[38;5;240m123456789012345\033[39m'
+  test_width=17
+  if ! tm_pane_human_busy %0 5 claude; then
+    printf '%s\n' 'A grey row spanning the full pane width must stay busy.'
+    exit 1
+  fi
+  test_width=18
+  if tm_pane_human_busy %0 5 claude; then
+    printf '%s\n' 'A grey row one column short of the pane edge must be eligible.'
+    exit 1
+  fi
+  test_width=100
   test_row="$prompt$suggestion"
   tm_pane_human_busy %0 5 codex || exit 1
   test_width=""
