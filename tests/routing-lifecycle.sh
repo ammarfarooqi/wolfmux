@@ -123,14 +123,25 @@ as lead policy worker-spawn on >/dev/null || exit 1
 out="$(as legacy spawn worker-design)"; rc=$?
 check 'a worker with spawn permission cannot use the Astra design route' '[ "$rc" -eq 64 ] && [ ! -e "$agents/worker-design.json" ]'
 as lead policy worker-spawn off >/dev/null || exit 1
-out="$(as lead task designlane 'Route an actual design task' --class design --spawn)"; rc=$?
+out="$(as lead task lead 'Design fixture dependency')" || exit 1
+design_blocker="$(spawn_task_id "$out")"
+out="$(as lead task designlane 'Route an actual design task' --class design --spawn --after "$design_blocker")"; rc=$?
 design_task="$(spawn_task_id "$out")"
 check 'a verified lead staffs its design worker on Astra without a model argument or a premium receipt' '
-  [ "$rc" -eq 0 ] && item "$design_task" | jq -e ".class == \"design\"" &&
+  [ "$rc" -eq 0 ] && item "$design_task" | jq -e ".class == \"design\" and (.blocked_by | length) == 1" &&
   agent designlane '\''.model == "astra" and .model_id == "gpt-6.3-astra" and .route_policy == "design-astra" and .route_tasks == ""'\'''
 as designlane tasks >/dev/null || exit 1
 out="$(cat "$WORK/launch-designlane")"
 check 'the actual Codex launcher passes gpt-6.3-astra to the stub executable' '[ "$out" = '\''model="gpt-6.3-astra"'\'' ]'
+# Reproduce a reassignment between the parent preflight and the child launch.
+sqlite3 "$(dirname "$agents")/store.db" "UPDATE task SET assignee='legacy' WHERE id=${design_task#t};" || exit 1
+out="$(tc _run-agent "$PWD" designlane </dev/null)"; rc=$?
+check 'child startup refuses the reassigned design focus before invoking the launcher' '[ "$rc" -eq 64 ] && [[ "$out" = *"no longer an active design assignment"* ]] && [ "$(wc -l <"$WORK/launch-designlane" | tr -d '\'' '\'')" -eq 1 ]'
+sqlite3 "$(dirname "$agents")/store.db" "UPDATE task SET assignee='designlane' WHERE id=${design_task#t};" || exit 1
+as lead close "$design_blocker" -r 'fixture dependency cleared' >/dev/null || exit 1
+out="$(as lead restart designlane)"; rc=$?
+check 'an unchanged restart uses ready design work and retains policy provenance' '
+  [ "$rc" -eq 0 ] && as designlane tasks && agent designlane '\''.route_policy == "design-astra" and .route_task == "" and .route_tasks == ""'\'''
 out="$(owner policy model-routing default)"; rc=$?
 check 'owner undo restores the complete baseline ladder table' '[ "$rc" -eq 0 ] && [[ "$out" = *"policy: model-routing = default"* ]] && [ "$(tc models --json | jq -cS '\''.routing'\'')" = "$before_design" ]'
 out="$(as lead task undone-design 'A design task after undo' --class design --spawn)"; rc=$?
@@ -140,6 +151,12 @@ mkdir -p "$(dirname "$agents")/auth"
 out="$(as lead restart --auth-failed)"; rc=$?
 check 'auth recovery refuses to relaunch the policy-derived model after undo' '[ "$rc" -ne 0 ] && [[ "$out" = *"grant is no longer active"* ]] && as designlane tasks'
 /bin/rm "$(dirname "$agents")/auth/designlane"
+as lead policy model-guard off >/dev/null || exit 1
+out="$(owner restart designlane)"; rc=$?
+check 'an unchanged owner restart after undo cannot create an explicit approval receipt' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"grant is no longer active"* ]] &&
+  agent designlane '\''.route_policy == "design-astra" and .route_tasks == ""'\'''
+as lead policy model-guard refuse >/dev/null || exit 1
 as lead close "$design_task" -r 'fixture complete' >/dev/null || exit 1
 out="$(as lead model designlane astra)"; rc=$?
 check 'closing the design task does not convert the former grant into an unclassified approval' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
