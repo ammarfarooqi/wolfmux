@@ -472,6 +472,7 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
   prompt=$'\033[39m❯\302\240'
   suggestion=$'\033[38;5;240mcheck if the Vercel deployments finished on both PRs\033[39m'
   test_row="$prompt$suggestion"
+  test_two_rows=""
   cursor_x=2
   test_width=100
   tm_client_idle() { return 1; }
@@ -484,7 +485,14 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
           *) printf '0|1|1|0|fake-session\n' ;;
         esac
         ;;
-      capture-pane) printf '%s\n' "$test_row" ;;
+      capture-pane)
+        if [ "${!#}" = 1 ]; then
+          [ -n "$test_two_rows" ] || return 1
+          printf '%s\n' "$test_two_rows"
+        else
+          printf '%s\n' "$test_row"
+        fi
+        ;;
       *) return 1 ;;
     esac
   }
@@ -526,6 +534,27 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
     printf '%s\n' 'The captured Claude RGB 95 suggestion must be eligible at column 2.'
     exit 1
   fi
+  # Live 180-column -Je captures include default cells painted up to the right edge.
+  test_width=180
+  indexed_suggestion=$'❯\302\240\033[38;5;240mNow make the small imaginary menu\033[39m'
+  printf -v rgb_padding '%134s' ''
+  printf -v indexed_padding '%145s' ''
+  printf -v border '%180s' ''
+  border=$'\033[38;5;245m'"${border// /─}"
+  for test_row in "$rgb_suggestion$rgb_padding" "$indexed_suggestion$indexed_padding"; do
+    test_two_rows="$test_row"$'\n'"$border"
+    if tm_pane_human_busy %0 5 claude; then
+      printf '%s\n' 'A captured suggestion padded to the edge with a separate next row must be eligible.'
+      exit 1
+    fi
+    test_two_rows="$test_row" # capture clamped at the last pane row
+    tm_pane_human_busy %0 5 claude || exit 1
+    test_two_rows="changed"$'\n'"$border"
+    tm_pane_human_busy %0 5 claude || exit 1
+    test_two_rows=""
+    tm_pane_human_busy %0 5 claude || exit 1
+  done
+  test_width=100
   test_row="${rgb_suggestion}half typed"
   tm_pane_human_busy %0 5 claude || exit 1
   cursor_x=12
@@ -555,13 +584,23 @@ check "Claude at column 2: grey suggestion is clean and genuine input stays busy
   [ "$(tmx display-message -p -t "$wrap_pane" '#{cursor_x}|#{cursor_y}|#{pane_width}')" = '2|0|17' ] || exit 1
   tmx capture-pane -p -S 1 -E 1 -t "$wrap_pane" | grep -q 'real input' || exit 1
   tm_pane_human_busy "$wrap_pane" 5 claude || exit 1
+  padded_hint=$'❯\302\240\033[38;5;240mshort hint\033[39m     '
+  printf '\033[H\033[2J%sreal input\033[H\033[2C' "$padded_hint" >"$wrap_tty"
+  sleep 0.2
+  [ "$(tmx capture-pane -p -Je -S 0 -E 0 -t "$wrap_pane")" = "$padded_hint" ] || exit 1
+  tmx capture-pane -p -S 1 -E 1 -t "$wrap_pane" | grep -q 'real input' || exit 1
+  tm_pane_human_busy "$wrap_pane" 5 claude || exit 1
+  printf '\033[H\033[2J%s\r\nfooter\033[H\033[2C' "$padded_hint" >"$wrap_tty"
+  sleep 0.2
+  [ "$(tmx capture-pane -p -Je -S 0 -E 0 -t "$wrap_pane")" = "$padded_hint" ] || exit 1
+  tm_pane_human_busy "$wrap_pane" 5 claude && exit 1
   printf '\033[H\033[2J❯\302\240\033[38;5;240mshort hint\033[39m\033[H\033[2C' >"$wrap_tty"
   sleep 0.2
   tm_pane_human_busy "$wrap_pane" 5 claude && exit 1
   exit 0
 )
 WRAP_STATUS=$?
-check "Claude at Home: a full grey row with wrapped input stays busy in real tmux" '[ "$WRAP_STATUS" -eq 0 ]'
+check "Claude at Home: wrapped input stays busy, and padding before a separate row is eligible in real tmux" '[ "$WRAP_STATUS" -eq 0 ]'
 (
   . "$WOLFMUX_HOME/lib/provider-env.sh"
   . "$WOLFMUX_HOME/lib/common.sh"
