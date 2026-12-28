@@ -468,6 +468,45 @@ echo "== the checks themselves"
 DIRTY_STATUS=$?
 check "input line: an empty prompt, a bare box and a dim placeholder are clean; typing is not" '[ "$DIRTY_STATUS" -eq 0 ]'
 (
+  . "$WOLFMUX_HOME/lib/tmuxctl.sh"
+  prompt=$'\033[39m❯\302\240'
+  suggestion=$'\033[38;5;240mcheck if the Vercel deployments finished on both PRs\033[39m'
+  row="$prompt$suggestion"
+  cursor_x=2
+  tm_client_idle() { return 1; }
+  tmx() {
+    case "$1" in
+      display-message)
+        case "${!#}" in
+          *cursor_x*) printf '0|1|1|0|%s|fake-session\n' "$cursor_x" ;;
+          *) printf '0|1|1|0|fake-session\n' ;;
+        esac
+        ;;
+      capture-pane) printf '%s\n' "$row" ;;
+      *) return 1 ;;
+    esac
+  }
+  tm_pane_human_busy %0 5 claude && exit 1
+  tm_pane_human_busy %0 5 codex || exit 1
+  cursor_x=3
+  tm_pane_human_busy %0 5 claude || exit 1
+  cursor_x=2
+  row="${prompt}half typed"
+  tm_pane_human_busy %0 5 claude || exit 1
+  row="${prompt}${suggestion}half typed"
+  tm_pane_human_busy %0 5 claude || exit 1
+  row="${prompt}"$'\033[38;2;88;88;88mtyping\033[39m'
+  tm_pane_human_busy %0 5 claude || exit 1
+  row="${prompt}"$'\033[38;5;241mtyping\033[39m'
+  tm_pane_human_busy %0 5 claude || exit 1
+  row="$prompt$suggestion"
+  tm_client_idle() { printf '0\n'; }
+  tm_pane_human_busy %0 5 claude || exit 1
+  exit 0
+)
+GREY_STATUS=$?
+check "Claude at column 2: grey suggestion is clean and genuine input stays busy" '[ "$GREY_STATUS" -eq 0 ]'
+(
   . "$WOLFMUX_HOME/lib/provider-env.sh"
   . "$WOLFMUX_HOME/lib/common.sh"
   . "$WOLFMUX_HOME/lib/registry.sh"
