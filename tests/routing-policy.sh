@@ -112,7 +112,7 @@ expect_status() {
   if [ "$status" -ne 0 ]; then [ ! -s "$WORK/stdout" ]; fi
 }
 
-[ "$(routing_classes | paste -sd ' ' -)" = 'mechanical code review writing security reading' ]
+[ "$(routing_classes | paste -sd ' ' -)" = 'mechanical code review writing security reading design' ]
 expect_status 1 routing_class_valid security-review
 [ "$(policy_get model-routing)" = default ]
 [ "$(policy_get model-guard)" = refuse ]
@@ -121,12 +121,13 @@ routing_table --json | "$JQ_BIN" -e '
     mechanical: ["codex:gpt-6-luna", "haiku"],
     code: ["sol", "sonnet"], review: ["sol"], writing: ["codex:gpt-6.1-terra"],
     security: ["opus"], reading: ["codex:gpt-6-luna"], "security-review": ["opus"],
-    "security-reviewed": ["sol", "opus"]
+    "security-reviewed": ["sol", "opus"], design: []
   }' >/dev/null
 routing_table | grep '^security-review .*opus' >/dev/null
 expect_choice codex:gpt-6-luna mechanical
 expect_choice sol code
 expect_choice codex:gpt-6.1-terra writing
+expect_status 64 routing_choose design
 expect_choice codex:gpt-6.2-sol code gpt-6.2-sol
 expect_status 64 routing_choose code sonnet
 grep -q "'code' routes to 'sol'" "$WORK/stderr"
