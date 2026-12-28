@@ -2867,14 +2867,16 @@ existing folders keep the old tool. `tests/memory-map.sh` is the new suite.
 
 - Two idle Claude captures showed one indexed foreground 240 run after `❯` and a
   non-breaking space, with the cursor at column 2. The notice guard now recognizes
-  that row. Dim placeholders still work. Other colours and mixed input stay subject
-  to the input check, including when the cursor has been moved to the start.
+  that row when it ends before the pane edge. A full row may have a wrapped draft
+  below it. Dim placeholders still work, and mixed input and other colours stay
+  subject to the input check.
 - On Bash 3.2, the in-process waiter inherited the descriptor Bash saved when it
   redirected the notifier function. That held native send's id capture open for the
   duration of the retry. The waiter now starts in a fresh process with closed caller
   streams, checks that the role still owns the pane, and clips retry sleeps to the
-  remaining deferral time. At expiry, the stored item and filed notice remain
-  available through `teamctl mail` and `teamctl inbox`.
+  remaining deferral time. Cleanup checks ownership of the pending marker under
+  the same lock used to replace it. At expiry, the stored item and filed notice
+  remain available through `teamctl mail` and `teamctl inbox`.
 
 ## Footprint on the machine
 

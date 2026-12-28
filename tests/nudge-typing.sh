@@ -473,11 +473,13 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
   suggestion=$'\033[38;5;240mcheck if the Vercel deployments finished on both PRs\033[39m'
   test_row="$prompt$suggestion"
   cursor_x=2
+  test_width=100
   tm_client_idle() { return 1; }
   tmx() {
     case "$1" in
       display-message)
         case "${!#}" in
+          *pane_width*) printf '0|1|1|0|%s|%s|fake-session\n' "$cursor_x" "$test_width" ;;
           *cursor_x*) printf '0|1|1|0|%s|fake-session\n' "$cursor_x" ;;
           *) printf '0|1|1|0|fake-session\n' ;;
         esac
@@ -493,6 +495,9 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
   tm_pane_human_busy %0 5 claude && exit 1
   test_row="$prompt$suggestion"
   tm_pane_human_busy %0 5 codex || exit 1
+  test_width=""
+  tm_pane_human_busy %0 5 claude || exit 1
+  test_width=100
   cursor_x=3
   tm_pane_human_busy %0 5 claude || exit 1
   cursor_x=2
@@ -511,6 +516,25 @@ check "input line: an empty prompt, a bare box and a dim placeholder are clean; 
 )
 GREY_STATUS=$?
 check "Claude at column 2: grey suggestion is clean and genuine input stays busy" '[ "$GREY_STATUS" -eq 0 ]'
+(
+  . "$WOLFMUX_HOME/lib/provider-env.sh"
+  . "$WOLFMUX_HOME/lib/common.sh"
+  . "$WOLFMUX_HOME/lib/tmuxctl.sh"
+  wrap_pane="$(tmx new-session -d -P -F '#{pane_id}' -s wrapped-draft -x 17 -y 5 'sleep 20')" || exit 1
+  trap 'tmx kill-session -t =wrapped-draft >/dev/null 2>&1 || true' EXIT
+  wrap_tty="$(tmx display-message -p -t "$wrap_pane" '#{pane_tty}')" || exit 1
+  printf '❯\302\240\033[38;5;240m123456789012345\033[39mreal input\033[H\033[2C' >"$wrap_tty"
+  sleep 0.2
+  [ "$(tmx display-message -p -t "$wrap_pane" '#{cursor_x}|#{cursor_y}|#{pane_width}')" = '2|0|17' ] || exit 1
+  tmx capture-pane -p -S 1 -E 1 -t "$wrap_pane" | grep -q 'real input' || exit 1
+  tm_pane_human_busy "$wrap_pane" 5 claude || exit 1
+  printf '\033[H\033[2J❯\302\240\033[38;5;240mshort hint\033[39m\033[H\033[2C' >"$wrap_tty"
+  sleep 0.2
+  tm_pane_human_busy "$wrap_pane" 5 claude && exit 1
+  exit 0
+)
+WRAP_STATUS=$?
+check "Claude at Home: a full grey row with wrapped input stays busy in real tmux" '[ "$WRAP_STATUS" -eq 0 ]'
 (
   . "$WOLFMUX_HOME/lib/provider-env.sh"
   . "$WOLFMUX_HOME/lib/common.sh"

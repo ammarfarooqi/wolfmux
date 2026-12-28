@@ -2223,6 +2223,7 @@ echo "== v1.23.0 (issue #93): the wake waiter, teamctl _inbox-wake"
   #    (and still types one that is waiting)
   TYPED="$WORK/wake-unit.typed"
   : >"$TYPED"
+  tm_pane_for_role() { printf '%%5\n'; }
   tm_type_line() { printf '%s\n' "$2" >>"$TYPED"; }
   _notice_pane_busy() { return 1; }
   APPROVAL="[wolfmux] Permission request A9 from qa. Run: teamctl approvals"
@@ -2230,13 +2231,27 @@ echo "== v1.23.0 (issue #93): the wake waiter, teamctl _inbox-wake"
   inbox_take_undelivered lead >/dev/null # the wake waiter took them all
   nudge_pending_open lead && nudge_pending_put_line lead "$APPROVAL" && nudge_pending_put_bead lead n-9 || exit 1
   : >"$EVENTS"
-  _nudge_defer_wait lead %5
+  _nudge_defer_wait lead %5 replaced-token
+  [ ! -s "$TYPED" ] && nudge_pending_exists lead || exit 1
+  _nudge_defer_wait lead %5 "$(nudge_pending_token lead)"
   [ ! -s "$TYPED" ] && ! nudge_pending_exists lead && [ "$(grep -c nudge-skip-delivered "$EVENTS")" = "2" ] || exit 1
   OTHER="[wolfmux] Team change: lead spawned teammate qa2 (flash). Run: teamctl status"
   inbox_add lead spawn "$OTHER"
   nudge_pending_open lead && nudge_pending_put_line lead "$OTHER" || exit 1
-  _nudge_defer_wait lead %5
+  _nudge_defer_wait lead %5 "$(nudge_pending_token lead)"
   grep -qxF "$OTHER" "$TYPED" || exit 1
+  # While the old waiter inspects a pane, a sender may replace its stale claim.
+  tm_pane_state() {
+    nudge_begin lead || return 1
+    nudge_pending_clear lead
+    nudge_pending_open lead && nudge_pending_put_bead lead replacement || return 1
+    nudge_end lead
+    printf 'gone\n'
+  }
+  nudge_pending_open lead || exit 1
+  old_token="$(nudge_pending_token lead)"
+  _nudge_defer_wait lead %5 "$old_token"
+  [ "$(nudge_pending_token lead)" != "$old_token" ] && [ "$(nudge_pending_bead lead)" = replacement ] || exit 1
   exit 0
 ) >/dev/null 2>&1
 WAKE_UNIT_STATUS=$?

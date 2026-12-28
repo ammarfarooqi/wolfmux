@@ -210,7 +210,8 @@ nudge_pending_open() {
   fi
   now_epoch >"$marker/ts"
   now_epoch >"$marker/beat"
-  printf '%s\n' "$$.$RANDOM.$RANDOM" >"$marker/token"
+  NUDGE_PENDING_TOKEN="$$.$RANDOM.$RANDOM"
+  printf '%s\n' "$NUDGE_PENDING_TOKEN" >"$marker/token"
 }
 
 # nudge_pending_reap <role> — 0 when a marker with no waiter behind it was removed.

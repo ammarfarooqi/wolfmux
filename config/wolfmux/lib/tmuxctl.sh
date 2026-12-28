@@ -469,6 +469,24 @@ EOF
 
 TM_BUSY_REASON="" # which check said busy; the deferral message names it
 
+# A Claude suggestion is one grey run immediately after the two-cell prompt.
+# tmux retains painted blank cells and emits foreground transitions as needed.
+tm_claude_suggestion_row() {
+  local LC_ALL=C row="$1" width="$2" suggestion padding
+  local reset="${_TM_ESC}[39m" prefix="❯${_TM_NBSP}${_TM_ESC}[38;5;240m"
+  case "$width" in "" | *[!0-9]*) return 1 ;; esac
+  row="${row#"$reset"}"
+  suggestion="${row#"$prefix"}"
+  [ "$suggestion" != "$row" ] || return 1
+  padding="${suggestion##*[! ]}"
+  suggestion="${suggestion%"$padding"}"
+  suggestion="${suggestion%"$reset"}"
+  case "$suggestion" in "" | *[[:cntrl:]]*) return 1 ;; esac
+  # capture-pane can show only the first physical row of a wrapped draft.
+  # Count UTF-8 bytes to conservatively bound the number of terminal cells.
+  [ "$((2 + ${#suggestion} + ${#padding}))" -lt "$width" ]
+}
+
 # tm_pane_human_busy <pane> [idle-seconds] [family] — 0 when a human may be typing in this pane
 # right now, so nothing may be typed into it. A few tmux reads, no sleeps, no output of
 # its own. Sets TM_BUSY_REASON.
@@ -503,7 +521,7 @@ TM_BUSY_REASON="" # which check said busy; the deferral message names it
 # Every delay is bounded by the caller's deferral limit.
 tm_pane_human_busy() {
   local pane="$1" window="${2:-}" family="${3:-}" fields rest in_mode pane_active win_active
-  local cy cx sess idle idle_rc row suggestion prefix suffix padding
+  local cy cx width sess idle idle_rc row
   TM_BUSY_REASON=""
   [ -n "$pane" ] || return 1
   [ "${WOLFMUX_NUDGE_COLLISION_CHECK:-1}" = "1" ] || return 1
@@ -513,12 +531,13 @@ tm_pane_human_busy() {
   # Without this read we know neither the session nor whether anybody is attached to
   # it, so there is no client to fail closed for.
   fields="$(tmx display-message -p -t "$pane" \
-    '#{pane_in_mode}|#{pane_active}|#{window_active}|#{cursor_y}|#{cursor_x}|#{session_name}' 2>/dev/null)" || return 1
+    '#{pane_in_mode}|#{pane_active}|#{window_active}|#{cursor_y}|#{cursor_x}|#{pane_width}|#{session_name}' 2>/dev/null)" || return 1
   in_mode="${fields%%|*}" rest="${fields#*|}"
   pane_active="${rest%%|*}" rest="${rest#*|}"
   win_active="${rest%%|*}" rest="${rest#*|}"
   cy="${rest%%|*}" rest="${rest#*|}"
-  cx="${rest%%|*}" sess="${rest#*|}"
+  cx="${rest%%|*}" rest="${rest#*|}"
+  width="${rest%%|*}" sess="${rest#*|}"
   # (c) copy mode / scrollback: keys would go to the mode, attached or not
   if [ "$in_mode" = "1" ]; then
     TM_BUSY_REASON="copy mode"
@@ -547,22 +566,9 @@ tm_pane_human_busy() {
   TM_BUSY_REASON="the input line is not empty"
   case "$cy" in "" | *[!0-9]*) return 0 ;; esac
   row="$(tmx capture-pane -p -J -e -t "$pane" -S "$cy" -E "$cy" 2>/dev/null)" || return 0
-  if [ "$family" = claude ] && [ "$cx" = 2 ]; then
-    # The prompt and one grey run starting at the caret. tmux retains trailing
-    # blank cells and emits default foreground transitions only when needed.
-    # Further styling or trailing visible text falls through.
-    prefix="❯${_TM_NBSP}${_TM_ESC}[38;5;240m"
-    suffix="${_TM_ESC}[39m"
-    suggestion="${row#"$suffix"}"
-    if [ "${suggestion#"$prefix"}" != "$suggestion" ]; then
-      suggestion="${suggestion#"$prefix"}"
-      padding="${suggestion##*[! ]}"
-      suggestion="${suggestion%"$padding"}"
-      case "${suggestion%"$suffix"}" in
-        "" | *"$_TM_ESC"* | *$'\n'*) ;;
-        *) TM_BUSY_REASON=""; return 1 ;;
-      esac
-    fi
+  if [ "$family" = claude ] && [ "$cx" = 2 ] && tm_claude_suggestion_row "$row" "$width"; then
+    TM_BUSY_REASON=""
+    return 1
   fi
   tm_input_line_dirty "$row" && return 0
   TM_BUSY_REASON=""

@@ -2898,6 +2898,7 @@ _notice_pane_busy() {
 #   0 typed    3 parked (or dropped for want of a marker)
 _notify_type_or_park() {
   local role="$1" pane="$2" text="$3" cap="$4" kind="$5" tries=0 locked=0 fresh=0
+  local NUDGE_PENDING_TOKEN=""
   # Serialize with other notices for this role so two lines never interleave.
   while [ "$tries" -lt 30 ]; do
     if nudge_begin "$role"; then
@@ -2920,7 +2921,7 @@ _notify_type_or_park() {
       nudge_pending_put_line "$role" "$text" || true
       nudge_pending_put_cap "$role" "$cap" || true
       if [ "$locked" -eq 1 ]; then nudge_end "$role"; fi
-      if [ "$fresh" -eq 1 ]; then _nudge_defer_start "$role" "$pane"; fi
+      if [ "$fresh" -eq 1 ]; then _nudge_defer_start "$role" "$pane" "$NUDGE_PENDING_TOKEN"; fi
       event_log notify-deferred "$role" "$kind (${TM_BUSY_REASON:-no lock}, cap ${cap}s)"
       return 3
     fi
@@ -3012,6 +3013,7 @@ _nudge_text() { # <identity> [bead]
 
 _nudge_one() {
   local role="$1" bead="$2" pane text who idle_window watched=0
+  local NUDGE_PENDING_TOKEN=""
   # never yourself: the same role in the same team
   if [ "$role" = "${TEAM_ROLE:-}" ] && [ "$TEAM" = "${WOLFMUX_TEAM:-$WOLFMUX_DEFAULT_TEAM}" ]; then return 0; fi
   who="$(team_identity "$TEAM" "$role")"
@@ -3100,7 +3102,7 @@ _nudge_one() {
       nudge_pending_put_bead "$role" "$bead" || true
       nudge_pending_put_idle "$role" "$idle_window" || true
       nudge_end "$role"
-      _nudge_defer_start "$role" "$pane"
+      _nudge_defer_start "$role" "$pane" "$NUDGE_PENDING_TOKEN"
       event_log nudge-deferred "$role" "$bead (${TM_BUSY_REASON:-busy})"
     elif nudge_pending_exists "$role"; then
       # A waiter appeared between the two checks: let it carry this bead too.
@@ -3132,18 +3134,16 @@ _nudge_one() {
   nudge_end "$role"
 }
 
-# _nudge_defer_start <role> <pane> — exec a waiter with no inherited caller streams.
+# _nudge_defer_start <role> <pane> <token> — exec a waiter with no inherited caller streams.
 # Bash 3.2 saves a function's redirected stdout on a close-on-exec descriptor.
 # A background shell function retains that descriptor and can hold the sender's
 # command substitution open. Exec releases it before the waiter's first retry.
 _nudge_defer_start() {
-  local token
-  token="$(nudge_pending_token "$1")" || return 0
   (
     trap '' HUP INT TERM
     WOLFMUX_ROOT="$ROOT" WOLFMUX_TEAM_ARG="$TEAM" WOLFMUX_PROJECT_ARG="" \
       WOLFMUX_TMUX_SOCKET="$WOLFMUX_TMUX_SOCKET" WOLFMUX_ADOPT_LEGACY=0 \
-      "$TEAMCTL_SELF" _nudge-defer "$1" "$2" "$token" </dev/null >/dev/null 2>&1 &
+      "$TEAMCTL_SELF" _nudge-defer "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &
   )
   return 0
 }
@@ -3166,7 +3166,7 @@ cmd_nudge_defer() {
 # every notice ends with the agent's own inbox command.
 _nudge_defer_wait() {
   local role="$1" pane="$2" token="$3" who waited=0 bead line delivered busy_again cap idlew remaining
-  local started=$SECONDS
+  local started=$SECONDS ended=0
   who="$(team_identity "$TEAM" "$role")"
   while :; do
     [ "$(nudge_pending_token "$role")" = "$token" ] || return 0
@@ -3183,9 +3183,8 @@ _nudge_defer_wait() {
     [ "$remaining" -gt 0 ] || break
     if [ "$(tm_pane_for_role "$SESSION" "$role")" != "$pane" ] ||
       [ "$(tm_pane_state "$pane")" != "running" ]; then
-      nudge_pending_clear "$role"
-      event_log nudge-defer-dropped "$role" "pane ended after ${waited}s"
-      return 0
+      ended=1
+      break
     fi
     if _notice_pane_busy "$role" "$pane" "$idlew" || ! nudge_begin "$role"; then
       remaining=$((cap - (SECONDS - started)))
@@ -3257,8 +3256,19 @@ _nudge_defer_wait() {
     [ "$delivered" -gt 0 ] || event_log nudge-defer-empty "$role" "marker held nothing"
     return 0
   done
-  nudge_pending_clear "$role"
-  event_log nudge-defer-expired "$role" "gave up after ${waited}s; the bead is still in the inbox"
+  # A newer sender may have reaped this claim while a pane read was in progress.
+  # Remove the marker only while holding the same lock that permits replacement.
+  if nudge_begin "$role"; then
+    if [ "$(nudge_pending_token "$role")" = "$token" ]; then
+      nudge_pending_clear "$role"
+      if [ "$ended" -eq 1 ]; then
+        event_log nudge-defer-dropped "$role" "pane ended after ${waited}s"
+      else
+        event_log nudge-defer-expired "$role" "gave up after ${waited}s; the bead is still in the inbox"
+      fi
+    fi
+    nudge_end "$role"
+  fi
   return 0
 }
 
