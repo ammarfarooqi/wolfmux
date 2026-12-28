@@ -473,11 +473,15 @@ TM_BUSY_REASON="" # which check said busy; the deferral message names it
 # tmux retains painted blank cells and emits foreground transitions as needed.
 tm_claude_suggestion_row() {
   local LC_ALL=C row="$1" width="$2" suggestion padding
-  local reset="${_TM_ESC}[39m" prefix="❯${_TM_NBSP}${_TM_ESC}[38;5;240m"
+  local reset="${_TM_ESC}[39m" prompt="❯${_TM_NBSP}"
   case "$width" in "" | *[!0-9]*) return 1 ;; esac
   row="${row#"$reset"}"
-  suggestion="${row#"$prefix"}"
+  suggestion="${row#"$prompt"}"
   [ "$suggestion" != "$row" ] || return 1
+  case "$suggestion" in
+    "${_TM_ESC}[38;5;240m"* | "${_TM_ESC}[38;2;95;95;95m"*) suggestion="${suggestion#*m}" ;;
+    *) return 1 ;;
+  esac
   padding="${suggestion##*[! ]}"
   suggestion="${suggestion%"$padding"}"
   suggestion="${suggestion%"$reset"}"
@@ -511,7 +515,7 @@ tm_claude_suggestion_row() {
 # then detach (or just walk away from `teamctl attach`), and the notice was typed over
 # the half-typed line and submitted with it. Reproduced in review round 2.
 #
-# Dim placeholders are ignored by tm_visible_text. Claude's indexed-grey suggestion
+# Dim placeholders are ignored by tm_visible_text. Claude's grey suggestion
 # also has a measured full-row form, accepted only at its empty input column.
 #
 # A false "busy" only delays the notice, so everything from the point where we look at
