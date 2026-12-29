@@ -1,5 +1,7 @@
 """Read-only dashboard and native-store data for Wolfmux Map."""
 
+from __future__ import annotations
+
 import base64
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -9,8 +11,20 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 from threading import Lock, Thread
 from time import monotonic, time
+
+
+DASHBOARD_TIMEOUT = 60
+
+
+def _dashboard_diagnostic(stderr):
+    if stderr:
+        lines = stderr.decode(errors="replace").splitlines()
+        if lines:
+            line = "".join(char if char.isprintable() else " " for char in lines[0])
+            print(f"wolfmux map dashboard: {line[:500]}", file=sys.stderr)
 
 
 def _iso(epoch):
@@ -214,6 +228,9 @@ _EVENT_SQL = """
     ORDER BY at, id LIMIT ?
 """
 
+# Message IDs are AUTOINCREMENT. Task audit rowids stay allocated because the
+# native store only deletes message audit rows. Basing the tip on task rows also
+# lets us see inserts that reuse the rowid of a deleted message audit tail.
 _STREAMS = (
     ("SELECT COALESCE(MAX(id), 0) FROM msg", _MSG_SQL),
     (f"SELECT COALESCE(MAX(rowid), 0) FROM event NOT INDEXED WHERE {_EVENT_KINDS}", _EVENT_SQL),
@@ -233,10 +250,10 @@ class Feed:
         self._lock = Lock()
         self._last_refresh = float("-inf")
         self._refreshing = False
-        self._dashboard = {"at": _iso(time()), "projects": []}
+        self._dashboard = None
         self._cache = {
-            "at": self._dashboard["at"], "projects": [], "trouble": [],
-            "problems": [{"project": None, "what": "Dashboard sampling in progress"}],
+            "at": _iso(time()), "projects": [], "trouble": [],
+            "problems": [{"project": None, "what": "Team list not known yet. Sampling dashboard."}],
         }
 
     def _dirs(self):
@@ -271,19 +288,33 @@ class Feed:
 
     def _collect(self):
         problems = []
+        dashboard_error = None
         try:
             output = subprocess.run(
                 ["env", f"WOLFMUX_DATA={self.data_dir}", self.teamctl,
                  "dashboard", "--once", "--json", "--no-tick"],
-                check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=25,
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=DASHBOARD_TIMEOUT,
             )
             dashboard = json.loads(output.stdout)
             _timestamp(dashboard["at"])
             projects = [_project(spec) for spec in dashboard["projects"]]
             self._dashboard = dashboard
-        except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, OverflowError):
-            problems.append({"project": None, "what": "Dashboard command failed"})
-            dashboard = self._dashboard
+        except subprocess.TimeoutExpired as error:
+            _dashboard_diagnostic(error.stderr)
+            dashboard_error = f"Dashboard command timed out after {DASHBOARD_TIMEOUT} s"
+        except subprocess.CalledProcessError as error:
+            _dashboard_diagnostic(error.stderr)
+            dashboard_error = f"Dashboard command failed (exit code {error.returncode})"
+        except OSError:
+            dashboard_error = "Dashboard command could not start"
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            dashboard_error = "Dashboard command returned unreadable data"
+        if dashboard_error:
+            if self._dashboard is None:
+                dashboard_error = "Team list not known yet. " + dashboard_error
+            problems.append({"project": None, "what": dashboard_error})
+            dashboard = self._dashboard or {"at": self._cache["at"], "projects": []}
             projects = [_project(spec) for spec in dashboard["projects"]]
         problems.extend({"project": key, "what": "Dashboard project unreadable"}
                         for key in dashboard.get("unreadable_projects", []))
@@ -364,10 +395,12 @@ class Feed:
                     continue
                 request = _read_object(file)
                 if request.get("status") == "pending":
+                    role, since = request.get("role"), request.get("created_at")
                     trouble.append(_trouble(
                         "approval", f"Approval {file.stem} pending",
-                        agents.get(request.get("role")), team["id"] if team else None,
-                        request.get("created_at"),
+                        agents.get(role) if isinstance(role, str) else None,
+                        team["id"] if team else None,
+                        since if isinstance(since, str) else None,
                     ))
         count, since = _human_inbox(path / "human-inbox")
         if count:
@@ -393,7 +426,7 @@ class Feed:
 
     @staticmethod
     def _resolve(project, address, identities):
-        if not address:
+        if not isinstance(address, str) or not address:
             return None
         if ":" in address:
             project, address = address.split(":", 1)
