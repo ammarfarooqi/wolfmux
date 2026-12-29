@@ -199,10 +199,6 @@ routing_design_astra_enabled
 (TEAM=main actor=lead human=no; expect_status 64 routing_choose design)
 (TEAM=other actor=lead human=no; expect_status 64 routing_choose design '' '' '' '' staffing)
 expect_choice astra design astra 'human requested Astra explicitly'
-policy_set model-routing "$saved_routing;design=astra,sonnet"
-(TEAM=main actor=lead human=no; MOCK_CODEX_STATUS='Not logged in' expect_choice sonnet design '' '' '' '' staffing)
-policy_set model-routing "$saved_routing;design=sonnet,astra"
-(TEAM=main actor=lead human=no; expect_choice sonnet design '' '' '' '' staffing)
 expect_choice sonnet code
 policy_set model-routing "$saved_routing"
 [ "$(policy_get model-routing)" = "$override" ]

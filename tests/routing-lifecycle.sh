@@ -207,6 +207,13 @@ check 'a running design-granted Astra worker can take another design task' '
 [ -z "$second_design" ] || as lead close "$second_design" -r 'fixture complete' >/dev/null || exit 1
 out="$(as lead task designlane 'Code on a design-granted worker' --class code --why fixture)"; rc=$?
 check 'the design grant never authorizes another class' '[ "$rc" -eq 64 ] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(tc task designlane 'Unproven code assignment' --class code --why fixture)"; rc=$?
+check 'a role-less non-owner cannot assign code to design-granted Astra' '[ "$rc" -eq 64 ] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(owner task designlane 'Owner-approved code assignment' --class code --why fixture)"; rc=$?
+owner_assignment="$(spawn_task_id "$out")"
+check 'the owner can explicitly assign code to design-granted Astra' '
+  [ "$rc" -eq 0 ] && item "$owner_assignment" | jq -e ".class == \"code\""'
+[ -z "$owner_assignment" ] || as lead close "$owner_assignment" -r 'fixture complete' >/dev/null || exit 1
 out="$(owner policy model-routing default)"; rc=$?
 check 'owner undo restores the complete baseline ladder table' '[ "$rc" -eq 0 ] && [[ "$out" = *"policy: model-routing = default"* ]] && [ "$(tc models --json | jq -cS '\''.routing'\'')" = "$before_design" ]'
 out="$(as lead task undone-design 'A design task after undo' --class design --spawn)"; rc=$?
@@ -214,6 +221,13 @@ check 'a new automatic design launch is refused after undo' '[ "$rc" -eq 64 ] &&
 out="$(as lead task designlane 'A design assignment after undo' --class design)"; rc=$?
 check 'assigning design work to a running Astra lane after undo names the revoked grant' '
   [ "$rc" -eq 64 ] && [[ "$out" = *"Astra design grant is no longer active"* ]] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(tc task designlane 'Unproven design assignment after undo' --class design --why fixture)"; rc=$?
+check 'a role-less non-owner cannot assign design to Astra after undo' '[ "$rc" -eq 64 ] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(owner task designlane 'Owner-approved design assignment after undo' --class design --why fixture)"; rc=$?
+owner_assignment="$(spawn_task_id "$out")"
+check 'the owner can explicitly assign design to a running Astra worker after undo' '
+  [ "$rc" -eq 0 ] && item "$owner_assignment" | jq -e ".class == \"design\""'
+[ -z "$owner_assignment" ] || as lead close "$owner_assignment" -r 'fixture complete' >/dev/null || exit 1
 mkdir -p "$(dirname "$agents")/auth"
 : >"$(dirname "$agents")/auth/designlane"
 out="$(as lead restart --auth-failed)"; rc=$?
@@ -236,10 +250,19 @@ check 'a design-granted worker can move to Sol' '[ "$rc" -eq 0 ] && agent design
 out="$(as lead model designlane astra)"; rc=$?
 check 'recording Sol does not let a lead record Astra for unclassified work' '
   [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && agent designlane '\''.model == "sol"'\'''
+out="$(as lead model designlane codex:gpt-6.3-astra-high)"; rc=$?
+check 'an active design grant does not authorize recording an Astra variant' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && agent designlane '\''.model == "sol" and .route_policy == "design-astra"'\'''
 owner policy model-routing default >/dev/null || exit 1
 out="$(as lead restart designlane)"; rc=$?
 check 'an unchanged restart after revoke launches the selected Sol' '
   [ "$rc" -eq 0 ] && as designlane tasks && agent designlane '\''.launched_model == "sol"'\'''
+out="$(as lead model designlane codex:gpt-6.3-astra-high)"; rc=$?
+check 'a revoked design grant does not authorize recording an Astra variant' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
+out="$(as lead restart designlane --model codex:gpt-6.3-astra-high --why fixture)"; rc=$?
+check 'a revoked design grant does not authorize restarting on an Astra variant' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
 out="$(as lead restart designlane --model codex:gpt-6.3-astra --why fixture)"; rc=$?
 check 'an explicit restart cannot select Astra after revoke on a former design worker' '
   [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && agent designlane '\''.launched_model == "sol"'\'''
