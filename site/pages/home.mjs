@@ -54,16 +54,16 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
   const coming = flags.map && flags.macApp ? 'The Map and the Mac app: coming with the next release'
     : flags.map ? 'The Map: coming with the next release'
     : flags.macApp ? 'The Mac app: coming with the next release' : '';
-  const pitch = 'One lead plans and reviews. Workers build in their own Git branches.'
-    + (flags.map ? ' You watch it all on one map.' : '');
 
   return `<main id="main" class="home">
   <div class="lead">
-    <h1>The operating<br>system for AI${stamp}<br>engineering teams.</h1>
+    <p class="label">Wolfmux for macOS</p>
+    <h1>The operating <br class="narrow">system <br class="wide">for <br class="narrow">AI engineering teams.${stamp}</h1>
     <div class="pitch">
-      <p class="label">Wolfmux for macOS</p>
-      <p>${pitch}</p>${coming ? `
-      <p class="coming">${coming}</p>` : ''}
+      <div>
+        <p>One lead plans and reviews. Workers build in their own Git branches.${flags.map ? ' You watch it all on one map.' : ''}</p>
+        ${coming ? `<p class="coming">${coming}</p>` : ''}
+      </div>
       <div class="actions">${start}<a href="#${first}">See how <span aria-hidden="true">↓</span></a></div>
     </div>
   </div>

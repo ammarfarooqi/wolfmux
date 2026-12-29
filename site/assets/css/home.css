@@ -25,14 +25,19 @@
   font-weight: 800;
 }
 .lead, .stage, .map, .mac, .work, .launch { padding-inline: var(--edge); }
-.lead, .split, .line, .stage figcaption, .actions, .actions .btn {
+.split, .line, .stage figcaption, .actions, .actions .btn {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.lead { padding-block: min(3.26vw, 3rem) min(4.17vw, 3.75rem); background: var(--peach); }
-.lead h1 { font-size: min(7.5vw, 6.75rem); line-height: .87; white-space: nowrap; }
-.lead .speed { width: .8em; margin-block: -.1em; transform: translateY(-.03em) rotate(-10deg); }
+.lead {
+  position: relative;
+  padding-block: clamp(2rem, 3.4vw, 3.25rem) clamp(2.25rem, 3.4vw, 3.25rem);
+  background: var(--peach);
+}
+.lead h1 { font-size: min(7vw, 7rem); line-height: .93; word-spacing: .05em; white-space: nowrap; margin-block: .14em .3em; }
+.lead .narrow { display: none; }
+.lead .speed { width: .84em; margin-block: -.1em; transform: translateY(-.02em) rotate(-10deg); }
 .speed {
   display: inline-block;
   width: .92em;
@@ -40,8 +45,7 @@
   vertical-align: bottom;
   transform: translateY(.11em) rotate(-10deg);
 }
-.pitch { width: 32%; max-width: 23.375rem; margin: 1rem 2.2% 0 0; }
-.pitch .label::before {
+.lead > .label::before {
   content: "";
   display: inline-block;
   background: var(--ink);
@@ -50,13 +54,10 @@
   border-radius: 50%;
   margin-right: .7em;
 }
-.pitch p + p {
-  font-size: clamp(1.0625rem, 1.65vw, 1.4375rem);
-  font-weight: 680;
-  line-height: 1.38;
-  margin: 1rem 0 1.5rem;
-}
-.home .pitch .coming { margin-top: -.5rem; font-size: .9375rem; font-weight: 800; line-height: 1.35; }
+.pitch { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem 3rem; }
+.pitch p { font-size: clamp(1.125rem, 1.6vw, 1.375rem); font-weight: 680; line-height: 1.4; max-width: 34em; text-wrap: balance; }
+.home .pitch .coming { margin-top: .5rem; font-size: .9375rem; font-weight: 800; line-height: 1.35; }
+.pitch .actions { flex: none; }
 .actions {
   font-size: clamp(1rem, 1.3vw, 1.125rem);
   font-weight: 800;
@@ -177,7 +178,6 @@
   @keyframes pulse { 0%, 40%, 100% { transform: scale(1); } 20% { transform: scale(1.18); } }
 }
 @media (max-width: 64rem) {
-  .pitch { margin: 0; width: 37%; }
   .actions { gap: 1.25rem; }
   .actions .btn { padding: .8125rem 1.1875rem; }
   .map .frame { width: 49%; }
@@ -187,13 +187,11 @@
   .home .label { font-size: .75rem; }
 }
 @media (max-width: 52rem) {
-  .lead, .split { display: block; }
-  .lead { padding-block: 2rem 2.3125rem; }
-  .lead h1 { font-size: 12.4vw; line-height: .91; }
+  .split { display: block; }
+  .lead h1 { font-size: 7.9vw; }
   .home h2 { font-size: min(13.85vw, 5rem); }
-  .pitch { width: 100%; max-width: 32rem; margin-top: 1.75rem; }
-  .pitch p + p { margin: .625rem 0 1.1875rem; }
-  .home .pitch .coming { margin: -.4375rem 0 1.1875rem; }
+  .pitch { display: block; }
+  .pitch .actions { margin-top: 1.375rem; }
   .stage { padding: 0 4.36vw 2.3125rem; }
   .stage .frame, .stage figcaption, .map .frame, .steps, .work .steps,
   .map .steps:not(:only-child), .mac .frame, .mac > div:first-child { width: 100%; }
@@ -222,6 +220,10 @@
   .launch p { margin: 1.125rem 0 1.5rem; }
 }
 @media (max-width: 36rem) {
+  .lead h1 { font-size: 10.6vw; line-height: .95; margin-block: .32em .42em; }
+  .lead .narrow { display: inline; }
+  .lead .wide { display: none; }
+  .lead .speed { position: absolute; top: 1.125rem; right: var(--edge); width: 3.5rem; margin: 0; transform: rotate(-10deg); }
   .shot.phone, .shot a.phone { display: block; }
   .empty.phone { display: grid; }
   .shot.desktop, .shot a.desktop { display: none; }
