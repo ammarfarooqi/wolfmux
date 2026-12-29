@@ -1,7 +1,6 @@
 """Serve the Wolfmux Map and its read-only feed on IPv4 loopback."""
 
 import argparse
-from datetime import datetime, timezone
 import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -34,22 +33,6 @@ CONTENT_TYPES = {
     ".woff": "font/woff",
     ".woff2": "font/woff2",
 }
-
-
-class StubFeed:
-    """Keep the server runnable while the feed is being developed."""
-
-    def snapshot(self):
-        return {
-            "at": datetime.now(timezone.utc).isoformat(),
-            "stale_seconds": 0,
-            "problems": [{"project": "map", "what": "Map feed is unavailable"}],
-            "projects": [],
-            "trouble": [],
-        }
-
-    def events(self, after):
-        return {"cursor": "stub", "events": []}
 
 
 def load_assets(web_root):
@@ -229,12 +212,9 @@ def main():
 
     directory = Path(__file__).resolve().parent
     try:
-        if (directory / "feed.py").is_file():
-            from feed import Feed
+        from feed import Feed
 
-            feed = Feed(str(Path(args.data_dir).absolute()), args.teamctl)
-        else:
-            feed = StubFeed()
+        feed = Feed(str(Path(args.data_dir).absolute()), args.teamctl)
         assets = load_assets(directory / "web")
     except Exception:
         print("teamctl map: could not load the map feed or assets", file=sys.stderr)
