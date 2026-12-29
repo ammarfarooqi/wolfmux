@@ -268,11 +268,22 @@ memory_lead_sessions() {
 # memory_require_owner asks); 1 for everybody else, a caller that fails the pane proof included. It never dies:
 # status is open to anyone, and this only decides which of its lines carry the folder's path and the lead's
 # conversation id (a path feeds a script; an id feeds `claude --resume`, which opens that conversation, card and all).
+# It also decides who may use the CTO's project pages (lib/cto-memory.sh). A caller without a role is you only when
+# operator_is_human (lib/operator.sh, the process tree) says so, whatever the policies are; without that library, or
+# with a process table that cannot be read, it is not. OPERATOR_WHY then says why.
 memory_caller_is_owner() {
   local team
   caller_resolve
   [ -z "$CALLER_NOT_HERE" ] || return 1
-  [ -n "$CALLER_ROLE" ] || return 0
+  if [ -z "$CALLER_ROLE" ]; then
+    # a function, not any command of that name: `type` alone would take a program on PATH
+    if [ "$(type -t operator_is_human)" != function ]; then
+      OPERATOR_WHY="lib/operator.sh is not loaded, so the human cannot be told apart"
+      return 1
+    fi
+    operator_is_human >/dev/null 2>&1
+    return
+  fi
   team="${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}"
   [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "$team" = "$(memory_team)" ] || return 1
   (team_paths "$team" && memory_lead_dir "$CALLER_ROLE") >/dev/null 2>&1
