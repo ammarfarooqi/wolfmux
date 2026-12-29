@@ -991,19 +991,22 @@ function emit(x) {
 # Dependency writers often do not spell out node_modules. Use the same link
 # discovery and physical paths as explicit operands, checking ancestors within
 # the lane because a workspace command can install at its root.
-function depsrules(d, p, b, here,   dir, dirs, values, switches, writers, commands, m, k, w, flag, eq, arg, verb, path, maybevalue) {
+function depsrules(d, p, b, here,   dir, dirs, values, switches, booleans, writers, m, k, w, flag, eq, arg, verb, path, maybevalue, maywrite) {
   m = CM[d]
   if (b == "corepack" && p < m) { b = A[d, ++p]; sub(/@.*$/, "", b) }
   if (b == "pn") b = "pnpm"
   if (b == "yarnpkg") b = "yarn"
   writers = "install|add|remove|uninstall"
   if (b == "npm") {
-    dirs = "^--prefix$"
-    values = "^(--workspace|-w|--registry|--loglevel)$"
+    dirs = "^(--prefix|-C)$"
+    values = "^(--workspace|-w|--registry|--reg|--loglevel|--tag|--cache|--userconfig|--globalconfig|--omit|--include)$"
+    switches = "^(--silent|-s|--quiet|-q|--verbose|-d|-dd|-ddd)$"
+    booleans = "^(--(no-)?(json|all|long|global|force|workspaces|ignore-scripts|package-lock|parseable|dry-run|offline)|-a|-l|-g|-f|-p|--ws|--porcelain)$"
     writers = writers "|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|ci|clean-install|ic|install-clean|isntall-clean|unlink|rm|r|un"
   } else if (b == "pnpm") {
     dirs = "^(-C|--dir)$"
-    values = "^(--filter|--filter-prod|-F)$"
+    values = "^(--filter|--filter-prod|-F|--reporter|--loglevel)$"
+    switches = "^(--recursive|-r|--workspace-root|-w|--silent|-s|--json|--long|--global|-g)$"
     writers = writers "|i|rm|un|uni"
   } else if (b == "yarn") {
     dirs = "^--cwd$"
@@ -1012,37 +1015,41 @@ function depsrules(d, p, b, here,   dir, dirs, values, switches, writers, comman
     switches = "^(--silent|--verbose|--offline|--non-interactive|--ignore-scripts|--frozen-lockfile|--immutable)$"
   } else if (b == "bun") {
     dirs = "^--cwd$"
+    values = "^(--env-file|--filter|-F)$"
+    switches = "^(--silent|--verbose|--if-present|--no-env-file|--workspaces)$"
     writers = writers "|i|ci|rm"
   } else return ""
   writers = "^(" writers ")$"
-  commands = "^(audit|cache|check|config|dedupe|dlx|doctor|exec|explain|help|info|list|ls|outdated|pack|pm|publish|run|run-script|search|show|test|t|view|why|whoami)$"
   dir = here
   verb = ""
   for (k = p + 1; k <= m; k++) {
     w = A[d, k]
     if (w == "--") { if (verb == "" && k < m) verb = A[d, k + 1]; break }
-    if (w ~ /^(--help|-h)$/ || (verb == "" && w ~ /^(--version|-v|-V)$/)) return ""
+    if (w ~ /^(--help|-h)$/ || (verb == "" && !maywrite && w ~ /^(--version|-v|-V)$/)) return ""
     eq = index(w, "="); flag = eq ? substr(w, 1, eq - 1) : w
     arg = ""
     if (w ~ /^-/) maybevalue = 0
     if (flag ~ dirs) { if (eq) arg = substr(w, eq + 1); else if (k < m) arg = A[d, ++k] }
     else if (b == "pnpm" && w ~ /^-C./) arg = substr(w, 3)
-    else if (!eq && values != "" && flag ~ values) { k++; continue }
-    else if (verb == "" && !eq && w ~ /^-/ && (switches == "" || w !~ switches)) maybevalue = 1
+    else if (!eq && flag ~ values) { if (A[d, k + 1] !~ /^-.+/) k++; continue }
+    # npm boolean config accepts a literal true or false as a separate value.
+    else if (!eq && b == "npm" && flag ~ booleans) { if (A[d, k + 1] ~ /^(true|false)$/) k++; continue }
+    else if (verb == "" && !eq && w ~ /^-/ && flag !~ switches) maybevalue = 1
     if (arg != "" && !index(AF[d, k], "$")) dir = rpath(arg, here)
     if (w ~ /^-/ || verb != "") continue
-    if (b == "pnpm" && w == "recursive") { maybevalue = 0; continue }
-    if (b == "yarn" && w == "workspace" && k < m) { maybevalue = 0; k++; continue }
-    # An unmodeled leading flag may take one separate value. Keep established
-    # command boundaries so a later script argument does not become a verb.
-    if (maybevalue && w !~ writers && w !~ commands) {
+    # An unknown flag may take this word as its value or leave it as the
+    # command. Record a possible writer and scan on only along the value branch.
+    if (maybevalue) {
+      if (w ~ writers) maywrite = 1
       maybevalue = 0
       continue
     }
+    if (b == "pnpm" && w == "recursive") continue
+    if (b == "yarn" && w == "workspace" && k < m) { k++; continue }
     verb = w
   }
   if (b == "yarn" && verb == "") verb = "install"
-  if (verb !~ writers) return ""
+  if (!maywrite && verb !~ writers) return ""
   do {
     path = (dir == "/" ? "" : dir) "/node_modules"
     cand(path)

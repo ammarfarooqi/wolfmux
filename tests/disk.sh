@@ -429,6 +429,9 @@ check "known switches preserve the first read or script command boundary" \
   'guard_deps "$SHARED" "$SHARED" "" \
     "npm --silent ll install" "npm -s start install" "npm --verbose run install" "npm --quiet ls install" \
     "pnpm -r run install" "pnpm -w list install" "yarn --silent custom install" "bun --silent run install"'
+check "npm boolean config takes literal true or false and preserves other command words" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "npm --json false install" &&
+   guard_deps "$SHARED" "$SHARED" "" "npm --json true ls install" "npm --json ls install"'
 check "unknown leading flags keep both readings of the next word" \
   'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" \
     "npm --fixture-option ls install" "npm --fixture-option run install" "npm --fixture-option install ls" \
