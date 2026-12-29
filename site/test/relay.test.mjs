@@ -40,6 +40,10 @@ test('each feature can be omitted without orphan images, headings or in-page lin
   for (let mask = 0; mask < 2 ** keys.length; mask++) {
     const flags = Object.fromEntries(keys.map((name, i) => [name, Boolean(mask & (1 << i))]));
     const html = render(flags);
+    const capabilities = html.indexOf('id="capabilities"');
+    assert.ok(capabilities >= 0 && capabilities < html.indexOf('id="teamwork"'));
+    if (flags.map) assert.ok(html.indexOf('id="product"') < capabilities);
+    if (flags.macApp) assert.ok(capabilities < html.indexOf('id="mac"'));
     const live = flags.map && flags.liveScreen;
     assert.equal(html.includes('One map.'), flags.map);
     assert.equal(html.includes('Mac app'), flags.macApp);

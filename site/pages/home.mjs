@@ -1,5 +1,6 @@
 import { stamp, ribbons, down, route } from '../lib/art.mjs';
 import { frame } from '../lib/screenshots.mjs';
+import { renderHomeCapabilities } from './capabilities.mjs';
 
 // The Map and the Mac app are not in the published release yet.
 const COMING = 'Coming with the next release';
@@ -76,6 +77,7 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
       : '<span>Team map</span>Studio, Dispatch and Stockroom'}</figcaption>
   </figure>` : ''}
   ${product(base, flags, pictures)}
+  ${renderHomeCapabilities(base)}
   ${mac(base, flags, pictures)}
   <section class="work split" id="teamwork">
     <div><p class="label">Teamwork &nbsp; / &nbsp; Example</p>

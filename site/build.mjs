@@ -21,6 +21,7 @@ import {
 } from './lib/seo.mjs';
 import { features } from './features.mjs';
 import { screenshots, screenshotSizes } from './lib/screenshots.mjs';
+import { capabilitiesPage } from './pages/capabilities.mjs';
 import { renderHome } from './pages/home.mjs';
 import { renderIndexBody, renderNotFoundBody } from './pages/listing.mjs';
 
@@ -30,7 +31,7 @@ const RELEASE_DOCS_DIR = process.env.WOLFMUX_RELEASE_DOCS_DIR;
 const REPO_DOCS_DIR = RELEASE_DOCS_DIR || REPO_DIR;
 const DIST_DIR = path.join(SITE_DIR, 'dist');
 const WIKI_DIR = path.join(SITE_DIR, 'wiki');
-const CSS_FILES = ['tokens.css', 'base.css', 'chrome.css', 'home.css', 'docs.css'];
+const CSS_FILES = ['tokens.css', 'base.css', 'chrome.css', 'home.css', 'docs.css', 'capabilities.css'];
 const FONT_FILES = [
   '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2',
   '@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2',
@@ -307,7 +308,7 @@ function main() {
   };
 
   const docPages = [...wiki, ...docs, ...adrs].map((page) => ({ ...page, body: renderDocBody({ site: SITE, page, nav }) }));
-  const pages = [home, wikiIndex, docsIndex, ...docPages, notes, notFound];
+  const pages = [home, capabilitiesPage(SITE), wikiIndex, docsIndex, ...docPages, notes, notFound];
   const indexable = pages.filter((page) => !page.noindex);
   for (const page of pages) {
     const html = renderShell({ site: SITE, page, version, assetVersion, body: page.body });

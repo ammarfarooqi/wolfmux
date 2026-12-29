@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WIDTHS = [320, 360, 390, 430, 768, 1024, 1440];
-const PAGES = { home: '/', 'quick start': '/wiki/quick-start/', 'wiki index': '/wiki/', reference: '/docs/', article: '/docs/adr/0004-dedicated-tmux-server/', notes: '/release-notes/' };
+const PAGES = { home: '/', capabilities: '/capabilities/', 'quick start': '/wiki/quick-start/', 'wiki index': '/wiki/', reference: '/docs/', article: '/docs/adr/0004-dedicated-tmux-server/', notes: '/release-notes/' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
 async function launch() {
@@ -62,6 +62,8 @@ test('no page is wider than the screen at supported viewport widths', async (t) 
           await page.close();
           continue;
         }
+        const capabilities = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Capabilities' });
+        assert.ok(await capabilities.isVisible(), `${name} at ${width}px has no visible Capabilities link`);
         await page.evaluate(() => document.fonts.ready);
         if ((await page.locator('main h1').count()) !== 1) failures.push(`${name} at ${width}px: expected one main heading`);
         if (url === '/') {
