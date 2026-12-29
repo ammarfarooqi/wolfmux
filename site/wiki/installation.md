@@ -1,6 +1,6 @@
 ---
 title: Install Wolfmux on macOS
-description: "Install Wolfmux on macOS: prerequisites, the install script, storing provider keys in the Keychain, checking with teamctl doctor, updating and uninstalling."
+description: Install Wolfmux on macOS: prerequisites, the install script, storing provider keys in the Keychain, checking with teamctl doctor, updating and uninstalling.
 order: 10
 ---
 
@@ -24,15 +24,9 @@ No Node, Docker, database server or daemon is needed.
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
-```
-
-This one line checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh` from it. It never uses `sudo`.
-
-Or install with Homebrew, then run the `install.sh` line that `brew` prints:
-
-```bash
-brew install ammarfarooqi/wolfmux/wolfmux
+git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux
+cd ~/Documents/wolfmux
+./install.sh
 ```
 
 The installer is idempotent. Every file it edits gets a `<file>.backup-YYYYMMDD-HHMMSS` copy first, and running it again changes nothing. This is everything it does:
@@ -72,7 +66,7 @@ teamctl doctor                  # expect no "!! WARNING !!" and no FAIL lines
 teamctl doctor --probe          # optional: asks each endpoint whether it accepts its key (nothing is billed)
 WOLFMUX_DRY_RUN=1 claude-glm    # shows endpoint, model and auth mode; starts nothing
 WOLFMUX_DRY_RUN=1 claude-kimi   # any provider name works; also shows billing and the metered gate
-~/.wolfmux/src/tests/smoke.sh   # the whole lifecycle with stub agents, no model calls, 2 to 4 minutes
+~/Documents/wolfmux/tests/smoke.sh   # the whole lifecycle with stub agents, no model calls, 2 to 4 minutes
 ```
 
 `--probe` reads your keys and sends each provider one incomplete request. Only the HTTP status is shown.
@@ -130,8 +124,7 @@ For where each provider issues its key, see [Models and providers](/wiki/models-
 
 | What | How |
 |------|-----|
-| Wolfmux | Run the install line again: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh \| bash` |
-| Wolfmux from Homebrew | `brew upgrade ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line that `brew` prints. |
+| Wolfmux | `git pull && tests/smoke.sh && ./install.sh` |
 | Claude Code | `claude update` |
 | Codex | Update the ChatGPT desktop app. |
 | Beads (optional backend only) | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
@@ -145,12 +138,12 @@ Do not run `codex login --with-api-key`. Do not export `ANTHROPIC_API_KEY` or `O
 
 ```bash
 teamctl destroy --worktrees     # in each project that has a team
-bash ~/.wolfmux/src/uninstall.sh   # add --purge to also remove an empty ~/.wolfmux
+./uninstall.sh                  # add --purge to also remove an empty ~/.wolfmux
 security delete-generic-password -s zai-coding-plan     # optional, and the same for
 security delete-generic-password -s wolfmux-kimi        # every provider key you added
 ```
 
-If you installed from your own clone, run `uninstall.sh` in that folder instead. `uninstall.sh` refuses to run while a team is up. It removes only what `install.sh` created, restores `~/.zshrc` byte for byte, and removes exactly the permission rules it added. Claude Code, Codex, Beads, your Keychain and your repositories are left alone. With `--purge`, a lead's notes in `~/.wolfmux/memory` block the removal unless you also pass `--purge-memory`.
+`uninstall.sh` refuses to run while a team is up. It removes only what `install.sh` created, restores `~/.zshrc` byte for byte, and removes exactly the permission rules it added. Claude Code, Codex, Beads, your Keychain and your repositories are left alone. With `--purge`, a lead's notes in `~/.wolfmux/memory` block the removal unless you also pass `--purge-memory`.
 
 ## Related pages
 

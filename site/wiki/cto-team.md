@@ -1,5 +1,5 @@
 ---
-title: "The CTO team: one team across your projects"
+title: The CTO team: one team across your projects
 description: What the Wolfmux CTO team is, its three agents, the cto commands, cross-project addresses, its four memory layers, and the limits of its human-only checks.
 order: 60
 ---

@@ -1,6 +1,6 @@
 ---
 title: Spend fewer tokens
-description: "The Wolfmux settings that cut token use: lead rotation, a cheap reader model, fresh worker conversations, output offload, context warnings and metrics."
+description: The Wolfmux settings that cut token use: lead rotation, a cheap reader model, fresh worker conversations, output offload, context warnings and metrics.
 order: 70
 ---
 
