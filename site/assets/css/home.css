@@ -31,20 +31,19 @@
   justify-content: space-between;
 }
 .lead {
-  position: relative;
   padding-block: clamp(2rem, 3.4vw, 3.25rem) clamp(2.25rem, 3.4vw, 3.25rem);
   background: var(--peach);
 }
-.lead h1 { font-size: min(7vw, 7rem); line-height: .93; word-spacing: .05em; white-space: nowrap; margin-block: .14em .3em; }
-.lead .narrow { display: none; }
-.lead .speed { width: .84em; margin-block: -.1em; transform: translateY(-.02em) rotate(-10deg); }
-.speed {
-  display: inline-block;
-  width: .92em;
-  margin-left: .165em;
-  vertical-align: bottom;
-  transform: translateY(.11em) rotate(-10deg);
+.headline {
+  display: flex;
+  align-items: center;
+  gap: .55em;
+  font-size: min(7vw, 6.3rem);
+  margin-block: .16em .32em;
 }
+.headline h1 { font-size: inherit; line-height: .95; word-spacing: .05em; }
+.headline .narrow { display: none; }
+.headline .speed { flex: none; width: 1.65em; transform: rotate(-10deg); }
 .lead > .label::before {
   content: "";
   display: inline-block;
@@ -55,8 +54,8 @@
   margin-right: .7em;
 }
 .pitch { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem 3rem; }
-.pitch p { font-size: clamp(1.125rem, 1.6vw, 1.375rem); font-weight: 680; line-height: 1.4; max-width: 34em; text-wrap: balance; }
-.home .pitch .coming { margin-top: .5rem; font-size: .9375rem; font-weight: 800; line-height: 1.35; }
+.pitch p { font-size: clamp(1.125rem, 1.7vw, 1.5rem); font-weight: 680; line-height: 1.4; max-width: 32em; }
+.pitch .coming { margin-top: .75rem; font-size: .9375rem; font-weight: 800; line-height: 1.35; }
 .pitch .actions { flex: none; }
 .actions {
   font-size: clamp(1rem, 1.3vw, 1.125rem);
@@ -188,9 +187,10 @@
 }
 @media (max-width: 52rem) {
   .split { display: block; }
-  .lead h1 { font-size: 7.9vw; }
+  .headline { margin-block: .24em .4em; }
   .home h2 { font-size: min(13.85vw, 5rem); }
   .pitch { display: block; }
+  .pitch p { text-wrap: balance; }
   .pitch .actions { margin-top: 1.375rem; }
   .stage { padding: 0 4.36vw 2.3125rem; }
   .stage .frame, .stage figcaption, .map .frame, .steps, .work .steps,
@@ -220,10 +220,15 @@
   .launch p { margin: 1.125rem 0 1.5rem; }
 }
 @media (max-width: 36rem) {
-  .lead h1 { font-size: 10.6vw; line-height: .95; margin-block: .32em .42em; }
-  .lead .narrow { display: inline; }
-  .lead .wide { display: none; }
-  .lead .speed { position: absolute; top: 1.125rem; right: var(--edge); width: 3.5rem; margin: 0; transform: rotate(-10deg); }
+  .headline {
+    position: relative;
+    display: block;
+    font-size: 11.9vw;
+    margin-block: .32em .42em;
+  }
+  .headline .narrow { display: inline; }
+  .headline .wide { display: none; }
+  .headline .speed { position: absolute; top: .14em; right: 0; }
   .shot.phone, .shot a.phone { display: block; }
   .empty.phone { display: grid; }
   .shot.desktop, .shot a.desktop { display: none; }

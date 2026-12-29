@@ -58,7 +58,10 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
   return `<main id="main" class="home">
   <div class="lead">
     <p class="label">Wolfmux for macOS</p>
-    <h1>The operating <br class="narrow">system <br class="wide">for <br class="narrow">AI engineering teams.${stamp}</h1>
+    <div class="headline">
+      <h1>The operating <br class="narrow">system <br class="wide">for AI <br class="narrow">engineering teams.</h1>
+      ${stamp}
+    </div>
     <div class="pitch">
       <div>
         <p>One lead plans and reviews. Workers build in their own Git branches.${flags.map ? ' You watch it all on one map.' : ''}</p>
