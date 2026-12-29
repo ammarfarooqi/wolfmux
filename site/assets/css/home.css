@@ -220,15 +220,11 @@
   .launch p { margin: 1.125rem 0 1.5rem; }
 }
 @media (max-width: 36rem) {
-  .headline {
-    position: relative;
-    display: block;
-    font-size: 11.9vw;
-    margin-block: .32em .42em;
-  }
+  .lead { position: relative; }
+  .headline { display: block; font-size: 10.6vw; margin-block: .32em .42em; }
   .headline .narrow { display: inline; }
   .headline .wide { display: none; }
-  .headline .speed { position: absolute; top: .14em; right: 0; }
+  .headline .speed { position: absolute; top: 1.125rem; right: var(--edge); width: 3.5rem; }
   .shot.phone, .shot a.phone { display: block; }
   .empty.phone { display: grid; }
   .shot.desktop, .shot a.desktop { display: none; }

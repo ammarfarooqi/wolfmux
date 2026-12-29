@@ -59,7 +59,7 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
   <div class="lead">
     <p class="label">Wolfmux for macOS</p>
     <div class="headline">
-      <h1>The operating <br class="narrow">system <br class="wide">for AI <br class="narrow">engineering teams.</h1>
+      <h1>The operating <br class="narrow">system <br class="wide">for <br class="narrow">AI engineering teams.</h1>
       ${stamp}
     </div>
     <div class="pitch">
