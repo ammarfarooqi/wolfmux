@@ -4,6 +4,7 @@ import { createPanel } from '../index.js';
 const params = new URLSearchParams(location.search);
 const dark = params.get('theme') === 'dark';
 const pending = params.has('pending');
+const provisional = params.has('provisional');
 document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 
 const now = Date.now();
@@ -66,6 +67,19 @@ const snapshot = {
     { kind: 'human_mail', team: cto.id, agent: null, text: 'Messages for the operator', since: ago(50), count: 3 },
   ],
 };
+
+const recordedProjects = projects.map((project) => ({
+  ...project,
+  teams: project.teams.map((team) => ({
+    ...team,
+    state: null,
+    counts: { open: null, in_progress: null, blocked: null, review: null, done_today: null },
+    focus: null,
+    agents: team.agents.map((agent) => ({
+      ...agent, state: null, context_percent: null, cpu_percent: null, rss_kb: null, wrote_at: null,
+    })),
+  })),
+}));
 
 const entries = [
   ['message', lead.id, scene.id, 'The western quay is ready'],
@@ -157,11 +171,21 @@ const overlay = createPanel(document.querySelector('#panel'), {
 });
 
 window.addEventListener('resize', draw);
-overlay.setSnapshot(pending ? {
+if (provisional) {
+  overlay.setSnapshot({
+    at: null, stale_seconds: null, projects: recordedProjects, trouble: [],
+    problems: [{ project: null, what: 'Reading live state' }],
+  });
+  window.addEventListener('map-preview-sample', ({ detail }) => {
+    overlay.setSnapshot(detail === 'partial' ? {
+      ...snapshot, projects: [projects[0], recordedProjects[1]], trouble: [],
+    } : snapshot);
+  });
+} else overlay.setSnapshot(pending ? {
   at: null, stale_seconds: null, projects: [], trouble: [],
   problems: [{ project: null, what: 'Dashboard sampling' }],
 } : params.has('mailonly') ? { ...snapshot, trouble: snapshot.trouble.filter(({ kind }) => kind === 'human_mail') } : snapshot);
-if (!pending) overlay.addEvents(events);
+if (!pending && !provisional) overlay.addEvents(events);
 if (params.has('overflow')) overlay.setOverflow(7);
 overlay.setConnection(params.has('lost') ? 'lost' : 'live', new Date(now).toISOString());
 if (!pending && params.has('agent')) {

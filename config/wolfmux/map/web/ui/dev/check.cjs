@@ -152,6 +152,21 @@ async function check() {
     await desktop.keyboard.press('Escape');
     await visible(drawer, false);
 
+    await desktop.goto(url + '?provisional');
+    await desktop.getByRole('button', { name: 'Directory' }).click();
+    assert.deepEqual(await desktop.locator('.wm-totals dd').allTextContents(), ['5', '—', '—', '15']);
+    assert.equal(await drawer.locator('.wm-stopped-teams').count(), 0);
+    assert.equal(await drawer.locator('.wm-member .wm-state').filter({ hasText: 'State not known yet' }).count(), 15);
+    assert.ok(await desktop.getByRole('button', { name: 'What needs me 0' }).isDisabled());
+    await shot(desktop, 'islands-provisional-state');
+    await desktop.evaluate(() => window.dispatchEvent(new CustomEvent('map-preview-sample', { detail: 'partial' })));
+    assert.deepEqual(await desktop.locator('.wm-totals dd').allTextContents(), ['5', '7', '1', '7']);
+    assert.equal(await drawer.locator('.wm-member .wm-state').filter({ hasText: 'State not known yet' }).count(), 7);
+    await desktop.evaluate(() => window.dispatchEvent(new CustomEvent('map-preview-sample')));
+    assert.deepEqual(await desktop.locator('.wm-totals dd').allTextContents(), ['5', '12', '3']);
+    await visible(drawer.getByText('Stopped teams (1)', { exact: true }));
+    await visible(desktop.getByRole('button', { name: 'What needs me 3' }));
+
     await mobile.goto(url);
     await visible(mobile.getByRole('region', { name: 'Map key' }));
     await mobile.getByRole('button', { name: 'Directory' }).tap();
