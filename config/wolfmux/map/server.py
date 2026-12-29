@@ -262,20 +262,66 @@ class MapHandler(BaseHTTPRequestHandler):
         self.respond(200, JSON, body)
 
 
-def open_browser(url):
-    # Every account can read process arguments with ps, so the URL and its key go
-    # only to the standard input of osascript. Openers on other systems, and a
-    # BROWSER command, take the URL as an argument: there the person opens it.
-    if sys.platform == "darwin" and not os.environ.get("BROWSER"):
-        try:
-            subprocess.run(
-                [OSASCRIPT], input=f'open location "{url}"\n', text=True, check=True,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=OPEN_TIMEOUT,
+class BrowserOpener:
+    """Open the map's URL once, and end an opener that still runs when the server exits."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._closed = False
+        self._process = None
+
+    def open(self, url):
+        # Every account can read process arguments with ps, so the URL and its key
+        # go only to the standard input of osascript. Openers on other systems, and a
+        # BROWSER command, take the URL as an argument: there the person opens it.
+        if sys.platform == "darwin" and not os.environ.get("BROWSER"):
+            try:
+                if self._run(f'open location "{url}"\n'):
+                    return
+            except (OSError, subprocess.SubprocessError):
+                pass
+        with self._lock:
+            if self._closed:
+                return
+        print(f"teamctl map: open this address in your browser: {url}", file=sys.stderr)
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            process = self._process
+            if process is not None:
+                self._kill_group(process)
+        if process is not None:
+            try:
+                process.wait(1)
+            except subprocess.TimeoutExpired:
+                pass  # KILL is sent; a process stuck in the kernel must not hold the exit.
+
+    def _run(self, script):
+        with self._lock:
+            if self._closed:
+                return False
+            process = subprocess.Popen(
+                [OSASCRIPT], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, text=True, start_new_session=True,
             )
-            return
-        except (OSError, subprocess.SubprocessError):
-            pass
-    print(f"teamctl map: open this address in your browser: {url}", file=sys.stderr)
+            self._process = process
+        with process:
+            try:
+                process.communicate(script, timeout=OPEN_TIMEOUT)
+            finally:
+                with self._lock:
+                    self._kill_group(process)
+                    self._process = None
+        return process.returncode == 0
+
+    @staticmethod
+    def _kill_group(process):
+        if process.returncode is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # The group is gone, or macOS found only exited processes.
 
 
 def exit_on_signals():
@@ -295,11 +341,12 @@ def exit_on_signals():
 
 
 def serve(args, feed, assets):
+    opener = BrowserOpener()
     try:
         with MapServer(args.port, feed, assets) as server:
             print(server.url, flush=True)
             if not args.no_open:
-                Thread(target=open_browser, args=(server.url,), daemon=True).start()
+                Thread(target=opener.open, args=(server.url,), daemon=True).start()
             server.serve_forever()
     except OSError as error:
         if error.errno == errno.EADDRINUSE:
@@ -307,6 +354,8 @@ def serve(args, feed, assets):
         else:
             print("teamctl map: could not start the loopback server", file=sys.stderr)
         return 1
+    finally:
+        opener.close()
     return 0
 
 

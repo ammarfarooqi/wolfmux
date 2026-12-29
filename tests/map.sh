@@ -333,7 +333,7 @@ if [ -e "$0.fail" ]; then echo "private detail" >&2; exit 1; fi
                 patch.object(server_module.sys, "platform", platform), redirect_stderr(output):
             if not extra:
                 os.environ.pop("BROWSER", None)
-            server_module.open_browser(url)
+            server_module.BrowserOpener().open(url)
         return output.getvalue()
 
     assert open_with() == ""
@@ -352,6 +352,57 @@ if [ -e "$0.fail" ]; then echo "private detail" >&2; exit 1; fi
         assert open_with(**options) == fallback, options
         assert not Path(f"{osascript}.stdin").exists() and not browser_log.exists(), options
     print("  pass  a failure, a timeout, BROWSER and other systems print the URL instead")
+
+    # The opener hangs, ignores signals and has a child. sleeping-opener stands in for osascript.
+    opener = root / "sleeping-opener"
+    opener.write_text("""#!/bin/sh
+trap '' TERM HUP INT
+{ printf '%s\\n' "$@"; env; } >"$0.public"
+cat >"$0.stdin"
+sleep 30 &
+echo "$! $$" >"$0.started"
+mv "$0.started" "$0.pids"
+wait
+""")
+    opener.chmod(0o700)
+    launcher = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import server
+server.OSASCRIPT = sys.argv[2]
+sys.platform = "darwin"
+sys.argv = ["map", "--", sys.argv[3], "unused"]
+sys.exit(server.main())
+"""
+    opener_env = {name: value for name, value in env.items() if name != "BROWSER"}
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        Path(f"{opener}.pids").unlink(missing_ok=True)
+        with subprocess.Popen(
+            [sys.executable, "-B", "-c", launcher, map_dir, opener, root], env=opener_env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as process:
+            pids = []
+            try:
+                url = process.stdout.readline().strip()
+                deadline = time.monotonic() + 5
+                while not Path(f"{opener}.pids").exists():
+                    assert time.monotonic() < deadline, "the opener fixture did not start"
+                    time.sleep(0.02)
+                pids = [int(pid) for pid in Path(f"{opener}.pids").read_text().split()]
+                process.send_signal(signum)
+                stdout, stderr = process.communicate(timeout=5)
+                assert process.returncode == 0 and not stdout and not stderr, (signum.name, stderr)
+                deadline = time.monotonic() + 2
+                while any(map(is_alive, pids)) and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                assert not any(map(is_alive, pids)), f"{signum.name} left the opener running"
+                assert Path(f"{opener}.stdin").read_text() == f'open location "{url}"\n'
+                assert url.partition("#key=")[2] not in Path(f"{opener}.public").read_text()
+            finally:
+                process.kill()
+                for pid in filter(is_alive, pids):
+                    os.kill(pid, signal.SIGKILL)
+    print("  pass  TERM, HUP and INT leave no opener process, and it gets the key on stdin only")
 
     # The real feed with a dashboard that hangs: its whole process group must end.
     real = root / "real"
