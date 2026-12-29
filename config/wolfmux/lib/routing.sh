@@ -40,10 +40,20 @@ _routing_model_identity() {
   esac
 }
 
+_routing_astra_identity() {
+  [[ "$1" = codex:*astra* ]]
+}
+
+_routing_astra_model() (
+  model_info "$(_routing_model_key "$1")" &&
+    _routing_astra_identity "$(_routing_model_identity)"
+)
+
 _routing_premium() {
   case "${2:-}" in fable | astra) return 0 ;; esac
+  if _routing_astra_identity "$1"; then return 0; fi
   case "$1" in
-    claude:fable | claude:claude-fable* | codex:*astra* | codex:gpt-6.1-sol | codex:gpt-6.1-sol-*)
+    claude:fable | claude:claude-fable* | codex:gpt-6.1-sol | codex:gpt-6.1-sol-*)
       return 0 ;;
   esac
   return 1

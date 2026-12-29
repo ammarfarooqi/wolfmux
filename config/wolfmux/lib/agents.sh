@@ -852,8 +852,7 @@ agent_route_model() {
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then printf '%s\n' "$model"; return; fi
   if [ -z "$rows" ]; then rows="$(_agent_route_tasks "$role")" || exit $?; fi
   # A design grant does not authorize an explicit switch back to Astra.
-  if [ -n "$model" ] && [ "$(reg_field "$role" route_policy)" = design-astra ] &&
-    (model_info "$(_routing_model_key "$model")" && [ "$(_routing_model_identity)" = codex:gpt-6.3-astra ]); then
+  if [ -n "$model" ] && [ "$(reg_field "$role" route_policy)" = design-astra ] && _routing_astra_model "$model"; then
     (require_operator 'classified model astra' 'a human-only model' 'pick a model in the class ladder') || return 64
   fi
   case "$focus" in
@@ -900,8 +899,9 @@ _agent_design_only() {
 }
 
 _agent_guard_design_launch() {
-  local role="$1" rows focus item
+  local role="$1" model="$2" rows focus item
   routing_design_astra_enabled || die "the owner’s Astra design grant is no longer active" 64
+  [ "$model" = codex:gpt-6.3-astra ] || die "the Astra design grant covers only GPT-6.3 Astra" 64
   rows="$(_agent_route_tasks "$role")" || exit $?
   _agent_design_only "$rows" || die "the Astra design route requires design-only ready work" 64
   focus="$(reg_field "$role" route_task)"
@@ -935,8 +935,7 @@ _agent_record_route() {
   model_id="$(model_info "$model" && printf '%s' "$MODEL_ID")" || return 1
   if [ -n "$policy" ]; then
     ids=""
-  elif [ "$(reg_field "$role" route_policy)" = design-astra ] &&
-    ! (model_info "$model" && [ "$(_routing_model_identity)" = codex:gpt-6.3-astra ]); then
+  elif [ "$(reg_field "$role" route_policy)" = design-astra ] && ! _routing_astra_model "$model"; then
     # Keep the grant provenance across model changes. An explicit owner
     # selection of Astra can replace it.
     policy=design-astra
@@ -952,8 +951,9 @@ _agent_relaunch_model() {
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then printf '%s\n' "$model"; return; fi
   launched="$(reg_field "$role" launched_model)"
   rows="$(_agent_route_tasks "$role")" || return 1
-  if [ "$model" = astra ] && [ "$(reg_field "$role" route_policy)" = design-astra ]; then
+  if [ "$(reg_field "$role" route_policy)" = design-astra ] && _routing_astra_model "$model"; then
     routing_design_astra_enabled || { _routing_refuse 'the owner’s Astra design grant is no longer active'; return; }
+    [ "$model" = astra ] || { _routing_refuse 'the Astra design grant requires the astra launcher key'; return; }
     _routing_design_astra_caller && [ "$rows" != '[]' ] && _agent_design_only "$rows" ||
       { _routing_refuse 'the Astra design route needs a verified manager and ready design work'; return; }
     printf '%s\n' "$model"
@@ -1609,7 +1609,7 @@ _agent_mark_launched() {
 
 cmd_run_agent() {
   local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir reader
-  local route_policy
+  local route_policy launch_model design_launch=0
   [ -n "$root" ] && [ -n "$role" ] || die_usage "internal use: _run-agent <root> <role> [--continue]"
   if [ "${3:-}" = "--continue" ]; then resume=1; fi
   export WOLFMUX_ROOT="$root"
@@ -1617,7 +1617,8 @@ cmd_run_agent() {
   load_project
   reg_exists "$role" || die "no registry record for role '$role' in $(short_path "$ROOT")"
   route_policy="$(reg_field "$role" route_policy)"
-  _agent_guard_security_launch "$role" "$(_agent_launch_model "$role")" "$(reg_field "$role" route_task)"
+  launch_model="$(_agent_launch_model "$role")"
+  _agent_guard_security_launch "$role" "$launch_model" "$(reg_field "$role" route_task)"
   # A new session of the lead: how the last one ended no longer describes the team.
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then team_end_clear; fi
   launcher="$(reg_field "$role" launcher)"
@@ -1656,7 +1657,9 @@ cmd_run_agent() {
   # Where the turn hooks keep this agent's mail, memory and turn state (lib/hooks.sh). The hot
   # path in bin/teamctl reads it from the environment: it loads nothing that could work it out.
   WOLFMUX_RUN_DIR="$(run_dir_ensure "$role")"
-  if [ "$WOLFMUX_MODEL" != astra ] || [ "$route_policy" != design-astra ]; then
+  if [ "$route_policy" = design-astra ] && _routing_astra_model "$launch_model"; then
+    design_launch=1
+  else
     _agent_mark_launched "$role" "$WOLFMUX_MODEL" "$(reg_field "$role" model_id)"
   fi
   export WOLFMUX_SESSION WOLFMUX_MODEL WOLFMUX_RUN_DIR
@@ -1778,8 +1781,8 @@ $prompt
   # when the team started (the environment outranks the config file). The record already says which
   # model this agent runs; the launcher reads the config file afresh for whatever else it needs.
   unset WOLFMUX_FABLE_MODEL WOLFMUX_OPUS_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_MODEL_POLICY
-  if [ "$WOLFMUX_MODEL" = astra ] && [ "$route_policy" = design-astra ]; then
-    _agent_guard_design_launch "$role"
+  if [ "$design_launch" -eq 1 ]; then
+    _agent_guard_design_launch "$role" "$launch_model"
     _agent_mark_launched "$role" "$WOLFMUX_MODEL" "$model_id"
   fi
   exec "$launcher" "${args[@]}"
@@ -2013,8 +2016,8 @@ _agent_restart() {
     [ -n "${ROTATE_ACTING:-}" ] || require_manager restart "$role" # teamctl rotate asked already (lib/rotate.sh)
     if [ "$restart_kind" = automatic ] && [ -z "$new_model$live_model$route_why" ]; then
       route_check=_agent_relaunch_model
-    elif [ -z "$new_model$live_model" ] && [ "$planned_model" = astra ] &&
-      [ "$(reg_field "$role" route_policy)" = design-astra ]; then
+    elif [ -z "$new_model$live_model" ] && [ "$(reg_field "$role" route_policy)" = design-astra ] &&
+      _routing_astra_model "$planned_model"; then
       # Reusing a policy-derived model is still subject to the live grant.
       route_check=_agent_relaunch_model
     fi
@@ -2083,7 +2086,7 @@ _agent_restart() {
   if [ "$role" != "$WOLFMUX_LEAD_ROLE" ] && [ "$route_check" = agent_route_model ]; then
     if [ -z "$RESTART_PREV_RECORD" ]; then RESTART_PREV_RECORD="$(reg_get "$role")"; fi
     _agent_record_route "$role" "$model" "$route_why" "" "$route_ids"
-  elif [ "$model" = astra ] && [ "$(reg_field "$role" route_policy)" = design-astra ] &&
+  elif [ "$(reg_field "$role" route_policy)" = design-astra ] && _routing_astra_model "$model" &&
     [ -n "$(reg_field "$role" route_task)" ]; then
     # The relaunch selected the ready design assignments rather than the initial spawn focus.
     RESTART_PREV_RECORD="$(reg_get "$role")"

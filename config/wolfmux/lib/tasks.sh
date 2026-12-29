@@ -333,7 +333,8 @@ cmd_task() {
       security | security-review) agent_require_security_model "$role" "$route_class" ;;
       *)
         running_model="$(_agent_running_model "$role")" || exit $?
-        if [ "$running_model" = codex:gpt-6.3-astra ] && [ "$(reg_field "$role" route_policy)" = design-astra ]; then
+        if [ "$(reg_field "$role" route_policy)" = design-astra ] &&
+          _routing_astra_model "$running_model" && ! caller_is_you; then
           [ "$route_class" = design ] || die "the owner's Astra design grant only covers design assignments" 64
           routing_design_astra_enabled || die "the owner's Astra design grant is no longer active" 64
           _routing_design_astra_caller || die "the Astra design grant requires a verified manager" 64
