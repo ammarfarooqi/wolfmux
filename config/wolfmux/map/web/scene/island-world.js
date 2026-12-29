@@ -56,7 +56,7 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
       );
       landmarks.push({ landmark, busy: room.busy });
     }
-    if (hints.board) {
+    if (hints.board && !map.readingTeams) {
       const board = addAt(models, theme.createNoticeBoard(), anchor(room, hints.board));
       const counts = room.team.counts ?? {};
       board.userData.set({
@@ -71,7 +71,7 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
       const label = labels.make(text, position, 'wm-map-board', 28);
       boardLabels.push(label);
     }
-    if (hints.pile) {
+    if (hints.pile && !map.readingTeams) {
       const pile = addAt(models, theme.createDonePile(), anchor(room, hints.pile));
       const count = room.team.counts?.done_today ?? 0;
       pile.userData.set(count);

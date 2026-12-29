@@ -11,6 +11,7 @@ import { createLayout } from './layout.js';
 
 const islands = process.env.MAP_THEME === 'islands';
 const panelFiles = process.env.MAP_PANEL_DIR;
+const startup = process.env.MAP_STARTUP === '1';
 const demoKey = 'generated-browser-fixture-key';
 const fixture = {
   at: new Date().toISOString(),
@@ -140,6 +141,12 @@ export function createPanel(host, { onFocusTeam, onFlyTo }) {
 }
 `;
 const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript' };
+let currentSnapshot = startup ? {
+  at: fixture.at,
+  projects: fixture.projects.map(({ id }) => ({ id, teams: [] })),
+  problems: [{ project: null, what: 'Team list not known yet. Sampling dashboard.' }],
+  trouble: [],
+} : fixture;
 let events = [];
 let cursor = 0;
 const server = createServer(async (req, res) => {
@@ -151,7 +158,7 @@ const server = createServer(async (req, res) => {
   if (path.startsWith('/api/')) {
     res.setHeader('Content-Type', 'application/json');
     if (req.headers['x-wolfmux-map-key'] !== demoKey) return res.writeHead(403).end('{"error":"Forbidden"}');
-    if (path === '/api/snapshot') res.end(JSON.stringify(fixture));
+    if (path === '/api/snapshot') res.end(JSON.stringify(currentSnapshot));
     else {
       const after = url.searchParams.get('after');
       res.end(JSON.stringify({ cursor: String(cursor), events: after === null || Number(after) === cursor ? [] : events }));
@@ -265,7 +272,9 @@ try {
     throw new Error(`Map never rendered: ${errors.join('; ')} ${await page.locator('body').innerText()}`, { cause: error });
   }
   await waitForPanel(page);
-  if (panelFiles) {
+  if (startup) {
+    await checkStartup(page);
+  } else if (panelFiles) {
     await checkRealPanel(page);
   } else if (islands) {
     await checkIslands(page);
@@ -469,4 +478,19 @@ async function checkRealPanel(page) {
   await event.click();
   assert.match(await page.locator('.wm-detail').innerText(), /Courier inspection/);
   console.log('Integrated panel passed: snapshot totals, directory selection, needs tour, courier details.');
+}
+
+async function checkStartup(page) {
+  const status = page.getByText('Reading teams...', { exact: true });
+  assert.ok(await status.isVisible());
+  assert.equal(await page.locator('.wm-map-room').count(), 1);
+  assert.equal(await page.locator('.wm-map-problem, .wm-map-board, .wm-map-agent').count(), 0);
+  if (output) await page.screenshot({ path: join(output, 'islands-reading-teams.png') });
+
+  currentSnapshot = fixture;
+  await page.locator('.wm-map-room:visible').filter({ hasText: /^orchard/ }).waitFor({ timeout: 12_500 });
+  assert.equal(await status.count(), 0);
+  assert.equal(await page.locator('.wm-map-room').count(), fixture.projects[0].teams.length + 1);
+  if (output) await page.screenshot({ path: join(output, 'islands-first-sample.png') });
+  console.log('Startup passed: neutral harbour-only view expands after the first team sample.');
 }
