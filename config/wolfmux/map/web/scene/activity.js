@@ -23,6 +23,7 @@ export function currentTask(agent) {
 }
 
 export function activity(agent, at) {
+  if (agent.state == null) return 'unknown';
   if (agent.state !== 'running') return 'stopped';
   const tasks = agent.tasks ?? [];
   if (tasks.some(({ status }) => status === 'blocked')) return 'blocked';

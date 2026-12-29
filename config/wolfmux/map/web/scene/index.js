@@ -110,7 +110,8 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
         ? !hoveredHere : !hoveredHere && !selectedHere && !zoomed));
       label.priority = hoveredHere ? 107 : selectedHere ? 105 : priority;
       const item = zoomed || hoveredHere ? taskTitle(agent) : '';
-      const detail = state === 'still' && (zoomed || hoveredHere) ? lastWrite(agent, sampleAt) : '';
+      const detail = state === 'unknown' ? 'Live state not known'
+        : state === 'still' && (zoomed || hoveredHere) ? lastWrite(agent, sampleAt) : '';
       const text = [name, item, detail].filter(Boolean).join('\n');
       if (label.node.textContent !== text) label.node.textContent = text;
       const actor = islandView.actors.get(id);
@@ -122,8 +123,11 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       }
     }
     for (const [room, label] of roomLabels) {
-      const text = !map.readingTeams && !zoomed && !room.parked
-        ? `${label.name} · ${room.working} working · ${room.attention} need attention` : label.name;
+      let text = label.name;
+      if (!map.readingTeams && !zoomed && !room.parked) {
+        text += room.unknownState ? ' · live state not known'
+          : ` · ${room.working} working · ${room.attention} need attention`;
+      }
       if (label.node.textContent !== text) label.node.textContent = text;
     }
     for (const label of islandView.boardLabels) label.skip = !zoomed;
@@ -236,7 +240,8 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       invalidate();
     }
     const task = seat && currentTask(seat.agent)?.title;
-    const detail = seat?.activity === 'still' ? lastWrite(seat.agent, sampleAt) : '';
+    const detail = seat?.agent.state == null && seat ? 'Live state not known'
+      : seat?.activity === 'still' ? lastWrite(seat.agent, sampleAt) : '';
     canvas.title = [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
   }
 
@@ -284,7 +289,8 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     const point = islands ? seat.position.clone().add(new Vector3(0, (state === 'stopped' ? 0.64 : 1.73) * scale, 0))
       : new Vector3(x, 1.25 * scale, state === 'running' ? z + 0.53 : z);
     const task = currentTask(agent)?.title;
-    const write = seat.activity === 'still' ? lastWrite(agent, sampleAt) : '';
+    const write = agent.state == null ? 'Live state not known'
+      : seat.activity === 'still' ? lastWrite(agent, sampleAt) : '';
     const label = labels.make(
       name, point,
       `wm-map-agent ${type}`, priority, [name, task, write, ...problems.map(({ text }) => text)].filter(Boolean).join('\n'),
@@ -297,7 +303,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       label.head = point.clone();
       label.node.classList.add('wm-map-task-sign');
     }
-    if (state === 'running') label.feet = islands ? seat.position.clone() : new Vector3(x, 0, z + 0.53);
+    if (state !== 'stopped') label.feet = islands ? seat.position.clone() : new Vector3(x, 0, z + 0.53);
     staticLabels.push(label);
     agents.set(agent.id, { seat, label, priority, name });
   }
@@ -348,7 +354,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       readingTeams,
       nextMap.rooms.map((room) => [
         room.team?.id, room.name, room.x, room.z, room.teams?.map(({ id }) => id), room.hub,
-        room.kind, room.team?.counts, room.width, room.depth,
+        room.kind, room.team?.counts, room.unknownState, room.width, room.depth,
         room.seats.map(({ agent, activity: status, work: station }) => [
           agent.id, agent.role, agent.kind, agent.state, status, station, agent.model,
           agent.context_percent, currentTask(agent)?.title, currentTask(agent)?.class, agent.wrote_at,

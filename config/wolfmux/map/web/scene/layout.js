@@ -116,7 +116,7 @@ export function createLayout() {
     let parkedProjects = 0;
 
     for (const project of snapshot.projects) {
-      const running = project.teams.some((team) => team.agents.some((agent) => agent.state === 'running'));
+      const running = project.teams.some((team) => team.state === null || team.agents.some((agent) => agent.state !== 'stopped'));
       if (running) {
         active.push(...project.teams);
       } else {

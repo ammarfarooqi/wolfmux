@@ -111,7 +111,7 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
     for (const { object, seat, motion } of actors.values()) {
       object.position.copy(motion?.position ?? seat.position);
       object.rotation.y = motion?.yaw ?? 0;
-      theme.pose(object, motion?.activity ?? seat.activity, motion?.seconds ?? seconds, seat.seed);
+      theme.pose(object, motion?.activity ?? seat.activity, motion?.seconds ?? (seat.activity === 'unknown' ? 0 : seconds), seat.seed);
     }
     for (const { landmark, busy } of landmarks) landmark.userData.update?.(seconds, busy);
     harbourLight?.userData.update?.(seconds);
@@ -150,6 +150,6 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
   return {
     map, actors, bridgePoints, lighthousePoint, boardLabels, tick, finishWork, dispose,
     moving: () => unread > 0 || effects.length > 0 ||
-      [...actors.values()].some(({ seat }) => !['still', 'stopped'].includes(seat.activity)),
+      [...actors.values()].some(({ seat }) => !['still', 'stopped', 'unknown'].includes(seat.activity)),
   };
 }

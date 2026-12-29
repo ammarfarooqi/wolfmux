@@ -11,6 +11,7 @@ const agent = { state: 'running', kind: 'worker', role: 'code-review', tasks: []
 
 test('activity follows precedence and uses the snapshot sample time', () => {
   const permission = { since: fresh };
+  assert.equal(activity({ ...agent, state: null, tasks: [blocked], approval: permission }, at), 'unknown');
   assert.equal(activity({ ...agent, state: 'stopped', tasks: [blocked], approval: permission }, at), 'stopped');
   assert.equal(activity({ ...agent, tasks: [blocked], approval: permission }, at), 'blocked');
   assert.equal(activity({ ...agent, tasks: [review], approval: permission }, at), 'approval');

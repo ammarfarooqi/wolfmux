@@ -11,7 +11,7 @@ import { createLayout } from './layout.js';
 
 const islands = process.env.MAP_THEME === 'islands';
 const panelFiles = process.env.MAP_PANEL_DIR;
-const startup = process.env.MAP_STARTUP === '1';
+const startup = process.env.MAP_STARTUP;
 const demoKey = 'generated-browser-fixture-key';
 const fixture = {
   at: new Date().toISOString(),
@@ -141,10 +141,23 @@ export function createPanel(host, { onFocusTeam, onFlyTo }) {
 }
 `;
 const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript' };
+function provisional(projects) {
+  return projects.map((project) => ({
+    ...project,
+    teams: project.teams.map((team) => ({
+      ...team, state: null, counts: null,
+      agents: team.agents.map((agent) => ({
+        ...agent, state: null, wrote_at: null, approval: null, context_percent: null,
+      })),
+    })),
+  }));
+}
+
 let currentSnapshot = startup ? {
   at: fixture.at,
-  projects: fixture.projects.map(({ id }) => ({ id, teams: [] })),
-  problems: [{ project: null, what: 'Team list not known yet. Sampling dashboard.' }],
+  projects: startup === 'provisional' ? provisional(fixture.projects)
+    : fixture.projects.map(({ id }) => ({ id, teams: [] })),
+  problems: [{ project: null, what: 'Live state is being read.' }],
   trouble: [],
 } : fixture;
 let events = [];
@@ -273,7 +286,8 @@ try {
   }
   await waitForPanel(page);
   if (startup) {
-    await checkStartup(page);
+    if (startup === 'provisional') await checkProvisional(page);
+    else await checkStartup(page);
   } else if (panelFiles) {
     await checkRealPanel(page);
   } else if (islands) {
@@ -493,4 +507,21 @@ async function checkStartup(page) {
   assert.equal(await page.locator('.wm-map-room').count(), fixture.projects[0].teams.length + 1);
   if (output) await page.screenshot({ path: join(output, 'islands-first-sample.png') });
   console.log('Startup passed: neutral harbour-only view expands after the first team sample.');
+}
+
+async function checkProvisional(page) {
+  const pending = page.locator('.wm-map-room').filter({ hasText: /cto · live state not known/i });
+  assert.ok(await pending.isVisible());
+  assert.equal(await page.locator('.wm-map-agent').count(), 99);
+  assert.equal(await page.locator('.wm-map-stopped').count(), 0);
+  const before = await page.evaluate(() => window.mapFrames);
+  await page.waitForTimeout(420);
+  assert.equal(await page.evaluate(() => window.mapFrames), before, 'Provisional people stay still');
+  if (output) await page.screenshot({ path: join(output, 'islands-provisional.png') });
+
+  currentSnapshot = fixture;
+  await page.locator('.wm-map-room:visible').filter({ hasText: /^cto · .* working/ }).waitFor({ timeout: 12_500 });
+  assert.equal(await pending.count(), 0);
+  assert.ok(await page.locator('.wm-map-stopped').count() > 0);
+  console.log('Provisional startup passed: static unknown agents become live or stopped without a reload.');
 }

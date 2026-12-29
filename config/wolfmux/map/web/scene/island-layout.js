@@ -51,13 +51,14 @@ export function createIslandLayout(theme) {
   function addIsland(map, team, isHub, at) {
     const agents = [...team.agents].sort((a, b) =>
       Number(b.kind === 'lead') - Number(a.kind === 'lead') || a.id.localeCompare(b.id));
-    const running = agents.filter(({ state }) => state === 'running');
-    const stopped = agents.filter(({ state }) => state !== 'running');
+    const seated = agents.filter(({ state }) => state !== 'stopped');
+    const running = seated.filter(({ state }) => state === 'running');
+    const stopped = agents.filter(({ state }) => state === 'stopped');
     const classes = running.flatMap((agent) => (agent.tasks ?? []).map((task) => task.class).filter(Boolean));
     const kind = isHub ? 'harbour' : theme.islandKind({ name: team.name, classes });
     if (!localSeats.has(team.id)) localSeats.set(team.id, new Map());
     const indices = localSeats.get(team.id);
-    for (const agent of running) {
+    for (const agent of seated) {
       if (!indices.has(agent.id)) indices.set(agent.id, indices.size);
     }
     const center = centerFor(team, isHub);
@@ -71,7 +72,7 @@ export function createIslandLayout(theme) {
       name: team.name, hub: isHub, seats: [],
       seed: seeded(team.id ?? team.name),
     };
-    for (const agent of running) {
+    for (const agent of seated) {
       addSeat(map, room, agent, hints.stations[indices.get(agent.id)], false, at);
     }
     stopped.forEach((agent, i) => addSeat(map, room, agent, hints.sleepers[i], false, at));
@@ -86,6 +87,7 @@ export function createIslandLayout(theme) {
     room.working = workers.filter(({ activity: state }) => state === 'working').length;
     room.attention = workers.filter(({ activity: state }) => state === 'approval' || state === 'blocked').length;
     room.busy = running.length ? room.working / running.length : 0;
+    room.unknownState = team.state === null || seated.some(({ state }) => state == null);
     room.running = running.length;
     room.stopped = stopped.length;
   }
@@ -96,8 +98,9 @@ export function createIslandLayout(theme) {
     const quiet = [];
     let parkedProjects = 0;
     for (const { teams } of snapshot.projects) {
-      if (teams.some((team) => team.agents.some(({ state }) => state === 'running'))) active.push(...teams);
-      else {
+      if (teams.some((team) => team.state === null || team.agents.some(({ state }) => state !== 'stopped'))) {
+        active.push(...teams);
+      } else {
         quiet.push(...teams);
         parkedProjects += 1;
       }
