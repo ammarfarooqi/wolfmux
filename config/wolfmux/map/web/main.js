@@ -5,8 +5,19 @@ import { createPanel } from './ui/index.js';
 const sceneHost = document.querySelector('#scene');
 const panelHost = document.querySelector('#panel');
 
-for (const [name, color] of Object.entries(theme.palette.ui ?? {})) {
-  document.documentElement.style.setProperty(`--map-ui-${name}`, color);
+const { palette } = theme;
+const colors = {
+  foreground: palette.ink,
+  muted: palette.muted ?? palette.teamRoute,
+  accent: palette.accent ?? palette.route,
+  danger: palette.danger ?? palette.route,
+  background: palette.surface,
+  surface: palette.surface,
+  border: palette.border,
+  ...palette.ui,
+};
+for (const [name, color] of Object.entries(colors)) {
+  if (color) document.documentElement.style.setProperty(`--map-ui-${name}`, color);
 }
 
 function select(agentId) {

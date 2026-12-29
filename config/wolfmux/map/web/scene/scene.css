@@ -63,6 +63,16 @@ html, body {
   border-color: var(--map-ui-accent);
 }
 
+.wm-map-event {
+  max-width: min(33rem, calc(100vw - 1rem));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  pointer-events: auto;
+}
+
 .wm-map-stopped {
   color: var(--map-ui-muted);
   background: var(--map-ui-surface);
