@@ -1,7 +1,7 @@
 """Isolated feed fixtures. The dashboard stub neither opens tmux nor reads a real store."""
 
 from contextlib import closing, redirect_stderr
-from datetime import datetime
+from datetime import date, datetime, time as wall_time, timedelta, timezone
 import io
 import json
 from pathlib import Path
@@ -24,7 +24,8 @@ CREATE TABLE msg(
 );
 CREATE TABLE task(
     id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, description TEXT, status TEXT,
-    priority INTEGER, assignee TEXT, created_at TEXT, updated_at TEXT, status_since TEXT
+    priority INTEGER, assignee TEXT, created_at TEXT, updated_at TEXT, status_since TEXT,
+    failed INTEGER DEFAULT 0
 );
 CREATE TABLE event(at TEXT, actor TEXT, kind TEXT, ref TEXT, detail TEXT);
 CREATE INDEX idx_event_kind_ref ON event(kind, ref);
@@ -76,14 +77,15 @@ def add_message(db, sender, recipient, subject, created):
     ).lastrowid
 
 
-def add_task(db, title, assignee, created, status="open", priority=2):
+def add_task(db, title, assignee, created, status="open", priority=2, task_class=None):
     key = db.execute(
         "INSERT INTO task(title, description, status, priority, assignee, created_at, updated_at)"
         " VALUES(?,?,?,?,?,?,?)",
         (title, DESCRIPTION, status, priority, assignee, created, created),
     ).lastrowid
+    route = {"class": task_class, "unknown": OTHER_PRIVATE}
     db.execute("INSERT INTO event VALUES(?, 'lead', 'task_create', ?, ?)",
-               (created, f"t{key}", OTHER_PRIVATE))
+               (created, f"t{key}", json.dumps(route)))
     return key
 
 
@@ -148,7 +150,7 @@ cat "$WOLFMUX_DATA/dashboard.json"
 
     def test_snapshot_joins_tasks_and_four_trouble_kinds(self):
         with closing(sqlite3.connect(self.alpha)) as db, db:
-            task_id = add_task(db, SCRIPT_SUBJECT, "west.runner", at(1), priority=0)
+            task_id = add_task(db, SCRIPT_SUBJECT, "west.runner", at(1), priority=0, task_class="code")
             db.execute("UPDATE task SET status='blocked', updated_at=? WHERE id=?", (at(2), task_id))
             add_task(db, HIDDEN_SUBJECT, "default.lead", at(3), "review")
             add_task(db, "closed task", "lead", at(4), "closed")
@@ -177,10 +179,14 @@ cat "$WOLFMUX_DATA/dashboard.json"
         self.assertEqual("running", beta["teams"][0]["state"])
         self.assertTrue(beta["teams"][0]["is_hub"])
         self.assertEqual([HIDDEN_SUBJECT], [task["title"] for task in default["agents"][0]["tasks"]])
+        self.assertIsNone(default["agents"][0]["tasks"][0]["class"])
+        self.assertIsNone(default["agents"][0]["approval"])
         runner = west["agents"][1]
         self.assertEqual(71, runner["context_percent"])
         self.assertEqual([{"id": "t1", "title": SCRIPT_SUBJECT,
-                           "status": "blocked", "priority": 0, "since": at(2)}], runner["tasks"])
+                           "status": "blocked", "priority": 0, "since": at(2),
+                           "class": "code"}], runner["tasks"])
+        self.assertEqual({"since": at(4)}, runner["approval"])
         self.assertEqual("Second project's work", beta["teams"][0]["agents"][0]["tasks"][0]["title"])
 
         trouble = {row["kind"]: row for row in snapshot["trouble"]}
@@ -245,22 +251,104 @@ cat "$WOLFMUX_DATA/dashboard.json"
                            " WHERE id=?", (at(6), key))
                 db.execute("INSERT INTO event VALUES(?, 'west.runner', 'task_claim', ?, '')",
                            (at(6), f"t{key}"))
-            db.execute("INSERT INTO event VALUES(?, 'lead', 'task_close', ?, ?)",
-                       (at(7), f"t{assigned}", OTHER_PRIVATE))
             db.execute("UPDATE task SET status='closed', updated_at=? WHERE id=?", (at(7), assigned))
+            db.execute("INSERT INTO event VALUES(?, 'human', 'task_close', ?, ?)",
+                       (at(7), f"t{assigned}", OTHER_PRIVATE))
         response = self.feed.events(initial["cursor"])
         assignments = [event for event in response["events"] if event["kind"] == "task_assigned"]
         self.assertEqual([(f"t{assigned}", "alpha/default/lead"), (f"t{unassigned}", "alpha/west/runner")],
                          [(event["ref"], event["from"]) for event in assignments])
         self.assertTrue(all(event["to"] == "alpha/west/runner" for event in assignments))
-        statuses = [row["status"] for row in response["events"] if row["ref"] == f"t{assigned}"
+        self.assertTrue(all("by" not in event for event in assignments))
+        statuses = [(row["status"], row["by"]) for row in response["events"] if row["ref"] == f"t{assigned}"
                     and row["kind"] == "task_status"]
-        self.assertEqual(["open", "in_progress", "closed"], statuses)
+        self.assertEqual([("open", "alpha/default/lead"), ("in_progress", "alpha/west/runner"),
+                          ("closed", "human")], statuses)
         self.assertEqual([], self.feed.events(response["cursor"])["events"])
         self.assert_private(response)
 
+    def test_status_actor_tracks_each_operation_with_the_same_timestamp(self):
+        initial = self.feed.events(None)
+        with closing(sqlite3.connect(self.alpha)) as db, db:
+            key = add_task(db, "review cycle", "west.runner", at(1), status="in_progress")
+            for status, actor, kind in (
+                ("blocked", "", "task_status"),
+                ("in_progress", "", "task_status"),
+                ("review", "west.runner", "task_review"),
+                ("in_progress", "lead", "task_reopen"),
+                ("review", "unregistered", "task_review"),
+                ("closed", "human", "task_accept"),
+            ):
+                db.execute("UPDATE task SET status=?, updated_at=? WHERE id=?", (status, at(2), key))
+                db.execute("INSERT INTO event VALUES(?,?,?,?,?)",
+                           (at(2), actor, kind, f"t{key}", OTHER_PRIVATE))
+        result = self.feed.events(initial["cursor"])
+        self.assertEqual([
+            ("in_progress", "alpha/default/lead"), ("blocked", None), ("in_progress", None),
+            ("review", "alpha/west/runner"), ("in_progress", "alpha/default/lead"),
+            ("review", None), ("closed", "human"),
+        ], [(event["status"], event["by"]) for event in result["events"]
+            if event["kind"] == "task_status"])
+        self.assert_private(result)
+
+    def test_team_counts_focus_and_oldest_approval(self):
+        midnight = datetime.combine(date.today(), wall_time.min).astimezone(timezone.utc)
+        before_midnight = (midnight - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        after_midnight = midnight.strftime("%Y-%m-%dT%H:%M:%SZ")
+        with closing(sqlite3.connect(self.alpha)) as db, db:
+            add_task(db, "waiting", "west.runner", at(1), priority=0)
+            add_task(db, "routine", "west.runner", at(2), "in_progress", priority=3)
+            urgent = add_task(db, "urgent", "west.runner", at(3), "in_progress", priority=1)
+            add_task(db, "tie", "west.runner", at(4), "in_progress", priority=1)
+            add_task(db, "stuck", "west.runner", at(5), "blocked")
+            add_task(db, "waiting for review", "west.runner", at(6), "review")
+            add_task(db, "still counted after worker removed", "west.retired", at(7))
+            failed = add_task(db, "failed", "west.runner", after_midnight, "closed")
+            db.execute("UPDATE task SET failed=1 WHERE id=?", (failed,))
+            add_task(db, "yesterday", "west.runner", before_midnight, "closed")
+            add_task(db, "new day", "west.runner", after_midnight, "closed")
+            add_task(db, "different team", "lead", after_midnight, "closed")
+        approvals = self.state / "alpha/teams/west/approvals"
+        approvals.mkdir(parents=True)
+        for key, second in (("A1", 9), ("A2", 8)):
+            (approvals / f"{key}.json").write_text(json.dumps({
+                "role": "runner", "status": "pending", "created_at": at(second),
+            }))
+        snapshot = self.snapshot()
+        default, west = snapshot["projects"][0]["teams"]
+        self.assertEqual({"open": 2, "in_progress": 3, "blocked": 1, "review": 1,
+                          "done_today": 1}, west["counts"])
+        self.assertEqual({"id": f"t{urgent}", "title": "urgent", "agent": "alpha/west/runner"},
+                         west["focus"])
+        self.assertEqual({"since": at(8)}, west["agents"][1]["approval"])
+        self.assertEqual({"open": 0, "in_progress": 0, "blocked": 0, "review": 0,
+                          "done_today": 1}, default["counts"])
+        self.assertIsNone(default["focus"])
+        self.assert_private(snapshot)
+
+    def test_optional_information_is_null_on_older_schema(self):
+        self.store("old", """
+            CREATE TABLE meta(schema_version INTEGER);
+            INSERT INTO meta VALUES(1);
+            CREATE TABLE task(id INTEGER PRIMARY KEY, title TEXT, status TEXT, priority INTEGER,
+                              assignee TEXT);
+            INSERT INTO task VALUES(1, 'Old work', 'in_progress', 2, 'lead');
+        """)
+        self.dashboard(project("old", team("default", agent("lead", "lead"))))
+        snapshot = self.snapshot(lambda value: any(p["id"] == "old" for p in value["projects"]))
+        team_view = next(project["teams"][0] for project in snapshot["projects"] if project["id"] == "old")
+        self.assertEqual({"open": 0, "in_progress": 1, "blocked": 0, "review": 0,
+                          "done_today": None}, team_view["counts"])
+        self.assertEqual({"id": "t1", "title": "Old work", "agent": "old/default/lead"}, team_view["focus"])
+        lead = team_view["agents"][0]
+        self.assertIsNone(lead["approval"])
+        self.assertIsNone(lead["tasks"][0]["class"])
+        self.assertIsNone(lead["tasks"][0]["since"])
+        self.assertIn({"project": "old", "what": "Older store schema"}, snapshot["problems"])
+
     def test_missing_locked_and_old_stores_leave_dashboard_and_cursor_usable(self):
-        self.dashboard(project("alpha"), project("beta"), project("missing"), project("old"))
+        self.dashboard(project("alpha", team("default", agent("lead", "lead"))),
+                       project("beta"), project("missing"), project("old"))
         (self.state / "missing").mkdir()
         self.store("old", "CREATE TABLE meta(schema_version INTEGER); INSERT INTO meta VALUES(1);")
         baseline = self.feed.events(None)
@@ -274,6 +362,8 @@ cat "$WOLFMUX_DATA/dashboard.json"
                              {problem["project"]: problem["what"] for problem in value["problems"]})
             self.assertEqual({"alpha", "beta", "missing", "old"},
                              {project["id"] for project in value["projects"]})
+            self.assertEqual({"open": None, "in_progress": None, "blocked": None, "review": None,
+                              "done_today": None}, value["projects"][0]["teams"][0]["counts"])
             first = self.feed.events(baseline["cursor"])
             self.assertEqual(["another store stays readable"], [event["subject"] for event in first["events"]])
             db.commit()

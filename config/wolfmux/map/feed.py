@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, time as wall_time, timezone
 from heapq import merge
 import json
 from pathlib import Path
@@ -17,6 +17,7 @@ from time import monotonic, time
 
 
 DASHBOARD_TIMEOUT = 60
+OPEN_STATUSES = ("open", "in_progress", "blocked", "review")
 
 
 def _dashboard_diagnostic(stderr):
@@ -50,9 +51,9 @@ def _store(path):
     try:
         db.execute("BEGIN")
         version = db.execute("SELECT schema_version FROM meta").fetchone()
-        if not version or not isinstance(version[0], int) or version[0] < 3:
+        if not version or not isinstance(version[0], int) or version[0] < 1:
             raise StoreProblem("Older store schema")
-        yield db
+        yield db, version[0]
     finally:
         db.close()
 
@@ -96,6 +97,14 @@ def _trouble(kind, text, agent=None, team=None, since=None, count=None):
             "since": since, "count": count}
 
 
+def _task_team(assignee):
+    return assignee.partition(".")[0] if "." in assignee else "default"
+
+
+def _local_midnight():
+    return _iso(datetime.combine(date.today(), wall_time.min).timestamp())
+
+
 def _human_inbox(path):
     # This is the same physical, atomically replaced index used by the badge and
     # mail popup. A grant can route many project badges to the CTO's index.
@@ -134,6 +143,7 @@ def _project(spec):
         team = {
             "id": team_id, "name": name,
             "founder": row.get("founder"), "is_hub": name == "cto", "agents": [],
+            "counts": dict.fromkeys((*OPEN_STATUSES, "done_today")), "focus": None,
         }
         project["teams"].append(team)
         for agent in row["agents"]:
@@ -147,7 +157,7 @@ def _project(spec):
                 "context_percent": int(context[1]) if context else None,
                 "cpu_percent": agent.get("cpu_percent"), "rss_kb": agent.get("rss_kb"),
                 "wrote_at": _iso(wrote_at) if wrote_at is not None else None,
-                "tasks": [],
+                "tasks": [], "approval": None,
             })
         running = [agent for agent in team["agents"] if agent["state"] == "running"]
         if not running:
@@ -200,6 +210,9 @@ _EVENT_SQL = """
         SELECT e.rowid AS id, e.at, e.actor, e.kind, e.ref, t.title,
                CASE WHEN e.kind = 'status' AND json_valid(e.detail)
                     THEN json_extract(e.detail, '$.to') END AS status,
+               CASE WHEN e.kind = 'status' AND json_valid(e.detail)
+                    THEN json_extract(e.detail, '$.from') END AS previous_status,
+               operation.kind AS operation_kind, operation.actor AS operation_actor,
                CASE
                    WHEN e.kind = 'status' AND json_valid(e.detail)
                        THEN json_extract(e.detail, '$.assignee')
@@ -220,10 +233,31 @@ _EVENT_SQL = """
                     THEN json_extract(s.detail, '$.from') END) = ''
             ORDER BY s.rowid LIMIT 1
         )
+        -- The trigger writes first and the command's audit row follows in the
+        -- same transaction. The next status row prevents crossing transitions
+        -- that share a second. Clock audit rows do not identify the command.
+        LEFT JOIN event operation ON e.kind = 'status' AND operation.at = e.at
+            AND operation.rowid = (
+                SELECT next.rowid FROM event next
+                WHERE next.ref = e.ref AND next.rowid > e.rowid
+                    AND next.kind IN ('status', 'task_create', 'task_claim', 'task_status',
+                        'task_close', 'task_accept', 'task_review', 'task_reopen')
+                ORDER BY next.rowid LIMIT 1
+            )
         WHERE e.rowid > ? AND e.rowid <= ? AND (e.at, e.rowid) > (?, ?)
             AND e.kind IN ('status', 'task_create', 'task_claim')
     )
-    SELECT id, at, actor, kind, ref, title, status, assignee FROM entries
+    SELECT id, at, actor, kind, ref, title, status, assignee,
+           COALESCE(NULLIF(actor, ''), CASE
+               WHEN operation_kind = 'task_create' AND previous_status = '' THEN operation_actor
+               WHEN operation_kind IN ('task_claim', 'task_reopen')
+                   AND status = 'in_progress' THEN operation_actor
+               WHEN operation_kind IN ('task_close', 'task_accept')
+                   AND status = 'closed' THEN operation_actor
+               WHEN operation_kind = 'task_review' AND status = 'review' THEN operation_actor
+               WHEN operation_kind = 'task_status' THEN operation_actor
+           END) AS changed_by
+    FROM entries
     WHERE (kind = 'status' AND status IS NOT NULL) OR COALESCE(assignee, '') <> ''
     ORDER BY at, id LIMIT ?
 """
@@ -341,39 +375,68 @@ class Feed:
             else:
                 project = by_project[key]
             try:
-                trouble.extend(self._join_store(project, path))
+                task_trouble, older_schema = self._join_store(project, path)
+                trouble.extend(task_trouble)
+                if older_schema:
+                    problems.append({"project": key, "what": "Older store schema"})
             except (OSError, sqlite3.Error, StoreProblem) as error:
                 problems.append({"project": key, "what": _problem(error)})
             trouble.extend(self._join_trouble(project, path))
         return {"at": dashboard["at"], "projects": projects, "problems": problems, "trouble": trouble}
 
     def _join_store(self, project, path):
-        teams = {team["name"]: team["id"] for team in project["teams"]}
+        teams = {team["name"]: team for team in project["teams"]}
         agents = {f'{team["name"]}.{agent["role"]}': agent for team in project["teams"]
                   for agent in team["agents"]}
         trouble = []
-        with _store(path / "store.db") as db:
-            rows = db.execute("""
-                SELECT id, title, status, priority, assignee,
-                       COALESCE(NULLIF(status_since, ''), updated_at) AS since
-                FROM task WHERE status IN ('open', 'in_progress', 'blocked', 'review')
+        with _store(path / "store.db") as (db, version):
+            fields = {row[0] for row in db.execute("SELECT name FROM pragma_table_info('task')")}
+            event_fields = {row[0] for row in db.execute("SELECT name FROM pragma_table_info('event')")}
+            can_count_done = {"failed", "status_since"} <= fields
+            can_read_class = {"kind", "ref", "detail"} <= event_fields
+            since = "COALESCE(NULLIF(status_since, ''), updated_at)" if "status_since" in fields else "NULL"
+            task_class = """
+                (SELECT CASE WHEN json_valid(e.detail)
+                  THEN json_extract(e.detail, '$.class') END
+                 FROM event e WHERE e.kind = 'task_create' AND e.ref = 't' || task.id LIMIT 1)
+            """ if can_read_class else "NULL"
+            rows = db.execute(f"""
+                SELECT id, title, status, priority, assignee, {since} AS since, {task_class} AS class
+                FROM task WHERE status IN (?, ?, ?, ?)
                 ORDER BY priority, id
-            """)
-            for row in rows:
-                name, _, role = row["assignee"].partition(".")
-                if not role:
-                    name, role = "default", name
-                assignee = agents.get(f"{name}.{role}")
-                task = {"id": f't{row["id"]}', "title": row["title"],
-                        "status": row["status"], "priority": row["priority"], "since": row["since"]}
-                if assignee is not None:
-                    assignee["tasks"].append(task)
-                if task["status"] == "blocked":
-                    trouble.append(_trouble(
-                        "blocked", task["title"], assignee["id"] if assignee else None,
-                        teams.get(name), task["since"],
-                    ))
-        return trouble
+            """, OPEN_STATUSES).fetchall()
+            closed = db.execute("""
+                SELECT assignee, COUNT(*) AS n FROM task
+                WHERE status = 'closed' AND failed = 0 AND julianday(status_since) >= julianday(?)
+                GROUP BY assignee
+            """, (_local_midnight(),)).fetchall() if can_count_done else []
+        for team in teams.values():
+            team["counts"] = dict.fromkeys(OPEN_STATUSES, 0)
+            team["counts"]["done_today"] = 0 if can_count_done else None
+        for row in closed:
+            team = teams.get(_task_team(row["assignee"])) if row["assignee"] else None
+            if team is not None:
+                team["counts"]["done_today"] += row["n"]
+        for row in rows:
+            address = row["assignee"] or ""
+            name = _task_team(address)
+            team = teams.get(name) if address else None
+            assignee = agents.get(address if "." in address else f"default.{address}")
+            task = {"id": f't{row["id"]}', "title": row["title"], "status": row["status"],
+                    "priority": row["priority"], "since": row["since"],
+                    "class": row["class"] if isinstance(row["class"], str) and row["class"] else None}
+            agent_id = assignee["id"] if assignee else None
+            if assignee is not None:
+                assignee["tasks"].append(task)
+            if team is not None:
+                team["counts"][task["status"]] += 1
+                if task["status"] == "in_progress" and team["focus"] is None:
+                    team["focus"] = {"id": task["id"], "title": task["title"], "agent": agent_id}
+            if task["status"] == "blocked":
+                trouble.append(_trouble(
+                    "blocked", task["title"], agent_id, team["id"] if team else None, task["since"],
+                ))
+        return trouble, version < 3 or not can_count_done or not can_read_class
 
     def _join_trouble(self, project, path):
         teams = {}
@@ -389,18 +452,23 @@ class Feed:
             if directory.is_symlink():
                 continue
             team = teams.get(name)
-            agents = {agent["role"]: agent["id"] for agent in team["agents"]} if team else {}
+            agents = {agent["role"]: agent for agent in team["agents"]} if team else {}
             for file in sorted(directory.glob("A*.json")):
                 if not re.fullmatch(r"A[0-9]+", file.stem):
                     continue
                 request = _read_object(file)
                 if request.get("status") == "pending":
                     role, since = request.get("role"), request.get("created_at")
+                    agent = agents.get(role) if isinstance(role, str) else None
+                    if not isinstance(since, str) or not since:
+                        since = None
+                    if agent is not None and since is not None:
+                        approval = agent["approval"]
+                        if approval is None or since < approval["since"]:
+                            agent["approval"] = {"since": since}
                     trouble.append(_trouble(
                         "approval", f"Approval {file.stem} pending",
-                        agents.get(role) if isinstance(role, str) else None,
-                        team["id"] if team else None,
-                        since if isinstance(since, str) else None,
+                        agent["id"] if agent else None, team["id"] if team else None, since,
                     ))
         count, since = _human_inbox(path / "human-inbox")
         if count:
@@ -446,7 +514,7 @@ class Feed:
         if after is None:
             for path in dirs:
                 try:
-                    with _store(path / "store.db") as db:
+                    with _store(path / "store.db") as (db, _):
                         positions[path.name] = [_position(db.execute(tip).fetchone()[0])
                                                 for tip, _ in _STREAMS]
                 except (OSError, sqlite3.Error, StoreProblem):
@@ -458,7 +526,7 @@ class Feed:
         for path in dirs:
             project = path.name
             try:
-                with _store(path / "store.db") as db:
+                with _store(path / "store.db") as (db, _):
                     current = positions.get(project, [_position(), _position()])
                     cursors = []
                     chunks = []
@@ -509,6 +577,9 @@ class Feed:
             kind = "task_status" if row["kind"] == "status" else "task_assigned"
             key, ref, subject = f"{project}/event/{rowid}", row["ref"], row["title"] or ""
             sender, recipient, status = row["actor"], row["assignee"], row["status"]
-        return {"key": key, "at": row["at"], "kind": kind, "ref": ref, "subject": subject,
-                "from": self._resolve(project, sender, identities),
-                "to": self._resolve(project, recipient, identities), "status": status}
+        event = {"key": key, "at": row["at"], "kind": kind, "ref": ref, "subject": subject,
+                 "from": self._resolve(project, sender, identities),
+                 "to": self._resolve(project, recipient, identities), "status": status}
+        if kind == "task_status":
+            event["by"] = self._resolve(project, row["changed_by"], identities)
+        return event
