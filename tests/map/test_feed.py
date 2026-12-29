@@ -109,12 +109,11 @@ class FeedTests(unittest.TestCase):
         self.teamctl.write_text("""#!/bin/sh
 set -eu
 [ "$#" = 4 ] && [ "$1 $2 $3 $4" = 'dashboard --once --json --no-tick' ]
+[ "${WOLFMUX_DASHBOARD_MAP:-}" = 1 ]
 printf '%s\\n' call >> "$WOLFMUX_DATA/calls"
 cat "$WOLFMUX_DATA/dashboard.json"
 """)
         self.teamctl.chmod(0o755)
-        self.feed = Feed(str(self.data), str(self.teamctl))
-        self.addCleanup(lambda: self.feed.close())
         self.alpha = self.store("alpha")
         self.beta = self.store("beta")
         self.dashboard(
@@ -125,6 +124,8 @@ cat "$WOLFMUX_DATA/dashboard.json"
         self.registry("alpha", "default", "lead")
         self.registry("alpha", "west", "runner")
         self.registry("beta", "cto", "lead")
+        self.feed = Feed(str(self.data), str(self.teamctl))
+        self.addCleanup(lambda: self.feed.close())
 
     def store(self, key, script=SCHEMA):
         path = self.state / key
@@ -142,9 +143,12 @@ cat "$WOLFMUX_DATA/dashboard.json"
             path = path / "teams" / team_name
         agents = path / "agents"
         agents.mkdir(parents=True, exist_ok=True)
-        (agents / f"{role}.json").write_text(json.dumps({"role": role}))
+        (agents / f"{role}.json").write_text(json.dumps({
+            "role": role, "kind": "lead" if role == "lead" else "worker", "model": "sol",
+            "branch": f"ai/{role}", "state": "running", "pane": "%99", "private": OTHER_PRIVATE,
+        }))
 
-    def snapshot(self, when=lambda snapshot: bool(snapshot["projects"])):
+    def snapshot(self, when=lambda snapshot: snapshot["at"] == AT):
         deadline = time.monotonic() + 3
         while time.monotonic() <= deadline:
             value = self.feed.snapshot()
@@ -429,23 +433,53 @@ wait
         self.assertEqual("wolfmux map dashboard: exit code 78\n", stderr.getvalue())
         self.assert_private(failed)
 
-    def test_team_list_is_unknown_before_first_good_dashboard_sample(self):
+    def test_registered_teams_remain_visible_when_first_dashboard_fails(self):
         self.teamctl.write_text("#!/bin/sh\nexit 78\n")
         initial = self.feed.snapshot()
-        self.assertEqual([], initial["projects"])
-        self.assertIn("Team list not known yet", initial["problems"][0]["what"])
         failed = self.snapshot(lambda value: "exit code 78" in value["problems"][0]["what"])
-        self.assertIn("Team list not known yet", failed["problems"][0]["what"])
-        self.assertFalse(any(project["teams"] for project in failed["projects"]))
+        self.assertEqual(
+            ["alpha/default", "alpha/west", "beta/cto"],
+            [team["id"] for project in failed["projects"] for team in project["teams"]],
+        )
+        self.assertTrue(all(team["state"] is None for project in failed["projects"]
+                            for team in project["teams"]))
+        self.assertEqual(initial["at"], failed["at"])
+        self.assert_private(failed)
+
+    def test_first_snapshot_lists_recorded_agents_while_dashboard_is_hanging(self):
+        self.hanging_dashboard()
+        started = time.monotonic()
+        provisional = self.feed.snapshot()
+        self.assertLess(time.monotonic() - started, 2)
+        self.dashboard_pids()
+        self.assertIn("Live state is still being read", provisional["problems"][0]["what"])
+        alpha, beta = provisional["projects"]
+        default, west = alpha["teams"]
+        self.assertEqual(["alpha/default", "alpha/west", "beta/cto"],
+                         [default["id"], west["id"], beta["teams"][0]["id"]])
+        runner = west["agents"][0]
+        self.assertEqual(("alpha/west/runner", "worker", "sol", "ai/runner"),
+                         (runner["id"], runner["kind"], runner["model"], runner["branch"]))
+        for field in ("state", "context_percent", "cpu_percent", "rss_kb", "wrote_at"):
+            self.assertIsNone(runner[field])
+        self.assertIsNone(west["state"])
+        self.assertIsNone(west["focus"])
+        self.assertTrue(all(count is None for count in west["counts"].values()))
+        self.assertEqual([], provisional["trouble"])
+        self.assert_private(provisional)
 
     def test_dashboard_timeout_leaves_no_process(self):
-        self.assertEqual(60, feed_module.DASHBOARD_TIMEOUT)
+        self.assertGreater(feed_module.DASHBOARD_TIMEOUT, 60)
+        first = self.snapshot()
         self.hanging_dashboard()
+        self.feed._last_refresh = float("-inf")
         with patch("feed.DASHBOARD_TIMEOUT", 1):
             self.feed.snapshot()
             pids = self.dashboard_pids()
             snapshot = self.snapshot(lambda value: "timed out" in value["problems"][0]["what"])
         self.assertIn("Dashboard command timed out after 1 s", snapshot["problems"][0]["what"])
+        self.assertEqual(first["projects"], snapshot["projects"])
+        self.assertEqual(first["at"], snapshot["at"])
         self.assert_gone(pids)
 
     def test_close_stops_the_dashboard_and_later_refreshes(self):
