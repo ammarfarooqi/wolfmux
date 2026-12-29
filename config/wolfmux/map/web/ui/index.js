@@ -1,7 +1,24 @@
 import {
-  UNKNOWN, TROUBLE_TYPES, ageText, groupDirectory, hasTeamData, mergeEvents, snapshotAge,
-  sortTasks, sortTrouble, stateLabel, timeSince,
+  UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData,
+  mergeEvents, snapshotAge, sortTasks, stateLabel, timeSince,
 } from './model.mjs';
+
+const MODEL_KEY = [
+  ['opus', 'Opus', '◆'], ['fable', 'Fable', '▲'], ['sonnet', 'Sonnet', '●'],
+  ['haiku', 'Haiku', '║'], ['gpt', 'GPT', '✚'], ['other', 'Other', '■'],
+];
+
+const ACTIVITY_KEY = [
+  ['»', 'Wrote in the last minute', 'working'], ['!', 'Blocked', 'blocked'],
+  ['?', 'Approval pending', 'approval'], ['✓', 'In review', 'review'],
+  ['·', 'Last write shown', 'still'], ['–', 'Stopped', 'stopped'],
+];
+
+const STATIONS = [
+  ['Lead', 'Planning table'], ['Code', 'Screen'], ['Review', 'Magnifier'], ['Security', 'Shield and lock'],
+  ['Reading', 'Books'], ['Writing', 'Typewriter'], ['Design', 'Easel'], ['Mechanical', 'Tools and gears'],
+  ['General', 'Plain desk'],
+];
 
 function element(tag, className, value) {
   const node = document.createElement(tag);
@@ -82,6 +99,53 @@ function formatMemory(kb) {
   return kb + ' KiB';
 }
 
+function makeLegend(modelColors, modelBadges) {
+  const { region, header } = section('wm-legend', 'Map key');
+  header.append(element('p', '', 'Select an island or agent to see details'));
+  const keys = element('div', 'wm-key-groups');
+
+  const activity = element('div', 'wm-key-group');
+  activity.append(element('h3', '', 'Agent activity'));
+  const signals = list('wm-key-list');
+  for (const [glyph, label, value] of ACTIVITY_KEY) {
+    const entry = element('li');
+    const mark = element('span', 'wm-signal-mark', glyph);
+    mark.dataset.signal = value;
+    mark.setAttribute('aria-hidden', 'true');
+    entry.append(mark, label);
+    signals.append(entry);
+  }
+  activity.append(signals);
+
+  const models = element('div', 'wm-key-group');
+  models.append(element('h3', '', 'Model outfits'));
+  const clothes = list('wm-key-list wm-key-models');
+  for (const [key, label, fallback] of MODEL_KEY) {
+    const entry = element('li');
+    const badge = element('span', 'wm-model-mark', modelBadges[key] ?? fallback);
+    badge.dataset.model = key;
+    badge.setAttribute('aria-hidden', 'true');
+    if (modelColors[key]) badge.style.setProperty('--wm-outfit', modelColors[key]);
+    entry.append(badge, label);
+    clothes.append(entry);
+  }
+  models.append(clothes);
+
+  const gear = element('div', 'wm-key-group wm-key-gear');
+  const stations = element('details', 'wm-key-stations');
+  const stationList = list('wm-station-list');
+  for (const [kind, prop] of STATIONS) stationList.append(element('li', '', kind + ' · ' + prop));
+  stations.append(element('summary', '', 'Station: task class, else role name'), stationList);
+  const backpack = element('p', 'wm-key-backpack');
+  const gauge = element('span', 'wm-backpack-mark');
+  gauge.setAttribute('aria-hidden', 'true');
+  backpack.append(gauge, 'Backpack = context use');
+  gear.append(stations, backpack);
+  keys.append(activity, models, gear);
+  region.append(keys);
+  return region;
+}
+
 function renderAgent(agent, team, project, now) {
   const identity = element('div', 'wm-agent-identity');
   const projectPath = element('span', 'wm-project', project.root || UNKNOWN);
@@ -98,6 +162,7 @@ function renderAgent(agent, team, project, now) {
     fact('Memory', formatMemory(agent.rss_kb)),
     fact('Branch', agent.branch || UNKNOWN, 'wm-branch'),
   );
+  if (agent.approval) facts.append(fact('Approval pending', relativeTime(agent.approval.since, now), 'wm-branch'));
 
   const context = element('div', 'wm-context');
   const contextHeader = element('div', 'wm-context-header');
@@ -120,7 +185,7 @@ function renderAgent(agent, team, project, now) {
   for (const task of sortTasks(agent.tasks)) {
     const row = element('li', 'wm-task');
     const metadata = element('div', 'wm-task-meta');
-    metadata.append(element('span', 'wm-task-id', task.id), status(task.status));
+    metadata.append(element('span', 'wm-task-id', [task.id, task.class ?? UNKNOWN].join(' · ')), status(task.status));
     row.append(element('div', 'wm-task-title', task.title), metadata);
     taskList.append(row);
   }
@@ -128,15 +193,69 @@ function renderAgent(agent, team, project, now) {
   return [identity, facts, context, tasks];
 }
 
-export function createPanel(host, { onSelect, onFocusTeam }) {
+function renderTeam(team, project, pickAgent) {
+  const identity = element('div', 'wm-agent-identity');
+  const state = element('div', 'wm-agent-byline');
+  state.append(status(team.state));
+  identity.append(element('span', 'wm-project', project.root || UNKNOWN),
+    element('h3', 'wm-agent-name', team.name), state);
+
+  const facts = element('dl', 'wm-facts wm-team-facts');
+  for (const [key, label] of [
+    ['open', 'Open'], ['in_progress', 'In progress'], ['blocked', 'Blocked'],
+    ['review', 'In review'], ['done_today', 'Done today'],
+  ]) facts.append(fact(label, team.counts?.[key]?.toString()));
+
+  const focus = element('div', 'wm-tasks wm-current-focus');
+  focus.append(element('h4', '', 'Current focus'));
+  if (team.focus?.title) {
+    const owner = team.agents.find(({ id }) => id === team.focus.agent);
+    focus.append(element('p', 'wm-task-title', team.focus.title),
+      element('p', 'wm-task-meta', [team.focus.id || UNKNOWN, owner?.role ?? UNKNOWN].join(' · ')));
+  } else focus.append(element('p', 'wm-empty', UNKNOWN));
+
+  const roster = element('div', 'wm-team-roster');
+  roster.append(element('h4', '', 'Agents'));
+  const members = list('wm-members');
+  const [{ running, stopped }] = groupDirectory([{ ...project, teams: [team] }]);
+  for (const member of [...running, ...stopped]) {
+    const row = element('li');
+    const button = action('wm-member', null, () => pickAgent(member.id, button));
+    button.append(element('span', 'wm-role', member.role));
+    if (member.kind === 'lead') button.append(element('span', 'wm-kind', 'Lead'));
+    button.append(status(member.state));
+    row.append(button);
+    members.append(row);
+  }
+  roster.append(members.children.length ? members : element('p', 'wm-empty', 'No agents reported'));
+  return [identity, facts, focus, roster];
+}
+
+function renderCourier(event, endpoint, now) {
+  const subject = element('div', 'wm-agent-identity');
+  subject.append(element('h3', 'wm-agent-name wm-courier-subject', event.subject || UNKNOWN));
+  const facts = element('dl', 'wm-facts');
+  facts.append(fact('From', endpoint(event.from)), fact('To', endpoint(event.to)),
+    fact('Sent', relativeTime(event.at, now)));
+  if (event.status) facts.append(fact('Task status', stateLabel(event.status)));
+  if (event.by) facts.append(fact('Reported by', endpoint(event.by), 'wm-branch'));
+  return [subject, facts];
+}
+
+export function createPanel(host, {
+  onSelect, onFocusTeam, onFlyTo = () => {}, modelColors = {}, modelBadges = {},
+}) {
   let snapshot;
   let receivedAt;
   let selected = null;
+  let selectedTeam = null;
+  let selectedEvent = null;
   let events = [];
   let agents = new Map();
-  let view = 'none';
+  let teams = new Map();
+  let needs = [];
+  let lastNeed = null;
   let connection = 'pending';
-  let troubleSignature;
   let directorySignature;
   let problemSignature;
   let detailSignature;
@@ -184,79 +303,81 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   directory.region.append(groups);
 
   const activity = section('wm-activity', 'Activity');
-  const eventList = list('wm-event-list wm-scroll', true);
+  const eventList = list('wm-event-list', true);
   eventList.hidden = true;
   const eventEmpty = element('p', 'wm-empty', 'No recent activity');
-  activity.region.append(eventList, eventEmpty);
+  const overflow = element('span', 'wm-overflow');
+  overflow.hidden = true;
+  activity.region.append(eventList, eventEmpty, overflow);
 
-  const trouble = section('wm-trouble', 'Needs attention');
-  trouble.heading.tabIndex = -1;
-  const troubleCount = element('span', 'wm-trouble-count');
-  troubleCount.setAttribute('aria-hidden', 'true');
-  const troubleList = list('wm-trouble-list wm-scroll');
-  trouble.header.append(troubleCount);
-  trouble.region.append(troubleList);
-  trouble.region.hidden = true;
+  const controls = element('div', 'wm-controls');
+  const needsControl = element('div', 'wm-needs');
+  const needsButton = action('wm-surface wm-need-button', 'What needs me ', visitNeed);
+  needsButton.disabled = true;
+  const needsCount = element('span', 'wm-need-count', '0');
+  needsButton.append(needsCount);
+  const needsCurrent = element('p', 'wm-surface wm-need-current');
+  needsCurrent.setAttribute('role', 'status');
+  needsCurrent.hidden = true;
+  needsControl.append(needsButton, needsCurrent);
+
+  directory.region.id = prefix + '-directory';
+  const directoryButton = action('wm-surface wm-drawer-button', 'Directory', () =>
+    setDirectory(directory.region.hidden, true));
+  directoryButton.setAttribute('aria-controls', directory.region.id);
+  const closeDirectory = action('wm-clear', 'Close', () => setDirectory(false, true));
+  closeDirectory.setAttribute('aria-label', 'Close directory');
+  const directoryTitle = element('div', 'wm-directory-title');
+  directoryTitle.append(directory.heading, closeDirectory);
+  directory.header.prepend(directoryTitle);
+  controls.append(needsControl, directoryButton);
 
   const detail = section('wm-detail', 'Agent details');
   detail.heading.tabIndex = -1;
   const clear = action('wm-clear', 'Clear selection', () => {
     select(null);
     onSelect(null);
-    search.focus({ preventScroll: true });
-    if (document.activeElement !== search) tabs.get('directory').focus({ preventScroll: true });
+    if (directory.region.hidden) directoryButton.focus({ preventScroll: true });
+    else search.focus({ preventScroll: true });
   });
   const details = element('div', 'wm-detail-body wm-scroll');
   detail.header.append(clear);
   detail.region.append(details);
 
-  const dock = element('nav', 'wm-surface wm-dock');
-  dock.setAttribute('aria-label', 'Map panels');
-  const tabs = new Map();
-  for (const [key, label, target] of [
-    ['directory', 'Directory', directory], ['activity', 'Activity', activity], ['detail', 'Agent details', detail],
-  ]) {
-    target.region.id = prefix + '-' + key;
-    const button = action('wm-dock-button', label, () => {
-      setView(view === key ? 'none' : key);
-      if (view === 'directory') search.focus();
-    });
-    button.setAttribute('aria-controls', target.region.id);
-    tabs.set(key, button);
-    dock.append(button);
-  }
-  const left = element('div', 'wm-left');
-  left.append(directory.region, activity.region);
-  const right = element('div', 'wm-right');
-  right.append(trouble.region, detail.region);
-  root.append(overview, right, dock, left);
+  const legend = makeLegend(modelColors, modelBadges);
+  root.append(overview, controls, directory.region, detail.region, legend, activity.region);
   host.append(root);
-  setView('none');
+  setDirectory(false);
   renderDirectory();
   renderDetail();
 
-  function setView(value) {
-    view = value;
-    root.dataset.view = value;
-    for (const [key, button] of tabs) button.setAttribute('aria-expanded', String(value === key));
-    tabs.get('detail').hidden = !selected;
+  root.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !directory.region.hidden) {
+      setDirectory(false, true);
+      event.stopPropagation();
+    }
+  });
+
+  function setDirectory(open, focus = false) {
+    directory.region.hidden = !open;
+    directoryButton.setAttribute('aria-expanded', String(open));
+    if (focus) (open ? search : directoryButton).focus({ preventScroll: true });
   }
 
   function goToAgent(id, origin) {
+    if (origin && directory.region.contains(origin)) setDirectory(false);
     select(id);
     onSelect(id);
-    if (origin && !origin.getClientRects().length) {
+    if (origin && (!origin.isConnected || !origin.getClientRects().length)) {
       detail.heading.focus({ preventScroll: true });
     }
   }
 
   function goToTeam(id) {
-    const focused = document.activeElement;
+    setDirectory(false);
+    selectTeam(id);
     onFocusTeam(id);
-    if (view !== 'none') {
-      setView('none');
-      if (focused && !focused.getClientRects().length) tabs.get('directory').focus({ preventScroll: true });
-    }
+    detail.heading.focus({ preventScroll: true });
   }
 
   function renderDirectory() {
@@ -355,77 +476,96 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   }
 
   function renderDetail(now = Date.now()) {
-    const info = agents.get(selected);
-    detail.region.hidden = !selected;
-    const signature = JSON.stringify(info ? [info.agent, info.team.name, info.project.root] : selected);
+    const agentInfo = agents.get(selected);
+    const teamInfo = teams.get(selectedTeam);
+    const title = selectedEvent ? 'Courier details' : selectedTeam ? 'Team details' : 'Agent details';
+    detail.region.hidden = !(selected || selectedTeam || selectedEvent);
+    detail.region.setAttribute('aria-label', title);
+    detail.heading.textContent = title;
+    const eventLabels = selectedEvent ? [selectedEvent.from, selectedEvent.to, selectedEvent.by].map(eventEndpoint) : [];
+    const signature = JSON.stringify([selected, selectedTeam, agentInfo?.agent, agentInfo?.team.name,
+      agentInfo?.project.root, teamInfo?.team, teamInfo?.project.root, selectedEvent, eventLabels]);
     if (signature === detailSignature) return;
     detailSignature = signature;
-    if (info) details.replaceChildren(...renderAgent(info.agent, info.team, info.project, now));
-    else if (selected) details.replaceChildren(element('p', 'wm-empty', 'Agent details unavailable'));
+    if (selectedEvent) details.replaceChildren(...renderCourier(selectedEvent, eventEndpoint, now));
+    else if (agentInfo) details.replaceChildren(...renderAgent(agentInfo.agent, agentInfo.team, agentInfo.project, now));
+    else if (teamInfo) details.replaceChildren(...renderTeam(teamInfo.team, teamInfo.project, goToAgent));
+    else if (!detail.region.hidden) details.replaceChildren(element('p', 'wm-empty', 'Details ' + UNKNOWN));
     else details.replaceChildren();
   }
 
-  function renderTrouble() {
-    const items = sortTrouble(snapshot.trouble);
-    const signature = JSON.stringify(items);
-    if (signature === troubleSignature) return;
-    troubleSignature = signature;
-    trouble.region.hidden = !items.length;
-    trouble.region.dataset.alert = String(items.some((item) => item.kind !== 'human_mail'));
-    troubleCount.textContent = items.length;
+  function renderNeeds() {
+    const previous = needs.find(({ key }) => key === lastNeed);
+    needs = attentionTargets(snapshot.trouble);
+    needsCount.textContent = needs.length;
+    needsButton.disabled = !needs.length;
+    needsControl.dataset.attention = String(needs.some(({ item }) => item.kind !== 'human_mail'));
+    const current = needs.find(({ key }) => key === lastNeed);
+    if (!current) {
+      lastNeed = null;
+      needsCurrent.hidden = true;
+    } else if (current.item.text !== previous?.item.text || current.item.count !== previous?.item.count) {
+      showNeed(current);
+    }
+    if (snapshot.trouble.length && !needs.length) {
+      needsCurrent.textContent = 'Attention targets ' + UNKNOWN;
+      needsCurrent.hidden = false;
+    }
+  }
 
-    const rendered = items.map((item) => {
-      const type = TROUBLE_TYPES[item.kind] ?? { icon: '!', label: stateLabel(item.kind) };
-      const row = element('li');
-      const targetAgent = item.agent;
-      const targetTeam = item.team;
-      const jump = () => {
-        if (targetAgent) goToAgent(targetAgent);
-        else if (targetTeam) goToTeam(targetTeam);
-      };
-      const content = targetAgent || targetTeam ? action('wm-trouble-entry', null, jump) :
-        element('div', 'wm-trouble-entry');
-      content.dataset.kind = item.kind;
-      if (content.tagName === 'BUTTON') {
-        content.dataset.focusKey = JSON.stringify([item.kind, targetAgent, targetTeam, item.text]);
-      }
-      const icon = element('span', 'wm-trouble-icon', type.icon);
-      icon.setAttribute('aria-hidden', 'true');
-      const words = element('span', 'wm-trouble-words');
-      words.append(element('strong', '', type.label), element('span', 'wm-trouble-text', item.text));
-      content.append(icon, words);
-      if (item.count != null) content.append(element('span', 'wm-count', item.count));
-      row.append(content);
-      return row;
-    });
-    const directoryControl = search.getClientRects().length ? search : tabs.get('directory');
-    replaceList(troubleList, rendered, items.length ? trouble.heading : directoryControl);
+  function showNeed({ item, target }) {
+    const label = TROUBLE_TYPES[item.kind].label;
+    let description = item.text;
+    if (target.human) {
+      description = Number.isFinite(item.count) ?
+        item.count + (item.count === 1 ? ' unread message for you' : ' unread messages for you') : 'Unread count ' + UNKNOWN;
+    }
+    needsCurrent.textContent = label + (description ? ' · ' + description : '');
+    needsCurrent.hidden = false;
+  }
+
+  function visitNeed() {
+    if (!needs.length) return;
+    const currentIndex = needs.findIndex(({ key }) => key === lastNeed);
+    const next = needs[(currentIndex + 1) % needs.length];
+    lastNeed = next.key;
+    setDirectory(false);
+    if (next.target.agent) select(next.target.agent);
+    else if (next.target.team) selectTeam(next.target.team);
+    else select(null);
+    onFlyTo(next.target);
+    showNeed(next);
   }
 
   function eventEndpoint(id) {
-    if (id === 'human') return 'Human';
+    if (id === 'human') return 'You';
     const info = agents.get(id);
     if (info) return info.team.name + '/' + info.agent.role;
     return id ?? UNKNOWN;
   }
 
-  function renderActivity(now = Date.now()) {
-    const labels = events.map((event) => [eventEndpoint(event.from), eventEndpoint(event.to)]);
+  function activityActor(id) {
+    return agents.get(id)?.agent.role ?? eventEndpoint(id);
+  }
+
+  function renderActivity() {
+    const labels = events.map((event) => describeEvent(event, activityActor));
     const signature = JSON.stringify([events, labels]);
     if (signature === activitySignature) return;
     activitySignature = signature;
-    const kinds = { message: 'Message', task_assigned: 'Task assigned', task_status: 'Task status' };
     const rows = events.map((event, index) => {
       const row = element('li', 'wm-event');
-      const meta = element('div', 'wm-event-meta');
-      const kind = kinds[event.kind] ?? stateLabel(event.kind);
-      meta.append(element('span', '', event.status ? kind + ' · ' + stateLabel(event.status) : kind),
-        relativeTime(event.at, now));
-      row.append(meta, element('div', 'wm-event-subject', event.subject || UNKNOWN),
-        element('div', 'wm-event-route', labels[index].join(' → ')));
+      const button = action('wm-event-button', null, () => {
+        inspectEvent(event);
+        detail.heading.focus({ preventScroll: true });
+      });
+      button.dataset.focusKey = event.key;
+      button.title = labels[index];
+      button.append(element('span', 'wm-event-subject', labels[index]));
+      row.append(button);
       return row;
     });
-    eventList.replaceChildren(...rows);
+    replaceList(eventList, rows, directoryButton);
     eventList.hidden = !rows.length;
     eventEmpty.hidden = Boolean(rows.length);
   }
@@ -457,12 +597,12 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     snapshot = value;
     receivedAt = now;
     agents = new Map();
-    let teamCount = 0;
+    teams = new Map();
     let running = 0;
     let stopped = 0;
     for (const project of value.projects) {
       for (const team of project.teams) {
-        teamCount += 1;
+        teams.set(team.id, { team, project });
         for (const agent of team.agents) {
           agents.set(agent.id, { agent, team, project });
           if (agent.state === 'running') running += 1;
@@ -470,7 +610,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
         }
       }
     }
-    for (const [index, count] of [teamCount, running, stopped].entries()) {
+    for (const [index, count] of [teams.size, running, stopped].entries()) {
       counts[index].textContent = count;
       counts[index].removeAttribute('aria-label');
     }
@@ -478,9 +618,9 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     totalsUnknown.hidden = !totals.hidden;
     renderProblems();
     renderDirectory();
-    renderTrouble();
+    renderNeeds();
     renderDetail(now);
-    renderActivity(now);
+    renderActivity();
     updateTimes(now);
   }
 
@@ -490,18 +630,34 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     renderActivity();
   }
 
-  function select(id) {
-    if (id === selected) {
-      if (id) setView('detail');
-      return;
-    }
-    selected = id;
-    details.scrollTop = 0;
-    setView(id ? 'detail' : view === 'detail' ? 'none' : view);
+  function setSelection(agentId, teamId, event) {
+    const changed = selected !== agentId || selectedTeam !== teamId || selectedEvent !== event;
+    selected = agentId;
+    selectedTeam = teamId;
+    selectedEvent = event;
+    if (changed) details.scrollTop = 0;
     for (const button of groups.querySelectorAll('[data-agent]')) {
       button.setAttribute('aria-pressed', String(button.dataset.agent === selected));
     }
     renderDetail();
+  }
+
+  function select(id) {
+    setSelection(id, null, null);
+  }
+
+  function selectTeam(id) {
+    setSelection(null, id, null);
+  }
+
+  function inspectEvent(event) {
+    setSelection(null, null, event);
+  }
+
+  function setOverflow(count) {
+    overflow.hidden = !(count > 0);
+    overflow.textContent = count + ' without couriers';
+    overflow.title = 'Events received after the courier queue filled';
   }
 
   function setConnection(state, atIso) {
@@ -516,5 +672,5 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     updateTimes(Date.now());
   }
 
-  return { setSnapshot, addEvents, select, setConnection };
+  return { setSnapshot, addEvents, select, selectTeam, inspectEvent, setOverflow, setConnection };
 }

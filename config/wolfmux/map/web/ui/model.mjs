@@ -5,9 +5,11 @@ export const EVENT_LIMIT = 40;
 export const TROUBLE_TYPES = {
   blocked: { label: 'Blocked', icon: '!' },
   lead_down: { label: 'Lead down', icon: '↓' },
-  approval: { label: 'Approval', icon: '?' },
-  human_mail: { label: 'Human mail', icon: '✉' },
+  approval: { label: 'Approval pending', icon: '?' },
+  human_mail: { label: 'Unread mail', icon: '✉' },
 };
+
+const NEED_ORDER = ['approval', 'blocked', 'lead_down', 'human_mail'];
 
 function timestamp(iso) {
   return typeof iso === 'string' ? Date.parse(iso) : NaN;
@@ -79,10 +81,30 @@ export function sortTasks(tasks) {
     (timestamp(b.since) || 0) - (timestamp(a.since) || 0) || byName.compare(a.id, b.id));
 }
 
-export function sortTrouble(trouble) {
-  const order = ['lead_down', 'blocked', 'approval', 'human_mail'];
-  return [...trouble].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) ||
-    (timestamp(a.since) || Infinity) - (timestamp(b.since) || Infinity));
+export function attentionTargets(trouble) {
+  const sorted = trouble.filter(({ kind }) => NEED_ORDER.includes(kind))
+    .sort((a, b) => NEED_ORDER.indexOf(a.kind) - NEED_ORDER.indexOf(b.kind) ||
+      (timestamp(a.since) || Infinity) - (timestamp(b.since) || Infinity));
+  const stops = new Map();
+  for (const item of sorted) {
+    let target;
+    if (item.kind === 'human_mail') target = { human: true };
+    else if (item.agent) target = { agent: item.agent };
+    else if (item.team) target = { team: item.team };
+    if (!target) continue;
+    const key = JSON.stringify([item.kind, target]);
+    if (!stops.has(key)) stops.set(key, { key, item, target });
+  }
+  return [...stops.values()];
+}
+
+export function describeEvent(event, label) {
+  const who = label(event.by ?? event.from);
+  const subject = event.subject || UNKNOWN;
+  if (event.kind === 'message') return label(event.from) + ' sent a message: ' + subject;
+  if (event.kind === 'task_assigned') return label(event.from) + ' assigned: ' + subject;
+  const verb = event.status === 'review' || event.status === 'closed' ? 'reported' : 'updated';
+  return who + ' ' + verb + ': ' + subject;
 }
 
 export function stateLabel(state) {

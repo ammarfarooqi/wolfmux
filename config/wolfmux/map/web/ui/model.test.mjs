@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ageText, groupDirectory, hasTeamData, mergeEvents, snapshotAge, sortTasks, sortTrouble, timeSince } from './model.mjs';
+import {
+  ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData, mergeEvents,
+  snapshotAge, sortTasks, timeSince,
+} from './model.mjs';
 
 const NOW = '2026-12-29T09:30:00.000Z';
 const BEFORE = '2026-12-29T09:27:30.000Z';
@@ -62,11 +65,32 @@ test('merges event batches newest first, deduplicates, and enforces the cap', ()
   assert.equal(mergeEvents([], many).length, 40);
 });
 
-test('sorts urgent task states and puts oldest known trouble first within a type', () => {
+test('sorts urgent task states', () => {
   const tasks = [{ status: 'open' }, { status: 'review' }, { status: 'blocked' }, { status: 'in_progress' }];
-  const trouble = [{ kind: 'blocked', since: null }, { kind: 'blocked', since: NOW },
-    { kind: 'blocked', since: BEFORE }, { kind: 'lead_down', since: NOW }];
   assert.deepEqual(sortTasks(tasks).map(({ status }) => status), ['blocked', 'review', 'in_progress', 'open']);
-  assert.deepEqual(sortTrouble(trouble), [trouble[3], trouble[2], trouble[1], trouble[0]]);
   assert.equal(tasks[0].status, 'open');
+});
+
+test('cycles available alerts in priority order with a single stop for the lighthouse', () => {
+  const trouble = [
+    { kind: 'human_mail', count: 2, team: 'harbour' },
+    { kind: 'human_mail', count: 1, team: 'quay' },
+    { kind: 'blocked', agent: 'b', since: NOW },
+    { kind: 'blocked', agent: 'c', since: BEFORE },
+    { kind: 'blocked', agent: null },
+    { kind: 'lead_down', team: 'd' },
+    { kind: 'approval', agent: 'a' },
+  ];
+  const queue = attentionTargets(trouble);
+  assert.deepEqual(queue.map(({ target }) => target), [
+    { agent: 'a' }, { agent: 'c' }, { agent: 'b' }, { team: 'd' }, { human: true },
+  ]);
+});
+
+test('activity uses the real reporting actor when available', () => {
+  const label = (id) => id || 'not known';
+  assert.equal(describeEvent({ kind: 'task_status', status: 'review', by: 'reader', from: 'lead', subject: 'Paper' }, label),
+    'reader reported: Paper');
+  assert.equal(describeEvent({ kind: 'task_assigned', from: 'lead', subject: 'Paper' }, label), 'lead assigned: Paper');
+  assert.equal(describeEvent({ kind: 'message', from: null, subject: null }, label), 'not known sent a message: not known');
 });

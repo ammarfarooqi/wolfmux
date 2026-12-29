@@ -10,13 +10,13 @@ const now = Date.now();
 const ago = (seconds) => new Date(now - seconds * 1000).toISOString();
 const projects = [
   { id: 'forest', root: '/workspace/forest', teams: [
-    ['Wolfmux Map', 'running', ['lead', 'feed', 'panel', 'scene', 'server']],
-    ['Release', 'orphaned', ['lead', 'docs', 'verify']],
+    ['Chart House', 'running', ['lead', 'scout', 'maker', 'cartographer', 'keeper']],
+    ['Wharf', 'orphaned', ['lead', 'scribe', 'fitter']],
   ] },
   { id: 'lumen', root: '/workspace/lumen', teams: [
-    ['CTO', 'running', ['lead', 'ops']],
-    ['Observatory', 'running', ['lead', 'metrics', 'signals']],
-    ['Workbench', 'stopped', ['lead', 'runner']],
+    ['Harbour', 'running', ['lead', 'steward']],
+    ['Observatory', 'running', ['lead', 'telescope', 'signals']],
+    ['Dry Dock', 'stopped', ['lead', 'rigger']],
   ] },
 ].map((project) => ({
   ...project,
@@ -24,7 +24,9 @@ const projects = [
     const slug = name.toLowerCase().replaceAll(' ', '-');
     const teamId = project.id + '/' + slug;
     return {
-      id: teamId, name, state, founder: null, is_hub: name === 'CTO',
+      id: teamId, name, state, founder: null, is_hub: name === 'Harbour',
+      counts: { open: 2, in_progress: 1, blocked: state === 'orphaned' ? 1 : 0, review: 2, done_today: 3 },
+      focus: name === 'Chart House' ? { id: 't101', title: 'Mark a path across the bay', agent: teamId + '/maker' } : null,
       agents: roles.map((role, index) => {
         const running = state === 'running' || (state === 'orphaned' && index > 0);
         return {
@@ -34,9 +36,10 @@ const projects = [
           context_percent: running ? 54 + 6 * index : null,
           cpu_percent: running ? 1.3 * index : null, rss_kb: running ? 237568 + 82944 * index : null,
           wrote_at: running ? ago((teamIndex + index + 2) * 45) : null,
-          tasks: role === 'panel' ? [
-            { id: 't599', title: 'Build the map detail panel', status: 'in_progress', priority: 1, since: ago(900) },
-            { id: 't604', title: 'Review generated narrow-screen examples', status: 'review', priority: 2, since: ago(900) },
+          approval: role === 'keeper' ? { since: ago(85) } : null,
+          tasks: role === 'maker' ? [
+            { id: 't101', title: 'Mark a path across the bay', class: 'design', status: 'in_progress', priority: 1, since: ago(900) },
+            { id: 't102', title: 'Review the quay signs', class: 'review', status: 'review', priority: 2, since: ago(900) },
           ] : [],
         };
       }),
@@ -54,20 +57,20 @@ const snapshot = {
   projects,
   problems: params.has('issue') ? [{ project: 'lumen', what: 'Store busy' }] : [],
   trouble: [
-    { kind: 'lead_down', team: release.id, agent: null, text: 'Release has running workers', since: ago(430), count: null },
-    { kind: 'blocked', team: mapTeam.id, agent: feed.id, text: 'Feed is waiting on sample events', since: ago(120), count: 1 },
-    { kind: 'approval', team: mapTeam.id, agent: server.id, text: 'Server has an approval to review', since: ago(85), count: 2 },
+    { kind: 'lead_down', team: release.id, agent: null, text: 'Wharf has running workers', since: ago(430), count: null },
+    { kind: 'blocked', team: mapTeam.id, agent: feed.id, text: 'Scout is waiting on measurements', since: ago(120), count: 1 },
+    { kind: 'approval', team: mapTeam.id, agent: server.id, text: 'Keeper requested permission', since: ago(85), count: 2 },
     { kind: 'human_mail', team: cto.id, agent: null, text: 'Messages for the operator', since: ago(50), count: 3 },
   ],
 };
 
 const entries = [
-  ['message', lead.id, scene.id, 'Scene and panel wiring'],
-  ['task_status', panel.id, lead.id, 'Review generated narrow-screen examples', 'review'],
-  ['task_assigned', lead.id, server.id, 'Check local map HTTP behavior', 'open'],
-  ['message', 'human', lead.id, 'Map theme selection'],
-  ['task_status', feed.id, lead.id, 'Attach sample events', 'blocked'],
-  ['message', scene.id, panel.id, 'Panel integration contract'],
+  ['message', lead.id, scene.id, 'The western quay is ready'],
+  ['task_status', panel.id, lead.id, 'Review the quay signs', 'review'],
+  ['task_assigned', lead.id, server.id, 'Mark mooring posts', 'open'],
+  ['message', 'human', lead.id, 'Harbour opening'],
+  ['task_status', feed.id, lead.id, 'Measure the bridge span', 'blocked'],
+  ['message', scene.id, panel.id, 'Survey examples'],
   ['message', server.id, panel.id, '<img src=x onerror=alert(1)>'],
 ];
 const events = entries.map(([kind, from, to, subject, state], index) => ({
@@ -140,6 +143,10 @@ const overlay = createPanel(document.querySelector('#panel'), {
     highlighted = id;
     draw();
   },
+  onFlyTo({ agent, team, human }) {
+    highlighted = agent || team || (human ? cto.id : null);
+    draw();
+  },
 });
 
 window.addEventListener('resize', draw);
@@ -149,7 +156,7 @@ overlay.setSnapshot(pending ? {
 } : snapshot);
 if (!pending) overlay.addEvents(events);
 overlay.setConnection(params.has('lost') ? 'lost' : 'live', new Date(now).toISOString());
-if (!pending && (params.has('agent') || innerWidth > 760)) {
+if (!pending && params.has('agent')) {
   highlighted = panel.id;
   overlay.select(panel.id);
 }
