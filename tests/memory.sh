@@ -83,6 +83,15 @@ EOF
 /bin/chmod 755 "$SKEL/bin/mem"
 
 teamctl() { "$REPO/tests/in-pane" "$@"; }
+# The lines of a view that only the proven human sees need lib/operator.sh's proof, which a suite is not: `human`
+# runs the same binary with a copy of the libraries whose proof says yes. Plain `teamctl` here has no role and no proof.
+HCONF="$WORK/hconf"
+/bin/mkdir -p "$HCONF"
+for entry in "$CONF"/*; do
+  case "$(basename "$entry")" in lib) /bin/cp -R "$entry/" "$HCONF/lib" ;; *) /bin/ln -s "$entry" "$HCONF/$(basename "$entry")" ;; esac
+done
+printf '\noperator_is_human() { return 0; }\n' >>"$HCONF/lib/operator.sh"
+human() { WOLFMUX_HOME="$HCONF" "$REPO/tests/in-pane" "$@"; }
 as_agent() { # <team> <role> <teamctl args…>: what that agent's own pane runs
   local team="$1" role="$2"
   shift 2
@@ -788,7 +797,7 @@ echo "== memory status: the folder's path and the lead's conversation id for you
 teamctl memory enable agt >/dev/null 2>&1
 AID="$(record lead agt | jq -r .session_id)"
 check "you see the folder's path and the lead's conversation id" \
-  '[ -n "$AID" ] && teamctl memory status >"$WORK/o" 2>&1 && grep -q "^team-memory:  agt" "$WORK/o" && grep -qF "$ADIR" "$WORK/o" && grep -qF "$AID" "$WORK/o"'
+  '[ -n "$AID" ] && human memory status >"$WORK/o" 2>&1 && grep -q "^team-memory:  agt" "$WORK/o" && grep -qF "$ADIR" "$WORK/o" && grep -qF "$AID" "$WORK/o"'
 check "  ... and so does the memory team's own lead" \
   'as_agent agt lead memory status >"$WORK/o" 2>&1 && grep -qF "$ADIR" "$WORK/o" && grep -qF "$AID" "$WORK/o"'
 check "everyone else gets the sizes and counts without them: another team's lead, a caller outside its pane (no 77: status is open)" \
@@ -796,6 +805,9 @@ check "everyone else gets the sizes and counts without them: another team's lead
      grep -q "^folder: .*files" "$WORK/o" && grep -Eq "^index: .*MEMORY.md [0-9]+ of 25000 bytes" "$WORK/o" && ! grep -qF "$ADIR" "$WORK/o" && ! grep -qF "$AID" "$WORK/o" ||
        { echo "shown to: $who"; cat "$WORK/o"; exit 1; }; done &&
    TEAM_ROLE=lead WOLFMUX_TEAM=agt "$REPO/bin/teamctl" memory status >"$WORK/o" 2>&1 && grep -q "^team-memory:  agt" "$WORK/o" && ! grep -qF "$ADIR" "$WORK/o" && ! grep -qF "$AID" "$WORK/o"'
+
+check "  ... and so does a caller without a role that is not proven to be you: status still ends 0" \
+  'teamctl memory status >"$WORK/o" 2>&1 && grep -q "^team-memory:  agt" "$WORK/o" && grep -q "^folder: .*files" "$WORK/o" && ! grep -qF "$ADIR" "$WORK/o" && ! grep -qF "$AID" "$WORK/o"'
 
 echo "== no runnable bin/mem: no setting, no boot, no block at the next start (not only the prompt)"
 /bin/chmod 600 "$ADIR/bin/mem"
@@ -815,15 +827,15 @@ check "bin/mem runnable again: the next start has the setting and the boot promp
   'launched_after agt lead "$BEFORE" && [ "$(settings_of lead agt | jq -r .autoMemoryDirectory)" = "$ADIR" ] && last_argv agt lead | jq -e ".[-1] | startswith(\"Team memory is on. Run \")"'
 teamctl memory disable >/dev/null 2>&1
 check "off: the kept folders' names are anyone's, their place only yours" \
-  'teamctl memory status | grep -q "^kept folders: .*(under " && as_agent other lead memory status >"$WORK/o" 2>&1 && grep -q "^kept folders: " "$WORK/o" && ! grep -q "under " "$WORK/o"'
+  'human memory status | grep -q "^kept folders: .*(under " && teamctl memory status >"$WORK/o" 2>&1 && ! grep -q "under " "$WORK/o" && as_agent other lead memory status >"$WORK/o" 2>&1 && grep -q "^kept folders: " "$WORK/o" && ! grep -q "under " "$WORK/o"'
 
 echo "== the memory lead's conversation id: hidden in every view, for anybody but you and that lead"
 teamctl memory enable agt >/dev/null 2>&1
 teamctl spawn w9 opus --team agt --no-kickoff >/dev/null 2>&1
 AID="$(record lead agt | jq -r .session_id)"
 WID="$(record w9 agt | jq -r .session_id)"
-sid_seen() { # <teamctl args…> as the caller in $WHO ("" = you): the agt lead's session_id in status --json
-  if [ -z "$WHO" ]; then teamctl status --json --team agt; else as_agent $WHO status --json --team agt; fi 2>/dev/null |
+sid_seen() { # <teamctl args…> as the caller in $WHO ("" = you, "unproven" = no role and no proof): the agt lead's session_id in status --json
+  if [ -z "$WHO" ]; then human status --json --team agt; elif [ "$WHO" = unproven ]; then teamctl status --json --team agt; else as_agent $WHO status --json --team agt; fi 2>/dev/null |
     jq -r '.agents[] | select(.role == "lead") | .session_id'
 }
 check "status --json: you see the memory lead's id" \
@@ -832,6 +844,8 @@ check "  ... and so does the memory lead itself" \
   '[ "$(WHO="agt lead" sid_seen)" = "$AID" ]'
 check "  ... another team's lead and a worker get \"hidden\"" \
   '[ "$(WHO="other lead" sid_seen)" = hidden ] && [ "$(WHO="agt w9" sid_seen)" = hidden ]'
+check "  ... a caller without a role that is not proven to be you gets \"hidden\" too" \
+  '[ "$(WHO=unproven sid_seen)" = hidden ]'
 check "  ... a worker's id stays visible to them (leads need ids for --resume); plain status shows the memory lead's to nobody else" \
   '[ -n "$WID" ] && [ "$(as_agent other lead status --json --team agt | jq -r ".agents[] | select(.role == \"w9\") | .session_id")" = "$WID" ] &&
    ! as_agent other lead status --team agt 2>&1 | grep -qF "$AID"'
