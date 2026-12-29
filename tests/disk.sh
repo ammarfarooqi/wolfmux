@@ -414,11 +414,13 @@ check "dependency writes follow shell cwd, package directory options, and worksp
    guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
     "cd \"install target\" && pnpm install" "pnpm -C \"install target\" i" "pnpm add lodash --dir=\"install target\"" \
     "pnpm --dir \"install target\" --filter web remove lodash" "npm --prefix=\"install target\" ci" "npm uninstall lodash --prefix \"install target\"" \
-    "yarn --cwd \"install target\" install" "bun add lodash --cwd=\"install target\""'
+    "yarn --cwd \"install target\" install" "bun add lodash --cwd=\"install target\"" \
+    "env -C \"install target\" npm i" "env --chdir=\"install target\" pnpm i"'
 check "local and absent dependency trees allow installs, and read-only commands still pass on a linked lane" \
   'guard_deps "$UNLINKED" "$UNLINKED" "" "pnpm install" "npm --prefix local i" "yarn --cwd local" "bun install --cwd local" &&
    guard_deps "$SHARED" "$SHARED" "" "npm ls" "pnpm list --depth 0" "yarn why lodash" "yarn --version" "bun pm ls" "bun install --help" \
-    "npm run install" "printf pnpm\\ install"'
+    "npm run install" "printf pnpm\\ install" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" "env -C \"install target\" npm ls"'
 teamctl policy link-node-modules on >/dev/null 2>&1
 check "policy link-node-modules on does it for every spawn" \
   'teamctl spawn shared2 glm53 --no-kickoff >/dev/null 2>&1 && P="$(teamctl status --json | jq -r ".agents[] | select(.role == \"shared2\") | .workdir")" && [ -L "$P/node_modules" ]'

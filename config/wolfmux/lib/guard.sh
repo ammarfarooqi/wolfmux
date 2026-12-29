@@ -267,6 +267,7 @@ function init(   n, t, k, at) {
   R_ROOT = "that command would change a checkout that is read-only for you (" ENVIRON["GA_RO"] "). Your work belongs in your own worktree."
   R_LINK = "that command makes a link to a place outside your worktree (your home folder, /Users or Claude Code\047s temporary folder); a later command could read a private folder through it. Copy what you need into your worktree instead."
   R_LINKRT = "that command makes a link whose target is built at run time or comes from its input ($( ), ${ }, ` `, xargs, find -exec, git update-index 120000 or --index-info), so the guard cannot see where it leads. Write the paths out, or copy what you need into your worktree instead."
+  R_DEPS = "that dependency command would use linked node_modules outside your worktree. Use a lane with its own dependencies for installs and removals."
   srand(); T0 = srand(); if (ENVIRON["GA_T0"] != "") T0 = ENVIRON["GA_T0"] + 0
 }
 # list(text, arr): the newline-separated paths, lower case, squeezed, without a trailing "/", each also without
@@ -750,9 +751,9 @@ function hasopt(d, p, letter, long,   k, w) {
 }
 # prog(d, i): the word that is the program, past assignments, reserved words and the commands that only run
 # the next one (env, sudo, exec, nice, timeout, xargs, caffeinate, script, npx …); 0 for none. Sets PENVI
-# (env -i), PEXECC (exec -c) and PI[d,…] (env -S and npx -c text, which is a command)
+# (env -i), PEXECC (exec -c), PENVDIR (literal env cwd) and PI[d,…] (env -S and npx -c command text)
 function prog(d, i,   m, w, b, j, c, arg) {
-  m = CM[d]; PENVI = 0; PEXECC = 0; NPI[d] = 0
+  m = CM[d]; PENVI = 0; PEXECC = 0; PENVDIR = ""; NPI[d] = 0
   while (i <= m) {
     w = A[d, i]; b = gname(w, AF[d, i])
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/ || w ~ /^(!|\{|\}|if|then|else|elif|do|while|until|builtin|nohup|setsid|noglob)$/) { i++; continue }
@@ -769,13 +770,20 @@ function prog(d, i,   m, w, b, j, c, arg) {
         if (w == "--") { i++; break }
         if (w ~ /^--split-string=/) { addpi(d, substr(w, 16)); i++; continue }
         if (w == "--split-string") { if (i < m) addpi(d, A[d, i + 1]); i += 2; continue }
-        if (w ~ /^--(unset|chdir)$/) { i += 2; continue }
+        if (w ~ /^--chdir=/) { if (!index(AF[d, i], "$")) PENVDIR = substr(w, 9); i++; continue }
+        if (w == "--chdir") { if (i < m && !index(AF[d, i + 1], "$")) PENVDIR = A[d, i + 1]; i += 2; continue }
+        if (w == "--unset") { i += 2; continue }
         if (w ~ /^--/) { i++; continue }
         if (w ~ /^-/) {
           # -i before the first option that takes a value (u P S C), which takes the rest or the next word
           j = match(w, /[uPSC]/)
           if (index(j ? substr(w, 1, j - 1) : w, "i")) PENVI = 1
-          if (j) { c = substr(w, j, 1); arg = substr(w, j + 1); if (arg == "") { arg = (i < m) ? A[d, i + 1] : ""; i++ } if (c == "S") addpi(d, arg) }
+          if (j) {
+            c = substr(w, j, 1); arg = substr(w, j + 1)
+            if (arg == "") { arg = (i < m) ? A[d, i + 1] : ""; i++ }
+            if (c == "S") addpi(d, arg)
+            if (c == "C" && !index(AF[d, i], "$")) PENVDIR = arg
+          }
           i++; continue
         }
         break
@@ -979,6 +987,51 @@ function emit(x) {
   SEEN[x] = 1
   if (++NCAND > 12000) { if (DENY == "") DENY = R_SPLIT; return }
   print "L" x
+}
+# Dependency writers often do not spell out node_modules. Use the same link
+# discovery and physical paths as explicit operands, checking ancestors within
+# the lane because a workspace command can install at its root.
+function depsrules(d, p, b, here,   dir, dirs, m, k, w, flag, eq, arg, verb, path) {
+  m = CM[d]
+  if (b == "corepack" && p < m) { b = A[d, ++p]; sub(/@.*$/, "", b) }
+  if (b == "pn") b = "pnpm"
+  if (b == "yarnpkg") b = "yarn"
+  if (b == "npm") dirs = "^--prefix$"
+  else if (b == "pnpm") dirs = "^(-C|--dir)$"
+  else if (b == "yarn" || b == "bun") dirs = "^--cwd$"
+  else return ""
+  if (PENVDIR != "") here = rpath(PENVDIR, here)
+  dir = here
+  verb = ""
+  for (k = p + 1; k <= m; k++) {
+    w = A[d, k]
+    if (w == "--") { if (verb == "" && k < m) verb = A[d, k + 1]; break }
+    if (w ~ /^(--help|-h)$/ || (verb == "" && w ~ /^(--version|-v|-V)$/)) return ""
+    eq = index(w, "="); flag = eq ? substr(w, 1, eq - 1) : w
+    arg = ""
+    if (flag ~ dirs) { if (eq) arg = substr(w, eq + 1); else if (k < m) arg = A[d, ++k] }
+    else if (b == "pnpm" && w ~ /^-C./) arg = substr(w, 3)
+    else if (!eq && ((b == "pnpm" && w ~ /^(--filter|--filter-prod|-F)$/) ||
+                     (b == "npm" && w ~ /^(--workspace|-w)$/))) { k++; continue }
+    if (arg != "" && !index(AF[d, k], "$")) dir = rpath(arg, here)
+    if (w ~ /^-/ || verb != "") continue
+    if (b == "pnpm" && w == "recursive") continue
+    if (b == "yarn" && w == "workspace" && k < m) { k++; continue }
+    verb = w
+  }
+  if (b == "yarn" && verb == "") verb = "install"
+  if (verb !~ /^(install|add|remove|uninstall)$/ &&
+      !(b == "npm" && verb ~ /^(i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|ci|clean-install|ic|install-clean|isntall-clean|unlink|rm|r|un)$/) &&
+      !(b == "pnpm" && verb ~ /^(i|rm|un|uni)$/) &&
+      !(b == "bun" && verb ~ /^(i|ci|rm)$/)) return ""
+  do {
+    path = (dir == "/" ? "" : dir) "/node_modules"
+    cand(path)
+    if (tolower(path) in LINK && !inown(canon(path))) return R_DEPS
+    if (!inown(dir) || dir == "/") break
+    sub(/\/[^\/]+$/, "", dir)
+  } while (inown(dir))
+  return ""
 }
 # a wildcard: refused when its folder is your home, or when the part with the wildcard can match the next part
 # of a private folder (ls /tmp/*.log passes, ls /tmp/* and cat ~/.wolfmux/mem*/… do not)
@@ -1295,6 +1348,7 @@ function checkB(d, here, s, e, topipe,   m, k, j, v, r, p, b, walks, tool, inp, 
   }
   if (b == "git" && (r = gitrules(d, p)) != "") return r
   if ((r = rootrules(d, p, b, here)) != "") return r
+  if ((r = depsrules(d, p, b, here)) != "") return r
   if ((b ~ LNS || (b ~ /^g?cp$/ && (hasopt(d, p, "s", "--symbolic-link") || hasopt(d, p, "l", "--link")))) && (r = lnrule(d, p, here)) != "") return r
   tgt = ""
   if (b == "cd" || b == "pushd" || b == "popd") {

@@ -159,6 +159,14 @@ own confirmation before `destroy`, and the protocol's conduct rules. What limits
 blast radius in practice: each worker sits in its own worktree on its own branch, and
 only the lead integrates.
 
+The worker shell guard checks common npm, pnpm, Yarn and Bun dependency
+installs, additions and removals for a `node_modules` link outside the lane.
+It follows the command's directory and checks ancestor directories inside
+the lane for workspace installs. It recognizes literal directory options
+such as npm's `--prefix`, pnpm's `-C` and `--dir`, and Yarn and Bun's
+`--cwd`. Package scripts, runtime-generated paths, and alternate locations
+set in package manager configuration are outside this check.
+
 For a stricter team without losing flow: `teamctl policy worker-permissions lead` routes
 every worker request to the lead; `ask` hands them back to a human. Both are per
 project and take effect on the next (re)start of an agent.

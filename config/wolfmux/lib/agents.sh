@@ -1215,7 +1215,8 @@ _agent_spawn() {
     fi
   fi
   if [ "$linked" -eq 1 ]; then
-    say "deps:      node_modules linked to $(short_path "$spawn_repo")/node_modules — ONE directory for every lane, so an install in any lane changes them all"
+    say "deps:      node_modules linked to $(short_path "$spawn_repo")/node_modules"
+    warn "Dependency installs and removals can modify the source checkout because this lane shares its node_modules."
   fi
 }
 
