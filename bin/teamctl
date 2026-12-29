@@ -148,7 +148,7 @@ unset _wm_home_given _wm_data_given
 # and `teamctl policy` still set them.
 unset WOLFMUX_ORPHAN_STEWARD
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard map restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -164,7 +164,6 @@ for module in provider-env common registry tmuxctl worktree disk reclaim finish 
 done
 TEAMCTL_ARGS="$*"
 trap 'teamctl_on_exit' EXIT
-tm_adopt_legacy_server
 
 usage() {
   /bin/cat <<'EOF'
@@ -363,6 +362,8 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       hands its own #{socket_path} over; the socket is never guessed).
                                                       It never runs du: lane totals are what teamctl teams left behind, and the
                                                       view says so when the number is stale. --no-tick skips delivery clocks and login probes.
+    teamctl map [--port <number>] [--no-open]          open the local read-only 3D map of this machine.
+                                                      Ctrl-C stops the server. --no-open prints the URL.
     teamctl panes                                     what tmux reports per pane
     teamctl capture <role> [-n|--lines <count>] [--all]    recent terminal output
     teamctl log <role>                                full scrollback
@@ -588,6 +589,9 @@ main() {
   # per-command help (lib/helpspec.sh, one spec file): before the --team and --project checks and
   # before every gate, so it works for a caller who may not run the command and outside a repository
   if [ "${#rest[@]}" -gt 0 ] && helpspec_hook "${rest[@]}"; then exit 0; fi
+  # The map server only needs its HTTP listener at startup. Its dashboard
+  # subprocess resolves the tmux socket when it collects agent state.
+  if [ "${1:-}" != map ]; then tm_adopt_legacy_server; fi
   TEAMCTL_REST=(${rest[@]+"${rest[@]}"}) # the command as typed, for the "which project?" lines
   if [ -n "${WOLFMUX_TEAM_ARG:-}" ]; then
     valid_team_name "$WOLFMUX_TEAM_ARG" || die_usage "$(team_name_error "$WOLFMUX_TEAM_ARG")"
@@ -609,6 +613,7 @@ main() {
       no_stray_word "$command" -- "$@"
       ;;
     dashboard) no_stray_word dashboard --interval --socket -- "$@" ;;
+    map) no_stray_word map --port -- "$@" ;;
     metrics) no_stray_word metrics --since -- "$@" ;;
   esac
   if [ "$command" = ask ] && ! declare -F cmd_ask >/dev/null; then die "teamctl ask is unavailable" 78; fi
@@ -639,6 +644,7 @@ main() {
     status | workers) cmd_status "$@" ;;
     teams) cmd_teams "$@" ;;
     dashboard) cmd_dashboard "$@" ;;
+    map) cmd_map "$@" ;;
     _overview-badge) cmd_overview_badge "$@" ;;
     _prompt) cmd_prompt "$@" ;;
     panes) cmd_panes "$@" ;;

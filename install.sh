@@ -223,6 +223,20 @@ if [ -d "$REPO/config/wolfmux/help" ]; then
     install_file "$path" "$CONF_DIR/help/$(basename "$path")" 644
   done
 fi
+# Map Python modules and browser assets are bundled locally.
+MAP_SRC="$REPO/config/wolfmux/map"
+if [ -d "$MAP_SRC" ]; then
+  /bin/mkdir -p "$CONF_DIR/map"
+  for path in "$MAP_SRC"/*.py; do
+    install_file "$path" "$CONF_DIR/map/$(basename "$path")" 644
+  done
+  if [ -d "$MAP_SRC/web" ]; then
+    while IFS= read -r path; do
+      /bin/mkdir -p "$CONF_DIR/map/$(dirname "$path")"
+      install_file "$MAP_SRC/$path" "$CONF_DIR/map/$path" 644
+    done < <(cd "$MAP_SRC" && find web -type f)
+  fi
+fi
 # Beads is an optional backend. A default install does not put its hook in hooks/ and adds no
 # bd rule anywhere; the three files below are kept inert in beads-optional/ and teamctl copies
 # them into place when a project is set to Beads (teamctl start --init-beads, teamctl store

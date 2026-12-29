@@ -308,6 +308,14 @@ text: hands its own #{socket_path} over; the socket is never guessed).
 text: It never runs du: lane totals are what teamctl teams left behind, and the
 text: view says so when the number is stale.
 
+command: map
+usage: teamctl map [--port <number>] [--no-open]
+summary: open the local read-only 3D map of teams and agents
+option: --port <number> | listen on this loopback port (default: choose a free port)
+option: --no-open | print the address without opening the default browser
+text: Watch the teams and agents on this machine in your browser.
+text: The server runs in the foreground. Press Ctrl-C to stop it.
+
 command: panes
 usage: teamctl panes
 summary: what tmux reports per pane
