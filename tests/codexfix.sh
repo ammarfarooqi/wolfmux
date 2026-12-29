@@ -186,7 +186,10 @@ check "worker, no id, one thread in its worktree that another role holds: --cont
 # C: a Codex lead with no id of its own: start --continue is refused up front, nothing is started
 out="$(teamctl start astra --team fresh1 --continue --no-attach --skip-beads </dev/null 2>&1)"; rc=$?
 check "start --continue of a Codex lead with no id on record is refused with the reason and the way out, before a pane exists" '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep -q "no conversation of its own" && printf "%s" "$out" | grep -q -- "--resume <id>" && ! teamctl status --team fresh1 2>&1 | grep -q "TEAM fresh1 · .* · running"'
-teamctl memory enable night >/dev/null 2>&1
+# turning team memory on needs the proof of the human (lib/operator.sh), which a suite is not: a copy whose proof says yes
+/bin/cp -R "$REPO/config/wolfmux" "$WORK/hconf"
+printf '\noperator_is_human() { return 0; }\n' >>"$WORK/hconf/lib/operator.sh"
+WOLFMUX_HOME="$WORK/hconf" teamctl memory enable night >/dev/null 2>&1
 check "a resumed Codex lead of a memory team is given its first prompt (the real launch: id first, the boot text last, no --last)" 'teamctl restart lead --resume "$ID_NIGHT" --team night </dev/null && sleep 1 && resumed night lead "$ID_NIGHT" && argv_of night lead | grep "STUB lastarg=" | tail -1 | grep -qi "memory\|boot" && ! argv_of night lead | tail -30 | grep -q "STUB lastarg=--last"'
 
 echo "== #96 step 4: auth-failed state, one sweep, one message"

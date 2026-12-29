@@ -93,6 +93,15 @@ for entry in "$CONF"/*; do
 done
 printf '\noperator_is_human() { return 0; }\n' >>"$HCONF/lib/operator.sh"
 human() { WOLFMUX_HOME="$HCONF" "$REPO/tests/in-pane" "$@"; }
+# The real proof with a process table that cannot be read (NOPS), and no proof function at all, only a program of its
+# name on PATH (NOFN): both must end as "not proven".
+NOPS="$WORK/nops" NOFN="$WORK/nofn"
+/bin/cp -R "$HCONF" "$NOPS" && /bin/cp -R "$HCONF" "$NOFN"
+/bin/cp "$CONF/lib/operator.sh" "$NOPS/lib/operator.sh"
+printf '\n_op_ps_table() { return 1; }\n' >>"$NOPS/lib/operator.sh"
+printf '\nunset -f operator_is_human\n' >>"$NOFN/lib/operator.sh"
+printf '#!/bin/bash\nexit 0\n' >"$FAKE/operator_is_human"
+/bin/chmod 755 "$FAKE/operator_is_human"
 as_agent() { # <team> <role> <teamctl args…>: what that agent's own pane runs
   local team="$1" role="$2"
   shift 2
@@ -187,8 +196,8 @@ check "an agent may not set it (77): teamctl policy team-memory mem from the mem
 check "  ... nor teamctl memory enable (77), and nothing was created or logged" \
   'as_agent mem lead memory enable mem; [ $? -eq 77 ] && [ ! -d "$DIR" ] && [ ! -f "$(STATE)/team-memory.jsonl" ]'
 check "enable refuses a team the project does not have (64)" \
-  'teamctl memory enable nosuchteam; [ $? -eq 64 ]'
-OUT="$(teamctl memory enable mem 2>&1)"
+  'human memory enable nosuchteam; [ $? -eq 64 ]'
+OUT="$(human memory enable mem 2>&1)"
 check "you enable it: the policy names mem, for the whole project" \
   '[ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = mem ] && teamctl policy --team other | grep -Eq "^  team-memory +mem "'
 check "  ... the folder is created mode 700 from the installed skeleton: files 600, bin/mem 700, mem init ran" \
@@ -198,17 +207,17 @@ check "  ... and it is logged: team-memory.jsonl and the event log" \
   'jq -e "select(.action == \"enable\" and .team == \"mem\" and .previous == \"off\" and .by == \"operator\")" "$(STATE)/team-memory.jsonl" &&
    grep -q "team-memory=mem" "$(STATE)/events.jsonl"'
 echo "my note" >"$DIR/MEMORY.md"
-teamctl memory enable mem >/dev/null 2>&1
+human memory enable mem >/dev/null 2>&1
 check "enable again: the existing folder is kept, never overwritten (mem init runs again, it is idempotent)" \
   '[ "$(cat "$DIR/MEMORY.md")" = "my note" ] && [ "$(grep -c init "$DIR/.inits")" = 2 ]'
 check "  ... and an unchanged tool is left alone: no backup, no 'tool:' line" \
-  '[ -z "$(ls "$DIR/.meta/backups" 2>/dev/null)" ] && ! teamctl memory enable mem 2>&1 | grep -q "^tool:"'
+  '[ -z "$(ls "$DIR/.meta/backups" 2>/dev/null)" ] && ! human memory enable mem 2>&1 | grep -q "^tool:"'
 # A newer installed skeleton (install.sh after an update): the folder's tool follows it, its notes do not.
 OLD_MEM="$(cat "$SKEL/bin/mem")"
 { printf '#!/bin/bash\n# mem-tool-version: 2\n[ "${1:-}" = check ] && echo check >>"${MEM_ROOT:?}/.checks"\n'; tail -n +2 "$SKEL/bin/mem"; } >"$SKEL/bin/mem.v2"
 /bin/mv "$SKEL/bin/mem.v2" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
 printf 'schema v2\n' >"$SKEL/.meta/schema.md"
-OUT="$(teamctl memory enable mem 2>&1)"
+OUT="$(human memory enable mem 2>&1)"
 check "enable on an existing folder with a newer skeleton: bin/mem (700) and .meta/schema.md (600) are replaced, the old ones backed up" \
   'cmp -s "$SKEL/bin/mem" "$DIR/bin/mem" && [ "$(stat -f %Lp "$DIR/bin/mem")" = 700 ] && [ "$(cat "$DIR/.meta/schema.md")" = "schema v2" ] &&
    [ "$(stat -f %Lp "$DIR/.meta/schema.md")" = 600 ] && [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] &&
@@ -221,18 +230,18 @@ V2_MEM="$(cat "$DIR/bin/mem")"
 { printf '#!/bin/bash\n# mem-tool-version: 1\n'; tail -n +3 "$DIR/bin/mem"; } >"$SKEL/bin/mem.v1"
 /bin/mv "$SKEL/bin/mem.v1" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
 printf 'schema v1\n' >"$SKEL/.meta/schema.md"
-OUT="$(teamctl memory enable mem 2>&1)"
+OUT="$(human memory enable mem 2>&1)"
 check "enable with an OLDER skeleton (mem-tool-version 1 < 2): nothing is replaced, no backup, no 'tool:' line" \
   '[ "$(cat "$DIR/bin/mem")" = "$V2_MEM" ] && [ "$(cat "$DIR/.meta/schema.md")" = "schema v2" ] &&
    [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] && ! printf "%s" "$OUT" | grep -q "^tool:"'
 # A version line too long for bash's integers (more than 9 digits) is malformed: it counts as 0, with no bash error.
 { printf '#!/bin/bash\n# mem-tool-version: 12345678901234567890123\n'; tail -n +3 "$DIR/bin/mem"; } >"$SKEL/bin/mem.vlong"
 /bin/mv "$SKEL/bin/mem.vlong" "$SKEL/bin/mem" && /bin/chmod 755 "$SKEL/bin/mem"
-ERR="$(teamctl memory enable mem 2>&1 >/dev/null)"
+ERR="$(human memory enable mem 2>&1 >/dev/null)"
 check "enable with a 23-digit mem-tool-version: counted as 0, nothing replaced, no bash error on stderr" \
   '[ "$(cat "$DIR/bin/mem")" = "$V2_MEM" ] && [ "$(ls "$DIR/.meta/backups" | grep -c "^mem\.")" = 1 ] &&
    ! printf "%s" "$ERR" | grep -qE "\[:|integer"'
-check "teamctl memory path prints the folder" '[ "$(teamctl memory path)" = "$DIR" ]'
+check "teamctl memory path prints the folder" '[ "$(human memory path)" = "$DIR" ]'
 
 echo "== the prompt block, the setting and the boot prompt: the mem lead, nobody else"
 check "teamctl _prompt lead --team mem carries the Team memory block: folder, rule, shared folder, boot line" \
@@ -329,13 +338,42 @@ check "  ... warns when the lead runs Codex (no autoMemoryDirectory; resume --la
   'teamctl memory status 2>&1 | grep -q "the lead of mem runs Codex"'
 cat "$WORK/lead.json" >"$(STATE)/teams/mem/agents/lead.json"
 check "teamctl memory check runs mem check and passes its exit code" \
-  'teamctl memory check | grep -q "0 problems" && { FAKE_MEM_CHECK_RC=1 teamctl memory check >/dev/null 2>&1; [ $? -eq 1 ]; }'
+  'human memory check | grep -q "0 problems" && { FAKE_MEM_CHECK_RC=1 human memory check >/dev/null 2>&1; [ $? -eq 1 ]; }'
 check "check (it writes, and prints names) and path are the owner's: a worker and the other team's lead get 77" \
   'for who in "mem w1" "other lead"; do for c in check path; do as_agent $who memory $c >"$WORK/o" 2>&1; [ $? -eq 77 ] && ! grep -qF "$DIR" "$WORK/o" || { echo "not refused: $who memory $c"; exit 1; }; done; done'
 check "  ... the mem lead runs both: path is the folder, check passes on mem check's answer" \
   '[ "$(as_agent mem lead memory path)" = "$DIR" ] && as_agent mem lead memory check | grep -q "0 problems"'
 check "  ... status stays open to anyone: sizes and counts, never what a note says" \
   'as_agent mem w1 memory status >"$WORK/o" 2>&1 && grep -q "^team-memory:  mem" "$WORK/o" && ! grep -q "my note" "$WORK/o"'
+
+echo "== a caller without a role needs the proof of the human for the memory, with no CTO and no delivery policy"
+memory_state() { # everything these commands could write: the memory folders, the project's policy and records, the teams
+  (cd "$WOLFMUX_DATA/memory" && /usr/bin/find . -type f -exec /usr/bin/cksum {} + | sort)
+  /usr/bin/cksum "$(STATE)/policy.json" "$(STATE)/team-memory.jsonl" "$(STATE)"/teams/*/meta.json
+}
+no_role_refused() { # <library folder>: each command ends 77, says why, prints nothing on stdout and changes nothing
+  local was args rc
+  was="$(memory_state)"
+  for args in "memory path" "memory check" "memory disable" "memory enable other" "memory adopt other" \
+    "policy team-memory other" "policy team-memory off" "capture lead --team mem" "log lead --team mem" \
+    "history lead --team mem" "destroy --team mem --purge --memory --yes"; do
+    # shellcheck disable=SC2086
+    WOLFMUX_HOME="$1" "$REPO/tests/in-pane" $args </dev/null >"$WORK/o" 2>"$WORK/e"
+    rc=$?
+    [ "$rc" -eq 77 ] && [ ! -s "$WORK/o" ] && grep -q "own terminal window" "$WORK/e" || { echo "teamctl $args: exit $rc"; cat "$WORK/o" "$WORK/e"; return 1; }
+  done
+  [ "$(memory_state)" = "$was" ] || { echo "something was written"; return 1; }
+}
+check "the project has no CTO and no delivery policy on" \
+  '[ ! -e "$WOLFMUX_DATA/cto" ] && ! teamctl policy --team mem | grep -Eq "^  (task-contract|review-gate|stop-gate|clocks) +(on|warn|workers|all|enforce) "'
+check "not proven: every memory command, the lead's screen and its deletion are refused (77), nothing is written" 'no_role_refused "$CONF"'
+check "  ... with a process table that cannot be read too, and it says so" 'no_role_refused "$NOPS" && grep -q "could not be read" "$WORK/e"'
+check "  ... without the proof function too: a program of its name on PATH is not the proof" 'no_role_refused "$NOFN" && grep -q "not loaded" "$WORK/e"'
+check "  ... status says where to see the path and the id, to that caller only" \
+  'line="path and id:  hidden; run this from your own terminal window, outside tmux"
+   [ "$(teamctl memory status 2>/dev/null | grep -cxF "$line")" = 1 ] && ! human memory status 2>&1 | grep -q "^path and id" &&
+   ! as_agent mem lead memory status 2>&1 | grep -q "^path and id" && ! as_agent mem w1 memory status 2>&1 | grep -q "^path and id"'
+check "  ... an ordinary pane, and the team without its memory folder, need no proof" 'teamctl capture lead --team other >/dev/null && teamctl capture w1 --team mem >/dev/null'
 
 echo "== teamctl capture of the mem lead's pane is yours alone (mem boot prints the card there)"
 check "a worker and the other team's lead get 77 for that pane" \
@@ -344,7 +382,7 @@ check "a worker and the other team's lead get 77 for that pane" \
 check "  ... the refusal says to ask that lead by message, not by Beads (t144)" \
   'as_agent mem w1 capture lead >"$WORK/o" 2>&1; grep -q "ask that lead by message" "$WORK/o" && ! grep -q "by Beads" "$WORK/o"'
 check "  ... you capture it, and the mem lead still captures its worker" \
-  'teamctl capture lead --team mem >/dev/null && as_agent mem lead capture w1 >/dev/null'
+  'human capture lead --team mem >/dev/null && as_agent mem lead capture w1 >/dev/null'
 
 echo "== the card is never in the prompt (ps and teamctl _prompt show a prompt to anyone)"
 printf '# Card\nCARD-MARKER-7f3e work this way\n' >"$DIR/core/card.md"
@@ -651,7 +689,7 @@ check "the mem team's own lead may: the policy is off, the folder stays, it is l
   'as_agent mem lead memory disable >/dev/null && [ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = off ] && [ -f "$DIR/MEMORY.md" ] &&
    jq -e "select(.action == \"disable\" and .previous == \"mem\" and .by == \"mem.lead\")" "$(STATE)/team-memory.jsonl" && grep -q "switched team memory off" "$WORK/tty"'
 check "off: teamctl memory path prints nothing and exits 1; status lists the kept folder" \
-  'out="$(teamctl memory path)"; [ $? -eq 1 ] && [ -z "$out" ] && teamctl memory status | grep -q "^kept folders: mem"'
+  'out="$(human memory path)"; [ $? -eq 1 ] && [ -z "$out" ] && teamctl memory status | grep -q "^kept folders: mem"'
 check "off: the mem lead's prompt and settings are back to plain at its next start" \
   '! teamctl _prompt lead --team mem | grep -q "^## Team memory" && teamctl restart lead --team mem >/dev/null 2>&1 && sleep 1 && settings_of lead mem | jq -e "has(\"autoMemoryDirectory\") | not"'
 check "off stays off: WOLFMUX_TEAM_MEMORY=mem in the environment turns nothing on" \
@@ -660,7 +698,7 @@ check "off stays off: WOLFMUX_TEAM_MEMORY=mem in the environment turns nothing o
 check "  ... nor WOLFMUX_TEAM_MEMORY=mem in the config file" \
   'teamctl memory status | grep -q "^team-memory:  off" && teamctl policy --team mem | grep -Eq "^  team-memory +off " && ! teamctl _prompt lead --team mem | grep -q "^## Team memory"'
 /bin/rm "$CONF/config" && /bin/ln -s "$REPO/config/wolfmux/config" "$CONF/config"
-teamctl policy team-memory mem >/dev/null 2>&1
+human policy team-memory mem >/dev/null 2>&1
 check "teamctl policy team-memory mem, by you, is enable: the same folder, kept" \
   '[ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = mem ] && [ -f "$DIR/MEMORY.md" ]'
 
@@ -688,11 +726,11 @@ check "destroy --purge --memory from an agent's pane, the mem lead's own: refuse
    typed mem env TEAM_ROLE=lead WOLFMUX_TEAM=mem "$REPO/tests/in-pane" destroy --team mem --purge --memory --yes >/dev/null 2>&1; [ $? -eq 77 ] &&
    [ -d "$(STATE)/teams/mem/agents" ] && [ -f "$(STATE)/teams/mem/meta.json" ] && [ -f "$DIR/MEMORY.md" ]'
 check "destroy --purge --memory with nobody to type the name: refused, nothing deleted" \
-  '! teamctl destroy --team mem --purge --memory --yes </dev/null >/dev/null 2>&1 && [ -f "$(STATE)/teams/mem/meta.json" ] && [ -f "$DIR/MEMORY.md" ]'
+  '! human destroy --team mem --purge --memory --yes </dev/null >/dev/null 2>&1 && [ -f "$(STATE)/teams/mem/meta.json" ] && [ -f "$DIR/MEMORY.md" ]'
 check "  ... the wrong name typed: refused, nothing deleted" \
-  '! typed wrong "$REPO/bin/teamctl" destroy --team mem --purge --memory --yes >/dev/null 2>&1 && [ -f "$(STATE)/teams/mem/meta.json" ] && [ -f "$DIR/MEMORY.md" ]'
+  '! typed wrong env WOLFMUX_HOME="$HCONF" "$REPO/bin/teamctl" destroy --team mem --purge --memory --yes >/dev/null 2>&1 && [ -f "$(STATE)/teams/mem/meta.json" ] && [ -f "$DIR/MEMORY.md" ]'
 check "  ... the team's name typed: the team and its memory folder go, and the policy goes off" \
-  'typed mem "$REPO/bin/teamctl" destroy --team mem --purge --memory --yes >/dev/null 2>&1 && [ ! -d "$DIR" ] && [ ! -f "$(STATE)/teams/mem/meta.json" ] &&
+  'typed mem env WOLFMUX_HOME="$HCONF" "$REPO/bin/teamctl" destroy --team mem --purge --memory --yes >/dev/null 2>&1 && [ ! -d "$DIR" ] && [ ! -f "$(STATE)/teams/mem/meta.json" ] &&
    [ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = off ]'
 
 echo "== install.sh and uninstall.sh"
@@ -742,17 +780,17 @@ check "team memory off: a lead with no stored id continues again, as before team
 
 echo "== capture follows what the running lead holds, not only the policy"
 teamctl start opus --team mem --no-attach --skip-beads >/dev/null 2>&1
-teamctl memory enable mem >/dev/null 2>&1
+human memory enable mem >/dev/null 2>&1
 BEFORE="$(launches mem lead)"
 teamctl restart lead --team mem >/dev/null 2>&1
 check "the mem lead runs with the memory: the other team's lead may not capture its pane (77)" \
   'launched_after mem lead "$BEFORE" && [ "$(settings_of lead mem | jq -r .autoMemoryDirectory)" = "$DIR" ] &&
    as_agent other lead capture lead --team mem >"$WORK/o" 2>&1; [ $? -eq 77 ] && grep -q "private team memory" "$WORK/o"'
-teamctl memory disable >/dev/null 2>&1
+human memory disable >/dev/null 2>&1
 check "  ... after memory disable, the lead still holds it until its restart: capture stays refused (77)" \
   '[ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = off ] && [ "$(settings_of lead mem | jq -r .autoMemoryDirectory)" = "$DIR" ] &&
    as_agent other lead capture lead --team mem >/dev/null 2>&1; [ $? -eq 77 ]'
-check "  ... you still capture it" 'teamctl capture lead --team mem >/dev/null'
+check "  ... you still capture it" 'human capture lead --team mem >/dev/null'
 BEFORE="$(launches mem lead)"
 teamctl restart lead --team mem >/dev/null 2>&1
 check "  ... restarted without it (its settings carry no autoMemoryDirectory): the pane is an ordinary pane again" \
@@ -761,29 +799,29 @@ check "  ... restarted without it (its settings carry no autoMemoryDirectory): t
 echo "== enable refuses a team an agent founded; adopt makes it yours"
 as_agent other lead start opus --team agt --no-attach --skip-beads >/dev/null 2>&1
 ADIR="$WOLFMUX_DATA/memory/$KEY/agt"
-OUT="$(teamctl memory enable agt 2>&1)"
+OUT="$(human memory enable agt 2>&1)"
 check "teamctl memory enable on a team the other lead founded: refused with the reason and the way out, nothing changed" \
-  '[ "$(record lead agt | jq -r .spawned_by)" = other.lead ] && ! teamctl memory enable agt >/dev/null 2>&1 &&
+  '[ "$(record lead agt | jq -r .spawned_by)" = other.lead ] && ! human memory enable agt >/dev/null 2>&1 &&
    printf "%s" "$OUT" | grep -q "founded by other.lead, not by you" && printf "%s" "$OUT" | grep -q "teamctl memory adopt agt" &&
    [ ! -d "$ADIR" ] && [ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = off ]'
 check "  ... and teamctl policy team-memory agt is refused the same way" \
-  '! teamctl policy team-memory agt >"$WORK/o" 2>&1 && grep -q "teamctl memory adopt agt" "$WORK/o" && [ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = off ]'
+  '! human policy team-memory agt >"$WORK/o" 2>&1 && grep -q "teamctl memory adopt agt" "$WORK/o" && [ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = off ]'
 check "adopt is yours alone: the founding lead and the team's own lead get 77, the founder stays" \
   'as_agent other lead memory adopt agt >/dev/null 2>&1; [ $? -eq 77 ] && as_agent agt lead memory adopt agt >/dev/null 2>&1; [ $? -eq 77 ] &&
    [ "$(record lead agt | jq -r .spawned_by)" = other.lead ] && [ "$(jq -r .founder "$(STATE)/teams/agt/meta.json")" = other.lead ]'
 : >"$WORK/tty"
 check "you adopt it: the lead record and meta.json say operator, it is logged twice, and you are told" \
-  'teamctl memory adopt agt >/dev/null && [ "$(record lead agt | jq -r .spawned_by)" = operator ] && [ "$(jq -r .founder "$(STATE)/teams/agt/meta.json")" = operator ] &&
+  'human memory adopt agt >/dev/null && [ "$(record lead agt | jq -r .spawned_by)" = operator ] && [ "$(jq -r .founder "$(STATE)/teams/agt/meta.json")" = operator ] &&
    jq -e "select(.action == \"adopt\" and .team == \"agt\" and .previous == \"other.lead\" and .by == \"operator\")" "$(STATE)/team-memory.jsonl" &&
    jq -e "select(.type == \"adopt\")" "$(STATE)/teams/agt/events.jsonl" && grep -q "adopted team" "$WORK/tty"'
 check "  ... adopt again: nothing to adopt; a team you founded is said to be yours" \
-  'teamctl memory adopt agt | grep -q "already yours" && teamctl memory adopt nosuchteam >/dev/null 2>&1; [ $? -eq 64 ]'
+  'human memory adopt agt | grep -q "already yours" && human memory adopt nosuchteam >/dev/null 2>&1; [ $? -eq 64 ]'
 check "  ... now enable is accepted, and a restart keeps you the founder and gives its lead the memory" \
-  'teamctl memory enable agt >/dev/null && [ -x "$ADIR/bin/mem" ] && BEFORE="$(launches agt lead)" && teamctl restart lead --team agt >/dev/null 2>&1 &&
+  'human memory enable agt >/dev/null && [ -x "$ADIR/bin/mem" ] && BEFORE="$(launches agt lead)" && teamctl restart lead --team agt >/dev/null 2>&1 &&
    launched_after agt lead "$BEFORE" && [ "$(record lead agt | jq -r .spawned_by)" = operator ] && [ "$(settings_of lead agt | jq -r .autoMemoryDirectory)" = "$ADIR" ]'
 
 echo "== no owner, no memory: after finish too"
-teamctl memory enable mem >/dev/null 2>&1
+human memory enable mem >/dev/null 2>&1
 teamctl finish --team mem >/dev/null 2>&1
 BEFORE="$(launches mem lead)"
 as_agent other lead start opus --team mem --no-attach --skip-beads >"$WORK/o" 2>&1
@@ -795,7 +833,7 @@ check "  ... and status says why, with the way out (adopt), not \"start the team
   'teamctl memory status 2>&1 | grep -q "founded by other.lead, not by you: its lead gets no memory.*teamctl memory adopt mem" && ! teamctl memory status 2>&1 | grep -q "Start the team yourself"'
 
 echo "== memory status: the folder's path and the lead's conversation id for you and the memory lead only"
-teamctl memory enable agt >/dev/null 2>&1
+human memory enable agt >/dev/null 2>&1
 AID="$(record lead agt | jq -r .session_id)"
 check "you see the folder's path and the lead's conversation id" \
   '[ -n "$AID" ] && human memory status >"$WORK/o" 2>&1 && grep -q "^team-memory:  agt" "$WORK/o" && grep -qF "$ADIR" "$WORK/o" && grep -qF "$AID" "$WORK/o"'
@@ -826,12 +864,12 @@ BEFORE="$(launches agt lead)"
 teamctl restart lead --team agt >/dev/null 2>&1
 check "bin/mem runnable again: the next start has the setting and the boot prompt back" \
   'launched_after agt lead "$BEFORE" && [ "$(settings_of lead agt | jq -r .autoMemoryDirectory)" = "$ADIR" ] && last_argv agt lead | jq -e ".[-1] | startswith(\"Team memory is on. Run \")"'
-teamctl memory disable >/dev/null 2>&1
+human memory disable >/dev/null 2>&1
 check "off: the kept folders' names are anyone's, their place only yours" \
   'human memory status | grep -q "^kept folders: .*(under " && teamctl memory status >"$WORK/o" 2>&1 && ! grep -q "under " "$WORK/o" && as_agent other lead memory status >"$WORK/o" 2>&1 && grep -q "^kept folders: " "$WORK/o" && ! grep -q "under " "$WORK/o"'
 
 echo "== the memory lead's conversation id: hidden in every view, for anybody but you and that lead"
-teamctl memory enable agt >/dev/null 2>&1
+human memory enable agt >/dev/null 2>&1
 teamctl spawn w9 opus --team agt --no-kickoff >/dev/null 2>&1
 AID="$(record lead agt | jq -r .session_id)"
 WID="$(record w9 agt | jq -r .session_id)"
