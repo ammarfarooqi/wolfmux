@@ -434,6 +434,15 @@ wait
         self.assertEqual("wolfmux map dashboard: exit code 78\n", stderr.getvalue())
         self.assert_private(failed)
 
+    def test_dashboard_decoder_recursion_keeps_last_good_sample(self):
+        first = self.snapshot()
+        with patch.object(self.feed, "_run_dashboard", side_effect=RecursionError):
+            failed = self.feed._collect()
+        self.assertEqual(first["at"], failed["at"])
+        self.assertEqual(first["projects"], failed["projects"])
+        self.assertIn({"project": None, "what": "Dashboard command returned unreadable data"},
+                      failed["problems"])
+
     def test_registered_teams_remain_visible_when_first_dashboard_fails(self):
         self.teamctl.write_text("#!/bin/sh\nexit 78\n")
         initial = self.feed.snapshot()
@@ -468,6 +477,27 @@ wait
         self.assertTrue(all(count is None for count in west["counts"].values()))
         self.assertEqual([], provisional["trouble"])
         self.assert_private(provisional)
+
+    def test_registry_decoder_recursion_keeps_other_agents_visible_at_startup(self):
+        rejected_input = '{"role":"unreadable"}'
+        broken_record = self.state / "alpha/teams/west/agents/unreadable.json"
+        broken_record.write_text(rejected_input)
+        load_json = json.loads
+
+        def load_with_depth_limit(data):
+            if data == rejected_input:
+                raise RecursionError
+            return load_json(data)
+
+        with patch("feed.json.loads", side_effect=load_with_depth_limit):
+            feed = Feed(str(self.data), str(self.teamctl))
+        self.addCleanup(feed.close)
+        first = feed.snapshot()
+        self.assertEqual(
+            ["alpha/default/lead", "alpha/west/runner", "beta/cto/lead"],
+            [agent["id"] for project in first["projects"] for team in project["teams"]
+             for agent in team["agents"]],
+        )
 
     def test_dashboard_timeout_leaves_no_process(self):
         self.assertGreater(feed_module.DASHBOARD_TIMEOUT, 60)
