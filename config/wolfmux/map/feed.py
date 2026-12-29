@@ -7,8 +7,10 @@ from contextlib import contextmanager
 from datetime import date, datetime, time as wall_time, timezone
 from heapq import merge
 import json
+import os
 from pathlib import Path
 import re
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -17,15 +19,10 @@ from time import monotonic, time
 
 
 DASHBOARD_TIMEOUT = 60
+CLOSE_TIMEOUT = 1.5
+# Senders set no limit on subjects and titles, and the map shows only a line.
+TEXT_LIMIT = 200
 OPEN_STATUSES = ("open", "in_progress", "blocked", "review")
-
-
-def _dashboard_diagnostic(stderr):
-    if stderr:
-        lines = stderr.decode(errors="replace").splitlines()
-        if lines:
-            line = "".join(char if char.isprintable() else " " for char in lines[0])
-            print(f"wolfmux map dashboard: {line[:500]}", file=sys.stderr)
 
 
 def _iso(epoch):
@@ -37,6 +34,10 @@ def _timestamp(value):
 
 
 class StoreProblem(Exception):
+    pass
+
+
+class FeedClosed(Exception):
     pass
 
 
@@ -136,7 +137,7 @@ def _human_inbox(path):
 
 def _project(spec):
     project_id = spec["project"]
-    project = {"id": project_id, "root": spec["root"], "teams": []}
+    project = {"id": project_id, "teams": []}
     for row in spec["teams"]:
         name = row["team"]
         team_id = f"{project_id}/{name}"
@@ -198,16 +199,18 @@ def _decode(cursor):
     return positions
 
 
-_MSG_SQL = """
-    SELECT id, created_at AS at, sender, recipient, subject FROM msg
+_MSG_SQL = f"""
+    SELECT id, created_at AS at, sender, recipient,
+           substr(subject, 1, {TEXT_LIMIT}) AS subject FROM msg
     WHERE id > ? AND id <= ? AND (created_at, id) > (?, ?)
     ORDER BY created_at, id LIMIT ?
 """
 
 _EVENT_KINDS = "kind IN ('status', 'task_create', 'task_claim')"
-_EVENT_SQL = """
+_EVENT_SQL = f"""
     WITH entries AS (
-        SELECT e.rowid AS id, e.at, e.actor, e.kind, e.ref, t.title,
+        SELECT e.rowid AS id, e.at, e.actor, e.kind, e.ref,
+               substr(t.title, 1, {TEXT_LIMIT}) AS title,
                CASE WHEN e.kind = 'status' AND json_valid(e.detail)
                     THEN json_extract(e.detail, '$.to') END AS status,
                CASE WHEN e.kind = 'status' AND json_valid(e.detail)
@@ -285,6 +288,9 @@ class Feed:
         self._last_refresh = float("-inf")
         self._refreshing = False
         self._dashboard = None
+        self._closed = False
+        self._process = None
+        self._thread = None
         self._cache = {
             "at": _iso(time()), "projects": [], "trouble": [],
             "problems": [{"project": None, "what": "Team list not known yet. Sampling dashboard."}],
@@ -298,17 +304,68 @@ class Feed:
     def snapshot(self) -> dict:
         with self._lock:
             now = monotonic()
-            if not self._refreshing and now - self._last_refresh >= 30:
+            if not self._closed and not self._refreshing and now - self._last_refresh >= 30:
                 self._refreshing = True
                 self._last_refresh = now
-                Thread(target=self._refresh, daemon=True).start()
+                self._thread = Thread(target=self._refresh, daemon=True)
+                self._thread.start()
             cache = self._cache
         return {**cache, "stale_seconds": max(0, int(time() - _timestamp(cache["at"])))}
+
+    def close(self) -> None:
+        """Stop a running dashboard and refuse new ones. Safe to call more than once."""
+        with self._lock:
+            self._closed = True
+            if self._process is not None:
+                self._kill_group(self._process)
+            thread = self._thread
+        if thread is not None:
+            thread.join(CLOSE_TIMEOUT)
+
+    @staticmethod
+    def _kill_group(process):
+        # The dashboard only reads, so there is nothing for it to tidy up. An
+        # unreaped leader keeps its process ID from being used by another group.
+        if process.returncode is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # The group is gone, or macOS found only exited processes.
+
+    def _run_dashboard(self):
+        command = ["env", f"WOLFMUX_DATA={self.data_dir}", self.teamctl,
+                   "dashboard", "--once", "--json", "--no-tick"]
+        with self._lock:
+            if self._closed:
+                raise FeedClosed
+            # Its own process group lets one signal also reach its children.
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            self._process = process
+        with process:
+            try:
+                output, _ = process.communicate(timeout=DASHBOARD_TIMEOUT)
+            finally:
+                with self._lock:
+                    self._kill_group(process)
+                    self._process = None
+                    closed = self._closed
+        if closed:
+            raise FeedClosed
+        if process.returncode:
+            # Its stderr can hold paths, so the terminal gets only the exit code.
+            print(f"wolfmux map dashboard: exit code {process.returncode}", file=sys.stderr)
+            raise subprocess.CalledProcessError(process.returncode, "dashboard")
+        return json.loads(output)
 
     def _refresh(self):
         snapshot = None
         try:
             snapshot = self._collect()
+        except FeedClosed:
+            pass
         except (OSError, ValueError, TypeError, KeyError, OverflowError):
             with self._lock:
                 snapshot = {**self._cache, "problems": [
@@ -324,21 +381,13 @@ class Feed:
         problems = []
         dashboard_error = None
         try:
-            output = subprocess.run(
-                ["env", f"WOLFMUX_DATA={self.data_dir}", self.teamctl,
-                 "dashboard", "--once", "--json", "--no-tick"],
-                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                timeout=DASHBOARD_TIMEOUT,
-            )
-            dashboard = json.loads(output.stdout)
+            dashboard = self._run_dashboard()
             _timestamp(dashboard["at"])
             projects = [_project(spec) for spec in dashboard["projects"]]
             self._dashboard = dashboard
-        except subprocess.TimeoutExpired as error:
-            _dashboard_diagnostic(error.stderr)
+        except subprocess.TimeoutExpired:
             dashboard_error = f"Dashboard command timed out after {DASHBOARD_TIMEOUT} s"
         except subprocess.CalledProcessError as error:
-            _dashboard_diagnostic(error.stderr)
             dashboard_error = f"Dashboard command failed (exit code {error.returncode})"
         except OSError:
             dashboard_error = "Dashboard command could not start"
@@ -368,9 +417,7 @@ class Feed:
                 problems.append({"project": key, "what": "Store missing"})
                 continue
             if key not in by_project:
-                root = next((root for _, state in _team_dirs(path)
-                             if (root := _read_object(state / "meta.json").get("root"))), None)
-                project = {"id": key, "root": root, "teams": []}
+                project = {"id": key, "teams": []}
                 projects.append(project)
             else:
                 project = by_project[key]
@@ -401,7 +448,8 @@ class Feed:
                  FROM event e WHERE e.kind = 'task_create' AND e.ref = 't' || task.id LIMIT 1)
             """ if can_read_class else "NULL"
             rows = db.execute(f"""
-                SELECT id, title, status, priority, assignee, {since} AS since, {task_class} AS class
+                SELECT id, substr(title, 1, {TEXT_LIMIT}) AS title, status, priority, assignee,
+                       {since} AS since, {task_class} AS class
                 FROM task WHERE status IN (?, ?, ?, ?)
                 ORDER BY priority, id
             """, OPEN_STATUSES).fetchall()

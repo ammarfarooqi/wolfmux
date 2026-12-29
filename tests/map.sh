@@ -23,6 +23,10 @@ import time
 from urllib.parse import urlencode, urlsplit
 
 
+# A script's background job inherits an ignored SIGINT and would pass that on to
+# the servers under test. With a handler here, they start with the default.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+
 repo = Path(sys.argv[1])
 source = repo / "config/wolfmux"
 teamctl = repo / "bin/teamctl"

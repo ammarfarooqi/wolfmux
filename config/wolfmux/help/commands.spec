@@ -315,6 +315,9 @@ option: --port <number> | listen on this loopback port (default: choose a free p
 option: --no-open | print the address without opening the default browser
 text: Watch the teams and agents on this machine in your browser.
 text: The server runs in the foreground. Press Ctrl-C to stop it.
+text: The address holds an access key for this run. Open the full address, and do
+text: not share it.
+text: The map makes no change to store content (SQLite may leave -wal and -shm files).
 
 command: panes
 usage: teamctl panes
