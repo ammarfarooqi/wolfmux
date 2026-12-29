@@ -91,7 +91,7 @@ HCONF="$WORK/hconf"
 for entry in "$CONF"/*; do
   case "$(basename "$entry")" in lib) /bin/cp -R "$entry/" "$HCONF/lib" ;; *) /bin/ln -s "$entry" "$HCONF/$(basename "$entry")" ;; esac
 done
-printf '\noperator_is_human() { return 0; }\n' >>"$HCONF/lib/operator.sh"
+printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\n' >>"$HCONF/lib/operator.sh"
 human() { WOLFMUX_HOME="$HCONF" "$REPO/tests/in-pane" "$@"; }
 # The real proof with a process table that cannot be read (NOPS), and no proof function at all, only a program of its
 # name on PATH (NOFN): both must end as "not proven".
@@ -102,6 +102,10 @@ printf '\n_op_ps_table() { return 1; }\n' >>"$NOPS/lib/operator.sh"
 printf '\nunset -f operator_is_human\n' >>"$NOFN/lib/operator.sh"
 printf '#!/bin/bash\nexit 0\n' >"$FAKE/operator_is_human"
 /bin/chmod 755 "$FAKE/operator_is_human"
+# READER: a terminal that may read the mail as the human but is not a checked terminal.
+READER="$WORK/reader"
+/bin/cp -R "$HCONF" "$READER"
+printf '\noperator_is_human() { return 1; }\n' >>"$READER/lib/operator.sh"
 as_agent() { # <team> <role> <teamctl args…>: what that agent's own pane runs
   local team="$1" role="$2"
   shift 2
@@ -374,6 +378,12 @@ check "  ... status says where to see the path and the id, to that caller only" 
    [ "$(teamctl memory status 2>/dev/null | grep -cxF "$line")" = 1 ] && ! human memory status 2>&1 | grep -q "^path and id" &&
    ! as_agent mem lead memory status 2>&1 | grep -q "^path and id" && ! as_agent mem w1 memory status 2>&1 | grep -q "^path and id"'
 check "  ... an ordinary pane, and the team without its memory folder, need no proof" 'teamctl capture lead --team other >/dev/null && teamctl capture w1 --team mem >/dev/null'
+
+check "the mem lead's earlier chat: a terminal that may read the mail but is not a checked one gets 77 and no text" \
+  'WOLFMUX_HOME="$READER" "$REPO/tests/in-pane" history lead --list --team mem </dev/null >"$WORK/o" 2>"$WORK/e"; [ $? -eq 77 ] &&
+   [ ! -s "$WORK/o" ] && grep -q "private team memory" "$WORK/e" && grep -q "own terminal window" "$WORK/e"'
+check "  ... that terminal still reads another lead's, and you read the mem lead's" \
+  'WOLFMUX_HOME="$READER" "$REPO/tests/in-pane" history lead --list --team other </dev/null >/dev/null && human history lead --list --team mem >/dev/null'
 
 echo "== teamctl capture of the mem lead's pane is yours alone (mem boot prints the card there)"
 check "a worker and the other team's lead get 77 for that pane" \
