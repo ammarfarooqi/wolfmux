@@ -2,17 +2,28 @@
 
 import argparse
 import errno
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
+import signal
+import socket
 import sys
-from threading import Thread
+from threading import BoundedSemaphore, Lock, Thread
+from time import monotonic
 from urllib.parse import parse_qs, unquote
 import webbrowser
 
 
 LOOPBACK = "127.0.0.1"
+KEY_HEADER = "X-Wolfmux-Map-Key"
+READ_TIMEOUT = 5
+# Seconds from accepting a connection to the last byte of its reply.
+REQUEST_DEADLINE = 15
+MAX_CONNECTIONS = 64
+TRUSTED_SITES = ("same-origin", "none")
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
     "font-src 'self'; connect-src 'self'; frame-ancestors 'none'"
@@ -35,6 +46,11 @@ CONTENT_TYPES = {
 }
 
 
+def is_developer_file(name):
+    # Keep in step with the find command for the map in install.sh.
+    return name == "dev.mjs" or name.endswith((".cjs", ".test.mjs"))
+
+
 def load_assets(web_root):
     # Keep only regular public files. Store their bytes so request handling
     # never opens a file, even if the web directory changes after startup.
@@ -45,11 +61,11 @@ def load_assets(web_root):
         folder = Path(folder)
         directories[:] = [
             name for name in directories
-            if not name.startswith(".") and not (folder / name).is_symlink()
+            if name != "dev" and not name.startswith(".") and not (folder / name).is_symlink()
         ]
         for name in filenames:
             path = folder / name
-            if name.startswith(".") or path.is_symlink() or not path.is_file():
+            if name.startswith(".") or is_developer_file(name) or path.is_symlink() or not path.is_file():
                 continue
             assets[path.relative_to(web_root).as_posix()] = (
                 CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream"),
@@ -62,14 +78,60 @@ class MapServer(ThreadingHTTPServer):
     def __init__(self, port, feed, assets):
         self.feed = feed
         self.assets = assets
+        # Other local accounts and pages can reach the port. The key lives only
+        # in this process and in the URL given to the person who started it.
+        self.key = secrets.token_urlsafe(32)
+        self._slots = BoundedSemaphore(MAX_CONNECTIONS)
+        self._deadlines = {}
+        self._deadlines_lock = Lock()
         super().__init__((LOOPBACK, port), MapHandler)
         actual_port = self.server_port
         self.allowed_hosts = {f"{LOOPBACK}:{actual_port}", f"localhost:{actual_port}"}
 
+    @property
+    def url(self):
+        # Browsers never send the fragment, so the key stays out of requests.
+        return f"http://{LOOPBACK}:{self.server_port}/#key={self.key}"
+
     def get_request(self):
         connection, address = super().get_request()
-        connection.settimeout(5)
+        connection.settimeout(READ_TIMEOUT)
         return connection, address
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        with self._deadlines_lock:
+            self._deadlines[request] = monotonic() + REQUEST_DEADLINE
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._release(request)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._release(request)
+
+    def _release(self, request):
+        with self._deadlines_lock:
+            del self._deadlines[request]
+        self._slots.release()
+
+    def service_actions(self):
+        # The read timeout restarts with every byte. serve_forever calls this at
+        # least twice a second, and the shutdown wakes the thread that waits.
+        now = monotonic()
+        with self._deadlines_lock:
+            expired = [request for request, deadline in self._deadlines.items() if deadline <= now]
+        for request in expired:
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # The client or the handler closed it first.
 
     def handle_error(self, request, client_address):
         # Clients can disconnect mid-response. The server does not log request
@@ -160,12 +222,19 @@ class MapHandler(BaseHTTPRequestHandler):
         else:
             self.respond(200, *asset)
 
-    def serve_api(self, path, query):
+    def may_use_api(self):
+        # Another localhost port counts as "same-site", so only the page itself
+        # and direct requests pass.
         sites = self.headers.get_all("Sec-Fetch-Site", [])
-        if any(
-            site.strip().lower() == "cross-site"
-            for field in sites for site in field.split(",")
-        ):
+        if any(site.strip().lower() not in TRUSTED_SITES for site in sites):
+            return False
+        keys = self.headers.get_all(KEY_HEADER, [])
+        return len(keys) == 1 and hmac.compare_digest(
+            keys[0].encode("utf-8", "replace"), self.server.key.encode("ascii"),
+        )
+
+    def serve_api(self, path, query):
+        if not self.may_use_api():
             self.send_error(403)
             return
         if path not in ("/api/snapshot", "/api/events"):
@@ -200,6 +269,38 @@ def open_browser(url):
     print("teamctl map: could not open the default browser", file=sys.stderr)
 
 
+def exit_on_signals():
+    # TERM and HUP end the server like Ctrl-C does. Later signals are ignored so
+    # they cannot interrupt the cleanup. A signal that the parent process set to
+    # be ignored, as nohup does, stays ignored.
+    signals = [number for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+               if signal.getsignal(number) is not signal.SIG_IGN]
+
+    def stop(_number, _frame):
+        for number in signals:
+            signal.signal(number, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    for number in signals:
+        signal.signal(number, stop)
+
+
+def serve(args, feed, assets):
+    try:
+        with MapServer(args.port, feed, assets) as server:
+            print(server.url, flush=True)
+            if not args.no_open:
+                Thread(target=open_browser, args=(server.url,), daemon=True).start()
+            server.serve_forever()
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE:
+            print(f"teamctl map: port {args.port} is already in use", file=sys.stderr)
+        else:
+            print("teamctl map: could not start the loopback server", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(prog="teamctl map")
     parser.add_argument("--port", type=int, default=0)
@@ -210,31 +311,23 @@ def main():
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
 
-    directory = Path(__file__).resolve().parent
+    feed = None
     try:
-        from feed import Feed
+        exit_on_signals()
+        try:
+            from feed import Feed
 
-        feed = Feed(str(Path(args.data_dir).absolute()), args.teamctl)
-        assets = load_assets(directory / "web")
-    except Exception:
-        print("teamctl map: could not load the map feed or assets", file=sys.stderr)
-        return 1
-    try:
-        with MapServer(args.port, feed, assets) as server:
-            url = f"http://{LOOPBACK}:{server.server_port}"
-            print(url, flush=True)
-            if not args.no_open:
-                Thread(target=open_browser, args=(url,), daemon=True).start()
-            server.serve_forever()
+            feed = Feed(str(Path(args.data_dir).absolute()), args.teamctl)
+            assets = load_assets(Path(__file__).resolve().parent / "web")
+        except Exception:
+            print("teamctl map: could not load the map feed or assets", file=sys.stderr)
+            return 1
+        return serve(args, feed, assets)
     except KeyboardInterrupt:
         return 0
-    except OSError as error:
-        if error.errno == errno.EADDRINUSE:
-            print(f"teamctl map: port {args.port} is already in use", file=sys.stderr)
-        else:
-            print("teamctl map: could not start the loopback server", file=sys.stderr)
-        return 1
-    return 0
+    finally:
+        if feed is not None:
+            feed.close()
 
 
 if __name__ == "__main__":

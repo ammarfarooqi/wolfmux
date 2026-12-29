@@ -4,14 +4,15 @@ from contextlib import closing, redirect_stderr
 from datetime import date, datetime, time as wall_time, timedelta, timezone
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
-import subprocess
 from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import patch
 
+import feed as feed_module
 from feed import Feed
 
 
@@ -70,6 +71,14 @@ def project(key, *teams):
     return {"project": key, "root": f"/fixture/{key}", "teams": teams}
 
 
+def is_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def add_message(db, sender, recipient, subject, created):
     return db.execute(
         "INSERT INTO msg(sender, recipient, subject, body, created_at) VALUES(?,?,?,?,?)",
@@ -105,6 +114,7 @@ cat "$WOLFMUX_DATA/dashboard.json"
 """)
         self.teamctl.chmod(0o755)
         self.feed = Feed(str(self.data), str(self.teamctl))
+        self.addCleanup(lambda: self.feed.close())
         self.alpha = self.store("alpha")
         self.beta = self.store("beta")
         self.dashboard(
@@ -142,6 +152,36 @@ cat "$WOLFMUX_DATA/dashboard.json"
                 return value
             time.sleep(0.015)
         self.fail(f"Snapshot never became ready: {value['problems']}")
+
+    def hanging_dashboard(self):
+        # The command and its children all ignore TERM, like a stuck pipeline.
+        self.teamctl.write_text("""#!/bin/sh
+trap '' TERM HUP INT
+sleep 30 &
+echo "$!" >> "$WOLFMUX_DATA/pids"
+sh -c 'echo "$$" >> "$WOLFMUX_DATA/pids"; sleep 30; :' | cat &
+echo "$$" >> "$WOLFMUX_DATA/pids"
+wait
+""")
+
+    def dashboard_pids(self):
+        path = self.data / "pids"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            pids = [int(line) for line in path.read_text().split()] if path.exists() else []
+            if len(pids) == 3:
+                return pids
+            time.sleep(0.02)
+        self.fail("the dashboard fixture did not start")
+
+    def assert_gone(self, pids):
+        deadline = time.monotonic() + 2
+        while any(map(is_alive, pids)) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        left = [pid for pid in pids if is_alive(pid)]
+        for pid in left:
+            os.kill(pid, 9)
+        self.assertEqual([], left, "dashboard processes outlived the feed")
 
     def assert_private(self, *values):
         output = json.dumps(values)
@@ -375,8 +415,7 @@ cat "$WOLFMUX_DATA/dashboard.json"
 
     def test_failed_dashboard_reports_exit_code_and_keeps_last_sample(self):
         first = self.snapshot()
-        self.teamctl.write_text("#!/bin/sh\nprintf '%s\\n' 'teamctl: missing lib/map.sh' "
-                                f"'{OTHER_PRIVATE}' >&2\nexit 78\n")
+        self.teamctl.write_text(f"#!/bin/sh\nprintf '%s\\n' '{self.data}/lib/map.sh {OTHER_PRIVATE}' >&2\nexit 78\n")
         self.feed._last_refresh = float("-inf")
         stderr = io.StringIO()
         with redirect_stderr(stderr):
@@ -386,8 +425,8 @@ cat "$WOLFMUX_DATA/dashboard.json"
         self.assertGreaterEqual(failed["stale_seconds"], first["stale_seconds"])
         self.assertIn({"project": None, "what": "Dashboard command failed (exit code 78)"},
                       failed["problems"])
-        self.assertNotIn("missing lib/map.sh", json.dumps(failed))
-        self.assertEqual("wolfmux map dashboard: teamctl: missing lib/map.sh\n", stderr.getvalue())
+        self.assertNotIn("lib/map.sh", json.dumps(failed))
+        self.assertEqual("wolfmux map dashboard: exit code 78\n", stderr.getvalue())
         self.assert_private(failed)
 
     def test_team_list_is_unknown_before_first_good_dashboard_sample(self):
@@ -399,14 +438,93 @@ cat "$WOLFMUX_DATA/dashboard.json"
         self.assertIn("Team list not known yet", failed["problems"][0]["what"])
         self.assertFalse(any(project["teams"] for project in failed["projects"]))
 
-    def test_dashboard_timeout_is_sixty_seconds(self):
-        def timeout(command, **kwargs):
-            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
-
-        with patch("feed.subprocess.run", side_effect=timeout) as command:
+    def test_dashboard_timeout_leaves_no_process(self):
+        self.assertEqual(60, feed_module.DASHBOARD_TIMEOUT)
+        self.hanging_dashboard()
+        with patch("feed.DASHBOARD_TIMEOUT", 1):
+            self.feed.snapshot()
+            pids = self.dashboard_pids()
             snapshot = self.snapshot(lambda value: "timed out" in value["problems"][0]["what"])
-        self.assertEqual(60, command.call_args.kwargs["timeout"])
-        self.assertIn("Dashboard command timed out after 60 s", snapshot["problems"][0]["what"])
+        self.assertIn("Dashboard command timed out after 1 s", snapshot["problems"][0]["what"])
+        self.assert_gone(pids)
+
+    def test_close_stops_the_dashboard_and_later_refreshes(self):
+        self.hanging_dashboard()
+        self.feed.snapshot()
+        pids = self.dashboard_pids()
+        stderr = io.StringIO()
+        started = time.monotonic()
+        with redirect_stderr(stderr):
+            self.feed.close()
+            self.feed.close()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assert_gone(pids)
+        self.assertEqual("", stderr.getvalue())
+        self.feed._last_refresh = float("-inf")
+        self.feed.snapshot()
+        time.sleep(0.2)
+        self.assertEqual(3, len((self.data / "pids").read_text().split()))
+
+    def test_close_before_the_first_sample_starts_nothing(self):
+        self.feed.close()
+        self.feed.snapshot()
+        time.sleep(0.2)
+        self.assertFalse((self.data / "calls").exists())
+
+    def test_project_paths_are_not_sent(self):
+        self.store("unlisted")
+        (self.state / "unlisted/meta.json").write_text(json.dumps({"root": "/fixture/unlisted"}))
+        snapshot = self.snapshot()
+        self.assertEqual({"alpha", "beta", "unlisted"}, {project["id"] for project in snapshot["projects"]})
+        self.assertTrue(all("root" not in project for project in snapshot["projects"]))
+        self.assertNotIn("/fixture/", json.dumps(snapshot))
+
+    def test_subjects_and_titles_are_cut_to_200_characters(self):
+        text = "\U0001f43a" * 199 + "ab" + "x" * 100_000
+        initial = self.feed.events(None)
+        with closing(sqlite3.connect(self.alpha)) as db, db:
+            add_message(db, "lead", "west.runner", text, at(1))
+            add_task(db, text, "west.runner", at(2), "in_progress")
+            add_task(db, text, "west.runner", at(3), "blocked")
+        events = self.feed.events(initial["cursor"])["events"]
+        self.assertEqual({"message", "task_status", "task_assigned"}, {event["kind"] for event in events})
+        self.assertEqual({text[:200]}, {event["subject"] for event in events})
+        snapshot = self.snapshot()
+        west = snapshot["projects"][0]["teams"][1]
+        self.assertEqual([text[:200]] * 2, [task["title"] for task in west["agents"][1]["tasks"]])
+        self.assertEqual(text[:200], west["focus"]["title"])
+        self.assertIn(text[:200], [row["text"] for row in snapshot["trouble"]])
+
+    def test_corrupt_stores_are_reported_and_leave_the_others_usable(self):
+        baseline = self.feed.events(None)
+        garbage = self.state / "garbage/store.db"
+        garbage.parent.mkdir()
+        garbage.write_bytes(b"not a database " * 1000)
+        # A sound header over damaged pages fails later, in the queries.
+        damaged = self.store("damaged")
+        contents = damaged.read_bytes()
+        damaged.write_bytes(contents[:4096] + b"\xff" * (len(contents) - 4096))
+        empty = self.state / "empty/store.db"
+        empty.parent.mkdir()
+        empty.touch()
+        before = {path: path.read_bytes() for path in (garbage, damaged)}
+        self.dashboard(*(project(key, team("default", agent("lead", "lead")))
+                         for key in ("alpha", "beta", "garbage", "damaged", "empty")))
+        with closing(sqlite3.connect(self.alpha)) as db, db:
+            add_task(db, "still readable", "lead", at(1))
+        snapshot = self.snapshot()
+        self.assertEqual({"garbage": "Store unreadable", "damaged": "Store unreadable",
+                          "empty": "Older store schema"},
+                         {problem["project"]: problem["what"] for problem in snapshot["problems"]})
+        teams = {item["id"]: item["teams"][0] for item in snapshot["projects"]}
+        self.assertEqual("still readable", teams["alpha"]["agents"][0]["tasks"][0]["title"])
+        self.assertIsNone(teams["garbage"]["counts"]["open"])
+        self.assertEqual("running", teams["garbage"]["state"])
+        events = self.feed.events(baseline["cursor"])["events"]
+        self.assertEqual({"still readable"}, {event["subject"] for event in events})
+        self.assertEqual([], self.feed.events(None)["events"])
+        for path, contents in before.items():
+            self.assertEqual(contents, path.read_bytes())
 
     def test_invalid_event_cursors_report_a_generic_error(self):
         for cursor in ("totally invalid", "W10", "e30%"):

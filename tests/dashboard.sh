@@ -131,22 +131,6 @@ teamctl spawn worker2 glm53 --no-kickoff >/dev/null 2>&1
 DOC="$WORK/doc.json"
 teamctl dashboard --json --once >"$DOC" 2>/dev/null
 
-check "dashboard --no-tick leaves the opted-in native store and clock stamp untouched" '
-  teamctl policy clocks on &&
-  store="$(find "$WOLFMUX_DATA/state" -name store.db -type f)" &&
-  [ -f "$store" ] &&
-  stamp="${store%/*}/clock/.dashboard" &&
-  [ ! -e "$stamp" ] &&
-  before="$(find "${store%/*}" -name "store.db*" -type f -exec cksum {} + | sort)" &&
-  teamctl dashboard --once --json --no-tick >"$WORK/no-tick.json" &&
-  jq -e ".projects[0].teams[0].team == \"default\"" "$WORK/no-tick.json" &&
-  after="$(find "${store%/*}" -name "store.db*" -type f -exec cksum {} + | sort)" &&
-  [ "$before" = "$after" ] &&
-  [ ! -e "$stamp" ] &&
-  teamctl dashboard --once --json >/dev/null &&
-  [ -f "$stamp" ]'
-teamctl policy clocks off >/dev/null 2>&1
-
 check "the project appears, with its root" \
   'jq -e "(.projects | length) == 1 and (.projects[0].root | test(\"demo project\"))" "$DOC"'
 check "the team appears and its session is running" \
@@ -697,6 +681,24 @@ check "both worker providers are counted and a mixed team is not marked" \
 teamctl --team mix stop patch >/dev/null 2>&1
 check "a parked GPT worker does not mask all-Claude staffing" \
   'ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status --json | jq -e ".model_mix | .claude == 1 and .gpt == 0 and .claude_only_with_gpt_available"'
+
+# Check last: opting a team into clocks requires human proof for later
+# lifecycle changes. Suite cleanup owns its temporary store and tmux server.
+check "dashboard --no-tick leaves the opted-in native store and clock stamp untouched" '
+  cd "$OTHER" &&
+  teamctl policy clocks on &&
+  store="$(lib_eval "printf \"%s/store.db\\n\" \"\$PROJECT_STATE\"" "$OTHER")" &&
+  [ -f "$store" ] &&
+  stamp="${store%/*}/clock/.dashboard" &&
+  [ ! -e "$stamp" ] &&
+  before="$(find "${store%/*}" -name "store.db*" -type f -exec cksum {} + | sort)" &&
+  teamctl dashboard --once --json --no-tick >"$WORK/no-tick.json" &&
+  jq -e "[.projects[] | select(.root | endswith(\"other repo\"))] | length == 1" "$WORK/no-tick.json" &&
+  after="$(find "${store%/*}" -name "store.db*" -type f -exec cksum {} + | sort)" &&
+  [ "$before" = "$after" ] &&
+  [ ! -e "$stamp" ] &&
+  teamctl dashboard --once --json >/dev/null &&
+  [ -f "$stamp" ]'
 
 echo
 echo "result: $passed passed, $failed failed, $skipped skipped"
