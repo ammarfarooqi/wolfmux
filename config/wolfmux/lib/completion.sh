@@ -243,7 +243,7 @@ complete_options() {
     history) options="--list --pager" ;;
     diff) options="--stat --names --commits --working" ;;
     status | teams) options="--json" ;;
-    dashboard) options="--json --once --interval --full --socket" ;;
+    dashboard) options="--json --once --interval --full --socket --no-tick" ;;
     approvals) options="--all" ;;
     doctor) options="--probe --prompts" ;;
     metrics) options="--since" ;;

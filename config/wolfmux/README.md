@@ -479,6 +479,7 @@ teamctl dashboard                 # the popup's view: redraws every 5 s
 teamctl dashboard --once          # print once and exit        --json for the same as JSON
 teamctl dashboard --once --full   # also read context and transcript times for stopped lanes
 teamctl dashboard --interval 15   # redraw less often
+teamctl dashboard --once --no-tick # skip delivery clocks and login probes
 ```
 
 Per agent: state, the CPU and memory of its whole process tree, context use, when its

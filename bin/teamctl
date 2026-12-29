@@ -351,7 +351,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       API error, with a task in progress, is told to the lead once (also by the
                                                       lead's own hooks); "stalled" lines under the table
     teamctl teams [--json]                            the short list: state (running or orphaned), lead, agents, disk and founder per team
-    teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>]
+    teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>] [--no-tick]
                                                       EVERY team on this machine, across every project, in one read-only view:
                                                       per agent its state, the cpu and memory of its process tree, context use and
                                                       when its transcript was last written; per team its totals, state and cached
@@ -362,7 +362,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       --socket asks that tmux server instead of the default one (the key binding
                                                       hands its own #{socket_path} over; the socket is never guessed).
                                                       It never runs du: lane totals are what teamctl teams left behind, and the
-                                                      view says so when the number is stale.
+                                                      view says so when the number is stale. --no-tick skips delivery clocks and login probes.
     teamctl panes                                     what tmux reports per pane
     teamctl capture <role> [-n|--lines <count>] [--all]    recent terminal output
     teamctl log <role>                                full scrollback

@@ -288,13 +288,14 @@ option: --json | print it as JSON
 text: the short list: state (running or orphaned), lead, agents, disk and founder per team
 
 command: dashboard
-usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>]
+usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>] [--no-tick]
 summary: every team on this machine, across every project (prefix O opens it)
 option: --json | print it as JSON
 option: --once | print once and exit
 option: --interval <seconds> | redraw every that many seconds (default 5)
 option: --full | also read teams whose session is not live (slower)
 option: --socket <path> | ask that tmux server instead of the default one
+option: --no-tick | skip delivery clocks and login probes
 text: EVERY team on this machine, across every project, in one read-only view:
 text: per agent its state, the cpu and memory of its process tree, context use and
 text: when its transcript was last written; per team its totals, state and cached
