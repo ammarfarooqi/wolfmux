@@ -16,7 +16,7 @@ export function postOffice(root,lookup) {
     const a=start.clone(), b=end.clone(), length=a.distanceTo(b);
     const across=length>10, scale=across?1.37:.498;
     const mid=a.clone().lerp(b,.5);
-    mid.y+=across?Math.min(12,length*.39):2.5;
+    mid.y+=across?Math.min(16,length*.537):2.5;
     if(!length){a.y-=.65;b.y+=1.23;}
     const path=new T.QuadraticBezierCurve3(a,mid,b);
     const layer=group(root),object=group(layer),labelAnchor=group(object,0,1.067*scale,0);

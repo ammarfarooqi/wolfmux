@@ -109,7 +109,6 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
         desk(station,state);
         const actor=group(station,0,0,0,['blocked','approval'].includes(state.activity)?-angle*.53:0);
         const parts=wolf(actor,a,state);
-        const look=angle*.68;
         parts.head.rotation.y=-angle*.213;
         // Detach only moving joints. A real event supplies the impulse.
         const wave=parts.joints[0];
@@ -122,7 +121,7 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
         bake(wave,finish);
         const move={wave,rest,impulse:0};
         animations.push(move);
-        const agent=entity(ax,1.243,az,1.556,2.486,1.309,preset(ax+.257*Math.sin(look),1.207,az+.257*Math.cos(look),4.398,21,angle*(actor.rotation.y?.383:.686)+(Math.abs(angle)<.51?.239:0)),color);
+        const agent=entity(ax,1.243,az,1.556,2.486,1.309,preset(ax-dx*.793,1.24,az-dz*.793,n===4?6.813:5.925,23,angle*(actor.rotation.y?.161:.646)+(Math.abs(angle)<.51?.155:0)),color);
         agent.labelAnchor.position.y=2.712;
         agent.gesture=(t,mode)=>{
           if(t>.703)move.impulse=Math.sin((t-.703)/.297*Math.PI)*(mode==='send'?1.24:.984);
