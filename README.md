@@ -1,6 +1,6 @@
 # ![Wolfmux for macOS. The operating system for AI engineering teams.](docs/assets/readme-banner.png)
 
-Orchestrate Claude, Codex and more as one engineering team. A lead plans, delegates and reviews. Workers build in parallel, each in an isolated Git worktree. You direct the work from a live map.
+Orchestrate Claude, Codex and more as one engineering team. A lead plans, delegates and reviews. Workers build in parallel, each in an isolated Git worktree.
 
 **The Map and the Mac app are coming with the next release.** See [Capabilities in v1.29.7](#capabilities-in-v1297) for the published release.
 
@@ -1161,7 +1161,7 @@ Node, Docker, database server or daemon.
 
 Short answers; the full set is in the [FAQ](site/wiki/faq.md).
 
-- **Is it production ready?** It is young: fast releases, and 57 of 83 test scripts run their checks on every pull request and on every push to main and release/** (see [Is it ready?](#is-it-ready)). See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
+- **Is it production ready?** 57 of 83 test scripts run their checks on every pull request and on every push to main and release/** (see [Is it ready?](#is-it-ready)). See [Is it ready?](#is-it-ready) and [the answer](site/wiki/faq.md#is-wolfmux-production-ready).
 - **Do I need to know tmux?** Not to start. [Answer](site/wiki/faq.md#do-i-need-to-know-tmux).
 - **Am I locked to certain models?** No. [Answer](site/wiki/faq.md#am-i-locked-to-certain-models).
 - **How is it different from Claude Code alone, Claude Squad, Cursor or Aider?** [Answer](site/wiki/faq.md#how-is-wolfmux-different-from-claude-code-claude-squad-cursor-and-aider).
