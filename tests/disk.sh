@@ -422,17 +422,31 @@ check "separated leading option values cannot hide dependency writes" \
    guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "yarn --mutex network install" "yarn --mutex network" &&
    guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "pnpm --fixture-option fixture-value rm lodash" "yarn --fixture-option fixture-value" &&
    guard_deps "$UNLINKED" "$UNLINKED" "" "npm --loglevel verbose install" "npm --prefix local --fixture-option fixture-value i"'
-check "leading option ambiguity respects read and script command boundaries" \
+check "known value options consume words that also name commands" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "npm --tag ll install" &&
+   guard_deps "$SHARED" "$SHARED" "" "npm --tag install ls"'
+check "known switches preserve the first read or script command boundary" \
+  'guard_deps "$SHARED" "$SHARED" "" \
+    "npm --silent ll install" "npm -s start install" "npm --verbose run install" "npm --quiet ls install" \
+    "pnpm -r run install" "pnpm -w list install" "yarn --silent custom install" "bun --silent run install"'
+check "unknown leading flags keep both readings of the next word" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" \
+    "npm --fixture-option ls install" "npm --fixture-option run install" "npm --fixture-option install ls" \
+    "yarn --fixture-option why" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" "npm --fixture-option ls install" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
+    "npm --fixture-option install --prefix \"install target\" ls"'
+check "unambiguous read and script arguments stay arguments" \
   'guard_deps "$SHARED" "$SHARED" "" \
     "npm --loglevel verbose ls" "yarn --mutex network why lodash" "npm --loglevel verbose run install" \
-    "npm --fixture-option fixture-value run install" "npm --fixture-option run install" "npm --fixture-option ls install" \
-    "npm --fixture-option fixture-value custom install" "npm --fixture-option=fixture-value custom install" \
-    "yarn --silent custom install"'
+    "npm --fixture-option fixture-value run install" "npm --fixture-option ls" \
+    "npm --fixture-option fixture-value custom install" "npm --fixture-option=fixture-value custom install"'
 check "dependency writes follow shell cwd, package directory options, and workspace-root selection" \
   'guard_deps "$SHARED" "$SHARED/nested" "linked node_modules outside" "pnpm -w install" "npm install" &&
    guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
     "cd \"install target\" && pnpm install" "pnpm -C \"install target\" i" "pnpm add lodash --dir=\"install target\"" \
     "pnpm --dir \"install target\" --filter web remove lodash" "npm --prefix=\"install target\" ci" "npm uninstall lodash --prefix \"install target\"" \
+    "npm -C \"install target\" i" "npm remove lodash -C=\"install target\"" \
     "yarn --cwd \"install target\" install" "bun add lodash --cwd=\"install target\"" \
     "env -C \"install target\" npm i" "env --chdir=\"install target\" pnpm i"'
 check "env chdir reaches recursive commands and stays local to its command segment" \
@@ -443,7 +457,7 @@ check "env chdir reaches recursive commands and stays local to its command segme
     "env -C \"install target\" bash -c \"npm ls\"; npm i" \
     "env -C \"install target\" bash -c \"cd .\"; npm i"'
 check "local and absent dependency trees allow installs, and read-only commands still pass on a linked lane" \
-  'guard_deps "$UNLINKED" "$UNLINKED" "" "pnpm install" "npm --prefix local i" "yarn --cwd local" "bun install --cwd local" &&
+  'guard_deps "$UNLINKED" "$UNLINKED" "" "pnpm install" "npm --prefix local i" "npm -C local i" "yarn --cwd local" "bun install --cwd local" &&
    guard_deps "$SHARED" "$SHARED" "" "npm ls" "pnpm list --depth 0" "yarn why lodash" "yarn --version" "bun pm ls" "bun install --help" \
     "npm run install" "printf pnpm\\ install" &&
    guard_deps "$UNLINKED" "$UNLINKED" "" "env -C \"install target\" npm ls"'
