@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activity, currentTask, lastWrite, taskTitle, work } from './activity.js';
+import { activity, currentTask, job, lastWrite, taskTitle, work } from './activity.js';
 
 const at = '2026-12-29T12:00:00.000Z';
 const fresh = '2026-12-29T11:59:00.000Z';
@@ -44,4 +44,41 @@ test('still and near-zoom signs describe available timestamps and fit the title'
   const short = taskTitle({ ...agent, tasks: [{ status: 'open', title }] });
   assert.equal(Array.from(short).length, 48);
   assert.ok(short.endsWith('…'));
+});
+
+test('jobs recognize the contracted role words and numeric suffixes', () => {
+  const table = {
+    security: 'sec security dbsec mapsec redteam',
+    checker: 'check checks checker accesscheck filescheck rulescheck audit',
+    reviewer: 'rev review reviewer rev2183 pr2238',
+    designer: 'design designer redesign msgdesign look icons motion hero',
+    comms: 'comms communication letters',
+    writer: 'docs writer legaldraft seo',
+    reader: 'reader scout explore mapper search',
+    operator: 'install setup release launch launcher backups config integration',
+    builder: 'build builder dev fixer server backend web ui msgui searchui autoui feed panel scene api storage',
+  };
+  for (const [expected, roles] of Object.entries(table)) {
+    for (const role of roles.split(' ')) assert.equal(job({ kind: 'worker', role }), expected, role);
+  }
+  assert.equal(job({ kind: 'lead', role: 'mapsec' }), 'lead');
+  assert.equal(job({ role: 'operator-review' }), 'reviewer');
+  assert.equal(job({ role: 'setup-rev' }), 'reviewer');
+  assert.equal(job({ role: 'web-security2' }), 'security');
+  assert.equal(job({ role: 'ui-design' }), 'designer');
+  assert.equal(job({ role: 'pr' }), 'crew');
+});
+
+test('jobs use current task class only when the role is otherwise unknown', () => {
+  const classes = {
+    code: 'builder', review: 'reviewer', security: 'security', design: 'designer',
+    reading: 'reader', writing: 'writer', mechanical: 'operator',
+  };
+  for (const [taskClass, expected] of Object.entries(classes)) {
+    const tasks = [{ status: 'open', class: 'security' }, { status: 'in_progress', class: taskClass }];
+    assert.equal(job({ role: 'nida', tasks }), expected);
+    assert.equal(job({ role: 'panel', tasks }), 'builder');
+  }
+  assert.equal(job({ role: 'nida' }), 'crew');
+  assert.equal(job({ role: 'melma-d', tasks: [{ status: 'open', title: 'Review the release' }] }), 'crew');
 });

@@ -1,7 +1,7 @@
 import { createScene } from './scene/index.js';
 import * as islands from './themes/islands.js';
 import * as placeholder from './themes/placeholder.js';
-import { createPanel } from './ui/index.js';
+import { createPanel as createDefaultPanel } from './ui/index.js';
 
 const keyName = 'wolfmux-map-key';
 const fragment = new URLSearchParams(window.location.hash.slice(1));
@@ -19,9 +19,36 @@ if (fragmentKey !== null) {
 
 const sceneHost = document.querySelector('#scene');
 const panelHost = document.querySelector('#panel');
-const look = new URLSearchParams(window.location.search).get('theme') === 'placeholder'
-  ? placeholder : islands;
-const theme = { ...look, palette: { ...placeholder.palette, ...look.palette, ui: look.palette.ui } };
+const defaultTheme = 'archipelago';
+const requested = new URLSearchParams(window.location.search).get('theme');
+const selectedTheme = requested === 'islands' || requested === 'placeholder' || requested === 'archipelago'
+  ? requested : defaultTheme;
+let look = selectedTheme === 'placeholder' ? placeholder : islands;
+let createPanel = createDefaultPanel;
+if (selectedTheme === 'archipelago') {
+  let css;
+  try {
+    const [archipelago, coast] = await Promise.all([
+      import('./themes/archipelago.js'),
+      import('./themes/coast/panel.js'),
+    ]);
+    css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = new URL('./themes/coast/interface.css', import.meta.url).href;
+    await new Promise((resolve, reject) => {
+      css.addEventListener('load', resolve, { once: true });
+      css.addEventListener('error', reject, { once: true });
+      document.head.append(css);
+    });
+    look = archipelago;
+    createPanel = coast.createPanel;
+  } catch {
+    css?.remove();
+  }
+}
+const theme = look.createWorld ? look : {
+  ...look, palette: { ...placeholder.palette, ...look.palette, ui: look.palette.ui },
+};
 
 const { palette } = theme;
 const colors = {
@@ -34,6 +61,9 @@ const colors = {
   border: palette.border,
   ...palette.ui,
 };
+for (const [key, value] of Object.entries(palette)) {
+  if (key.startsWith('--')) document.documentElement.style.setProperty(key, value);
+}
 for (const [name, color] of Object.entries(colors)) {
   if (color) document.documentElement.style.setProperty(`--map-ui-${name}`, color);
 }
@@ -60,6 +90,7 @@ const panel = createPanel(panelHost, {
   onSelect: select,
   onFocusTeam: (teamId) => scene.focusTeam(teamId),
   onFlyTo: (target) => scene.flyTo(target),
+  onZoom: (level) => scene.zoom(level),
   modelColors: theme.modelColors,
   modelBadges: theme.modelBadges,
 });

@@ -25,10 +25,10 @@ function covering(rect) {
   return keys;
 }
 
-export function createLabels(host, camera) {
+export function createLabels(host, camera, { createLabel, interactive = false } = {}) {
   const layer = document.createElement('div');
   layer.className = 'wm-map-labels';
-  layer.setAttribute('aria-hidden', 'true');
+  if (!interactive) layer.setAttribute('aria-hidden', 'true');
   host.append(layer);
 
   function make(text, position, type, priority, title = text) {
@@ -38,6 +38,50 @@ export function createLabels(host, camera) {
     node.title = title;
     layer.append(node);
     return { node, position, priority };
+  }
+
+  function makeThemed(kind, position, priority, activate) {
+    const created = createLabel?.({ kind });
+    let item;
+    let name;
+    let detail;
+    if (created) {
+      const { element } = created;
+      ({ name, detail } = created);
+      element.classList.add('wm-map-themed-label');
+      layer.append(element);
+      item = { node: element, position, priority };
+    } else {
+      item = make('', position, '', priority);
+    }
+    if (activate) {
+      item.node.addEventListener('click', activate);
+      if (!created) {
+        item.node.classList.add('wm-map-clickable-label');
+        item.node.setAttribute('role', 'button');
+        item.node.tabIndex = 0;
+        item.node.addEventListener('keydown', (event) => {
+          if (!['Enter', ' '].includes(event.key)) return;
+          event.preventDefault();
+          activate();
+        });
+      }
+    }
+    item.setText = (title, summary, activity) => {
+      if (name && detail) {
+        if (name.textContent !== title) name.textContent = title;
+        if (detail.textContent !== summary) detail.textContent = summary;
+      } else {
+        const text = [title, summary].filter(Boolean).join(' · ');
+        if (item.node.textContent !== text) item.node.textContent = text;
+      }
+      if (activity) {
+        if (item.node.dataset.activity !== activity) item.node.dataset.activity = activity;
+      } else if (item.node.dataset.activity) {
+        delete item.node.dataset.activity;
+      }
+    };
+    return item;
   }
 
   function draw(items) {
@@ -158,5 +202,5 @@ export function createLabels(host, camera) {
     item.line.style.visibility = 'visible';
   }
 
-  return { make, draw, dispose: () => layer.remove() };
+  return { make, makeThemed, draw, dispose: () => layer.remove() };
 }

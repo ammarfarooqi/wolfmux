@@ -9,8 +9,11 @@ import { resolve, join, extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createLayout } from './layout.js';
 
-const islands = process.env.MAP_THEME === 'islands';
+const archipelago = process.env.MAP_THEME === 'archipelago';
+const islands = archipelago || process.env.MAP_THEME === 'islands';
 const panelFiles = process.env.MAP_PANEL_DIR;
+const profile = process.env.MAP_PROFILE === '1';
+const snapshotFile = process.env.MAP_SNAPSHOT;
 const startup = process.env.MAP_STARTUP;
 const demoKey = 'generated-browser-fixture-key';
 const fixture = {
@@ -66,6 +69,7 @@ if (islands) {
       agent.tasks = [{
         title: `${verbs[teamIndex]} the ${team.name} handoff for the next release`,
         class: work[teamIndex], status: index === 1 ? 'blocked' : 'in_progress',
+        priority: 'p2', since: fixture.at,
       }];
       agent.approval = index === 2 ? { since: fixture.at } : null;
       agent.wrote_at = index % 2 ? null : fixture.at;
@@ -113,6 +117,7 @@ assert.equal(crowd.rooms[0].stopped, 1);
 const empty = createLayout()({ projects: [project('empty', [], 0, false)] });
 assert.ok(empty.quiet);
 assert.equal(empty.teams.size, 0);
+if (snapshotFile) Object.assign(fixture, JSON.parse(await readFile(snapshotFile, 'utf8')));
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'";
@@ -241,9 +246,13 @@ let browser;
 try {
   browser = await chromium.launch({
     executablePath: process.env.CHROME_BINARY || undefined,
-    args: ['--enable-unsafe-swiftshader'],
+    args: ['--enable-unsafe-swiftshader',
+      ...(profile ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])],
   });
-  const page = await browser.newPage({ viewport: { width: 1200, height: 820 }, timezoneId: 'UTC' });
+  const page = await browser.newPage({
+    viewport: profile ? { width: 1440, height: 900 } : { width: 1200, height: 820 },
+    timezoneId: 'UTC',
+  });
   page.setDefaultTimeout(8000);
   const errors = [];
   let eventRequests = 0;
@@ -259,12 +268,30 @@ try {
     window.mapInstancedDraws = 0;
     window.mapDraws = 0;
     window.mapLastDraws = 0;
+    window.mapSamples = [];
+    window.mapProfile = false;
+    const pixel = new Uint8Array(4);
+    let drawContext = null;
     const frame = window.requestAnimationFrame;
     window.requestAnimationFrame = (callback) => frame((time) => {
       window.mapFrames += 1;
       window.mapLastDraws = window.mapDraws || window.mapLastDraws;
       window.mapDraws = 0;
+      drawContext = null;
+      const start = performance.now();
       callback(time);
+      if (window.mapProfile && drawContext) {
+        document.querySelector('.wm-map-labels')?.getBoundingClientRect();
+        document.querySelector('#panel')?.getBoundingClientRect();
+        const submitted = performance.now();
+        const gl = drawContext;
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        const end = performance.now();
+        window.mapSamples.push({
+          at: start, total: end - start, scriptAndLayout: submitted - start,
+          gpuWait: end - submitted, draws: window.mapDraws,
+        });
+      }
     });
     const methods = ['drawElementsInstanced', 'drawArraysInstanced', 'drawElements', 'drawArrays'];
     for (const method of methods) {
@@ -272,22 +299,28 @@ try {
       WebGL2RenderingContext.prototype[method] = function (...args) {
         if (method.endsWith('Instanced')) window.mapInstancedDraws += 1;
         window.mapDraws += 1;
+        if (window.mapProfile) drawContext = this;
         return draw.apply(this, args);
       };
     }
   });
 
-  const address = `http://127.0.0.1:${server.address().port}/${islands ? '' : '?theme=placeholder'}`;
+  const address = `http://127.0.0.1:${server.address().port}/${archipelago ? '?theme=archipelago' : islands ? '' : '?theme=placeholder'}`;
   await page.goto(`${address}#key=${demoKey}`);
   try {
-    await page.waitForFunction(() => window.mapInstancedDraws > 0, null, { timeout: 8000 });
+    await page.waitForFunction((coast) => coast ? window.mapLastDraws > 0 : window.mapInstancedDraws > 0,
+      archipelago, { timeout: 12000 });
   } catch (error) {
     throw new Error(`Map never rendered: ${errors.join('; ')} ${await page.locator('body').innerText()}`, { cause: error });
   }
   await waitForPanel(page);
-  if (startup) {
+  if (profile) {
+    await profileFrames(page);
+  } else if (startup) {
     if (startup === 'provisional') await checkProvisional(page);
     else await checkStartup(page);
+  } else if (archipelago) {
+    await checkArchipelago(page);
   } else if (panelFiles) {
     await checkRealPanel(page);
   } else if (islands) {
@@ -465,9 +498,11 @@ async function checkIslands(page) {
 }
 
 async function waitForPanel(page) {
-  await page.waitForFunction((real) => real
-    ? document.querySelector('.wm-connection')?.dataset.state === 'live'
-    : document.querySelector('#panel').dataset.connection === 'live', Boolean(panelFiles));
+  await page.waitForFunction(({ real, coast }) => {
+    if (coast) return document.querySelector('.bay-ui .bay-brand')?.textContent.includes(' running');
+    return real ? document.querySelector('.wm-connection')?.dataset.state === 'live'
+      : document.querySelector('#panel').dataset.connection === 'live';
+  }, { real: Boolean(panelFiles), coast: archipelago });
 }
 
 async function checkRealPanel(page) {
@@ -524,4 +559,112 @@ async function checkProvisional(page) {
   assert.equal(await pending.count(), 0);
   assert.ok(await page.locator('.wm-map-stopped').count() > 0);
   console.log('Provisional startup passed: static unknown agents become live or stopped without a reload.');
+}
+
+async function checkArchipelago(page) {
+  const atlas = page.locator('.bay-label.bay-team').filter({ hasText: /^atlas/ });
+  await atlas.waitFor();
+  if (output) await page.screenshot({ path: join(output, 'archipelago-machine.png') });
+
+  const start = await page.evaluate(() => window.mapFrames);
+  await page.waitForTimeout(1000);
+  const perf = await page.evaluate((before) => ({
+    fps: window.mapFrames - before, draws: window.mapLastDraws,
+  }), start);
+  console.log(`Archipelago, 94 agents: ${perf.fps} frames/s, ${perf.draws} draw calls`);
+  assert.ok(perf.fps > 0 && perf.draws > 0);
+
+  await atlas.click();
+  const role = page.locator('.bay-label.bay-agent:visible').filter({ hasText: /^build/ });
+  await role.waitFor();
+  await page.waitForTimeout(720);
+  if (output) await page.screenshot({ path: join(output, 'archipelago-team.png') });
+  const roleBox = await role.boundingBox();
+  assert.ok(roleBox.x + roleBox.width < 840, 'Team labels clear the right panel rail');
+  assert.ok(await page.locator('.bay-drawer').isVisible());
+  await page.mouse.click(roleBox.x + roleBox.width / 2, roleBox.y + roleBox.height + 21);
+  await page.waitForTimeout(720);
+  const drawer = page.locator('.bay-drawer');
+  await drawer.getByRole('heading', { name: 'build', exact: true }).waitFor();
+  const focused = page.locator('.bay-label.bay-agent:visible').filter({ hasText: /^build/ });
+  const contrast = await focused.evaluate((label) => {
+    function luminance(color) {
+      const channels = color.match(/\d+(?:\.\d+)?/g).slice(0, 3).map((channel) => {
+        const value = Number(channel) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    }
+    const background = luminance(getComputedStyle(label).backgroundColor);
+    const foreground = luminance(getComputedStyle(label.querySelector('span')).color);
+    return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+  });
+  assert.ok(contrast >= 4.5, `Yellow label detail contrast was ${contrast.toFixed(2)}:1`);
+  console.log(`Yellow agent label detail contrast: ${contrast.toFixed(2)}:1`);
+  if (output) await page.screenshot({ path: join(output, 'archipelago-agent.png') });
+
+  await page.mouse.move(1175, 795);
+  const nameBox = await focused.locator('strong').boundingBox();
+  await focused.evaluate((node) => { window.focusedBeforeRefresh = node; });
+  currentSnapshot = structuredClone(fixture);
+  const updated = currentSnapshot.projects[0].teams.find(({ name }) => name === 'atlas')
+    .agents.find(({ id }) => id === destination);
+  updated.tasks[0].status = 'in_progress';
+  updated.wrote_at = currentSnapshot.at;
+  currentSnapshot.trouble = currentSnapshot.trouble.filter(({ agent }) => agent !== destination);
+  const refreshed = page.locator('.bay-label.bay-agent:visible[data-activity="working"]').filter({ hasText: /^build/ });
+  await refreshed.waitFor({ timeout: 12_500 });
+  assert.ok(await refreshed.evaluate((node) => node === window.focusedBeforeRefresh), 'The selected label stays mounted');
+  const afterBox = await refreshed.locator('strong').boundingBox();
+  const centerShift = (afterBox.x + afterBox.width / 2) - (nameBox.x + nameBox.width / 2);
+  assert.ok(Math.abs(centerShift) < 2 && Math.abs(afterBox.y - nameBox.y) < 2,
+    'The label stays on the same anchor during refresh');
+
+  await page.getByRole('button', { name: 'Back to team' }).click();
+  await page.waitForTimeout(720);
+  const repick = await refreshed.boundingBox();
+  await page.mouse.click(repick.x + repick.width / 2, repick.y + repick.height + 21);
+  await drawer.getByRole('heading', { name: 'build', exact: true }).waitFor();
+  console.log('Archipelago state-change smoke passed: the label and offset picking still target the same agent.');
+
+  await page.getByRole('button', { name: 'Whole machine' }).first().click();
+  await atlas.waitFor();
+  await page.waitForTimeout(720);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  send(1, 'A Coast handoff');
+  const event = page.locator('.bay-label.bay-event').filter({ hasText: /A Coast handoff/ });
+  await event.waitFor();
+  if (output) await page.screenshot({ path: join(output, 'archipelago-event.png') });
+  await event.click();
+  await page.locator('.bay-drawer').getByText('A Coast handoff', { exact: true }).waitFor();
+  console.log('Archipelago browser smoke passed: opted-in panel, world labels, detail rail and courier details.');
+}
+
+async function profileFrames(page) {
+  const roster = fixture.projects.flatMap(({ teams }) => teams).flatMap(({ agents }) => agents);
+  const running = roster.filter(({ state }) => state === 'running');
+  const theme = archipelago ? 'archipelago' : 'islands';
+  if (!archipelago && running.length) {
+    send(1, 'Profile frame', running[0].id, running.at(-1).id);
+    await page.locator('.wm-map-event').filter({ hasText: 'Profile frame' }).waitFor();
+  }
+  await page.evaluate(() => {
+    window.mapSamples.length = 0;
+    window.mapProfile = true;
+  });
+  await page.waitForTimeout(1000);
+  const samples = await page.evaluate(() => {
+    window.mapProfile = false;
+    return window.mapSamples;
+  });
+  assert.ok(samples.length >= 30, `Too few rendered frames sampled: ${samples.length}`);
+  const p95 = (values) => {
+    values.sort((a, b) => a - b);
+    return values[Math.ceil(values.length * 0.95) - 1].toFixed(2);
+  };
+  const stat = (field) => p95(samples.map((sample) => sample[field]));
+  const intervals = samples.slice(1).map(({ at }, index) => at - samples[index].at);
+  console.log(`${theme}: ${running.length} running / ${roster.length} recorded; ${samples.length} samples at 1440×900`);
+  console.log(`p95 full callback + GPU synchronization ${stat('total')} ms, script + DOM layout ${stat('scriptAndLayout')} ms, GPU wait ${stat('gpuWait')} ms, between rendered frames ${p95(intervals)} ms, draw calls ${stat('draws')}`);
+  if (output) await page.screenshot({ path: join(output, `${theme}-frame-profile.png`) });
 }

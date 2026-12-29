@@ -54,9 +54,11 @@ export function postOffice(root,lookup) {
     const done=new Promise(f=>resolve=f);
     const flight={
       elapsed:0,
-      duration:across?3.8:2.25,
+      duration:instant?2:across?3.8:2.25,
+      stationary:instant,
       step(t) {
         path.getPoint(t,object.position);
+        if(instant)return;
         for(const [i,g] of wings.entries())g.rotation.z=(i?1:-1)*.387*Math.sin(t*TAU*6);
         carrier.rotation.z=(b.x>a.x?1:-1)*(.5-t)*.636;
         if(sender?.gesture)sender.gesture(1-t,'send');
@@ -70,8 +72,7 @@ export function postOffice(root,lookup) {
       },
     };
     flights.add(flight);
-    flight.step(instant?1:0);
-    if(instant)flight.finish();
+    flight.step(instant?.5:0);
     return {object,labelAnchor,done};
   }
   function finish(){for(const f of flights)f.finish();}
@@ -80,7 +81,7 @@ export function postOffice(root,lookup) {
     for(const f of flights) {
       f.elapsed+=delta;
       const t=Math.min(1,f.elapsed/f.duration);
-      f.step(t);
+      if(!f.stationary)f.step(t);
       if(t>=1)f.finish();
     }
     return flights.size>0;

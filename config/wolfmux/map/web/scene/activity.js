@@ -14,6 +14,24 @@ function classifyWords(text) {
   return words.map((word) => wordClasses.get(word)).find(Boolean);
 }
 
+const roleJobs = [
+  ['security', new Set(['sec', 'security', 'dbsec', 'mapsec', 'redteam'])],
+  ['checker', new Set(['check', 'checks', 'checker', 'accesscheck', 'filescheck', 'rulescheck', 'audit'])],
+  ['reviewer', new Set(['rev', 'review', 'reviewer'])],
+  ['designer', new Set(['design', 'designer', 'redesign', 'msgdesign', 'look', 'icons', 'motion', 'hero'])],
+  ['comms', new Set(['comms', 'communication', 'letters'])],
+  ['writer', new Set(['docs', 'writer', 'legaldraft', 'seo'])],
+  ['reader', new Set(['reader', 'scout', 'explore', 'mapper', 'search'])],
+  ['operator', new Set(['install', 'setup', 'release', 'launch', 'launcher', 'backups', 'config', 'integration'])],
+  ['builder', new Set(['build', 'builder', 'dev', 'fixer', 'server', 'backend', 'web', 'ui', 'msgui',
+    'searchui', 'autoui', 'feed', 'panel', 'scene', 'api', 'storage'])],
+];
+const taskJobs = new Map([
+  ['code', 'builder'], ['review', 'reviewer'], ['security', 'security'], ['design', 'designer'],
+  ['reading', 'reader'], ['writing', 'writer'], ['mechanical', 'operator'],
+]);
+
+
 export function currentTask(agent) {
   for (const status of taskOrder) {
     const task = (agent.tasks ?? []).find((entry) => entry.status === status);
@@ -39,6 +57,16 @@ export function work(agent) {
   const task = currentTask(agent);
   const classWork = taskClasses.has(task?.class) ? task.class : 'general';
   return classifyWords(task?.title) ?? classifyWords(agent.role) ?? classWork;
+}
+
+export function job(agent) {
+  if (agent.kind === 'lead') return 'lead';
+  const tokens = (agent.role ?? '').toLowerCase().match(/[\p{L}\p{Nd}]+/gu) ?? [];
+  const words = tokens.map((token) => /^pr\p{Nd}+$/u.test(token) ? 'rev' : token.replace(/\p{Nd}+$/u, ''));
+  for (const [candidate, recognized] of roleJobs) {
+    if (words.some((word) => recognized.has(word))) return candidate;
+  }
+  return taskJobs.get(currentTask(agent)?.class) ?? 'crew';
 }
 
 export function lastWrite(agent, at) {

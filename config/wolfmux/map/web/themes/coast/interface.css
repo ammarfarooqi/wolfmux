@@ -87,8 +87,8 @@
 .bay-label.bay-agent::after,.bay-label.bay-human::after { position:absolute; content:""; top:100%; border:5px solid transparent; border-top-color:#0c263cee }
 .bay-label[data-activity="working"] strong::before { content:""; display:inline-block; height:7px; width:7px; background:var(--mint); border-radius:50%; margin-right:6px; vertical-align:2px }
 .bay-label[data-activity="review"] strong::before { content:"\2713"; color:#dabaff; margin-right:5px }
-.bay-label:is([data-activity="blocked"],[data-activity="urgent"],[data-activity="approval"],.bay-human) { background:var(--warm); color:#3b2514; border-color:#ffe2a0 }
-.bay-label[data-activity="urgent"] span { color:#52361d; font-weight:650 }
+.bay-label:is([data-activity="blocked"],[data-activity="urgent"],[data-activity="approval"],.bay-human) { --muted:#52361d; background:var(--warm); color:#3b2514; border-color:#ffe2a0 }
+.bay-label[data-activity="urgent"] span { font-weight:650 }
 .bay-label:is([data-activity="blocked"],[data-activity="approval"],.bay-human)::after { border-top-color:var(--warm) }
 @media(max-width:899px) {
   .bay-ui .bay-drawer { top:auto; bottom:78px; max-height:44%; right:14px }

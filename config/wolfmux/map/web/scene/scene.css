@@ -126,3 +126,14 @@ html, body {
   overflow-wrap: anywhere;
   max-width: min(15rem, calc(100vw - 2rem));
 }
+
+.wm-map-themed-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+
+.wm-map-clickable-label {
+  pointer-events: auto;
+}

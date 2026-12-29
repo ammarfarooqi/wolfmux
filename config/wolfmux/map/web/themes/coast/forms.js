@@ -80,7 +80,7 @@ export function bake(root, material) {
   });
   const a = new Float32Array(nv*3), b = new Float32Array(nv*3), c = new Float32Array(nv*3);
   const indices = nv>65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-  const v = new T.Vector3(), tint = new T.Color(), m = new T.Matrix4(), n = new T.Matrix3();
+  const v = new T.Vector3(), rgb = new T.Vector3(), tint = new T.Color(), m = new T.Matrix4(), n = new T.Matrix3();
   let i=0,j=0;
   root.traverse(o => {
     const s = o.userData.shape;
@@ -89,12 +89,13 @@ export function bake(root, material) {
     n.getNormalMatrix(m);
     tint.set(o.userData.tint);
     const {position,normal,color} = s.attributes;
+    if(color)rgb.set(tint.r,tint.g,tint.b);
     if (s.index) for (const idx of s.index.array) indices[j++]=idx+i;
     else for (let k=0;k<position.count;k++) indices[j++]=k+i;
     for (let k=0;k<position.count;k++,i++) {
       v.fromBufferAttribute(position,k).applyMatrix4(m).toArray(a,i*3);
       v.fromBufferAttribute(normal,k).applyNormalMatrix(n).toArray(b,i*3);
-      if(color) v.fromBufferAttribute(color,k).multiply(new T.Vector3(tint.r,tint.g,tint.b)).toArray(c,i*3);
+      if(color) v.fromBufferAttribute(color,k).multiply(rgb).toArray(c,i*3);
       else tint.toArray(c,i*3);
     }
   });

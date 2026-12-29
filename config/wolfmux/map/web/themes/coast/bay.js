@@ -141,7 +141,7 @@ function brush(p,x,y,z,r,rand,flower=false) {
     if(flower && k%2) ball(s,k===3?ivory:0xff8743,0,.741,.27,.163,.139,.157,7);
   }
 }
-export function island(p,rx,rz,seed,color,kind,human,pods,trees,urgent,busy) {
+export function island(p,rx,rz,seed,kind,human,pods,trees) {
   const rand=random(seed);
   const shelf=terrain(p,rx,rz,seed,rand,pods,kind);
   const side=kind%2?-1:1;
@@ -177,8 +177,6 @@ export function island(p,rx,rz,seed,color,kind,human,pods,trees,urgent,busy) {
       rock(p,k%2?0x796f73:0x9c8c7d,Math.sin(t)*rx*r,-1.325,Math.cos(t)*rz*r,w,w*(.67+rand()),w*.853);
     }
   }
-  const bx=side*rx*(rx>9?.32:.519), bz=-rz*(rx>9?.767:.558);
-  landmark(group(trees,bx,0,bz,-side*.32),color,kind,human,urgent,busy);
   if(human) pier(group(p,-side*rx*.675,0,rz*.484,-side*.839));
   return shelf;
 }
@@ -191,7 +189,10 @@ function pier(p) {
     }
   }
 }
-function landmark(p,color,kind,hub,urgent,busy) {
+export function landmark(trees,rx,rz,color,kind,hub,urgent,busy) {
+  const side=kind%2?-1:1;
+  const bx=side*rx*(rx>9?.32:.519), bz=-rz*(rx>9?.767:.558);
+  const p=group(trees,bx,0,bz,-side*.32);
   const h=hub?4.44:[2.7,2.92,2.1,1.95,2.7,1.77,2.01][kind%7];
   drum(p,ink,0,.204,0,1.172,.41,1.111,12);
   drum(p,ivory,0,h/2+.21,0,1.081,h,.724,16);

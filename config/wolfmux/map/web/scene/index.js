@@ -9,6 +9,7 @@ import { createIslandLayout } from './island-layout.js';
 import { createIslandWorld } from './island-world.js';
 import { createLayout } from './layout.js';
 import { observeOverlay } from './overlay.js';
+import { createThemedScene } from './themed-scene.js';
 
 function extent(rooms) {
   return {
@@ -30,10 +31,18 @@ function unavailable(host) {
   notice.className = 'wm-map-unavailable';
   notice.textContent = 'The 3D map requires WebGL 2. Team details are available in the panel.';
   host.append(notice);
-  return { setSnapshot() {}, playEvents() {}, select() {}, focusTeam() {}, flyTo() {}, dispose: () => notice.remove() };
+  return { setSnapshot() {}, playEvents() {}, select() {}, focusTeam() {}, flyTo() {}, zoom() {}, dispose: () => notice.remove() };
 }
 
-export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspectEvent, onOverflow, overlay }) {
+export function createScene(canvasHost, config) {
+  const { theme, onSelect, onSelectTeam, onInspectEvent, onOverflow, overlay } = config;
+  if (theme.createWorld) {
+    try {
+      return createThemedScene(canvasHost, config);
+    } catch {
+      return unavailable(canvasHost);
+    }
+  }
   const islands = Boolean(theme.layoutHints);
   let renderer;
   try {
@@ -483,5 +492,5 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     canvas.remove();
   }
 
-  return { setSnapshot, playEvents, select, focusTeam, flyTo, dispose };
+  return { setSnapshot, playEvents, select, focusTeam, flyTo, zoom: camera.zoomBy, dispose };
 }

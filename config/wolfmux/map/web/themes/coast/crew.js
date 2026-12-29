@@ -1,3 +1,4 @@
+import { implement, specialty, suits, uniform } from './jobs.js';
 import { ball, box, drum, group, hash, hoop, rock, stick, TAU } from './forms.js';
 
 const ink = 0x182539, milk = 0xfff3d4, gold = 0xffb838, leather = 0x733522;
@@ -39,7 +40,7 @@ function headwear(p,kind,coat,dark) {
     stick(p,ink,[-.8,-.04,.14],[-.62,-.24,.61],.03);
     ball(p,ink,-.59,-.24,.625,.109,.059,.058);
   } else if(kind===2 || kind===5) {
-    const g = group(p,0,kind===2?.057:.497,kind===2?.572:.354);
+    const g = group(p,0,kind===2?.057:.439,kind===2?.572:.516);
     if (kind===5) g.rotation.x=-.62;
     for (const s of [-1,1]) {
       hoop(g,kind===2?ink:leather,s*.294,0,0,.227,kind===2?.033:.061);
@@ -69,11 +70,11 @@ function headwear(p,kind,coat,dark) {
     for(let i=0;i<3;i++) rock(p,dark,.112*i-.165,.56,.165,.135,.243,.147).rotation.z=.6-.36*i;
   }
 }
-export function wolf(parent,agent,state) {
+export function wolf(parent,agent,state,sideOfTool=1) {
   const seed = hash(agent.id);
   const [fur,dark] = furs[seed%furs.length];
-  const lead = agent.kind==='lead', coat = lead ? 0x24436d : coats[(seed>>>9)%coats.length];
-  const trim = lead?gold:coat===0xe65134?0x32dcca:seed%3?gold:0xff673d;
+  const lead=agent.kind==='lead', job=lead?'lead':state.job || 'crew';
+  const [coat,trim]=suits[job] || [coats[(seed>>>9)%coats.length],seed%3?gold:0xff673d];
   const body = group(parent);
   const tail = group(body,.06,.38,-.32);
   tail.rotation.y = (seed&16 ? 1 : -1)*.93;
@@ -97,7 +98,7 @@ export function wolf(parent,agent,state) {
   p.rotation.x=state.activity==='working'?.034:state.activity==='still'?-.177:-.141;
   if(state.activity==='review')p.rotation.z=.08;
   p.rotation.z=((seed>>>5)%7-3)*.026;
-  const kind=lead?0:1+((seed>>>12)%7);
+  const kind={lead:0,comms:1,reviewer:2,reader:2,checker:3,operator:5}[job];
   for (const s of [-1,1]) ear(p,s,fur,dark,seed%2);
   ball(p,fur,0,.02,0,.749,.64,.595,18);
   for (const s of [-1,1]) {
@@ -115,17 +116,26 @@ export function wolf(parent,agent,state) {
   }
   ball(p,ink,0,-.071,.742,.139,.09,.073,12);
   ball(p,0x687692,-.035,-.035,.798,.046,.015,.012);
-  headwear(p,kind,coat,dark);
+  if(kind!=null)headwear(p,kind,coat,dark);
+  else if(job==='crew')headwear(p,agent.id==='human'?5:6,coat,dark);
+  uniform(p,body,job);
   const joints=[];
   for (const side of [-1,1]) {
     const raised = ['approval','blocked'].includes(state.activity) && side===1;
     const arm = group(body,side*.397,.828,.01);
-    arm.rotation.x = raised ? -2.45 : state.activity==='still' ? -.376 : -1.15;
-    arm.rotation.z = side*(raised?.67:.205);
+    const holding=job!=='crew' && side===sideOfTool && !['approval','blocked'].includes(state.activity);
+    const calm=state.activity==='still'||state.activity==='unknown';
+    arm.rotation.x=raised?-2.45:holding?(calm?-.998:-1.626):calm?-.376:-1.15;
+    arm.rotation.z=side*(raised?.67:holding?.448:.205);
     drum(arm,coat,0,-.172,0,.169,.418,.146,10);
     ball(arm,coat,0,.004,0,.15);
     drum(arm,trim,0,-.361,0,.168,.093,.175,10);
     ball(arm,fur,0,-.469,0,.144,.162,.139);
+    if(holding) {
+      const hand=group(arm,0,-.469,0);
+      hand.quaternion.copy(arm.quaternion).invert();
+      implement(hand,job,side);
+    }
     if (raised) {
       stick(arm,leather,[0,-.466,0],[0,-1.094,0],.028);
       const badge = group(arm,0,-1.16,0);
@@ -174,21 +184,29 @@ function book(p,work) {
     stick(p,leather,[.033,.275,-.043],[.289,.33,-.344],.047);
   } else stick(p,gold,[.044,.195,.138],[.404,.27,-.304],.041);
 }
-export function desk(p,{work,activity,secure}) {
+export function desk(p,{work,activity,secure,job}) {
   const item=group(p,0,.775,1.064);
-  if(activity==='still' && !['lead','reading','writing','review','mechanical'].includes(work)) {
+  if(!job || job==='crew')return;
+  if(['reviewer','writer','checker','comms','designer'].includes(job)) {
+    specialty(item,job);
+  } else if(job==='reader'||job==='lead') {
+    book(item,'writing');
+    specialty(item,job);
+  } else if(job==='builder' && (activity==='still' || activity==='unknown')) {
     box(item,ink,0,.066,0,1.003,.106,.644,.041);
     box(item,0x557994,0,.122,0,.974,.027,.608);
     ball(item,milk,0,.148,0,.128,.018,.099);
-  } else if(work==='lead' || ['reading','review','writing'].includes(work)) book(item,work);
-  else if(work==='mechanical') {
+  } else if(job==='operator') {
     for(const s of [-1,1]) {
       drum(item,ink,s*.235,.079,.01,.201,.14,.201,8);
       drum(item,gold,s*.235,.162,.01,.106,.062,.106,6);
     }
     stick(item,leather,[-.394,.084,-.279],[.21,.098,-.279],.05);
-  } else laptop(item,work,activity==='working');
-  if(secure || work==='security') {
+  } else {
+    laptop(item,work,activity==='working');
+    if(job==='security')specialty(item,job);
+  }
+  if(secure && job!=='security') {
     box(item,gold,.543,.183,.29,.201,.181,.086);
     hoop(item,gold,.543,.271,.29,.066,.022);
     ball(item,ink,.543,.203,.339,.033);

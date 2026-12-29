@@ -1,6 +1,6 @@
 import { Group, Vector3 } from '../vendor/three.module.min.js';
 import { createBatches, disposeObject } from './batches.js';
-import { currentTask } from './activity.js';
+import { currentTask, job } from './activity.js';
 
 function shore(room, towards) {
   const delta = towards.center.clone().sub(room.center);
@@ -86,8 +86,10 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
 
   map.rooms.forEach(makeIsland);
   for (const seat of map.seats.values()) {
+    const secure = currentTask(seat.agent)?.class === 'security';
     const options = {
-      work: seat.work, model: seat.agent.model, isLead: seat.isLead,
+      work: seat.work, job: job(seat.agent), secure,
+      model: seat.agent.model, isLead: seat.isLead,
       isHuman: seat.isHuman, activity: seat.activity, seed: seat.agent.id,
     };
     const [x, y, z] = seat.position;
@@ -96,7 +98,6 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
       continue;
     }
     if (!seat.isHuman) {
-      const secure = currentTask(seat.agent)?.class === 'security';
       fixtures.add(theme.createStation, { work: seat.work, activity: seat.activity, secure }, x, y, z, seat.scale);
     }
     const object = addAt(models, theme.createCharacter(options), seat.position, seat.scale);
