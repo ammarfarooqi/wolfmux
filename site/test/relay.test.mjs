@@ -8,7 +8,7 @@ import { SITE } from '../config.mjs';
 import { features } from '../features.mjs';
 import { homeCopy } from '../home-copy.mjs';
 import { renderHome } from '../pages/home.mjs';
-import { screenshots, screenshotSizes, visibleSlots } from '../lib/screenshots.mjs';
+import { screenshots, screenshotSizes, screenshotVariants, visibleSlots } from '../lib/screenshots.mjs';
 
 const siteDir = fileURLToPath(new URL('../', import.meta.url));
 const all = Object.fromEntries(Object.keys(features).map((key) => [key, true]));
@@ -129,6 +129,44 @@ test('rough captures only fill a local preview and leave final files missing', (
   assert.deepEqual(Object.keys(files), ['agent.png', 'overview.png']);
   assert.equal(missing.length, 5);
   assert.deepEqual(screenshots(all, { directory }).files, {});
+});
+
+test('the full site uses density variants and keeps original PNGs out of the build', (t) => {
+  const { directory, add } = fixture(t);
+  const stems = ['agent', 'agent-phone', 'overview', 'overview-phone', 'mac-app'];
+  const variants = [];
+  for (const stem of stems) {
+    add(`${stem}.png`);
+    const { avif, webp } = screenshotVariants(stem);
+    for (const file of [...avif, ...webp]) {
+      add(file, 'encoded fixture');
+      variants.push(file);
+    }
+  }
+
+  const flags = { ...all, settings: false };
+  const options = { directory, requireVariants: true };
+  const { files, pictures, invalid } = screenshots(flags, options);
+  assert.deepEqual(invalid, []);
+  assert.deepEqual(Object.keys(files).sort(), variants.sort());
+  const html = renderHome({ site: SITE, flags, pictures, releaseUrl: SITE.repoUrl + '/releases' });
+  const phone = screenshotVariants('agent-phone');
+  const desktop = screenshotVariants('agent');
+  const url = (name) => `${SITE.base}/assets/screenshots/${name}`;
+  const srcset = ([one, two]) => `${url(one)} 1x, ${url(two)} 2x`;
+  const dimensions = ({ width, height }) => `width="${width}" height="${height}"`;
+  const phoneSource = 'media="(max-width: 36rem)"';
+  assert.ok(html.includes(`${phoneSource} type="image/avif" srcset="${srcset(phone.avif)}" ${dimensions(phone)}`));
+  assert.ok(html.includes(`${phoneSource} type="image/webp" srcset="${srcset(phone.webp)}" ${dimensions(phone)}`));
+  assert.ok(html.includes(`<img src="${url(desktop.webp[0])}" srcset="${srcset(desktop.webp)}" ${dimensions(desktop)}`));
+  assert.doesNotMatch(html, /\/assets\/screenshots\/[^" ]*\.png|mac-app-phone/);
+  assert.equal((html.match(/loading="eager" fetchpriority="high"/g) ?? []).length, 1);
+  assert.equal((html.match(/loading="lazy"/g) ?? []).length, 2);
+
+  fs.rmSync(path.join(directory, 'agent@2x.avif'));
+  const incomplete = screenshots(flags, options);
+  assert.match(incomplete.invalid[0], /agent\.png is missing agent@2x\.avif/);
+  assert.ok(!('agent.png' in incomplete.files));
 });
 
 test('invalid final captures are omitted from the page and fail the publish check', (t) => {
