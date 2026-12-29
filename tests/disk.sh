@@ -409,6 +409,12 @@ check "dependency writes and aliases are denied through the linked lane root" \
     "npm install" "npm i" "npm ci" "npm clean-install" "npm add lodash" "npm r lodash" \
     "yarn" "yarn --frozen-lockfile" "yarnpkg add lodash" "yarn remove lodash" "yarn workspace web add lodash" \
     "bun install" "bun i" "bun ci" "bun add lodash" "bun remove lodash" "corepack pnpm@10 i"'
+check "leading manager options consume their values before explicit and implicit installs" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" \
+    "npm --registry https://registry.example.invalid install" \
+    "yarn --network-timeout 1000 install" "yarn --network-timeout 1000" &&
+   guard_deps "$SHARED" "$SHARED" "" \
+    "npm --registry https://registry.example.invalid ls" "yarn --network-timeout 1000 why lodash"'
 check "dependency writes follow shell cwd, package directory options, and workspace-root selection" \
   'guard_deps "$SHARED" "$SHARED/nested" "linked node_modules outside" "pnpm -w install" "npm install" &&
    guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
@@ -416,6 +422,12 @@ check "dependency writes follow shell cwd, package directory options, and worksp
     "pnpm --dir \"install target\" --filter web remove lodash" "npm --prefix=\"install target\" ci" "npm uninstall lodash --prefix \"install target\"" \
     "yarn --cwd \"install target\" install" "bun add lodash --cwd=\"install target\"" \
     "env -C \"install target\" npm i" "env --chdir=\"install target\" pnpm i"'
+check "env chdir reaches recursive commands and stays local to its command segment" \
+  'guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
+    "env -C \"install target\" bash -c \"npm i\"" \
+    "env -C \"install target\" -S \"yarn install\"" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" \
+    "env -C \"install target\" bash -c \"npm ls\"; npm i"'
 check "local and absent dependency trees allow installs, and read-only commands still pass on a linked lane" \
   'guard_deps "$UNLINKED" "$UNLINKED" "" "pnpm install" "npm --prefix local i" "yarn --cwd local" "bun install --cwd local" &&
    guard_deps "$SHARED" "$SHARED" "" "npm ls" "pnpm list --depth 0" "yarn why lodash" "yarn --version" "bun pm ls" "bun install --help" \
