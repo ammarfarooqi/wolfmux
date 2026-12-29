@@ -44,7 +44,7 @@ function route(view, from, to) {
   if (firstBridge && secondBridge) points.push(view.map.hub.center.clone().setY(2));
   if (secondBridge) points.push(...secondBridge);
   points.push(end);
-  return new CatmullRomCurve3(points);
+  return new CatmullRomCurve3(points.map((point) => point.clone().add(new Vector3(0, 2.7, 0))));
 }
 
 export function createIslandEvents(world, labels, theme, reducedMotion, onInspectEvent, onOverflow) {
@@ -79,7 +79,10 @@ export function createIslandEvents(world, labels, theme, reducedMotion, onInspec
   function visual(entry) {
     if (reducedMotion.matches) return moveLine(entry);
     if (entry.walk) return null;
-    return theme.createCourier({ kind: entry.kind });
+    const courier = theme.createCourier({ kind: entry.kind });
+    theme.decorateCourier?.(courier);
+    courier.scale.setScalar(2.12);
+    return courier;
   }
 
   function begin(event, view, now) {
@@ -89,7 +92,8 @@ export function createIslandEvents(world, labels, theme, reducedMotion, onInspec
     if (event.kind === 'task_status' && !event.by && !event.from) from = to;
     if (event.kind === 'task_status' && event.status === 'closed') {
       const afterSample = Date.parse(event.at) > Date.parse(view.sampleAt);
-      view.finishWork(from.room.team?.id, from.place, now, !reducedMotion.matches, afterSample);
+      const owner = view.map.seats.has(event.to) || view.map.parkedAgents.has(event.to) ? to : from;
+      view.finishWork(owner.room.team?.id, owner.place, now, !reducedMotion.matches, afterSample);
       return;
     }
 
@@ -160,7 +164,7 @@ export function createIslandEvents(world, labels, theme, reducedMotion, onInspec
     }
     caption.avoid = position;
     caption.position.copy(position);
-    caption.position.y += walk && !reducedMotion.matches ? 4.4 : 2.5;
+    caption.position.y += walk && !reducedMotion.matches ? 4.4 : 1.8;
   }
 
   function update(now, view) {

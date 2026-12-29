@@ -51,10 +51,36 @@ export function createLabels(host, camera) {
       }
     }
 
+    function fits(rect, clearAbove = Infinity) {
+      return rect.left >= edge.left + 3 && rect.top >= edge.top + 3 &&
+        rect.right <= edge.right - 3 && rect.bottom <= Math.min(clearAbove, edge.bottom - 3) &&
+        !covering(rect).some((key) => occupied.get(key)?.some((other) => overlaps(rect, other)));
+    }
+
+    function show(item, node, rect) {
+      reserve(rect);
+      node.style.transform = `translate(${rect.left}px, ${rect.top}px)`;
+      item.rect = rect;
+      return node;
+    }
+
+    function nearestDistance(head, rect) {
+      return Math.hypot(
+        Math.max(rect.left - head.x, head.x - rect.right, 0),
+        Math.max(rect.top - head.y, head.y - rect.bottom, 0),
+      );
+    }
+
     // Read sizes in one pass before updating transforms and visibility.
     const sorted = items.map((item) => ({
-      item, w: item.skip ? 0 : item.node.offsetWidth, h: item.skip ? 0 : item.node.offsetHeight,
+      item,
+      w: item.skip ? 0 : item.node.offsetWidth,
+      h: item.skip ? 0 : item.node.offsetHeight,
+      sw: item.skip ? 0 : item.short?.offsetWidth,
+      sh: item.skip ? 0 : item.short?.offsetHeight,
     })).sort((a, b) => b.item.priority - a.item.priority);
+    const heads = sorted.filter(({ item }) => item.head)
+      .map(({ item }) => ({ item, point: camera.screen(item.head) }));
 
     for (const { item } of sorted) {
       if (item.avoid) {
@@ -62,37 +88,48 @@ export function createLabels(host, camera) {
         reserve({ left: x - 9, right: x + 9, top: y - 9, bottom: y + 9 });
       } else if (item.feet) {
         const { x, y } = camera.screen(item.feet);
-        const top = camera.screen(item.position).y + padding;
+        const top = camera.screen(item.head ?? item.position).y + padding;
         const half = Math.max(2, Math.min(6, (y - top) * 0.28));
         reserve({ left: x - half, right: x + half, top, bottom: y });
       }
     }
 
-    for (const { item, w, h } of sorted) {
+    for (const { item, w, h, sw, sh } of sorted) {
       const { x, y, outside } = camera.screen(item.position);
-      let placed = false;
-      const clearAbove = item.avoid ? camera.screen(item.avoid).y - 12 : Infinity;
+      let visible = null;
+      item.rect = null;
       if (!item.skip && !outside && x >= edge.left - w && x <= edge.right + w &&
           y >= edge.top - h && y <= edge.bottom + h) {
-        const candidates = item.priority >= 78 ? offsets : offsets.slice(0, 1);
-        for (const [dx, dy] of candidates) {
-          const left = Math.max(edge.left + 3, Math.min(edge.right - w - 3,
-            Math.round(x - w / 2 + dx * Math.min(w + padding, 17))));
-          const top = Math.round(y - h + dy * Math.min(h + padding, 13));
-          const rect = { left, top, right: left + w, bottom: top + h };
-          if (top < edge.top + 3 || rect.bottom > edge.bottom - 3 || rect.right > edge.right - 3) continue;
-          if (rect.bottom > clearAbove) continue;
-          const keys = covering(rect);
-          if (keys.some((key) => occupied.get(key)?.some((other) => overlaps(rect, other)))) continue;
-          reserve(rect, keys);
-          item.node.style.transform = `translate(${left}px, ${top}px)`;
-          item.rect = rect;
-          placed = true;
-          break;
+        if (item.head) {
+          const own = camera.screen(item.head);
+          const variants = [[item.node, w, h], [item.short, sw, sh]];
+          const bottom = Math.round(y - 8);
+          for (const [node, width, height] of variants) {
+            if (!node) continue;
+            const left = Math.round(x - width / 2);
+            const rect = { left, top: bottom - height, right: left + width, bottom };
+            if (!fits(rect)) continue;
+            const distance = nearestDistance(own, rect);
+            if (heads.some((entry) => entry.item !== item && nearestDistance(entry.point, rect) < distance)) continue;
+            visible = show(item, node, rect);
+            break;
+          }
+        } else {
+          const clearAbove = item.avoid ? camera.screen(item.avoid).y - 12 : Infinity;
+          const candidates = item.priority >= 78 ? offsets : offsets.slice(0, 1);
+          for (const [dx, dy] of candidates) {
+            const left = Math.max(edge.left + 3, Math.min(edge.right - w - 3,
+              Math.round(x - w / 2 + dx * Math.min(w + padding, 17))));
+            const top = Math.round(y - h + dy * Math.min(h + padding, 13));
+            const rect = { left, top, right: left + w, bottom: top + h };
+            if (!fits(rect, clearAbove)) continue;
+            visible = show(item, item.node, rect);
+            break;
+          }
         }
       }
-      if (!placed) item.rect = null;
-      item.node.style.visibility = placed ? 'visible' : 'hidden';
+      item.node.style.visibility = visible === item.node ? 'visible' : 'hidden';
+      if (item.short) item.short.style.visibility = visible === item.short ? 'visible' : 'hidden';
       updateLeader(item, x, y);
     }
   }

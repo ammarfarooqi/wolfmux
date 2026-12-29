@@ -29,6 +29,7 @@ const surfaceMaterial = new THREE.MeshStandardMaterial({
 });
 const propMaterial = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.94 });
 const cloudMaterial = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1 });
+const trailMaterial = new THREE.MeshBasicMaterial();
 const highlight = (value, lightness) => new THREE.Color(value).offsetHSL(0, 0, lightness);
 
 function random(seed) {
@@ -128,36 +129,37 @@ const point = (x, z, y = 0) => new THREE.Vector3(x, y, z);
 
 export function layoutHints({ isHub = false, runningCount = 0, stoppedCount = 0, kind = 'garden' } = {}) {
   const scale = 1.7;
-  const sleeperScale = 0.86;
+  const sleeperScale = 1.12;
   const columns = Math.min(6, Math.max(3, Math.ceil(Math.sqrt(runningCount * 1.09))));
   const rows = Math.ceil(runningCount / columns);
   const rx = Math.min(21, Math.max(15, 11.5 + columns * 1.58, stoppedCount > 15 ? 19.0 : 0));
   const rz = Math.min(18, Math.max(13.4, 12.1 + rows * 1.72));
   const landmark = point(0, -rz * 0.52);
   const lighthouse = point(1, -rz * 0.54);
-  const board = point(-rx * 0.49, -rz * 0.43);
+  const board = point(-rx * 0.49, -rz * 0.66);
   const pile = point(rx * 0.47, -rz * 0.42);
   const human = point(-4.0, -rz * 0.22);
   const stationWidth = columns > 4 ? 5.65 : 6.0;
-  const rowGap = Math.min(5.7, (rz * 0.86) / Math.max(2, rows - 1));
+  const rowGap = Math.min(columns <= 4 ? 8.25 : 7.6, (rz * 1.01) / Math.max(2, rows - 1));
   const stations = [];
   const sleepers = [];
   for (let index = 0; index < runningCount; index++) {
     const row = Math.floor(index / columns);
     const count = Math.min(columns, runningCount - row * columns);
     const x = (index % columns - (count - 1) / 2) * stationWidth;
-    const z = (rows <= 1 ? 4.1 : -3.3) + row * rowGap;
+    const z = (rows <= 1 ? 4.1 : rows === 2 ? -1.5 : -4.9) + row * rowGap;
     stations.push(point(x + (row % 2) * 0.4, z));
   }
+  const perBank = Math.ceil(stoppedCount / 2);
+  const bankRows = Math.min(5, perBank);
   for (let index = 0; index < stoppedCount; index++) {
-    const perBank = Math.ceil(stoppedCount / 2);
     const side = index < perBank ? -1 : 1;
     const local = index % perBank;
-    const band = Math.floor(local / 4);
-    const row = local % 4;
-    const along = -0.13 + row * 0.19;
-    const x = side * (rx * (0.84 - band * 0.105) - Math.abs(along) * 0.85);
-    const z = rz * along - band * 1.0;
+    const band = Math.floor(local / bankRows);
+    const row = local % bankRows;
+    const z = 1.3 + (row - (bankRows - 1) / 2) * 2.7;
+    const shore = rx * Math.sqrt(1 - (z / rz) ** 2);
+    const x = side * (shore * 0.93 - 1.25 - band * 2.58);
     sleepers.push(point(x, z));
   }
   if (isHub || kind === 'harbour') landmark.set(rx * 0.43, 0, -rz * 0.64);
@@ -247,7 +249,7 @@ export function room({ rx = 16, rz = 14, kind = 'garden', seed = kind } = {}) {
   island.add(rock);
 
   const props = instances();
-  const groves = [[-0.73, -0.56], [-0.52, -0.71], [0.51, -0.73], [0.73, -0.50]];
+  const groves = [[-0.77, -0.47], [-0.62, -0.72], [0.51, -0.73], [0.73, -0.50]];
   if (kind !== 'harbour') groves.push([-0.28, -0.87], [0.28, -0.84]);
   for (const [u, v] of groves) plant(props, kind, colors, rx * u, rz * v, 0.73 + rng() * 0.38, rng);
 
@@ -311,4 +313,19 @@ export function bridge(from, to) {
   }
   root.userData.curve = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, index) => at(index / 8, 0, 0.08)));
   return pieces.finish(root);
+}
+
+export function decorateCourier(courier) {
+  if (courier.userData.flightTrail) return courier;
+  const trail = new THREE.Group();
+  const dashes = instances();
+  for (const [index, length] of [0.88, 0.64, 0.4].entries()) {
+    const z = -1.50 - index * 0.69;
+    dashes.add('stone', '#294953', -0.32, -0.08, z, 0.10 - index * 0.016, 0.075, length * 0.5);
+    dashes.add('stone', '#4b726f', 0.28, -0.11, z + 0.19, 0.07 - index * 0.011, 0.062, length * 0.36);
+  }
+  dashes.finish(trail, { material: trailMaterial, shadow: false });
+  courier.userData.flightTrail = trail;
+  courier.add(trail);
+  return courier;
 }

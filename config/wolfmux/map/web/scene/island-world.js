@@ -1,5 +1,6 @@
 import { Group, Vector3 } from '../vendor/three.module.min.js';
 import { createBatches, disposeObject } from './batches.js';
+import { currentTask } from './activity.js';
 
 function shore(room, towards) {
   const delta = towards.center.clone().sub(room.center);
@@ -87,7 +88,7 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
   for (const seat of map.seats.values()) {
     const options = {
       work: seat.work, model: seat.agent.model, isLead: seat.isLead,
-      isHuman: seat.isHuman, activity: seat.activity,
+      isHuman: seat.isHuman, activity: seat.activity, seed: seat.agent.id,
     };
     const [x, y, z] = seat.position;
     if (seat.activity === 'stopped') {
@@ -95,7 +96,8 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
       continue;
     }
     if (!seat.isHuman) {
-      fixtures.add(theme.createStation, { work: seat.work, activity: seat.activity }, x, y, z, seat.scale);
+      const secure = currentTask(seat.agent)?.class === 'security';
+      fixtures.add(theme.createStation, { work: seat.work, activity: seat.activity, secure }, x, y, z, seat.scale);
     }
     const object = addAt(models, theme.createCharacter(options), seat.position, seat.scale);
     theme.setContext(object, seat.agent.context_percent ?? null);
@@ -133,7 +135,10 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
 
   function dispose() {
     for (const { object } of actors.values()) {
-      object.traverse((child) => { if (child.isInstancedMesh) child.dispose(); });
+      object.traverse((child) => {
+        if (child.isInstancedMesh) child.dispose();
+        if (child.isSkinnedMesh) child.skeleton.dispose();
+      });
       object.removeFromParent();
     }
     for (const label of boardLabels) label.node.remove();

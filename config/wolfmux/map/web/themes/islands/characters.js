@@ -13,6 +13,11 @@ export const modelBadges = Object.freeze({
   opus: '◆', fable: '▲', sonnet: '●', haiku: '║', gpt: '✚', other: '■',
 });
 
+export const activityColors = Object.freeze({
+  working:'#3d8c75', still:'#8b9b84', review:'#7688a6',
+  blocked:'#b75f4f', approval:'#c39345', stopped:'#7b8186',
+});
+
 export function modelFamily(model) {
   const label = String(model ?? '').toLowerCase();
   if (/opus/.test(label)) return 'opus';
@@ -43,6 +48,7 @@ const boxShape = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
 const roundShape = new THREE.IcosahedronGeometry(0.5, 1);
 const tubeShape = new THREE.CylinderGeometry(0.5, 0.5, 1, 8).toNonIndexed();
 const ringShape = new THREE.TorusGeometry(0.38, 0.075, 5, 12).toNonIndexed();
+const floorRing = new THREE.RingGeometry(0.848, 1, 8).toNonIndexed();
 const triangleShape = new THREE.CylinderGeometry(0.5, 0.5, 1, 3).toNonIndexed();
 const shieldOutline = new THREE.Shape();
 shieldOutline.moveTo(-0.48, 0.37);
@@ -116,7 +122,7 @@ function badge(s, family, x, y, z) {
   s.box(ink, x, y, z, 0.19, 0.17, 0.022);
   z += 0.018;
   if (family === 'opus') s.box(paper, x, y, z, 0.094, 0.094, 0.021, 0, 0, Math.PI / 4);
-  if (family === 'fable') s.triangle(paper, x, y, z, 0.139, 0.025, 0.148, Math.PI / 2);
+  if (family === 'fable') s.triangle(paper, x, y, z, 0.139, 0.025, 0.148, Math.PI / 2, Math.PI);
   if (family === 'sonnet') s.tube(paper, x, y, z, 0.116, 0.022, 0.116, Math.PI / 2);
   if (family === 'haiku') {
     s.box(paper, x - 0.026, y, z, 0.029, 0.108, 0.023);
@@ -133,6 +139,56 @@ const skinTones = {
   opus: '#ce9879', fable: '#aa7356', sonnet: '#dfab86',
   haiku: '#b07a59', gpt: '#bc8663', other: '#deb98e',
 };
+
+const hairColors = ['#513c37','#463034','#735144','#372d32','#9a6041','#6f6359'];
+const complexions = ['#aa7356','#c88d6b','#e0aa81','#925e4c','#e6bc94','#bf8b73'];
+const details = ['#f4d7a5','#d18e5e','#75a3a0','#af8a9c'];
+
+function styleFor(seed, family) {
+  let hash = 2166136261;
+  for (const letter of String(seed ?? family)) {
+    hash = Math.imul(hash ^ letter.codePointAt(0), 16777619);
+  }
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x45d9f3b);
+  hash ^= hash >>> 16;
+  return {
+    cut: (hash >>> 0) % 6,
+    hair: hairColors[(hash >>> 8) % hairColors.length],
+    skin: complexions[(hash >>> 16) % complexions.length],
+    detail: details[(hash >>> 24) % details.length],
+    accessory: (hash >>> 6) % 3,
+    phase: (hash >>> 10) % 181,
+  };
+}
+
+function hairShape(s, cut, tint, fitted) {
+  s.round(tint, 0, 1.303, -0.035, fitted ? 0.677 + (cut % 3) * 0.022 : 0.699, fitted ? 0.427 : 0.465, 0.559);
+  if (fitted) {
+    const side = cut % 2 ? 1 : -1;
+    s.round(tint, side * 0.248, 1.276, 0.133, 0.171, 0.14 + (cut % 3) * 0.027, 0.19);
+    return;
+  }
+  if (cut === 0) s.round(tint, -0.156, 1.422, 0.164, 0.335, 0.144, 0.32, 0, 0, 0.35);
+  if (cut === 1) {
+    s.box(tint, 0, 1.449, 0.038, 0.492, 0.149, 0.37);
+    s.box(tint, -0.014, 1.536, 0.019, 0.414, 0.068, 0.328);
+  }
+  if (cut === 2) {
+    for (const x of [-0.226,-0.113,0,0.113,0.226]) {
+      s.round(tint, x, 1.447 - 0.36 * Math.abs(x), 0.162, 0.247, 0.254, 0.303);
+    }
+  }
+  if (cut === 3) {
+    s.round(tint, 0.042, 1.518, -0.184, 0.306, 0.287, 0.324);
+    s.tube('#e1a26a', 0.043, 1.51, -0.163, 0.27, 0.058, 0.24);
+  }
+  if (cut === 4) {
+    for (const x of [-0.164,-0.004,0.155]) {
+      s.round(tint, x, 1.397 - x * 0.33, 0.17, 0.21, 0.258, 0.22, 0, 0, -0.39);
+    }
+  }
+}
 
 function headwear(s, work) {
   if (work === 'code') {
@@ -170,13 +226,12 @@ function headwear(s, work) {
   }
 }
 
-function bodyGeometry(family, isLead, isHuman, work) {
-  const key = [family, isLead, isHuman, work].join('/');
+function bodyGeometry(family, isLead, isHuman, work, style) {
+  const key = [family, isLead, isHuman, work, style.cut, style.skin, style.hair, style.accessory, style.detail].join('/');
   if (bodies.has(key)) return bodies.get(key);
   const s = new Sculpture(true);
   const outfit = modelColors[family];
-  const skin = skinTones[family];
-  const coat = isLead ? '#263e52' : outfit;
+  const skin = style.skin;
   for (const side of [-1, 1]) {
     s.bone = side < 0 ? 1 : 3;
     s.round('#635046', side * 0.17, 0.326, -0.011, 0.24, 0.277, 0.244);
@@ -186,13 +241,13 @@ function bodyGeometry(family, isLead, isHuman, work) {
     s.box(linen, side * 0.17, 0.119, 0.274, 0.138, 0.028, 0.015);
   }
   s.bone = 0;
-  s.box(coat, 0, 0.636, 0, isLead ? 0.60 : 0.52, 0.476, 0.39);
+  s.box(outfit, 0, 0.636, 0, isLead ? 0.60 : 0.52, 0.476, 0.39);
   s.box(outfit, 0, 0.495, 0.021, isLead ? 0.54 : 0.47, 0.231, 0.405);
   s.box(leather, 0, 0.427, 0.01, 0.49, 0.085, 0.435);
   s.box('#c79652', 0, 0.429, 0.245, 0.096, 0.09, 0.048);
   s.tube(skin, 0, 0.895, 0.018, 0.247, 0.21, 0.255);
   s.round(skin, 0, 1.165, 0.061, 0.69, 0.655, 0.64);
-  s.round('#513c37', 0, 1.306, -0.026, 0.699, 0.455, 0.558);
+  hairShape(s, style.cut, style.hair, isLead || work === 'security' || work === 'design');
   for (const side of [-1, 1]) {
     s.round(skin, side * 0.305, 1.149, 0.057, 0.145, 0.176, 0.172);
     s.box('#403139', side * 0.117, 1.188, 0.355, 0.046, 0.057, 0.022);
@@ -214,6 +269,9 @@ function bodyGeometry(family, isLead, isHuman, work) {
     s.box(red, -0.089, 0.759, 0.239, 0.12, 0.238, 0.048, 0, 0, -0.22);
   }
   if (!isLead && !isHuman) headwear(s, work);
+  if (style.accessory === 0) s.box(style.detail, -0.148, 0.711, 0.202, 0.065, 0.089, 0.035, 0, 0, -0.16);
+  if (style.accessory === 1) s.tube(style.detail, -0.313, 1.064, 0.096, 0.063, 0.066, 0.067);
+  if (style.accessory === 2) s.box(style.detail, -0.140, 0.764, 0.21, 0.144, 0.044, 0.036, 0, 0, -0.07);
   badge(s, family, 0.127, 0.719, 0.207);
   s.box(leather, 0.028, 0.635, -0.237, 0.425, 0.33, 0.236);
   s.box(ink, 0.234, 0.64, -0.241, 0.079, 0.287, 0.226);
@@ -223,13 +281,13 @@ function bodyGeometry(family, isLead, isHuman, work) {
   return geometry;
 }
 
-function armGeometry(family, isLead, tool) {
-  const key = [family, isLead, tool].join('/');
+function armGeometry(family, isLead, tool, skin) {
+  const key = [family, isLead, tool, skin].join('/');
   if (hands.has(key)) return hands.get(key);
   const s = new Sculpture();
   s.round(isLead ? '#314e5d' : modelColors[family], 0, -0.127, 0, 0.275, 0.35, 0.285);
   s.box(linen, 0, -0.290, 0.01, 0.194, 0.078, 0.17);
-  s.round(skinTones[family], 0, -0.378, 0.038, 0.239, 0.216, 0.221);
+  s.round(skin, 0, -0.378, 0.038, 0.239, 0.216, 0.221);
   if (tool === 'design') {
     s.box(wood, 0, -0.509, 0.10, 0.051, 0.44, 0.05, -0.27);
     s.box('#baaa82', 0, -0.689, 0.152, 0.065, 0.095, 0.062, -0.27);
@@ -244,14 +302,14 @@ const gaugeShape = boxShape.clone();
 gaugeShape.setAttribute('color', new THREE.Float32BufferAttribute(
   new Float32Array(gaugeShape.getAttribute('position').count * 3).fill(1), 3,
 ));
-const gaugeCount = 16;
+const gaugeCount = 22;
 function token(gauge, index, tint, x = 0, y = 0, z = 0, w = 0, h = 0, d = 0) {
   transformToken(gauge, index, x, y, z, w, h, d);
   gauge.setColorAt(index, color.set(tint));
 }
 
-function transformToken(gauge, index, x = 0, y = 0, z = 0, w = 0, h = 0, d = 0) {
-  matrix.compose(translation.set(x, y, z), orientation.identity(), dimension.set(w, h, d));
+function transformToken(gauge, index, x = 0, y = 0, z = 0, w = 0, h = 0, d = 0, rz = 0) {
+  matrix.compose(translation.set(x, y, z), orientation.setFromEuler(rotation.set(0, 0, rz)), dimension.set(w, h, d));
   gauge.setMatrixAt(index, matrix);
 }
 
@@ -259,7 +317,7 @@ function rigBody(geometry) {
   const body = new THREE.SkinnedMesh(geometry, material);
   body.castShadow = true;
   body.receiveShadow = true;
-  body.frustumCulled = false;
+  body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 1.0);
   const root = new THREE.Bone();
   const joints = [root];
   for (const side of [-1, 1]) {
@@ -276,20 +334,28 @@ function rigBody(geometry) {
   return body;
 }
 
-export function createCharacter({ work = 'general', model, isLead = false, isHuman = false, activity = 'still' } = {}) {
+export function createCharacter({ work = 'general', model, seed, isLead = false, isHuman = false, activity = 'still' } = {}) {
   const family = modelFamily(model);
+  const style = styleFor(seed, family);
   const character = new THREE.Group();
   const puppet = new THREE.Group();
   character.add(puppet);
   const kind = isLead ? 'lead' : work;
-  const body = rigBody(bodyGeometry(family, isLead, isHuman, kind));
-  const leftArm = mesh(armGeometry(family, isLead, null));
-  const rightArm = mesh(armGeometry(family, isLead, kind === 'design' ? 'design' : null));
+  const body = rigBody(bodyGeometry(family, isLead, isHuman, kind, style));
+  const leftArm = mesh(armGeometry(family, isLead, null, style.skin));
+  const rightArm = mesh(armGeometry(family, isLead, kind === 'design' ? 'design' : null, style.skin));
   const gauge = new THREE.InstancedMesh(gaugeShape, material, gaugeCount);
-  gauge.frustumCulled = false;
+  gauge.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.23);
   gauge.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   for (let i = 0; i < gaugeCount; i++) token(gauge, i, ink);
-  for (const [i, tint] of [red, paper, paper, paper, teal, wood, lightWood, paper].entries()) {
+  const badgeColors = [
+    red, paper, paper,
+    paper, teal, wood,
+    lightWood, paper,
+    activityColors.approval, paper, paper,
+    activityColors.review, activityColors.review, paper,
+  ];
+  for (const [i, tint] of badgeColors.entries()) {
     token(gauge, i + 8, tint);
   }
   leftArm.position.set(isLead ? -0.32 : -0.295, 0.808, 0.019);
@@ -297,8 +363,9 @@ export function createCharacter({ work = 'general', model, isLead = false, isHum
   puppet.add(body, leftArm, rightArm, gauge);
   character.userData.parts = { puppet, body, leftArm, rightArm, gauge };
   character.userData.work = kind;
+  character.userData.phase = style.phase;
   setContext(character, null);
-  pose(character, activity, 0, 0);
+  pose(character, activity, 0);
   return character;
 }
 
@@ -350,17 +417,25 @@ function heldObject(gauge, activity) {
     transformToken(gauge, 11, 0, 0.928, 0.475, 0.51, 0.29, 0.065);
     transformToken(gauge, 12, 0, 0.953, 0.511, 0.36, 0.047, 0.018);
     transformToken(gauge, 13, -0.043, 0.874, 0.511, 0.267, 0.031, 0.018);
+    transformToken(gauge, 19, 0, 1.82, 0.015, 0.31, 0.174, 0.116);
+    transformToken(gauge, 20, -0.071, 1.930, 0.015, 0.168, 0.077, 0.116);
+    transformToken(gauge, 21, 0.018, 1.822, 0.079, 0.146, 0.034, 0.025);
   }
   if (activity === 'carrying') {
     transformToken(gauge, 14, 0, 0.928, 0.49, 0.51, 0.29, 0.28);
     transformToken(gauge, 15, 0, 0.928, 0.636, 0.092, 0.287, 0.017);
+  }
+  if (activity === 'approval') {
+    transformToken(gauge, 16, 0, 1.835, 0.014, 0.228, 0.228, 0.108, Math.PI / 4);
+    transformToken(gauge, 17, 0, 1.84, 0.073, 0.141, 0.037, 0.025);
+    transformToken(gauge, 18, 0, 1.84, 0.074, 0.039, 0.132, 0.025);
   }
   gauge.instanceMatrix.needsUpdate = true;
 }
 
 const seatedWork = new Set(['code','review','reading','writing','general']);
 
-export function pose(character, activity, seconds = 0, seed = 0) {
+export function pose(character, activity, seconds = 0, seed = character.userData.phase) {
   const { puppet, body, leftArm, rightArm, gauge } = character.userData.parts;
   const { work } = character.userData;
   const t = seconds + (Number(seed) || 0) * 0.19;
@@ -573,17 +648,29 @@ const tools = {
   },
 };
 
-export function createStation({ work = 'general', activity } = {}) {
+function securityBadge(s) {
+  s.box(darkTeal, -0.52, 0.64, 1.477, 0.33, 0.36, 0.076);
+  s.ring('#f1ca78', -0.52, 0.695, 1.524, 0.237, 0.243, 0.35);
+  s.box('#f1ca78', -0.52, 0.615, 1.538, 0.185, 0.145, 0.048);
+  s.box(darkTeal, -0.52, 0.617, 1.57, 0.037, 0.056, 0.024);
+}
+
+export function createStation({ work = 'general', activity = 'still', secure = false } = {}) {
   const kind = Object.hasOwn(tools, work) ? work : 'general';
-  if (!stations.has(kind)) {
+  const state = Object.hasOwn(activityColors, activity) ? activity : 'still';
+  const key = 'station/' + kind + '/' + state + (secure ? '/secure' : '');
+  if (!stations.has(key)) {
     const s = new Sculpture();
+    s.shape(floorRing, '#d9c7a3', 0, 0.015, 0.576, 1.02, 1.038, 1, -Math.PI / 2);
+    s.shape(floorRing, activityColors[state], 0, 0.021, 0.576, 0.986, 1.004, 1, -Math.PI / 2);
     stool(s);
     tools[kind](s);
-    stations.set(kind, s.finish());
+    if (secure) securityBadge(s);
+    stations.set(key, s.finish());
   }
   const group = new THREE.Group();
-  group.add(mesh(stations.get(kind)));
-  group.userData = { work: kind, activity, batchKey: 'station/' + kind };
+  group.add(mesh(stations.get(key)));
+  group.userData = { work: kind, activity: state, secure, batchKey: key };
   return group;
 }
 
@@ -592,6 +679,7 @@ export function createSleeper({ model } = {}) {
   if (!sleepers.has(family)) {
     const s = new Sculpture();
     const tint = modelColors[family];
+    s.shape(floorRing, activityColors.stopped, 0, 0.017, 0, 1.052, 0.518, 1, -Math.PI / 2);
     for (const side of [-1, 1]) {
       s.box(leather, side * 0.84, 0.361, 0, 0.11, 0.72, 0.13, 0, 0, side * -0.17);
       s.box(wood, side * 0.83, 0.065, 0, 0.25, 0.124, 0.76);
@@ -601,13 +689,18 @@ export function createSleeper({ model } = {}) {
       s.box(teal, i * 0.247, 0.269 + i * i * 0.036, 0, 0.286, 0.096, 0.60, 0, 0, i * 0.263);
       s.box(linen, i * 0.247, 0.259 + i * i * 0.036, 0.307, 0.286, 0.060, 0.043, 0, 0, i * 0.263);
     }
-    s.round(linen, -0.435, 0.441, 0.008, 0.44, 0.242, 0.56);
-    s.round(skinTones[family], -0.436, 0.51, 0.104, 0.337, 0.281, 0.351);
-    s.round('#554642', -0.505, 0.569, 0.05, 0.258, 0.213, 0.278);
-    s.box('#553e37', -0.453, 0.533, 0.277, 0.068, 0.014, 0.021, 0, 0, -0.16);
-    s.round(tint, 0.168, 0.378, 0.025, 0.95, 0.345, 0.563);
+    s.round(linen, -0.463, 0.435, 0.019, 0.517, 0.222, 0.591);
+    s.round(skinTones[family], -0.453, 0.55, 0.119, 0.479, 0.402, 0.437);
+    s.round('#554642', -0.548, 0.604, 0.047, 0.351, 0.299, 0.328);
+    s.box('#553e37', -0.471, 0.56, 0.327, 0.099, 0.023, 0.02, 0, 0, -0.16);
+    s.round(skinTones[family], -0.266, 0.485, 0.268, 0.19, 0.129, 0.178);
+    s.round(tint, 0.202, 0.385, 0.025, 0.85, 0.36, 0.557);
+    s.round(ink, 0.590, 0.453, 0.095, 0.241, 0.173, 0.168);
+    s.round(ink, 0.568, 0.457, -0.068, 0.241, 0.163, 0.168);
     for (const x of [-0.135, 0.11, 0.34]) s.box(paper, x, 0.418, 0.273, 0.060, 0.115, 0.026, 0, 0, 0.12);
-    sleepers.set(family, s.finish());
+    const geometry = s.finish();
+    geometry.scale(1.12, 1.16, 1.06);
+    sleepers.set(family, geometry);
   }
   const group = new THREE.Group();
   group.add(mesh(sleepers.get(family)));

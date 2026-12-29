@@ -1,13 +1,18 @@
 const taskOrder = ['in_progress', 'blocked', 'review', 'open'];
 const taskClasses = new Set(['code', 'review', 'security', 'reading', 'writing', 'design', 'mechanical']);
-const roleClasses = new Map([
-  ['rev', 'review'], ['review', 'review'], ['reviewer', 'review'],
-  ['sec', 'security'], ['security', 'security'],
-  ['read', 'reading'], ['reader', 'reading'], ['scout', 'reading'],
-  ['write', 'writing'], ['writer', 'writing'], ['docs', 'writing'], ['letters', 'writing'],
-  ['design', 'design'], ['designer', 'design'], ['look', 'design'], ['hero', 'design'],
-  ['build', 'code'], ['builder', 'code'], ['fix', 'code'], ['fixer', 'code'],
+const wordClasses = new Map([
+  ['ui', 'design'], ['screen', 'design'], ['design', 'design'], ['look', 'design'],
+  ['search', 'reading'], ['read', 'reading'], ['scout', 'reading'], ['map', 'reading'],
+  ['review', 'review'], ['rev', 'review'], ['check', 'review'],
+  ['docs', 'writing'], ['write', 'writing'], ['letters', 'writing'],
+  ['build', 'code'], ['fix', 'code'], ['server', 'code'], ['api', 'code'], ['backend', 'code'],
+  ['install', 'mechanical'], ['config', 'mechanical'], ['release', 'mechanical'],
 ]);
+
+function classifyWords(text) {
+  const words = (text ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return words.map((word) => wordClasses.get(word)).find(Boolean);
+}
 
 export function currentTask(agent) {
   for (const status of taskOrder) {
@@ -30,10 +35,9 @@ export function activity(agent, at) {
 
 export function work(agent) {
   if (agent.kind === 'lead') return 'lead';
-  const taskClass = currentTask(agent)?.class;
-  if (taskClass) return taskClasses.has(taskClass) ? taskClass : 'general';
-  const words = (agent.role ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/);
-  return words.map((word) => roleClasses.get(word)).find(Boolean) ?? 'general';
+  const task = currentTask(agent);
+  const classWork = taskClasses.has(task?.class) ? task.class : 'general';
+  return classifyWords(task?.title) ?? classifyWords(agent.role) ?? classWork;
 }
 
 export function lastWrite(agent, at) {

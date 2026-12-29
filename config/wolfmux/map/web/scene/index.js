@@ -77,6 +77,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
   const agents = new Map();
   const roomLabels = new Map();
   let selected = null;
+  let hovered = null;
   let frame = null;
   let wakeup = null;
   let fitOnResize = true;
@@ -99,29 +100,32 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
 
   function viewportLabels() {
     if (!islandView) return;
-    const density = camera.pixelsPerUnit();
-    const zoom = density < 3.6 ? 'far' : density < 12 ? 'middle' : 'near';
-    for (const [id, { label, seat, name }] of agents) {
-      const { agent, isLead, isHuman, activity: state } = seat;
-      const needsAttention = state === 'blocked' || state === 'approval';
-      label.skip = id !== selected && !isHuman &&
-        (zoom === 'far' ? !isLead && !needsAttention : state === 'stopped');
-      const item = zoom === 'near' ? taskTitle(agent) : '';
-      const detail = state === 'still' && zoom === 'near' ? lastWrite(agent, sampleAt) : '';
-      const text = [name, item, detail].filter(Boolean).join(' · ');
+    const zoomed = camera.pixelsPerUnit() >= 9;
+    for (const [id, { label, seat, name, priority }] of agents) {
+      const { agent, isHuman, activity: state } = seat;
+      const hoveredHere = id === hovered;
+      const selectedHere = id === selected;
+      label.skip = !isHuman && (state === 'stopped'
+        ? !hoveredHere : !hoveredHere && !selectedHere && !zoomed);
+      label.priority = hoveredHere ? 107 : selectedHere ? 105 : priority;
+      const item = zoomed || hoveredHere ? taskTitle(agent) : '';
+      const detail = state === 'still' && (zoomed || hoveredHere) ? lastWrite(agent, sampleAt) : '';
+      const text = [name, item, detail].filter(Boolean).join('\n');
       if (label.node.textContent !== text) label.node.textContent = text;
       const actor = islandView.actors.get(id);
       if (actor) {
-        label.position.copy(actor.object.position).add(new Vector3(0, 1.77 * seat.scale, 0));
+        const hasMark = ['blocked', 'approval', 'review'].includes(state);
+        label.head.copy(actor.object.position).add(new Vector3(0, 1.73 * seat.scale, 0));
+        label.position.copy(actor.object.position).add(new Vector3(0, (hasMark ? 2.12 : 1.73) * seat.scale, 0));
         label.feet.copy(actor.object.position);
       }
     }
     for (const [room, label] of roomLabels) {
-      const text = zoom === 'far' && !room.parked
+      const text = !zoomed && !room.parked
         ? `${label.name} · ${room.working} working · ${room.attention} need attention` : label.name;
       if (label.node.textContent !== text) label.node.textContent = text;
     }
-    for (const label of islandView.boardLabels) label.skip = zoom !== 'near';
+    for (const label of islandView.boardLabels) label.skip = !zoomed;
   }
 
   function render(now) {
@@ -219,9 +223,14 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     if (event.buttons) return;
     const rect = canvas.getBoundingClientRect();
     const seat = pickAgent({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+    const id = seat?.agent.id ?? null;
+    if (id !== hovered) {
+      hovered = id;
+      invalidate();
+    }
     const task = seat && currentTask(seat.agent)?.title;
     const detail = seat?.activity === 'still' ? lastWrite(seat.agent, sampleAt) : '';
-    canvas.title = [task, detail].filter(Boolean).join(' · ');
+    canvas.title = [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
   }
 
   function addRoom(room, snapshotTrouble) {
@@ -229,7 +238,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     if (!islands) batches.add(theme.room, { width, depth, hub, parked, stopped: Boolean(room.stopped) }, x, 0, z);
     if (room.annex) return;
     const ids = new Set(parked ? room.teams.map(({ id }) => id) : [room.team?.id]);
-    const restingIds = new Set(room.seats.filter(({ scale }) => scale).map(({ agent }) => agent.id));
+    const restingIds = new Set(room.seats.filter(({ agent }) => agent.state === 'stopped').map(({ agent }) => agent.id));
     const problems = snapshotTrouble.filter(({ team, agent }) => parked
       ? ids.has(team) || map.parkedAgents.has(agent) : ids.has(team) && (!agent || restingIds.has(agent)));
     const type = problems.length ? 'wm-map-room wm-map-problem' : 'wm-map-room';
@@ -265,7 +274,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     const type = [state === 'stopped' && 'wm-map-stopped', problems.length && 'wm-map-problem'].filter(Boolean).join(' ');
     const priority = problems.length ? 96 : isHuman ? 95 : isLead ? 92 : state === 'running' ? 90 : 20;
     const name = displayText(isHuman ? (islands ? 'You' : 'Human') : agent.role, problems, theme);
-    const point = islands ? seat.position.clone().add(new Vector3(0, 1.77 * scale, 0))
+    const point = islands ? seat.position.clone().add(new Vector3(0, 1.73 * scale, 0))
       : new Vector3(x, 1.25 * scale, state === 'running' ? z + 0.53 : z);
     const task = currentTask(agent)?.title;
     const write = seat.activity === 'still' ? lastWrite(agent, sampleAt) : '';
@@ -275,6 +284,12 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     );
     label.skip = state === 'stopped';
     label.connect = true;
+    if (islands) {
+      const { node } = labels.make(name, point, `wm-map-short ${type}`, priority);
+      label.short = node;
+      label.head = point.clone();
+      label.node.classList.add('wm-map-task-sign');
+    }
     if (state === 'running') label.feet = islands ? seat.position.clone() : new Vector3(x, 0, z + 0.53);
     staticLabels.push(label);
     agents.set(agent.id, { seat, label, priority, name });
@@ -325,7 +340,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
         room.kind, room.team?.counts, room.width, room.depth,
         room.seats.map(({ agent, activity: status, work: station }) => [
           agent.id, agent.role, agent.kind, agent.state, status, station, agent.model,
-          agent.context_percent, currentTask(agent)?.title, agent.wrote_at,
+          agent.context_percent, currentTask(agent)?.title, currentTask(agent)?.class, agent.wrote_at,
         ]),
       ]),
       trouble.map(({ kind, team, agent, text, count }) => [kind, team, agent, text, count]),
@@ -338,7 +353,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     }
     signature = nextSignature;
     map = nextMap;
-    staticLabels.forEach(({ node, line }) => { node.remove(); line?.remove(); });
+    staticLabels.forEach(({ node, line, short }) => { node.remove(); line?.remove(); short?.remove(); });
     staticLabels = [];
     agents.clear();
     roomLabels.clear();
@@ -423,7 +438,14 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
   canvas.addEventListener('pointerdown', () => { fitOnResize = false; }, options);
   canvas.addEventListener('wheel', () => { fitOnResize = false; }, { ...options, passive: true });
   canvas.addEventListener('keydown', () => { fitOnResize = false; }, options);
-  if (islands) canvas.addEventListener('pointermove', hover, options);
+  if (islands) {
+    canvas.addEventListener('pointermove', hover, options);
+    canvas.addEventListener('pointerleave', () => {
+      hovered = null;
+      canvas.title = '';
+      invalidate();
+    }, options);
+  }
 
   function dispose() {
     disposed = true;

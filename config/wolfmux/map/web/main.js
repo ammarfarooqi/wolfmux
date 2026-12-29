@@ -3,6 +3,20 @@ import * as islands from './themes/islands.js';
 import * as placeholder from './themes/placeholder.js';
 import { createPanel } from './ui/index.js';
 
+const keyName = 'wolfmux-map-key';
+const fragment = new URLSearchParams(window.location.hash.slice(1));
+const fragmentKey = fragment.get('key');
+let accessKey = fragmentKey ?? '';
+try {
+  if (fragmentKey !== null) sessionStorage.setItem(keyName, fragmentKey);
+  else accessKey = sessionStorage.getItem(keyName) ?? '';
+} catch {
+  // The key from the URL still works if this browser disables storage.
+}
+if (fragmentKey !== null) {
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+
 const sceneHost = document.querySelector('#scene');
 const panelHost = document.querySelector('#panel');
 const look = new URLSearchParams(window.location.search).get('theme') === 'placeholder'
@@ -47,9 +61,11 @@ const panel = createPanel(panelHost, {
 let cursor = null;
 let polling = null;
 let lastSnapshotAt = null;
+let denied = false;
 
 async function request(path, signal) {
-  const response = await fetch(path, { signal });
+  const response = await fetch(path, { signal, headers: { 'X-Wolfmux-Map-Key': accessKey } });
+  if (response.status === 403 && !signal.aborted) denyAccess();
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -104,10 +120,22 @@ function stopPolling() {
   polling = null;
 }
 
+function denyAccess() {
+  if (denied) return;
+  denied = true;
+  stopPolling();
+  panel.setConnection('lost', lastSnapshotAt);
+  const notice = document.createElement('p');
+  notice.className = 'wm-map-auth-error';
+  notice.setAttribute('role', 'alert');
+  notice.textContent = 'This page has no valid key. Run teamctl map again.';
+  document.body.append(notice);
+}
+
 function syncVisibility() {
   if (document.hidden) {
     stopPolling();
-  } else if (!polling) {
+  } else if (!polling && !denied) {
     polling = {
       controller: new AbortController(),
       timers: new Set(),

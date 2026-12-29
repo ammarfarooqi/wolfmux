@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createLayout } from './layout.js';
 
 const islands = process.env.MAP_THEME === 'islands';
+const demoKey = 'generated-browser-fixture-key';
 const fixture = {
   at: new Date().toISOString(),
   stale_seconds: 0,
@@ -49,17 +50,19 @@ if (islands) {
     project('demo', ['cto', 'atlas', 'orchard', 'platform', 'release', 'studio', 'support'], 12, true),
     project('quiet', ['archive', 'old tooling'], 1, false),
   ];
-  fixture.projects[0].teams.at(-1).agents.pop();
+  const last = fixture.projects[0].teams.at(-1);
+  last.agents.splice(12, 1, ...project('demo', [last.name], 15, true).teams[0].agents.slice(12));
   const work = ['code', 'security', 'design', 'mechanical', 'reading', 'writing', 'review'];
   const models = ['fable', 'opus', 'gpt', 'sonnet', 'haiku'];
+  const verbs = ['Build', 'Review', 'Design', 'Install', 'Search', 'Write', 'Check'];
   fixture.projects[0].teams.forEach((team, teamIndex) => {
     team.counts = { open: 3, in_progress: 4, blocked: 1, review: 2, done_today: 3 };
     team.agents.forEach((agent, index) => {
-      agent.state = index < (teamIndex < 3 ? 6 : 7) ? 'running' : 'stopped';
+      agent.state = index < (teamIndex < 4 ? 6 : 7) ? 'running' : 'stopped';
       agent.model = models[index % models.length];
       agent.context_percent = (index * 17 + teamIndex * 29) % 100;
       agent.tasks = [{
-        title: `Build the ${team.name} handoff for the next release`,
+        title: `${verbs[teamIndex]} the ${team.name} handoff for the next release`,
         class: work[teamIndex], status: index === 1 ? 'blocked' : 'in_progress',
       }];
       agent.approval = index === 2 ? { since: fixture.at } : null;
@@ -80,7 +83,7 @@ fixture.projects[0].teams.find(({ name }) => name === 'platform').agents[0].stat
 
 const layout = createLayout();
 const original = layout(fixture);
-assert.equal(original.seats.size, islands ? 91 : 101);
+assert.equal(original.seats.size, islands ? 95 : 101);
 assert.equal(original.quiet.teams.length, 2);
 assert.equal(original.hub.x, 0);
 assert.ok(original.hub.seats.some(({ isHuman }) => isHuman));
@@ -139,6 +142,7 @@ const server = createServer(async (req, res) => {
   if (path === '/favicon.ico') return res.writeHead(204).end();
   if (path.startsWith('/api/')) {
     res.setHeader('Content-Type', 'application/json');
+    if (req.headers['x-wolfmux-map-key'] !== demoKey) return res.writeHead(403).end('{"error":"Forbidden"}');
     if (path === '/api/snapshot') res.end(JSON.stringify(fixture));
     else {
       const after = url.searchParams.get('after');
@@ -234,8 +238,13 @@ try {
     }
   });
 
-  await page.goto(`http://127.0.0.1:${server.address().port}/${islands ? '' : '?theme=placeholder'}`);
-  await page.waitForFunction(() => window.mapInstancedDraws > 0);
+  const address = `http://127.0.0.1:${server.address().port}/${islands ? '' : '?theme=placeholder'}`;
+  await page.goto(`${address}#key=${demoKey}`);
+  try {
+    await page.waitForFunction(() => window.mapInstancedDraws > 0, null, { timeout: 8000 });
+  } catch (error) {
+    throw new Error(`Map never rendered: ${errors.join('; ')} ${await page.locator('body').innerText()}`, { cause: error });
+  }
   await page.waitForFunction(() => document.querySelector('#panel').dataset.connection === 'live');
   if (islands) {
     await checkIslands(page);
@@ -341,16 +350,31 @@ try {
     assert.ok((await page.evaluate(() => window.mapFrames)) - reducedDraws < 5);
     console.log('Map smoke passed: 100 agents, instanced draws, label placement, selection, pan, zoom, rotation, team focus, idle and hidden rendering, polling, courier, reduced motion, burst.');
   }
+  assert.equal(page.url(), address);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#panel').dataset.connection === 'live');
   assert.deepEqual(errors, []);
+  const invalid = await browser.newPage();
+  let deniedRequests = 0;
+  invalid.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) deniedRequests += 1;
+  });
+  await invalid.goto(address);
+  await invalid.getByText('This page has no valid key. Run teamctl map again.').waitFor();
+  const requestsBeforeWait = deniedRequests;
+  await invalid.waitForTimeout(1200);
+  assert.equal(deniedRequests, requestsBeforeWait);
+  console.log('Map key smoke passed: fragment removed, stored key survives reload, 403 stops polling.');
 } finally {
   await browser?.close();
   server.close();
 }
 
 async function checkIslands(page) {
-  assert.equal(await page.locator('.wm-map-agent').count(), 91);
-  assert.ok(await page.getByText(/You/).first().isVisible());
+  assert.equal(await page.locator('.wm-map-agent').count(), 95);
   if (output) await page.screenshot({ path: join(output, 'islands-overview.png') });
+  await page.locator('.wm-map-label:visible').filter({ hasText: /You/ }).first().waitFor();
+  assert.equal(await page.locator('.wm-map-agent:visible').filter({ hasText: /^build$/ }).count(), 0);
 
   const firstFrame = await page.evaluate(() => window.mapFrames);
   await page.waitForTimeout(800);
@@ -360,14 +384,14 @@ async function checkIslands(page) {
   }), firstFrame);
   assert.ok(stats.draws > 0 && stats.draws <= 600, `${stats.draws} draw calls exceeded budget`);
   assert.ok(stats.fps >= 30, `Slow islands animation: ${stats.fps} frames/s`);
-  console.log(`Islands 45 running + 45 stopped: ${stats.fps} frames/s, ${stats.draws} draw calls`);
+  console.log(`Islands 45 running + 49 stopped: ${stats.fps} frames/s, ${stats.draws} draw calls`);
 
-  await page.getByText('orchard', { exact: true }).click({ force: true });
+  await page.locator('.wm-map-room').filter({ hasText: /^orchard/ }).click({ force: true });
   assert.equal(await page.locator('#panel').getAttribute('data-team'), 'demo/orchard');
   await page.locator('#panel').evaluate((host) => {
     host.dispatchEvent(new CustomEvent('demo:fly', { detail: { agent: 'demo/atlas/build' } }));
   });
-  await page.getByText(/Build the atlas handoff/).first().waitFor();
+  await page.locator('.wm-map-task-sign:visible').filter({ hasText: /Review the atlas handoff/ }).first().waitFor();
   assert.equal(await page.locator('#panel').getAttribute('data-selected'), 'demo/atlas/build');
   if (output) await page.screenshot({ path: join(output, 'islands-near.png') });
 

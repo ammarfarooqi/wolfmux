@@ -21,16 +21,19 @@ test('activity follows precedence and uses the snapshot sample time', () => {
   assert.equal(activity({ ...agent, wrote_at: '2026-12-29T12:00:00.001Z' }, at), 'still');
 });
 
-test('work uses the current task, then a clear role word, with leads always planning', () => {
+test('work uses title, role, then class, with leads always planning', () => {
   const open = { status: 'open', class: 'design' };
   const code = { status: 'in_progress', class: 'code' };
   assert.equal(currentTask({ tasks: [open, review, blocked, code] }), code);
-  assert.equal(work({ ...agent, tasks: [open, review, blocked, code] }), 'code');
-  assert.equal(work({ ...agent, tasks: [open, review, blocked] }), 'security');
-  assert.equal(work({ ...agent, kind: 'lead', tasks: [open] }), 'lead');
+  assert.equal(work({ ...agent, role: 'worker', tasks: [open, review, blocked, code] }), 'code');
+  assert.equal(work({ ...agent, role: 'worker', tasks: [open, review, blocked] }), 'security');
+  assert.equal(work({ ...agent, kind: 'lead', tasks: [{ ...open, title: 'Build it' }] }), 'lead');
   assert.equal(work({ ...agent, role: 'docs-scout', tasks: [{ status: 'open', class: null }] }), 'writing');
+  assert.equal(work({ ...agent, role: 'docs-scout', tasks: [{ ...blocked, title: 'Build a screen' }] }), 'code');
+  assert.equal(work({ ...agent, role: 'release', tasks: [{ ...blocked, title: 'Fixer is here' }] }), 'mechanical');
+  assert.equal(work({ ...agent, role: 'backend', tasks: [{ ...blocked, title: 'Map the dependency' }] }), 'reading');
   assert.equal(work({ ...agent, role: 'readme', tasks: [] }), 'general');
-  assert.equal(work({ ...agent, role: 'review-ui', tasks: [{ status: 'open', class: 'unknown' }] }), 'general');
+  assert.equal(work({ ...agent, role: 'worker', tasks: [{ status: 'open', class: 'unknown' }] }), 'general');
 });
 
 test('still and near-zoom signs describe available timestamps and fit the title', () => {
