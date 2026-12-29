@@ -16,7 +16,7 @@ const slots = {
   },
   overview: {
     title: 'Team map',
-    alt: 'The Studio, Dispatch and Stockroom teams on separate islands, with a message travelling between them.',
+    alt: 'The Studio, Dispatch and Stockroom teams on separate islands in one sea.',
     phone: true,
   },
   'mac-app': { title: 'Wolfmux for Mac', alt: 'Wolfmux showing the team in its own macOS window.' },
