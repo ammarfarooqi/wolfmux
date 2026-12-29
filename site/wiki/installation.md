@@ -145,12 +145,12 @@ Do not run `codex login --with-api-key`. Do not export `ANTHROPIC_API_KEY` or `O
 
 ```bash
 teamctl destroy --worktrees     # in each project that has a team
-./uninstall.sh                  # add --purge to also remove an empty ~/.wolfmux
+bash ~/.wolfmux/src/uninstall.sh   # add --purge to also remove an empty ~/.wolfmux
 security delete-generic-password -s zai-coding-plan     # optional, and the same for
 security delete-generic-password -s wolfmux-kimi        # every provider key you added
 ```
 
-`uninstall.sh` refuses to run while a team is up. It removes only what `install.sh` created, restores `~/.zshrc` byte for byte, and removes exactly the permission rules it added. Claude Code, Codex, Beads, your Keychain and your repositories are left alone. With `--purge`, a lead's notes in `~/.wolfmux/memory` block the removal unless you also pass `--purge-memory`.
+If you installed from your own clone, run `uninstall.sh` in that folder instead. `uninstall.sh` refuses to run while a team is up. It removes only what `install.sh` created, restores `~/.zshrc` byte for byte, and removes exactly the permission rules it added. Claude Code, Codex, Beads, your Keychain and your repositories are left alone. With `--purge`, a lead's notes in `~/.wolfmux/memory` block the removal unless you also pass `--purge-memory`.
 
 ## Related pages
 
