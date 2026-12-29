@@ -44,6 +44,10 @@ export function hasTeamData(snapshot) {
   return Boolean(snapshot && (!snapshot.problems.length || snapshot.projects.some(({ teams }) => teams.length)));
 }
 
+export function isReadingStateProblem({ project, what }) {
+  return project == null && what === 'Live state is still being read.';
+}
+
 export function groupDirectory(projects, query = '') {
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = (value) => terms.every((term) => value.includes(term));

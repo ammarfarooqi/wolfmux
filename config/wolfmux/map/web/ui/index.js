@@ -1,5 +1,5 @@
 import {
-  UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData,
+  UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData, isReadingStateProblem,
   mergeEvents, snapshotAge, sortTasks, stateLabel, timeSince, urgentCount,
 } from './model.mjs';
 
@@ -287,12 +287,14 @@ export function createPanel(host, {
   const dataAge = element('span', 'wm-data-age', 'Update time ' + UNKNOWN);
   const connectionStatus = element('span', 'wm-connection', 'Connecting');
   connectionStatus.setAttribute('role', 'status');
+  const readingState = element('span', 'wm-reading', 'Reading live state...');
+  readingState.hidden = true;
   const problems = element('details', 'wm-problems');
   problems.hidden = true;
   const problemSummary = element('summary');
   const problemList = list('wm-problem-list');
   problems.append(problemSummary, problemList);
-  freshness.append(dataAge, connectionStatus, problems);
+  freshness.append(dataAge, connectionStatus, readingState, problems);
   overview.append(title, totals, totalsUnknown, freshness);
 
   const directory = section('wm-directory', 'Directory');
@@ -319,10 +321,12 @@ export function createPanel(host, {
   const needsControl = element('div', 'wm-needs');
   const needsButton = action('wm-surface wm-need-button', 'What needs me ', visitNeed);
   needsButton.disabled = true;
+  needsButton.setAttribute('aria-label', 'What needs me not known yet');
   const needsCount = element('span', 'wm-need-count', '—');
-  needsCount.setAttribute('aria-label', UNKNOWN);
   needsButton.append(needsCount);
-  const unread = element('span', 'wm-surface wm-unread', 'Messages for you ' + UNKNOWN);
+  const unread = element('span', 'wm-surface wm-unread', '— messages for you');
+  unread.setAttribute('role', 'group');
+  unread.setAttribute('aria-label', 'Messages for you not known yet');
   const needsRow = element('div', 'wm-needs-row');
   needsRow.append(needsButton, unread);
   const needsCurrent = element('p', 'wm-surface wm-need-current');
@@ -509,17 +513,22 @@ export function createPanel(host, {
     needs = attentionTargets(snapshot.trouble);
     const urgent = urgentCount(snapshot.trouble);
     const mail = needs.find(({ target }) => target.human);
-    const known = hasTeamData(snapshot);
+    const known = hasTeamData(snapshot) && !snapshot.problems.some(isReadingStateProblem);
     if (known || urgent) {
       needsCount.textContent = urgent;
-      needsCount.removeAttribute('aria-label');
+      needsButton.removeAttribute('aria-label');
     } else {
       needsCount.textContent = '—';
-      needsCount.setAttribute('aria-label', UNKNOWN);
+      needsButton.setAttribute('aria-label', 'What needs me not known yet');
     }
     const unreadCount = mail ? mail.item.count : known ? 0 : null;
-    unread.textContent = Number.isFinite(unreadCount) ?
-      unreadCount + (unreadCount === 1 ? ' message for you' : ' messages for you') : 'Messages for you ' + UNKNOWN;
+    if (Number.isFinite(unreadCount)) {
+      unread.textContent = unreadCount + (unreadCount === 1 ? ' message for you' : ' messages for you');
+      unread.removeAttribute('aria-label');
+    } else {
+      unread.textContent = '— messages for you';
+      unread.setAttribute('aria-label', 'Messages for you not known yet');
+    }
     needsButton.disabled = !needs.length;
     needsControl.dataset.attention = String(urgent > 0);
     const current = needs.find(({ key }) => key === lastNeed);
@@ -598,10 +607,12 @@ export function createPanel(host, {
     const signature = JSON.stringify(snapshot.problems);
     if (signature === problemSignature) return;
     problemSignature = signature;
-    problems.hidden = !snapshot.problems.length;
+    const issues = snapshot.problems.filter((issue) => !isReadingStateProblem(issue));
+    readingState.hidden = issues.length === snapshot.problems.length;
+    problems.hidden = !issues.length;
     if (problems.hidden) problems.open = false;
-    problemSummary.textContent = snapshot.problems.length + (snapshot.problems.length === 1 ? ' data issue' : ' data issues');
-    problemList.replaceChildren(...problemRows(snapshot.problems));
+    problemSummary.textContent = issues.length + (issues.length === 1 ? ' data issue' : ' data issues');
+    problemList.replaceChildren(...problemRows(issues));
   }
 
   function problemRows(issues) {
