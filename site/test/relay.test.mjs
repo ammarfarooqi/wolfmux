@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { SITE } from '../config.mjs';
+import { features } from '../features.mjs';
+import { renderHome } from '../pages/home.mjs';
+import { screenshots, screenshotSizes, visibleSlots } from '../lib/screenshots.mjs';
+
+const siteDir = fileURLToPath(new URL('../', import.meta.url));
+const all = Object.fromEntries(Object.keys(features).map((key) => [key, true]));
+const empty = path.join(siteDir, 'node_modules', 'no-shots');
+function render(overrides = {}, directory = empty) {
+  const flags = { ...all, ...overrides };
+  const { pictures } = screenshots(flags, { directory });
+  return renderHome({ site: SITE, flags, pictures, releaseUrl: SITE.repoUrl + '/releases' });
+}
+
+test('all features, then Settings off, then questions off as well', () => {
+  const enabled = render();
+  assert.match(enabled, /One Settings window/);
+  assert.match(enabled, /data-slot="settings"/);
+  assert.match(enabled, /Give an answer/);
+  assert.match(enabled, /Unlock it to type/);
+  const mac = render({ settings: false });
+  assert.match(mac, /A window of<br>its own/);
+  assert.match(mac, /data-slot="mac-app"/);
+  assert.match(mac, /Give an answer/);
+  assert.doesNotMatch(mac, /settings/i);
+  const noQuestions = render({ settings: false, answerQuestions: false });
+  assert.doesNotMatch(noQuestions, /settings|answer|question/i);
+  assert.match(noQuestions, /Click an agent/);
+  assert.match(noQuestions, /Pip asks its lead.*lead asks the Stockroom lead/);
+});
+
+test('each feature can be omitted without orphan images, headings or in-page links', () => {
+  const keys = Object.keys(all);
+  for (let mask = 0; mask < 2 ** keys.length; mask++) {
+    const flags = Object.fromEntries(keys.map((name, i) => [name, Boolean(mask & (1 << i))]));
+    const html = render(flags);
+    const live = flags.map && flags.liveScreen;
+    assert.equal(html.includes('One map.'), flags.map);
+    assert.equal(html.includes('Mac app'), flags.macApp);
+    assert.equal(html.includes('live screen'), live);
+    assert.equal(html.includes('Unlock it to type'), live && flags.typeToAgent);
+    assert.equal(html.includes('Give an answer'), flags.map && flags.answerQuestions);
+    assert.equal(html.includes('Settings'), flags.macApp && flags.settings);
+    const slots = [...html.matchAll(/data-slot="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(slots, visibleSlots(flags));
+    assert.equal((html.match(/Screenshot to come/g) ?? []).length, slots.length);
+    assert.doesNotMatch(html, /<img|undefined|<ol[^>]*>\s*<\/ol>/);
+    for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes(`id="${id}"`));
+  }
+});
+
+function pngHeader({ width, height }) {
+  // The check reads only the signature and IHDR chunk.
+  const header = Buffer.alloc(33);
+  Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(header);
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  header[24] = 8;
+  header[25] = 2;
+  return header;
+}
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(siteDir, 'node_modules', 'relay-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'screenshots');
+  fs.mkdirSync(directory);
+  // Exercise the real guard in isolation, independently of release files in the checkout.
+  for (const file of ['deploy/check-screenshots.mjs', 'lib/screenshots.mjs']) {
+    fs.cpSync(path.join(siteDir, file), path.join(root, file));
+  }
+  fs.writeFileSync(path.join(root, 'features.mjs'), `export const features = ${JSON.stringify(all)};`);
+  const { WOLFMUX_ROUGH_DIR, ...env } = process.env;
+  const check = (extra) => spawnSync(process.execPath, ['deploy/check-screenshots.mjs'], {
+    cwd: root, encoding: 'utf8', env: { ...env, ...extra },
+  });
+  const add = (name, contents = pngHeader(screenshotSizes[name.endsWith('-phone.png') ? 'phone' : 'desktop'])) =>
+    fs.writeFileSync(path.join(directory, name), contents);
+  return { directory, check, add };
+}
+
+test('only visible final files satisfy the guard, with phones required for both Map shots', (t) => {
+  const { directory, check, add } = fixture(t);
+  assert.equal(check().status, 1);
+  for (const file of ['agent.png', 'overview.png', 'settings.png']) add(file);
+  const result = check();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /agent-phone.png, overview-phone.png/);
+  assert.match(render({}, directory), /empty phone/);
+  add('agent-phone.png');
+  add('overview-phone.png');
+  assert.equal(check().status, 0);
+  assert.equal(check({ WOLFMUX_ROUGH_DIR: '' }).status, 1);
+  assert.match(check({ WOLFMUX_ROUGH_DIR: directory }).stderr, /Unset WOLFMUX_ROUGH_DIR/);
+  const flags = { ...all, settings: false };
+  assert.deepEqual(screenshots(flags, { directory }).missing, ['mac-app.png']);
+  add('mac-app.png');
+  const shots = screenshots(flags, { directory });
+  assert.deepEqual(shots.missing, []);
+  assert.ok(!shots.files['settings.png']);
+  const html = render(flags, directory);
+  assert.doesNotMatch(html, /Screenshot to come/);
+  const { desktop, phone } = screenshotSizes;
+  assert.ok(html.includes(`agent.png" width="${desktop.width}" height="${desktop.height}"`));
+  assert.ok(html.includes(`agent-phone.png" width="${phone.width}" height="${phone.height}"`));
+  for (const name of Object.keys(shots.files)) assert.ok(html.includes(`href="${SITE.base}/assets/screenshots/${name}"`));
+  assert.equal((html.match(/loading="lazy"/g) ?? []).length, 2);
+  assert.equal((html.match(/<source media=/g) ?? []).length, 2);
+});
+
+test('rough captures only fill a local preview and leave final files missing', (t) => {
+  const { directory, add } = fixture(t);
+  add('agent-light.png');
+  add('overview-light.png');
+  add('agent-dark.png');
+  const { files, missing } = screenshots(all, { directory: empty, rough: directory });
+  assert.deepEqual(Object.keys(files), ['agent.png', 'overview.png']);
+  assert.equal(missing.length, 5);
+  assert.deepEqual(screenshots(all, { directory }).files, {});
+});
+
+test('invalid final captures are omitted from the page and fail the publish check', (t) => {
+  const { directory, check, add } = fixture(t);
+  const { desktop, phone } = screenshotSizes;
+  add('agent.png');
+  add('agent-phone.png', pngHeader({ ...phone, width: phone.width - 1 }));
+  add('overview.png', 'not an image');
+  add('overview-phone.png', pngHeader(phone).subarray(0, 24));
+  add('settings.png');
+
+  const result = check();
+  assert.equal(result.status, 1);
+  const errors = result.stderr.split('\n');
+  assert.ok(errors.some((line) => line.includes('agent-phone.png') &&
+    line.includes(`${phone.width - 1}x${phone.height}`) && line.includes(`${phone.width}x${phone.height}`)), result.stderr);
+  assert.ok(errors.some((line) => line.includes('overview.png') &&
+    line.includes('invalid PNG signature') && line.includes(`${desktop.width}x${desktop.height}`)), result.stderr);
+  assert.ok(errors.some((line) => line.includes('overview-phone.png') &&
+    line.includes('truncated PNG header') && line.includes(`${phone.width}x${phone.height}`)), result.stderr);
+
+  const { files } = screenshots(all, { directory });
+  assert.deepEqual(Object.keys(files), ['agent.png', 'settings.png']);
+  const html = render({}, directory);
+  assert.doesNotMatch(html, /\b(?:agent-phone|overview|overview-phone)\.png/);
+});

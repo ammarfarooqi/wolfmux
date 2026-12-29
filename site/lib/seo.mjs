@@ -19,7 +19,7 @@ export function softwareJsonLd(site, version) {
     downloadUrl: site.repoUrl,
     image: absolute(site, site.socialImage),
     author: authorJsonLd,
-    softwareRequirements: 'macOS, git, jq, and at least one model provider',
+    softwareRequirements: 'macOS, tmux, git, jq, sqlite3 3.38 or newer, and Claude Code signed in',
     license: `${site.repoUrl}/blob/${site.branch}/LICENSE`,
   };
   const source = {

@@ -93,7 +93,7 @@ function uniqueId(base, seen) {
   return count === 0 ? base : `${base}-${count}`;
 }
 
-function buildRenderer({ resolveLink, resolveImage, headings, links }) {
+function buildRenderer({ resolveLink, resolveImage, imageSize, headings, links }) {
   const renderer = new Renderer();
   const seen = new Map();
 
@@ -113,7 +113,10 @@ function buildRenderer({ resolveLink, resolveImage, headings, links }) {
   };
 
   renderer.image = function image({ href, text }) {
-    return `<img src="${escapeHtml(resolveImage(href))}" alt="${escapeHtml(text)}" loading="lazy" decoding="async">`;
+    const url = resolveImage(href);
+    const size = imageSize(url);
+    const dimensions = size ? ` width="${size.width}" height="${size.height}"` : '';
+    return `<img src="${escapeHtml(url)}"${dimensions} alt="${escapeHtml(text)}" loading="lazy" decoding="async">`;
   };
 
   renderer.table = function table(token) {
@@ -130,11 +133,11 @@ function buildRenderer({ resolveLink, resolveImage, headings, links }) {
  * (for the broken-link check), the title taken from a leading H1 and the
  * paragraphs as plain text (`lead` is the first).
  */
-export function renderMarkdown(source, { resolveLink = (h) => h, resolveImage = (h) => h } = {}) {
+export function renderMarkdown(source, { resolveLink = (h) => h, resolveImage = (h) => h, imageSize = () => null } = {}) {
   const headings = [];
   const links = [];
   const marked = new Marked({ gfm: true });
-  marked.use({ renderer: buildRenderer({ resolveLink, resolveImage, headings, links }) });
+  marked.use({ renderer: buildRenderer({ resolveLink, resolveImage, imageSize, headings, links }) });
 
   const tokens = marked.lexer(source);
   const firstContent = tokens.findIndex((token) => token.type !== 'space');

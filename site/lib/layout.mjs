@@ -1,7 +1,7 @@
 // The HTML shell shared by every page: head tags, the status-line header,
 // the footer, and the three-column layout of a wiki or reference page.
 import { escapeHtml } from './markdown.mjs';
-import { POSITIONING, CREATOR } from '../positioning.mjs';
+import { header, footer } from './chrome.mjs';
 
 const TOC_MIN_HEADINGS = 3;
 const CSP = [
@@ -32,8 +32,8 @@ function head({ site, page, assetVersion }) {
 <meta name="description" content="${escapeHtml(page.description)}">
 <meta name="robots" content="${robots}">
 <link rel="canonical" href="${canonical}">
-<meta name="theme-color" content="#0b1020">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#ffbc98">
+<meta name="color-scheme" content="light">
 <meta property="og:type" content="${page.url === '/' ? 'website' : 'article'}">
 <meta property="og:site_name" content="${site.name}">
 <meta property="og:title" content="${escapeHtml(fullTitle)}">
@@ -50,68 +50,23 @@ function head({ site, page, assetVersion }) {
 <meta name="twitter:image:alt" content="${escapeHtml(site.socialImageAlt)}">
 <link rel="icon" href="${base}/assets/img/wolf.svg" type="image/svg+xml">
 <link rel="sitemap" type="application/xml" href="${base}/sitemap.xml">
-<link rel="preload" href="${base}/assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${base}/assets/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${base}/assets/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="apple-touch-icon" href="${base}/assets/img/apple-touch-icon.png">
 <link rel="stylesheet" href="${base}/assets/site.css?v=${assetVersion}">
 <script src="${base}/assets/site.js?v=${assetVersion}" defer></script>
 ${(page.jsonLd ?? []).map(jsonLdTag).join('\n')}
 </head>`;
 }
 
-function header({ site, page, version }) {
-  const { base } = site;
-  const items = [
-    { href: '/#capabilities', label: 'Capabilities', section: 'home' },
-    { href: '/wiki/quick-start/', label: 'Quick start', section: 'quick-start' },
-    { href: '/wiki/', label: 'Wiki', section: 'wiki' },
-    { href: '/docs/', label: 'Reference', section: 'docs' },
-  ];
-  const links = items
-    .map(({ href, label, section }) => {
-      const current = page.section === section ? ' aria-current="true"' : '';
-      return `<li><a href="${base}${href}"${current}>${label}</a></li>`;
-    })
-    .join('');
-  return `<a class="skip-link" href="#main">Skip to content</a>
-<header class="statusline">
-  <a class="statusline__brand" href="${base}/" aria-label="Wolfmux home">
-    <img src="${base}/assets/img/wolf.svg" width="30" height="27" alt="">
-    <span>wolfmux</span>
-  </a>
-  <nav class="statusline__nav" aria-label="Main navigation"><ul>${links}</ul></nav>
-  <a class="statusline__repo" href="${site.repoUrl}" rel="noopener">GitHub <span class="statusline__version">v${escapeHtml(version)}</span></a>
-</header>`;
-}
-
-function footer({ site, nav }) {
-  const { base } = site;
-  const list = (pages) =>
-    pages.map((p) => `<li><a href="${base}${p.url}">${escapeHtml(p.navTitle ?? p.title)}</a></li>`).join('');
-  return `<footer class="site-footer">
-  <div class="site-footer__grid">
-    <div class="site-footer__about">
-      <p class="site-footer__name">wolfmux</p>
-      <p>${escapeHtml(POSITIONING.footer)}</p>
-      <p class="site-footer__creator">${escapeHtml(CREATOR.line)} <a href="${CREATOR.url}" rel="author noopener">${escapeHtml(CREATOR.name)}</a></p>
-      <ul class="site-footer__links">
-        <li><a href="${site.repoUrl}" rel="noopener">Source on GitHub</a></li>
-        <li><a href="${site.repoUrl}/releases" rel="noopener">Releases</a></li>
-        <li><a href="${site.repoUrl}/issues" rel="noopener">Issues</a></li>
-      </ul>
-    </div>
-    <nav aria-label="Wiki pages"><h2>Wiki</h2><ul>${list(nav.wiki)}</ul></nav>
-    <nav aria-label="Reference pages"><h2>Reference</h2><ul>${list(nav.docs)}</ul></nav>
-  </div>
-</footer>`;
-}
-
-export function renderShell({ site, page, version, assetVersion, nav, body }) {
+export function renderShell({ site, page, version, assetVersion, body }) {
   return `<!doctype html>
 <html lang="en">
 ${head({ site, page, assetVersion })}
 <body class="page-${page.kind}">
-${header({ site, page, version })}
+${header({ site, version })}
 ${body}
-${footer({ site, nav })}
+${footer(site)}
 </body>
 </html>
 `;
@@ -160,7 +115,7 @@ function pager(site, { prev, next }) {
 
 /** The body of a wiki or reference page. `page.html` is already-rendered content. */
 export function renderDocBody({ site, page, nav }) {
-  const sourceUrl = `${site.repoUrl}/blob/${site.branch}/${page.source}`;
+  const sourceUrl = `${site.repoUrl}/blob/${page.sourceRef ?? site.branch}/${page.source}`;
   const sourceLink = page.source
     ? `<p class="doc__source"><a href="${sourceUrl}" rel="noopener">View this page's source on GitHub</a></p>`
     : '';

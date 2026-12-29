@@ -19,28 +19,31 @@ import {
   softwareJsonLd,
   websiteJsonLd,
 } from './lib/seo.mjs';
+import { features } from './features.mjs';
+import { screenshots, screenshotSizes } from './lib/screenshots.mjs';
 import { renderHome } from './pages/home.mjs';
 import { renderIndexBody, renderNotFoundBody } from './pages/listing.mjs';
 
 const SITE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = path.resolve(SITE_DIR, '..');
+const RELEASE_DOCS_DIR = process.env.WOLFMUX_RELEASE_DOCS_DIR;
+const REPO_DOCS_DIR = RELEASE_DOCS_DIR || REPO_DIR;
 const DIST_DIR = path.join(SITE_DIR, 'dist');
 const WIKI_DIR = path.join(SITE_DIR, 'wiki');
 const CSS_FILES = ['tokens.css', 'base.css', 'chrome.css', 'home.css', 'docs.css'];
 const FONT_FILES = [
-  '@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2',
-  '@fontsource-variable/pixelify-sans/files/pixelify-sans-latin-wght-normal.woff2',
+  '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2',
+  '@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2',
 ];
 const FONT_LICENSES = {
-  '@fontsource-variable/ibm-plex-sans': 'IBM-Plex-Sans-OFL.txt',
-  '@fontsource-variable/pixelify-sans': 'Pixelify-Sans-OFL.txt',
+  '@fontsource-variable/manrope': 'Manrope-OFL.txt',
+  '@fontsource/barlow-condensed': 'Barlow-Condensed-OFL.txt',
 };
-const BLOB_URL =`${SITE.repoUrl}/blob/${SITE.branch}`;
 const META_TITLE_MAX = 58;
 const DESCRIPTION_MIN = 80;
 const HOME_CRUMB = { title: 'Wolfmux', url: '/' };
 
-const readRepo = (repoPath) => fs.readFileSync(path.join(REPO_DIR, repoPath), 'utf8');
+const readRepo = (repoPath) => fs.readFileSync(path.join(REPO_DOCS_DIR, repoPath), 'utf8');
 
 function writeDist(relativePath, content) {
   const target = path.join(DIST_DIR, relativePath);
@@ -57,9 +60,10 @@ function readVersion() {
 }
 
 /** The last commit date of a file, or null outside git or for an uncommitted file. */
-function lastModified(repoPath) {
+function lastModified(repoPath, sourceRef) {
   try {
-    const out = execFileSync('git', ['log', '-1', '--format=%cI', '--', repoPath], {
+    const revision = sourceRef ? [`refs/tags/${sourceRef}`] : [];
+    const out = execFileSync('git', ['log', '-1', '--format=%cI', ...revision, '--', repoPath], {
       cwd: REPO_DIR,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -76,7 +80,7 @@ function loadWikiSources() {
     .filter((name) => name.endsWith('.md'))
     .map((name) => {
       const source = `site/wiki/${name}`;
-      const { data, body } = parseFrontMatter(readRepo(source));
+      const { data, body } = parseFrontMatter(fs.readFileSync(path.join(WIKI_DIR, name), 'utf8'));
       if (!data.title || !data.description) {
         throw new Error(`${source}: front matter needs a title and a description`);
       }
@@ -95,10 +99,10 @@ function loadWikiSources() {
     .sort((a, b) => a.order - b.order);
 }
 
-function loadReferenceSources() {
-  const docs = REFERENCE_DOCS.map((doc) => ({ ...doc, kind: 'doc', section: 'docs', body: readRepo(doc.source) }));
+function loadReferenceSources(sourceRef) {
+  const docs = REFERENCE_DOCS.map((doc) => ({ ...doc, kind: 'doc', section: 'docs', sourceRef, body: readRepo(doc.source) }));
   const adrs = fs
-    .readdirSync(path.join(REPO_DIR, ADR_DIR))
+    .readdirSync(path.join(REPO_DOCS_DIR, ADR_DIR))
     .filter((name) => name.endsWith('.md') && !ADR_SKIP.includes(name))
     .sort()
     .map((name) => ({
@@ -106,6 +110,7 @@ function loadReferenceSources() {
       section: 'docs',
       isAdr: true,
       source: `${ADR_DIR}/${name}`,
+      sourceRef,
       url: `/docs/adr/${name.replace(/\.md$/, '')}/`,
       body: readRepo(`${ADR_DIR}/${name}`),
     }));
@@ -113,6 +118,7 @@ function loadReferenceSources() {
 }
 
 function crumbsFor(page) {
+  if (page.kind === 'notes') return [HOME_CRUMB, page];
   if (page.kind === 'wiki') return [HOME_CRUMB, { title: 'Wiki', url: '/wiki/' }, page];
   const trail = [HOME_CRUMB, { title: 'Reference', url: '/docs/' }];
   if (page.isAdr) trail.push({ title: 'Decisions', url: '/docs/adr/' });
@@ -126,15 +132,22 @@ function describe(paragraphs, fallback) {
 }
 
 /** Render one Markdown source into a full page object (not yet written). */
+function diagramSize(url) {
+  if (!url.startsWith(SITE.base + '/assets/diagrams/')) return null;
+  const svg = readRepo('docs/diagrams/' + path.basename(url));
+  const viewBox = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
+  return viewBox && { width: viewBox[1], height: viewBox[2] };
+}
+
 function buildPage(sourcePage, routes) {
   const resolver = createLinkResolver({
     sourcePath: sourcePage.source,
     routes,
     base: SITE.base,
-    blobUrl: BLOB_URL,
+    blobUrl: `${SITE.repoUrl}/blob/${sourcePage.sourceRef ?? SITE.branch}`,
     assetDirs: ASSET_DIRS,
   });
-  const rendered = renderMarkdown(sourcePage.body, resolver);
+  const rendered = renderMarkdown(sourcePage.body, { ...resolver, imageSize: diagramSize });
   const title = sourcePage.title ?? rendered.title;
   const page = {
     ...sourcePage,
@@ -145,7 +158,7 @@ function buildPage(sourcePage, routes) {
     html: rendered.html,
     headings: rendered.headings,
     links: rendered.links,
-    modified: lastModified(sourcePage.source),
+    modified: lastModified(sourcePage.source, sourcePage.sourceRef),
   };
   const crumbs = crumbsFor(page);
   const jsonLd = [articleJsonLd(SITE, page), breadcrumbJsonLd(SITE, crumbs)];
@@ -172,7 +185,11 @@ function indexPage({ url, section, title, description, intro, groups }) {
 }
 
 function buildAssets() {
-  const css = CSS_FILES.map((name) => fs.readFileSync(path.join(SITE_DIR, 'assets/css', name), 'utf8')).join('\n');
+  const { desktop, phone } = screenshotSizes;
+  const css = CSS_FILES.map((name) => fs.readFileSync(path.join(SITE_DIR, 'assets/css', name), 'utf8'))
+    .join('\n')
+    .replace('{{desktop-screenshot-ratio}}', `${desktop.width} / ${desktop.height}`)
+    .replace('{{phone-screenshot-ratio}}', `${phone.width} / ${phone.height}`);
   const js = fs.readFileSync(path.join(SITE_DIR, 'assets/js/site.js'), 'utf8');
   writeDist('assets/site.css', css.replaceAll('{{base}}', SITE.base));
   writeDist('assets/site.js', js);
@@ -187,8 +204,8 @@ function buildAssets() {
   // Files served from the site root exactly as they are, such as a search engine's ownership proof.
   fs.cpSync(path.join(SITE_DIR, 'static'), DIST_DIR, { recursive: true });
   for (const [repoDir, siteDir] of Object.entries(ASSET_DIRS)) {
-    for (const name of fs.readdirSync(path.join(REPO_DIR, repoDir))) {
-      if (name.endsWith('.svg')) fs.cpSync(path.join(REPO_DIR, repoDir, name), path.join(DIST_DIR, siteDir, name));
+    for (const name of fs.readdirSync(path.join(REPO_DOCS_DIR, repoDir))) {
+      if (name.endsWith('.svg')) fs.cpSync(path.join(REPO_DOCS_DIR, repoDir, name), path.join(DIST_DIR, siteDir, name));
     }
   }
   return createHash('sha256').update(css).update(js).digest('hex').slice(0, 10);
@@ -215,12 +232,18 @@ function checkLinks(pages) {
 }
 
 function main() {
+  const { files, pictures, invalid } = screenshots(features, { rough: process.env.WOLFMUX_ROUGH_DIR });
+  if (invalid.length) {
+    console.error('Cannot build. Invalid final files in site/screenshots/\n' + invalid.join('\n'));
+    process.exitCode = 1;
+    return;
+  }
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   const version = readVersion();
   const assetVersion = buildAssets();
 
   const wikiSources = loadWikiSources();
-  const { docs: docSources, adrs: adrSources } = loadReferenceSources();
+  const { docs: docSources, adrs: adrSources } = loadReferenceSources(RELEASE_DOCS_DIR ? `v${version}` : undefined);
   const routes = new Map([...docSources, ...adrSources].map((page) => [page.source, page.url]));
 
   const wiki = withNeighbours(wikiSources.map((page) => buildPage(page, routes)));
@@ -228,6 +251,19 @@ function main() {
   const adrs = withNeighbours(adrSources.map((page) => buildPage(page, routes)));
   const nav = { wiki, docs };
 
+  for (const [filename, source] of Object.entries(files)) {
+    fs.cpSync(source, path.join(DIST_DIR, 'assets/screenshots', filename));
+  }
+  const { data, body } = parseFrontMatter(fs.readFileSync(path.join(SITE_DIR, 'release-notes.md'), 'utf8'));
+  const draft = data.draft !== 'false';
+  const notes = buildPage({
+    kind: 'notes', url: '/release-notes/', source: 'site/release-notes.md',
+    body, noindex: draft,
+  }, routes);
+  notes.body = renderIndexBody({
+    site: SITE, title: notes.title, html: notes.html, groups: [], crumbs: notes.crumbs,
+  });
+  const releaseUrl = draft ? SITE.repoUrl + '/releases' : SITE.base + notes.url;
   const home = {
     kind: 'home',
     section: 'home',
@@ -235,7 +271,7 @@ function main() {
     title: SITE.homeTitle,
     description: SITE.description,
     jsonLd: [softwareJsonLd(SITE, version), websiteJsonLd(SITE)],
-    body: renderHome({ site: SITE, version, wiki, docs }),
+    body: renderHome({ site: SITE, flags: features, pictures, releaseUrl }),
   };
   const wikiIndex = indexPage({
     url: '/wiki/',
@@ -271,9 +307,10 @@ function main() {
   };
 
   const docPages = [...wiki, ...docs, ...adrs].map((page) => ({ ...page, body: renderDocBody({ site: SITE, page, nav }) }));
-  const indexable = [home, wikiIndex, docsIndex, ...docPages];
-  for (const page of [...indexable, notFound]) {
-    const html = renderShell({ site: SITE, page, version, assetVersion, nav, body: page.body });
+  const pages = [home, wikiIndex, docsIndex, ...docPages, notes, notFound];
+  const indexable = pages.filter((page) => !page.noindex);
+  for (const page of pages) {
+    const html = renderShell({ site: SITE, page, version, assetVersion, body: page.body });
     writeDist(page.url.endsWith('/') ? `${page.url}index.html` : page.url, html);
   }
 
@@ -281,13 +318,13 @@ function main() {
   writeDist('robots.txt', robotsTxt(SITE));
   writeDist('.nojekyll', '');
 
-  const { broken, staleAnchors } = checkLinks(docPages);
+  const { broken, staleAnchors } = checkLinks([...docPages, notes]);
   for (const line of staleAnchors) console.warn(`anchor not found  ${line}`);
   if (broken.length > 0) {
     for (const line of broken) console.error(`broken link  ${line}`);
     process.exitCode = 1;
   }
-  console.log(`built ${indexable.length + 1} pages (v${version}) into ${path.relative(process.cwd(), DIST_DIR) || '.'}`);
+  console.log(`built ${pages.length} pages (v${version}) into ${path.relative(process.cwd(), DIST_DIR) || '.'}`);
 }
 
 main();

@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 // Checks the built site in dist/: home JSON-LD, the sitemap, unique titles and descriptions, the released version.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -35,7 +36,7 @@ before(() => {
   });
 });
 
-const indexed = () => pages.filter((p) => p.url !== '/404.html');
+const indexed = () => pages.filter((p) => !p.html.includes('<meta name="robots" content="noindex">'));
 
 test('home page JSON-LD is a SoftwareApplication with the credibility fields', () => {
   const home = pages.find((p) => p.url === '/');
@@ -86,4 +87,39 @@ test('every page has its own title and its own description', () => {
 test('the home pitch does not name tmux or Beads', () => {
   const home = pages.find((p) => p.url === '/');
   for (const text of [home.title, home.description]) assert.doesNotMatch(text, /tmux|beads/i);
+});
+
+test('draft release notes are excluded from navigation and the sitemap', () => {
+  const notes = pages.find((p) => p.url === '/release-notes/');
+  assert.ok(notes);
+  const draft = fs.readFileSync(path.join(SITE_DIR, 'release-notes.md'), 'utf8').includes('draft: true');
+  const home = pages.find((p) => p.url === '/');
+  if (!draft) {
+    assert.ok(indexed().includes(notes));
+    assert.match(home.html, /href="\/wolfmux\/release-notes\/"/);
+    return;
+  }
+  assert.match(notes.html, />Draft</);
+  assert.ok(!indexed().includes(notes));
+  for (const page of pages) assert.doesNotMatch(page.html, /<a\b[^>]*href="[^"]*\/release-notes\//);
+  assert.match(home.html, /href="https:\/\/github.com\/ammarfarooqi\/wolfmux\/releases">Release notes/);
+});
+
+test('each page stays within the compressed stylesheet and script budgets', () => {
+  const max = { css: 0, js: 0 };
+  for (const { html, url } of pages) {
+    const totals = { css: 0, js: 0 };
+    for (const [, asset, ext] of html.matchAll(/(?:href|src)="\/wolfmux\/(assets\/[^"?]+\.(css|js))(?:\?[^"]*)?"/g)) {
+      totals[ext] += gzipSync(fs.readFileSync(path.join(DIST, asset))).length;
+    }
+    for (const ext of ['css', 'js']) {
+      assert.ok(totals[ext] > 0 && totals[ext] <= (ext === 'css' ? 30000 : 80000), url + ' ' + ext);
+      max[ext] = Math.max(max[ext], totals[ext]);
+    }
+    for (const [tag] of html.matchAll(/<img\b[^>]*>/g)) {
+      assert.match(tag, /width="\d+"/, url);
+      assert.match(tag, /height="\d+"/, url);
+    }
+  }
+  console.log('Maximum gzip bytes per page', max);
 });
