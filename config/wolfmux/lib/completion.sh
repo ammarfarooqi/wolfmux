@@ -169,6 +169,7 @@ complete_first_word() {
   complete_emit "$prefix" workers "alias of status"
   complete_emit "$prefix" teams "the short list of this project's teams"
   complete_emit "$prefix" dashboard "every team on this machine, across every project (prefix O opens it)"
+  complete_emit "$prefix" map "open the local 3D map of teams and agents"
   complete_emit "$prefix" panes "what tmux reports per pane"
   complete_emit "$prefix" capture "<role>: recent terminal output"
   complete_emit "$prefix" log "<role>: full scrollback (capture --all under another name)"
@@ -243,7 +244,8 @@ complete_options() {
     history) options="--list --pager" ;;
     diff) options="--stat --names --commits --working" ;;
     status | teams) options="--json" ;;
-    dashboard) options="--json --once --interval --full --socket" ;;
+    dashboard) options="--json --once --interval --full --socket --no-tick" ;;
+    map) options="--port --no-open" ;;
     approvals) options="--all" ;;
     doctor) options="--probe --prompts" ;;
     metrics) options="--since" ;;

@@ -417,7 +417,7 @@ dash_team_records() {
 dash_team_json() {
   local panes="$1" snapshot="$2" full="$3" live=0 orphaned=0 rows="" lead_label="" lead_mark="" founder=""
   local role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact billing
-  local row pane dead pid state cpu rss usage cctx active lead_row="" lanes_kb="" stamp=""
+  local no_probe="${4:-0}" row pane dead pid state cpu rss usage cctx active lead_row="" lanes_kb="" stamp=""
   SESSION="$(dash_meta_session "$STATE_DIR")"
   [ -n "$SESSION" ] || SESSION="$(session_name_for_project)"
   if dash_has_session "$(dash_sessions "$panes")" "$SESSION"; then live=1; fi
@@ -456,6 +456,11 @@ dash_team_json() {
       # moves on every turn the agent takes. A file timestamp, not a claim about what the
       # agent is doing.
       active="$(dash_mtime "${CTX_FILE:-}")"
+      # Map snapshots can use transcript context and time. Keep the model
+      # grounded in the registry for those snapshots.
+      if [ "$no_probe" -eq 1 ] && models_is_alias "$model"; then
+        models_running "$model" "$recorded_id" "$recorded_window" "$recorded_at" "" ""
+      fi
     elif models_is_alias "$model"; then
       # Its transcript is not opened (the budget rule above): what its record says, and "Opus ?"
       # where the record says nothing. Never the label an old table once gave it.
@@ -504,10 +509,10 @@ EOF
 }
 
 # --- the whole machine ----------------------------------------------------------------
-# dash_collect [--full] — one JSON document: every project, every team, every agent, and
+# dash_collect <full-option-or-empty> [no-probes: 0|1] — one JSON document: every project, every team, every agent, and
 # the machine. Both the text view and --json render from this, so the two cannot drift.
 dash_collect() {
-  local full=0 panes snapshot sessions key team out="" skipped="" empty="" rc gpt_available=false
+  local full=0 no_probe="${2:-0}" panes snapshot sessions key team out="" skipped="" empty="" rc gpt_available=false
   if [ "${1:-}" = "--full" ]; then full=1; fi
   panes="$(dash_panes)"
   snapshot="$(dash_ps_snapshot)"
@@ -532,13 +537,14 @@ dash_collect() {
     out="$out$(
       for team in $(dash_teams "$sessions"); do
         team_paths "$team"
-        dash_team_json "$panes" "$snapshot" "$full"
+        dash_team_json "$panes" "$snapshot" "$full" "$no_probe"
       done | "$JQ_BIN" -s --arg key "$key" --arg root "$(short_path "$ROOT")" \
         '{project: $key, root: $root, teams: .}'
     )$DASH_NL"
   done
-  # An authentication probe is useful only if a team can display the all-Claude marker.
-  if printf '%s' "$out" | "$JQ_BIN" -se "$TEAM_MODEL_MIX_JQ"'any(.[].teams[].model_mix; all_claude)' >/dev/null; then
+  # Only the interactive dashboard needs the all-Claude marker. The map
+  # skips the Codex login-state probe and reads local state alone.
+  if [ "$no_probe" -eq 0 ] && printf '%s' "$out" | "$JQ_BIN" -se "$TEAM_MODEL_MIX_JQ"'any(.[].teams[].model_mix; all_claude)' >/dev/null; then
     if routing_gpt_available; then gpt_available=true; fi
   fi
   printf '%s' "$out" | "$JQ_BIN" -s --arg load "$(dash_load)" --arg mem "$(dash_mem_free_kb)" \
@@ -626,14 +632,15 @@ EOF
   if [ "${CLOCK_DASHBOARD_ACTIVE:-0}" = 1 ]; then say '  enabled delivery clocks check for due notices while this view is open.'; else say '  read-only: this view changes nothing.'; fi
 }
 
-# teamctl dashboard [--json] [--once] [--interval <seconds>] [--full]
+# teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--no-tick]
 cmd_dashboard() {
-  local json=0 once=0 interval=5 full="" socket="" doc key
+  local json=0 once=0 no_tick=0 interval=5 full="" socket="" doc key
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
       --once) once=1 ;;
       --full) full="--full" ;;
+      --no-tick) no_tick=1 ;;
       --interval)
         [ "$#" -ge 2 ] || die_usage "--interval needs a number of seconds"
         interval="$2"
@@ -646,7 +653,7 @@ cmd_dashboard() {
         shift
         ;;
       --socket=*) socket="${1#--socket=}" ;;
-      *) die_usage "usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>]" ;;
+      *) die_usage "usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>] [--no-tick]" ;;
     esac
     shift
   done
@@ -657,20 +664,26 @@ cmd_dashboard() {
   # tmx and $WOLFMUX_TMUX_SOCKET, which is right for the command line.
   dash_socket_set "$socket"
   if [ "$json" -eq 1 ]; then
-    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
-    dash_collect $full
+    if [ "$no_tick" -eq 0 ] && declare -F clock_dashboard_tick >/dev/null; then
+      clock_dashboard_tick >/dev/null 2>&1 || true
+    fi
+    dash_collect "$full" "$no_tick"
     return 0
   fi
   if [ "$once" -eq 1 ]; then
-    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
-    dash_render "$(dash_collect $full)"
+    if [ "$no_tick" -eq 0 ] && declare -F clock_dashboard_tick >/dev/null; then
+      clock_dashboard_tick >/dev/null 2>&1 || true
+    fi
+    dash_render "$(dash_collect "$full" "$no_tick")"
     return 0
   fi
   # The popup: draw, then wait for the interval OR for a key. q closes it, anything else
   # redraws at once. Not a terminal (a pipe, a test) and one draw is all there is to do.
   while :; do
-    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
-    doc="$(dash_collect $full)"
+    if [ "$no_tick" -eq 0 ] && declare -F clock_dashboard_tick >/dev/null; then
+      clock_dashboard_tick >/dev/null 2>&1 || true
+    fi
+    doc="$(dash_collect "$full" "$no_tick")"
     printf '\033[H\033[2J'
     dash_render "$doc"
     printf '\n  q quits · any other key redraws now\n'
