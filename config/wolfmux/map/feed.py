@@ -3,8 +3,8 @@
 import base64
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from heapq import merge
 import json
-import os
 from pathlib import Path
 import re
 import sqlite3
@@ -21,18 +21,94 @@ def _timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
 
+class StoreProblem(Exception):
+    pass
+
+
 @contextmanager
 def _store(path):
-    with_path = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
-    with_path.row_factory = sqlite3.Row
+    if path.is_symlink():
+        raise StoreProblem("Store unreadable")
+    if not path.is_file():
+        raise StoreProblem("Store missing")
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
+    db.row_factory = sqlite3.Row
     try:
-        with_path.execute("BEGIN")
-        version = with_path.execute("SELECT schema_version FROM meta").fetchone()
-        if version is None or version[0] < 3:
-            raise sqlite3.OperationalError("older schema")
-        yield with_path
+        db.execute("BEGIN")
+        version = db.execute("SELECT schema_version FROM meta").fetchone()
+        if not version or not isinstance(version[0], int) or version[0] < 3:
+            raise StoreProblem("Older store schema")
+        yield db
     finally:
-        with_path.close()
+        db.close()
+
+
+def _problem(error):
+    if isinstance(error, StoreProblem):
+        return str(error)
+    if isinstance(error, sqlite3.Error):
+        # SQLite errors are used only to classify the condition. Keep raw input out
+        # of problems, including SQL values and OS paths printed by subprocesses.
+        message = str(error).lower()
+        if "locked" in message or "busy" in message:
+            return "Store busy"
+        if "no such table" in message or "no such column" in message:
+            return "Older store schema"
+    return "Store unreadable"
+
+
+def _team_dirs(path):
+    yield "default", path
+    teams = path / "teams"
+    if teams.is_symlink():
+        return
+    for team in sorted(teams.glob("*")):
+        if not team.is_symlink() and team.is_dir():
+            yield team.name, team
+
+
+def _read_object(path):
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _trouble(kind, text, agent=None, team=None, since=None, count=None):
+    return {"kind": kind, "text": text, "agent": agent, "team": team,
+            "since": since, "count": count}
+
+
+def _human_inbox(path):
+    # This is the same physical, atomically replaced index used by the badge and
+    # mail popup. A grant can route many project badges to the CTO's index.
+    # Traversing each actual project index once avoids counting those aliases.
+    if path.is_symlink() or not path.is_file():
+        return 0, None
+    count = 0
+    oldest = None
+    try:
+        with path.open("rb") as inbox:
+            for line in inbox:
+                fields = line.split(b"\x1f", 4)
+                if len(fields) < 4 or not fields[0]:
+                    continue
+                count += 1
+                try:
+                    epoch = int(fields[3])
+                    if epoch > 0 and (oldest is None or epoch < oldest):
+                        oldest = epoch
+                except ValueError:
+                    pass
+    except OSError:
+        return 0, None
+    try:
+        return count, _iso(oldest) if oldest is not None else None
+    except (OverflowError, ValueError, OSError):
+        return count, None
 
 
 def _project(spec):
@@ -43,7 +119,6 @@ def _project(spec):
         team_id = f"{project_id}/{name}"
         team = {
             "id": team_id, "name": name,
-            "state": row["state"] if row["state"] in ("running", "orphaned") else "stopped",
             "founder": row.get("founder"), "is_hub": name == "cto", "agents": [],
         }
         project["teams"].append(team)
@@ -60,6 +135,13 @@ def _project(spec):
                 "wrote_at": _iso(wrote_at) if wrote_at is not None else None,
                 "tasks": [],
             })
+        running = [agent for agent in team["agents"] if agent["state"] == "running"]
+        if not running:
+            team["state"] = "stopped"
+        elif any(agent["kind"] == "lead" for agent in running):
+            team["state"] = "running"
+        else:
+            team["state"] = "orphaned"
     return project
 
 
@@ -68,33 +150,78 @@ def _encode(positions):
 
 
 def _decode(cursor):
+    def valid_id(index):
+        return type(index) is int and 0 <= index < 2**63
+
+    def valid_stream(stream):
+        if not isinstance(stream, list) or len(stream) != 4:
+            return False
+        base, upper, at, index = stream
+        return (all(valid_id(value) for value in (base, upper, index)) and base <= upper
+                and isinstance(at, str) and len(at) <= 40 and (not index or base < index <= upper))
+
     try:
-        positions = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        positions = json.loads(base64.b64decode(cursor + "=" * (-len(cursor) % 4),
+                                               altchars=b"-_", validate=True))
         if not isinstance(positions, dict) or any(
             not isinstance(pair, list) or len(pair) != 2
-            or any(type(index) is not int or not 0 <= index < 2**63 for index in pair)
+            or not all(valid_stream(stream) for stream in pair)
             for pair in positions.values()
         ):
             raise ValueError
-    except (ValueError, TypeError) as error:
+    except (ValueError, TypeError, RecursionError) as error:
         raise ValueError("invalid cursor") from error
     return positions
 
 
-_EVENT_SQL = """
-    SELECT e.rowid AS id, e.at, e.actor, e.kind, e.ref, t.title,
-           CASE WHEN e.kind = 'status' THEN json_extract(e.detail, '$.to') END AS status,
-           CASE e.kind
-               WHEN 'status' THEN json_extract(e.detail, '$.assignee')
-               WHEN 'task_claim' THEN e.actor
-               ELSE (SELECT json_extract(s.detail, '$.assignee')
-                     FROM event s WHERE s.kind = 'status' AND s.ref = e.ref
-                       AND s.rowid < e.rowid ORDER BY s.rowid LIMIT 1)
-           END AS assignee
-    FROM event e LEFT JOIN task t ON e.ref = 't' || t.id
-    WHERE e.rowid > ? AND e.kind IN ('status', 'task_create', 'task_claim')
-    ORDER BY e.rowid LIMIT ?
+_MSG_SQL = """
+    SELECT id, created_at AS at, sender, recipient, subject FROM msg
+    WHERE id > ? AND id <= ? AND (created_at, id) > (?, ?)
+    ORDER BY created_at, id LIMIT ?
 """
+
+_EVENT_KINDS = "kind IN ('status', 'task_create', 'task_claim')"
+_EVENT_SQL = """
+    WITH entries AS (
+        SELECT e.rowid AS id, e.at, e.actor, e.kind, e.ref, t.title,
+               CASE WHEN e.kind = 'status' AND json_valid(e.detail)
+                    THEN json_extract(e.detail, '$.to') END AS status,
+               CASE
+                   WHEN e.kind = 'status' AND json_valid(e.detail)
+                       THEN json_extract(e.detail, '$.assignee')
+                   WHEN e.kind = 'task_claim' AND NOT EXISTS (
+                       SELECT 1 FROM event c WHERE c.kind = 'task_claim' AND c.ref = e.ref
+                           AND c.rowid < e.rowid
+                   ) AND initial.assignee = ''
+                       THEN e.actor
+                   WHEN e.kind = 'task_create' THEN initial.assignee
+               END AS assignee
+        FROM event e LEFT JOIN task t ON t.id = CAST(substr(e.ref, 2) AS INTEGER)
+        LEFT JOIN (
+            SELECT rowid AS id, CASE WHEN json_valid(detail)
+                THEN json_extract(detail, '$.assignee') END AS assignee FROM event
+        ) initial ON e.kind <> 'status' AND initial.id = (
+            SELECT s.rowid FROM event s WHERE s.kind = 'status' AND s.ref = e.ref
+                AND s.rowid < e.rowid AND (CASE WHEN json_valid(s.detail)
+                    THEN json_extract(s.detail, '$.from') END) = ''
+            ORDER BY s.rowid LIMIT 1
+        )
+        WHERE e.rowid > ? AND e.rowid <= ? AND (e.at, e.rowid) > (?, ?)
+            AND e.kind IN ('status', 'task_create', 'task_claim')
+    )
+    SELECT id, at, actor, kind, ref, title, status, assignee FROM entries
+    WHERE (kind = 'status' AND status IS NOT NULL) OR COALESCE(assignee, '') <> ''
+    ORDER BY at, id LIMIT ?
+"""
+
+_STREAMS = (
+    ("SELECT COALESCE(MAX(id), 0) FROM msg", _MSG_SQL),
+    (f"SELECT COALESCE(MAX(rowid), 0) FROM event NOT INDEXED WHERE {_EVENT_KINDS}", _EVENT_SQL),
+)
+
+
+def _position(index=0):
+    return [index, index, "", 0]
 
 
 class Feed:
@@ -104,21 +231,22 @@ class Feed:
         self.data_dir = Path(data_dir).absolute()
         self.teamctl = teamctl
         self._lock = Lock()
-        self._last_request = self._last_refresh = float("-inf")
+        self._last_refresh = float("-inf")
         self._refreshing = False
+        self._dashboard = {"at": _iso(time()), "projects": []}
         self._cache = {
-            "at": _iso(time()), "stale_seconds": 0, "projects": [], "trouble": [],
+            "at": self._dashboard["at"], "projects": [], "trouble": [],
             "problems": [{"project": None, "what": "Dashboard sampling in progress"}],
         }
 
     def _dirs(self):
         state = self.data_dir / "state"
-        return sorted(path for path in state.glob("*") if path.is_dir())
+        return sorted(path for path in state.iterdir()
+                      if not path.name.startswith(".") and not path.is_symlink() and path.is_dir())
 
     def snapshot(self) -> dict:
         with self._lock:
             now = monotonic()
-            self._last_request = now
             if not self._refreshing and now - self._last_refresh >= 30:
                 self._refreshing = True
                 self._last_refresh = now
@@ -127,42 +255,135 @@ class Feed:
         return {**cache, "stale_seconds": max(0, int(time() - _timestamp(cache["at"])))}
 
     def _refresh(self):
+        snapshot = None
+        try:
+            snapshot = self._collect()
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            with self._lock:
+                snapshot = {**self._cache, "problems": [
+                    {"project": None, "what": "Snapshot sampling failed"},
+                ]}
+        finally:
+            with self._lock:
+                if snapshot is not None:
+                    self._cache = snapshot
+                self._refreshing = False
+
+    def _collect(self):
+        problems = []
         try:
             output = subprocess.run(
-                [self.teamctl, "dashboard", "--once", "--json", "--no-tick"],
+                ["env", f"WOLFMUX_DATA={self.data_dir}", self.teamctl,
+                 "dashboard", "--once", "--json", "--no-tick"],
                 check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=25,
-                env={**os.environ, "WOLFMUX_DATA": str(self.data_dir)},
             )
             dashboard = json.loads(output.stdout)
             _timestamp(dashboard["at"])
-            snapshot = {
-                "at": dashboard["at"],
-                "problems": [{"project": key, "what": "Dashboard project unreadable"}
-                             for key in dashboard.get("unreadable_projects", [])],
-                "projects": [_project(spec) for spec in dashboard["projects"]],
-                "trouble": [],
-            }
+            projects = [_project(spec) for spec in dashboard["projects"]]
+            self._dashboard = dashboard
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, OverflowError):
-            with self._lock:
-                old = self._cache
-                self._cache = {**old, "problems": [
-                    problem for problem in old["problems"] if problem["project"] is not None
-                ] + [{"project": None, "what": "Dashboard command failed"}]}
-                self._refreshing = False
-            return
-        with self._lock:
-            self._cache = snapshot
-            self._refreshing = False
+            problems.append({"project": None, "what": "Dashboard command failed"})
+            dashboard = self._dashboard
+            projects = [_project(spec) for spec in dashboard["projects"]]
+        problems.extend({"project": key, "what": "Dashboard project unreadable"}
+                        for key in dashboard.get("unreadable_projects", []))
+        trouble = []
+        by_project = {project["id"]: project for project in projects}
+        try:
+            dirs = self._dirs()
+        except FileNotFoundError:
+            dirs = []
+        except OSError:
+            dirs = []
+            problems.append({"project": None, "what": "Project state unreadable"})
+        paths = {path.name: path for path in dirs}
+        for key in sorted(by_project.keys() | paths.keys()):
+            path = paths.get(key)
+            if path is None:
+                problems.append({"project": key, "what": "Store missing"})
+                continue
+            if key not in by_project:
+                root = next((root for _, state in _team_dirs(path)
+                             if (root := _read_object(state / "meta.json").get("root"))), None)
+                project = {"id": key, "root": root, "teams": []}
+                projects.append(project)
+            else:
+                project = by_project[key]
+            try:
+                trouble.extend(self._join_store(project, path))
+            except (OSError, sqlite3.Error, StoreProblem) as error:
+                problems.append({"project": key, "what": _problem(error)})
+            trouble.extend(self._join_trouble(project, path))
+        return {"at": dashboard["at"], "projects": projects, "problems": problems, "trouble": trouble}
+
+    def _join_store(self, project, path):
+        teams = {team["name"]: team["id"] for team in project["teams"]}
+        agents = {f'{team["name"]}.{agent["role"]}': agent for team in project["teams"]
+                  for agent in team["agents"]}
+        trouble = []
+        with _store(path / "store.db") as db:
+            rows = db.execute("""
+                SELECT id, title, status, priority, assignee,
+                       COALESCE(NULLIF(status_since, ''), updated_at) AS since
+                FROM task WHERE status IN ('open', 'in_progress', 'blocked', 'review')
+                ORDER BY priority, id
+            """)
+            for row in rows:
+                name, _, role = row["assignee"].partition(".")
+                if not role:
+                    name, role = "default", name
+                assignee = agents.get(f"{name}.{role}")
+                task = {"id": f't{row["id"]}', "title": row["title"],
+                        "status": row["status"], "priority": row["priority"], "since": row["since"]}
+                if assignee is not None:
+                    assignee["tasks"].append(task)
+                if task["status"] == "blocked":
+                    trouble.append(_trouble(
+                        "blocked", task["title"], assignee["id"] if assignee else None,
+                        teams.get(name), task["since"],
+                    ))
+        return trouble
+
+    def _join_trouble(self, project, path):
+        teams = {}
+        trouble = []
+        for team in project["teams"]:
+            teams[team["name"]] = team
+            if team["state"] == "orphaned":
+                lead = next((agent for agent in team["agents"] if agent["kind"] == "lead"), None)
+                trouble.append(_trouble("lead_down", "Lead is down", lead["id"] if lead else None,
+                                        team["id"]))
+        for name, team_path in _team_dirs(path):
+            directory = team_path / "approvals"
+            if directory.is_symlink():
+                continue
+            team = teams.get(name)
+            agents = {agent["role"]: agent["id"] for agent in team["agents"]} if team else {}
+            for file in sorted(directory.glob("A*.json")):
+                if not re.fullmatch(r"A[0-9]+", file.stem):
+                    continue
+                request = _read_object(file)
+                if request.get("status") == "pending":
+                    trouble.append(_trouble(
+                        "approval", f"Approval {file.stem} pending",
+                        agents.get(request.get("role")), team["id"] if team else None,
+                        request.get("created_at"),
+                    ))
+        count, since = _human_inbox(path / "human-inbox")
+        if count:
+            team = teams.get("cto") or teams.get("default") or next(iter(teams.values()), None)
+            trouble.append(_trouble("human_mail", "Unread human mail", team=team["id"] if team else None,
+                                    since=since, count=count))
+        return trouble
 
     def _addresses(self, dirs):
         identities = {}
         for path in dirs:
-            teams = [("default", path)]
-            teams.extend((team.name, team) for team in (path / "teams").glob("*") if team.is_dir())
-            for name, state in teams:
+            for name, state in _team_dirs(path):
                 for agent in (state / "agents").glob("*.json"):
-                    role = agent.stem
-                    identities[path.name, f"{name}.{role}"] = f"{path.name}/{name}/{role}"
+                    if agent.is_file():
+                        role = agent.stem
+                        identities[path.name, f"{name}.{role}"] = f"{path.name}/{name}/{role}"
         with self._lock:
             for project in self._cache["projects"]:
                 for team in project["teams"]:
@@ -185,60 +406,76 @@ class Feed:
     def events(self, after: str | None, limit: int = 200) -> dict:
         limit = max(1, min(limit, 200))
         positions = _decode(after) if after is not None else {}
-        dirs = self._dirs()
-        identities = self._addresses(dirs) if after is not None else {}
-        streams = []
+        try:
+            dirs = self._dirs()
+        except OSError:
+            dirs = []
+        if after is None:
+            for path in dirs:
+                try:
+                    with _store(path / "store.db") as db:
+                        positions[path.name] = [_position(db.execute(tip).fetchone()[0])
+                                                for tip, _ in _STREAMS]
+                except (OSError, sqlite3.Error, StoreProblem):
+                    continue
+            return {"cursor": _encode(positions), "events": []}
+
+        identities = self._addresses(dirs)
+        streams = {}
         for path in dirs:
             project = path.name
             try:
                 with _store(path / "store.db") as db:
-                    if after is None:
-                        positions[project] = [
-                            db.execute(f"SELECT COALESCE(MAX({column}), 0) FROM {table}").fetchone()[0]
-                            for table, column in (("msg", "id"), ("event", "rowid"))
-                        ]
-                        continue
-                    current = positions.setdefault(project, [0, 0])
-                    messages = db.execute(
-                        "SELECT id, created_at, sender, recipient, subject FROM msg "
-                        "WHERE id > ? ORDER BY id LIMIT ?", (current[0], limit),
-                    ).fetchall()
-                    tasks = db.execute(_EVENT_SQL, (current[1], limit)).fetchall()
-                    streams.extend(((project, 0, iter(messages)), (project, 1, iter(tasks))))
-            except sqlite3.Error:
+                    current = positions.get(project, [_position(), _position()])
+                    cursors = []
+                    chunks = []
+                    for index, (tip, query) in enumerate(_STREAMS):
+                        base, upper, at, rowid = current[index]
+                        if base == upper:
+                            upper = max(base, db.execute(tip).fetchone()[0])
+                        rows = db.execute(
+                            query, (base, upper, at, rowid, limit + 1),
+                        ).fetchall() if upper > base else []
+                        cursors.append([base, upper, at, rowid])
+                        chunks.append(rows)
+                    positions[project] = cursors
+                    streams.update({(project, index): rows for index, rows in enumerate(chunks)})
+            except (OSError, sqlite3.Error, StoreProblem):
                 continue
 
-        # Advance each stream only through rows we have actually consumed. The oldest
-        # head wins, while a timestamp sampled before BEGIN IMMEDIATE may be out of order.
-        pending = [(project, source, rows, next(rows, None)) for project, source, rows in streams]
+        # SQLite permits one writer per file, so committed native inserts cannot
+        # arrive under the read transaction's high ID. Each stream freezes that
+        # bound until its page series is consumed. Inside the frozen window sort
+        # by time, since writers can sample their timestamps before taking the
+        # write lock. Preserve positions for a temporarily unavailable project.
+        def ordered_rows(stream, rows):
+            return (((row["at"], stream, row["id"]), row) for row in rows)
+
         events = []
-        while pending and len(events) < limit:
-            pending = [entry for entry in pending if entry[3] is not None]
-            if not pending:
+        consumed = {}
+        ordered = merge(*(ordered_rows(stream, rows) for stream, rows in streams.items()),
+                        key=lambda entry: entry[0])
+        for (at, stream, rowid), row in ordered:
+            project, source = stream
+            events.append(self._event(project, source, row, identities))
+            positions[project][source][2:] = [at, rowid]
+            consumed[stream] = consumed.get(stream, 0) + 1
+            if len(events) == limit:
                 break
-            index = min(range(len(pending)), key=lambda i: (pending[i][3][1], pending[i][:2]))
-            project, source, rows, row = pending[index]
-            pending[index] = (project, source, rows, next(rows, None))
-            positions[project][source] = row["id"]
-            if source == 0:
-                event = {
-                    "key": f'{project}/msg/{row["id"]}', "at": row["created_at"],
-                    "kind": "message", "ref": f'm{row["id"]}', "subject": row["subject"],
-                    "from": self._resolve(project, row["sender"], identities),
-                    "to": self._resolve(project, row["recipient"], identities), "status": None,
-                }
-            else:
-                status = row["kind"] == "status"
-                if not status and not row["assignee"]:
-                    continue
-                event = {
-                    "key": f'{project}/event/{row["id"]}', "at": row["at"],
-                    "kind": "task_status" if status else "task_assigned",
-                    "ref": row["ref"], "subject": row["title"] or "",
-                    "from": self._resolve(project, row["actor"], identities),
-                    "to": self._resolve(project, row["assignee"], identities),
-                    "status": row["status"],
-                }
-            events.append(event)
-        events.sort(key=lambda event: event["at"])
+        for (project, source), rows in streams.items():
+            if consumed.get((project, source), 0) == len(rows):
+                positions[project][source] = _position(positions[project][source][1])
         return {"cursor": _encode(positions), "events": events}
+
+    def _event(self, project, source, row, identities):
+        rowid = row["id"]
+        if source == 0:
+            key, kind, ref, subject = f"{project}/msg/{rowid}", "message", f"m{rowid}", row["subject"]
+            sender, recipient, status = row["sender"], row["recipient"], None
+        else:
+            kind = "task_status" if row["kind"] == "status" else "task_assigned"
+            key, ref, subject = f"{project}/event/{rowid}", row["ref"], row["title"] or ""
+            sender, recipient, status = row["actor"], row["assignee"], row["status"]
+        return {"key": key, "at": row["at"], "kind": kind, "ref": ref, "subject": subject,
+                "from": self._resolve(project, sender, identities),
+                "to": self._resolve(project, recipient, identities), "status": status}
