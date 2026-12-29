@@ -32,6 +32,14 @@ export function slugify(text) {
     .replace(/\s/g, '-');
 }
 
+export function renderInlineText(text) {
+  return text.split('`').map((part, index) => {
+    if (index % 2 === 0) return escapeHtml(part);
+    const words = part.split(' ').map((word) => `<span class="command-word">${escapeHtml(word)}</span>`);
+    return `<code>${words.join(' ')}</code>`;
+  }).join('');
+}
+
 /** A meta description: the text cut at a word, never mid-word. */
 export function truncate(text, max = DESCRIPTION_MAX) {
   const clean = plainText(text);

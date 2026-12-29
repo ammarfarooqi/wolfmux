@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SITE } from '../config.mjs';
 import { features } from '../features.mjs';
+import { homeCopy } from '../home-copy.mjs';
 import { renderHome } from '../pages/home.mjs';
 import { screenshots, screenshotSizes, visibleSlots } from '../lib/screenshots.mjs';
 
@@ -20,19 +21,19 @@ function render(overrides = {}, directory = empty) {
 
 test('all features, then Settings off, then questions off as well', () => {
   const enabled = render();
-  assert.match(enabled, /One Settings window/);
+  assert.match(enabled, /data-feature="settings"/);
   assert.match(enabled, /data-slot="settings"/);
-  assert.match(enabled, /Give an answer/);
-  assert.match(enabled, /Unlock it to type/);
+  assert.match(enabled, /data-step="map-decision"/);
+  assert.ok(enabled.includes(homeCopy.mapTyping));
   const mac = render({ settings: false });
-  assert.match(mac, /A window of<br>its own/);
+  assert.ok(mac.includes(`<h2>${homeCopy.mac[0]}</h2>`));
   assert.match(mac, /data-slot="mac-app"/);
-  assert.match(mac, /Give an answer/);
-  assert.doesNotMatch(mac, /settings/i);
+  assert.match(mac, /data-step="map-decision"/);
+  assert.doesNotMatch(mac, /data-feature="settings"/);
   const noQuestions = render({ settings: false, answerQuestions: false });
-  assert.doesNotMatch(noQuestions, /settings|answer|question/i);
-  assert.match(noQuestions, /Click an agent/);
-  assert.match(noQuestions, /Pip asks its lead.*lead asks the Stockroom lead/);
+  assert.doesNotMatch(noQuestions, /data-feature="settings"|data-step="map-decision"/);
+  assert.match(noQuestions, /data-step="map-live-screen"/);
+  assert.ok(noQuestions.includes(homeCopy.teamworkCoordination[1]));
 });
 
 test('each feature can be omitted without orphan images, headings or in-page links', () => {
@@ -45,12 +46,13 @@ test('each feature can be omitted without orphan images, headings or in-page lin
     if (flags.map) assert.ok(html.indexOf('id="product"') < capabilities);
     if (flags.macApp) assert.ok(capabilities < html.indexOf('id="mac"'));
     const live = flags.map && flags.liveScreen;
-    assert.equal(html.includes('One map.'), flags.map);
-    assert.equal(html.includes('Mac app'), flags.macApp);
-    assert.equal(html.includes('live screen'), live);
-    assert.equal(html.includes('Unlock it to type'), live && flags.typeToAgent);
-    assert.equal(html.includes('Give an answer'), flags.map && flags.answerQuestions);
-    assert.equal(html.includes('Settings'), flags.macApp && flags.settings);
+    assert.equal(html.includes('id="product"'), flags.map);
+    assert.equal(html.includes('id="mac"'), flags.macApp);
+    assert.equal(html.includes('data-step="map-live-screen"'), live);
+    assert.equal(html.includes(homeCopy.mapTyping), live && flags.typeToAgent);
+    assert.equal(html.includes('data-step="map-decision"'), flags.map && flags.answerQuestions);
+    assert.equal(html.includes('data-feature="settings"'), flags.macApp && flags.settings);
+    assert.equal(html.includes('Coming with the next release'), flags.map || flags.macApp);
     const slots = [...html.matchAll(/data-slot="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(slots, visibleSlots(flags));
     assert.equal((html.match(/Screenshot to come/g) ?? []).length, slots.length);

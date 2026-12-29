@@ -136,14 +136,15 @@ test('the capabilities page is indexed and publishes every released capability w
 test('capability commands, flags and identifiers render as copyable code', () => {
   const { html } = pages.find((page) => page.url === capabilitiesPath);
   const code = [...html.matchAll(/<code>(.*?)<\/code>/g)].map((match) => unescape(withoutCodeTags(match[0])));
-  for (const token of [
-    'teamctl destroy --purge', 'teamctl models --refresh', '--dry-run', '--yes', '--no-tabs',
-    'teamctl doctor --prompts', 'teamctl bar --explain', 'teamctl destroy --worktrees',
-    'WOLFMUX_METERED', 'claude:<id>', 'project:team.role', '/team-*',
-  ]) assert.ok(code.includes(token), `Expected literal code for ${token}`);
+  const copy = capabilityGroups.flatMap(({ intro, note, items }) =>
+    [intro ?? '', note ?? '', ...items.flatMap(({ name, claim }) => [name, claim])]);
+  const expected = copy.flatMap((text) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]));
+  for (const token of expected) assert.ok(code.includes(token), `Expected literal code for ${token}`);
   assert.ok(code.every((token) => !/[–—]/.test(token)), 'Only ASCII hyphens belong in command text');
-  for (const flag of ['--purge', '--from-worktree', '--probe', '--worktrees']) {
-    assert.ok(html.includes(`<span class="command-word">${flag}</span>`), `Expected one unbroken word for ${flag}`);
+  const flags = code.flatMap((token) => token.split(' ').filter((word) => word.startsWith('--')));
+  assert.ok(flags.length > 0);
+  for (const flag of flags) {
+    assert.ok(html.includes(`<span class="command-word">${escapeHtml(flag)}</span>`), `Expected one unbroken word for ${flag}`);
   }
 });
 

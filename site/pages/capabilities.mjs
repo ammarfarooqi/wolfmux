@@ -1,26 +1,18 @@
-import { capabilitiesPath, capabilityGroups, featuredCapabilities } from '../capabilities.mjs';
-import { escapeHtml } from '../lib/markdown.mjs';
+import { capabilitiesDescription, capabilitiesPath, capabilityGroups, featuredCapabilities } from '../capabilities.mjs';
+import { escapeHtml, renderInlineText } from '../lib/markdown.mjs';
 import { breadcrumbJsonLd } from '../lib/seo.mjs';
 import { renderIndexBody } from './listing.mjs';
 
-function codeWords(text) {
-  const words = text.split(' ').map((word) => `<span class="command-word">${escapeHtml(word)}</span>`);
-  return `<code>${words.join(' ')}</code>`;
-}
-
-const inlineText = (text) => text.split('`').map((part, index) =>
-  index % 2 ? codeWords(part) : escapeHtml(part)).join('');
-
 function capabilityItem(base, { id, name, claim, docs }) {
   return `<li id="${id}">
-    <h3><a href="${base}${escapeHtml(docs)}">${inlineText(name)}</a></h3>
-    <p>${inlineText(claim)}</p>
+    <h3><a href="${base}${escapeHtml(docs)}">${renderInlineText(name)}</a></h3>
+    <p>${renderInlineText(claim)}</p>
   </li>`;
 }
 
 export function capabilitiesPage(site) {
   const title = 'Capabilities';
-  const description = 'Explore how Wolfmux runs AI engineering teams, keeps work isolated, mixes models, shows progress, and recovers interrupted work.';
+  const description = capabilitiesDescription;
   const crumbs = [{ title: site.name, url: '/' }, { title, url: capabilitiesPath }];
   const jumpLinks = capabilityGroups.map(({ id, title }) => `<li><a href="#${id}">${escapeHtml(title)}</a></li>`);
   const groups = capabilityGroups.map(({ id, title, intro, items, highlightCount, note }) => {
@@ -29,12 +21,12 @@ export function capabilitiesPage(site) {
     return `<section id="${id}" class="capability-group" aria-labelledby="${id}-title">
     <div class="capability-group__heading">
       <h2 id="${id}-title">${escapeHtml(title)}</h2>
-      ${intro ? `<p>${inlineText(intro)}</p>` : ''}
+      ${intro ? `<p>${renderInlineText(intro)}</p>` : ''}
     </div>
     <div>
       <ul class="capability-rows capability-highlights" role="list">${highlights}</ul>
       ${remaining ? `<ul class="capability-rows capability-details" role="list">${remaining}</ul>` : ''}
-      ${note ? `<p class="capability-note">${inlineText(note)}</p>` : ''}
+      ${note ? `<p class="capability-note">${renderInlineText(note)}</p>` : ''}
     </div>
   </section>`;
   });
@@ -57,8 +49,8 @@ export function capabilitiesPage(site) {
 
 export function renderHomeCapabilities(base) {
   const cards = featuredCapabilities.map(({ id, name, claim }) => `<li>
-      <h3><a href="${base}${capabilitiesPath}#${id}">${inlineText(name)}</a></h3>
-      <p>${inlineText(claim)}</p>
+      <h3><a href="${base}${capabilitiesPath}#${id}">${renderInlineText(name)}</a></h3>
+      <p>${renderInlineText(claim)}</p>
     </li>`);
   return `<section id="capabilities" class="home-capabilities" aria-labelledby="home-capabilities-title">
     <div class="home-capabilities__heading">
