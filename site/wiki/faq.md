@@ -1,6 +1,6 @@
 ---
 title: Frequently asked questions
-description: Short answers about Wolfmux: what it is, what it runs on, which models and billing it uses, how teams and worktrees behave, and what its safety limits are.
+description: "Short answers about Wolfmux: what it is, what it runs on, which models and billing it uses, how teams and worktrees behave, and what its safety limits are."
 order: 130
 ---
 

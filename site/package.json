@@ -13,6 +13,7 @@
     "@fontsource-variable/manrope": "^6.0.0",
     "@fontsource/barlow-condensed": "^6.0.1",
     "marked": "^15.0.0",
-    "playwright-core": "^1.66.0"
+    "playwright-core": "^1.66.0",
+    "yaml": "^2.9.1"
   }
 }

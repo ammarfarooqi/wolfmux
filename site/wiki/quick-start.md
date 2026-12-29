@@ -1,6 +1,6 @@
 ---
 title: "Quick start: your first AI team"
-description: Run a first Wolfmux session: start a lead, spawn workers, hand out tasks, review a worker diff, cherry-pick the result and end the team.
+description: "Run a first Wolfmux session: start a lead, spawn workers, hand out tasks, review a worker diff, cherry-pick the result and end the team."
 order: 20
 ---
 

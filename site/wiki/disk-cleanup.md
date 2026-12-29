@@ -1,5 +1,5 @@
 ---
-title: Disk cleanup: prune, reclaim, finish
+title: "Disk cleanup: prune, reclaim, finish"
 description: What a Wolfmux worktree costs on disk, and how stop, prune, reclaim, finish, keep, remove and destroy give it back without deleting work you have not saved.
 order: 90
 ---
