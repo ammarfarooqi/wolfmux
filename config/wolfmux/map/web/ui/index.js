@@ -33,12 +33,23 @@ function list(className, ordered = false) {
   return node;
 }
 
+function disclosure(key, label, expanded) {
+  const group = element('details', 'wm-disclosure');
+  const heading = element('summary', '', label);
+  group.open = expanded;
+  group.dataset.disclosure = key;
+  heading.dataset.focusKey = key;
+  group.append(heading);
+  return group;
+}
+
 function replaceList(target, children, fallback) {
   const key = target.contains(document.activeElement) && document.activeElement.dataset.focusKey;
   target.replaceChildren(...children);
   if (!key) return;
   const replacement = [...target.querySelectorAll('[data-focus-key]')].find((node) => node.dataset.focusKey === key);
-  (replacement || fallback)?.focus({ preventScroll: true });
+  if (replacement?.getClientRects().length) replacement.focus({ preventScroll: true });
+  else fallback?.focus({ preventScroll: true });
 }
 
 function status(value) {
@@ -122,7 +133,6 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   let receivedAt;
   let selected = null;
   let events = [];
-  let teams = new Map();
   let agents = new Map();
   let view = 'none';
   let connection = 'pending';
@@ -132,6 +142,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   let problemSignature;
   let detailSignature;
   let activitySignature;
+  let directoryWasFiltered = false;
 
   const prefix = host.id ? host.id + '-wm' : 'wm';
   const root = element('div', 'wm-ui');
@@ -142,12 +153,12 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     const number = element('dd', '', '—');
     number.setAttribute('aria-label', UNKNOWN);
     const item = element('div');
-    item.append(number, element('dt', '', label));
+    item.append(element('dt', '', label), number);
     totals.append(item);
     return number;
   });
   const freshness = element('div', 'wm-freshness');
-  const dataAge = element('span', 'wm-data-age', 'Data age ' + UNKNOWN);
+  const dataAge = element('span', 'wm-data-age', 'Update time ' + UNKNOWN);
   const connectionStatus = element('span', 'wm-connection', 'Connecting');
   connectionStatus.setAttribute('role', 'status');
   const problems = element('details', 'wm-problems');
@@ -197,7 +208,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   detail.header.append(clear);
   detail.region.append(details);
 
-  const dock = element('nav', 'wm-dock');
+  const dock = element('nav', 'wm-surface wm-dock');
   dock.setAttribute('aria-label', 'Map panels');
   const tabs = new Map();
   for (const [key, label, target] of [
@@ -248,13 +259,35 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
 
   function renderDirectory() {
     const matches = groupDirectory(snapshot?.projects ?? [], search.value);
-    const signature = JSON.stringify(matches.map(({ project, team, agents: members }) => [
-      project.root, team.id, team.name, team.state, members.map(({ id, role, kind, state }) => [id, role, kind, state]),
-    ])) + (snapshot ? 'loaded' : 'loading');
+    const filtering = Boolean(search.value.trim());
+    const memberKeys = (members) => members.map(({ id, role, kind }) => [id, role, kind]);
+    const signature = JSON.stringify([Boolean(snapshot), filtering, matches.map(({ project, team, active, running, stopped }) => [
+      project.root, team.id, team.name, team.state, active, memberKeys(running), memberKeys(stopped),
+    ])]);
     if (signature === directorySignature) return;
     directorySignature = signature;
+    const open = new Set(directoryWasFiltered ? [] :
+      [...groups.querySelectorAll('details[open]')].map((node) => node.dataset.disclosure));
+    directoryWasFiltered = filtering;
 
-    const rendered = matches.map(({ project, team, agents: members }) => {
+    function renderMembers(members) {
+      const memberList = list('wm-members');
+      for (const member of members) {
+        const item = element('li');
+        const button = action('wm-member', null, () => goToAgent(member.id, button));
+        button.dataset.focusKey = member.id;
+        button.dataset.agent = member.id;
+        button.setAttribute('aria-pressed', String(member.id === selected));
+        button.append(element('span', 'wm-role', member.role));
+        if (member.kind === 'lead') button.append(element('span', 'wm-kind', 'Lead'));
+        button.append(status(member.state));
+        item.append(button);
+        memberList.append(item);
+      }
+      return memberList;
+    }
+
+    function renderGroup({ project, team, running, stopped }) {
       const group = element('div', 'wm-group');
       const heading = element('h3');
       const teamButton = action('wm-team', null, () => goToTeam(team.id));
@@ -266,24 +299,27 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
       heading.append(teamButton);
       group.append(heading);
 
-      if (members.length) {
-        const memberList = list('wm-members');
-        for (const member of members) {
-          const item = element('li');
-          const button = action('wm-member', null, () => goToAgent(member.id, button));
-          button.dataset.focusKey = member.id;
-          button.dataset.agent = member.id;
-          button.setAttribute('aria-pressed', String(member.id === selected));
-          button.append(element('span', 'wm-role', member.role));
-          if (member.kind === 'lead') button.append(element('span', 'wm-kind', 'Lead'));
-          button.append(status(member.state));
-          item.append(button);
-          memberList.append(item);
-        }
-        group.append(memberList);
+      if (running.length) group.append(renderMembers(running));
+      if (stopped.length) {
+        const key = 'stopped:' + team.id;
+        const stoppedAgents = disclosure(key, stopped.length + (stopped.length === 1 ? ' stopped agent' : ' stopped agents'),
+          filtering || open.has(key));
+        stoppedAgents.classList.add('wm-stopped-agents');
+        stoppedAgents.append(renderMembers(stopped));
+        group.append(stoppedAgents);
       }
       return group;
-    });
+    }
+
+    const rendered = matches.filter(({ active }) => active).map(renderGroup);
+    const stoppedTeams = matches.filter(({ active }) => !active);
+    if (stoppedTeams.length) {
+      const inactive = disclosure('stopped-teams', 'Stopped teams (' + stoppedTeams.length + ')',
+        filtering || open.has('stopped-teams'));
+      inactive.classList.add('wm-stopped-teams');
+      inactive.append(...stoppedTeams.map(renderGroup));
+      rendered.push(inactive);
+    }
     replaceList(groups, rendered.length ? rendered : [
       element('p', 'wm-empty', snapshot ? 'No matching teams or agents' : 'Waiting for map data'),
     ], search);
@@ -291,13 +327,13 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
 
   function renderDetail(now = Date.now()) {
     const info = agents.get(selected);
-    clear.hidden = !selected;
+    detail.region.hidden = !selected;
     const signature = JSON.stringify(info ? [info.agent, info.team.name, info.project.root] : selected);
     if (signature === detailSignature) return;
     detailSignature = signature;
-    details.replaceChildren(...(info ? renderAgent(info.agent, info.team, info.project, now) : [
-      element('p', 'wm-empty', selected ? 'Agent details unavailable' : 'Select an agent to see details'),
-    ]));
+    if (info) details.replaceChildren(...renderAgent(info.agent, info.team, info.project, now));
+    else if (selected) details.replaceChildren(element('p', 'wm-empty', 'Agent details unavailable'));
+    else details.replaceChildren();
   }
 
   function renderTrouble() {
@@ -332,7 +368,8 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
       row.append(content);
       return row;
     });
-    replaceList(troubleList, rendered, items.length ? trouble.heading : search);
+    const directoryControl = search.getClientRects().length ? search : tabs.get('directory');
+    replaceList(troubleList, rendered, items.length ? trouble.heading : directoryControl);
   }
 
   function eventEndpoint(id) {
@@ -375,7 +412,8 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   }
 
   function updateTimes(now) {
-    dataAge.textContent = 'Data age ' + (snapshot ? ageText(snapshotAge(snapshot, receivedAt, now)) : UNKNOWN);
+    const age = snapshot ? snapshotAge(snapshot, receivedAt, now) : null;
+    dataAge.textContent = age === null ? 'Update time ' + UNKNOWN : 'Updated ' + ageText(age);
     for (const time of root.querySelectorAll('[data-wm-time]')) {
       time.textContent = ageText(timeSince(time.dateTime, now));
     }
@@ -385,13 +423,13 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     const now = Date.now();
     snapshot = value;
     receivedAt = now;
-    teams = new Map();
     agents = new Map();
+    let teamCount = 0;
     let running = 0;
     let stopped = 0;
     for (const project of value.projects) {
       for (const team of project.teams) {
-        teams.set(team.id, team);
+        teamCount += 1;
         for (const agent of team.agents) {
           agents.set(agent.id, { agent, team, project });
           if (agent.state === 'running') running += 1;
@@ -399,7 +437,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
         }
       }
     }
-    for (const [index, count] of [teams.size, running, stopped].entries()) {
+    for (const [index, count] of [teamCount, running, stopped].entries()) {
       counts[index].textContent = count;
       counts[index].removeAttribute('aria-label');
     }

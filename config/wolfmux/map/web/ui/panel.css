@@ -131,6 +131,7 @@
 .wm-totals > div { display: flex; align-items: baseline; gap: 5px; }
 
 .wm-totals dd {
+  order: -1;
   color: var(--wm-foreground);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
@@ -197,7 +198,7 @@
 .wm-right { grid-area: right; }
 .wm-dock { display: none; }
 
-.wm-ui section { display: flex; flex-direction: column; min-height: 0; }
+.wm-ui :where(section) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .wm-directory { flex: 1 1 58%; }
 .wm-activity { flex: 0 1 38%; max-height: 330px; }
 .wm-trouble { flex: 0 1 auto; max-height: 38%; }
@@ -220,7 +221,7 @@
   letter-spacing: -0.015em;
 }
 
-.wm-directory .wm-section-header { display: grid; gap: 8px; }
+.wm-directory .wm-section-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 
 .wm-search {
   width: 100%;
@@ -277,6 +278,16 @@
 }
 
 .wm-members { padding-bottom: 5px; }
+
+.wm-disclosure > summary {
+  padding: 6px 12px;
+  color: var(--wm-muted);
+  font-size: 12px;
+}
+
+.wm-stopped-teams { border-top: 1px solid var(--wm-border); }
+.wm-stopped-teams > summary { font-weight: 650; }
+.wm-stopped-agents > summary { padding-inline-start: 20px; }
 
 .wm-member {
   min-height: 30px;
@@ -473,7 +484,7 @@
 
   .wm-trouble {
     grid-area: trouble;
-    max-height: min(25dvh, 195px);
+    max-height: min(27dvh, 214px);
   }
 
   .wm-trouble .wm-section-header { padding: 6px 9px; }
@@ -482,7 +493,7 @@
   .wm-ui :where(.wm-directory, .wm-activity, .wm-detail) {
     display: none;
     grid-area: body;
-    max-height: min(40dvh, 450px);
+    max-height: min(46dvh, 450px);
   }
 
   .wm-ui[data-view="directory"] .wm-directory,

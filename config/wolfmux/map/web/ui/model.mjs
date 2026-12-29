@@ -21,7 +21,7 @@ export function timeSince(iso, now = Date.now()) {
 export function ageText(seconds) {
   if (!Number.isFinite(seconds)) return UNKNOWN;
   if (seconds < 5) return 'just now';
-  if (seconds < 60) return Math.floor(seconds) + ' sec ago';
+  if (seconds < 60) return Math.floor(seconds) + ' s ago';
   if (seconds < 3600) return Math.floor(seconds / 60) + ' min ago';
   if (seconds < 86400) return Math.floor(seconds / 3600) + ' hr ago';
   return Math.floor(seconds / 86400) + ' d ago';
@@ -42,14 +42,23 @@ export function groupDirectory(projects, query = '') {
   for (const project of projects) {
     for (const team of project.teams) {
       const teamText = [team.name, team.id, project.root].join(' ').toLowerCase();
-      const agents = team.agents
+      const members = team.agents
         .filter((agent) => matches([teamText, agent.role, agent.kind, agent.id, agent.model].join(' ').toLowerCase()))
         .sort((a, b) => Number(b.kind === 'lead') - Number(a.kind === 'lead') || byName.compare(a.role, b.role));
-      if (agents.length || matches(teamText)) groups.push({ project, team, agents });
+      if (!members.length && !matches(teamText)) continue;
+      groups.push({
+        project,
+        team,
+        active: team.agents.some((agent) => agent.state === 'running'),
+        running: members.filter((agent) => agent.state === 'running'),
+        stopped: members.filter((agent) => agent.state === 'stopped'),
+      });
     }
   }
-  return groups.sort((a, b) => byName.compare(a.team.name, b.team.name) ||
-    byName.compare(a.project.root, b.project.root) || byName.compare(a.team.id, b.team.id));
+  return groups.sort((a, b) => Number(b.active) - Number(a.active) ||
+    Number(b.active && Boolean(b.team.is_hub)) - Number(a.active && Boolean(a.team.is_hub)) ||
+    byName.compare(a.team.name, b.team.name) || byName.compare(a.project.root, b.project.root) ||
+    byName.compare(a.team.id, b.team.id));
 }
 
 export function mergeEvents(previous, incoming, limit = EVENT_LIMIT) {

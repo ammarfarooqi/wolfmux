@@ -12,7 +12,7 @@ test('shows unknown, recent, and elapsed times without negative ages', () => {
   assert.equal(ageText(null), 'not known');
   assert.equal(ageText(timeSince('invalid', now)), 'not known');
   assert.equal(ageText(timeSince(NOW, now - 1000)), 'just now');
-  assert.equal(ageText(59), '59 sec ago');
+  assert.equal(ageText(59), '59 s ago');
   assert.equal(ageText(timeSince(BEFORE, now)), '2 min ago');
   assert.equal(ageText(3600), '1 hr ago');
   assert.equal(ageText(86400), '1 d ago');
@@ -24,17 +24,24 @@ test('data age uses server age when the browser clock is behind', () => {
   assert.equal(snapshotAge({ at: null, stale_seconds: null }, now, now), null);
 });
 
-test('groups and sorts teams, then leads and naturally ordered roles', () => {
-  const team = (name, agents) => ({ name, id: 'p/' + name, agents });
-  const agent = (role, kind, model) => ({ role, kind, model });
+test('puts the active hub first, separates stopped agents, and searches both groups', () => {
+  const team = (name, agents, is_hub = false) => ({ name, id: 'p/' + name, agents, is_hub });
+  const agent = (role, kind, state, model) => ({ role, kind, state, model });
   const projects = [{ root: '/sandbox/demo', teams: [
-    team('Zulu', []),
-    team('alpha', [agent('worker10', 'worker'), agent('worker2', 'worker', 'Sonnet'), agent('boss', 'lead')]),
+    team('aardvark', [agent('builder', 'worker', 'stopped')]),
+    team('alpha', [agent('worker10', 'worker', 'running'), agent('worker2', 'worker', 'running', 'Sonnet'),
+      agent('boss', 'lead', 'running'), agent('reviewer', 'worker', 'stopped')]),
+    team('Zulu', [agent('lead', 'lead', 'running')], true),
   ] }];
-  assert.deepEqual(groupDirectory(projects).map(({ team }) => team.name), ['alpha', 'Zulu']);
-  assert.deepEqual(groupDirectory(projects)[0].agents.map(({ role }) => role), ['boss', 'worker2', 'worker10']);
-  assert.deepEqual(groupDirectory(projects, ' ALPHA sonnet ')[0].agents.map(({ role }) => role), ['worker2']);
-  assert.equal(groupDirectory(projects, 'zulu')[0].agents.length, 0);
+  const grouped = groupDirectory(projects);
+  assert.deepEqual(grouped.map(({ team, active }) => [team.name, active]), [
+    ['Zulu', true], ['alpha', true], ['aardvark', false],
+  ]);
+  assert.deepEqual(grouped[1].running.map(({ role }) => role), ['boss', 'worker2', 'worker10']);
+  assert.deepEqual(grouped[1].stopped.map(({ role }) => role), ['reviewer']);
+  assert.deepEqual(groupDirectory(projects, ' ALPHA sonnet ')[0].running.map(({ role }) => role), ['worker2']);
+  assert.equal(groupDirectory(projects, 'builder')[0].stopped[0].role, 'builder');
+  assert.equal(groupDirectory(projects, 'reviewer')[0].active, true);
   assert.equal(groupDirectory(projects, 'missing').length, 0);
 });
 
