@@ -682,6 +682,24 @@ teamctl --team mix stop patch >/dev/null 2>&1
 check "a parked GPT worker does not mask all-Claude staffing" \
   'ROUTING_TEST_CODEX_LOGIN=yes teamctl --team mix status --json | jq -e ".model_mix | .claude == 1 and .gpt == 0 and .claude_only_with_gpt_available"'
 
+# Check last: opting a team into clocks requires human proof for later
+# lifecycle changes. Suite cleanup owns its temporary store and tmux server.
+check "dashboard --no-tick leaves the opted-in native store and clock stamp untouched" '
+  cd "$OTHER" &&
+  teamctl policy clocks on &&
+  store="$(lib_eval "printf \"%s/store.db\\n\" \"\$PROJECT_STATE\"" "$OTHER")" &&
+  [ -f "$store" ] &&
+  stamp="${store%/*}/clock/.dashboard" &&
+  [ ! -e "$stamp" ] &&
+  before="$(find "${store%/*}" -name "store.db*" -type f -exec cksum {} + | sort)" &&
+  teamctl dashboard --once --json --no-tick >"$WORK/no-tick.json" &&
+  jq -e "[.projects[] | select(.root | endswith(\"other repo\"))] | length == 1" "$WORK/no-tick.json" &&
+  after="$(find "${store%/*}" -name "store.db*" -type f -exec cksum {} + | sort)" &&
+  [ "$before" = "$after" ] &&
+  [ ! -e "$stamp" ] &&
+  teamctl dashboard --once --json >/dev/null &&
+  [ -f "$stamp" ]'
+
 echo
 echo "result: $passed passed, $failed failed, $skipped skipped"
 [ "$failed" -eq 0 ]

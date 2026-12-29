@@ -288,13 +288,14 @@ option: --json | print it as JSON
 text: the short list: state (running or orphaned), lead, agents, disk and founder per team
 
 command: dashboard
-usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>]
+usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>] [--no-tick]
 summary: every team on this machine, across every project (prefix O opens it)
 option: --json | print it as JSON
 option: --once | print once and exit
 option: --interval <seconds> | redraw every that many seconds (default 5)
 option: --full | also read teams whose session is not live (slower)
 option: --socket <path> | ask that tmux server instead of the default one
+option: --no-tick | skip delivery clocks and login probes
 text: EVERY team on this machine, across every project, in one read-only view:
 text: per agent its state, the cpu and memory of its process tree, context use and
 text: when its transcript was last written; per team its totals, state and cached
@@ -306,6 +307,20 @@ text: --socket asks that tmux server instead of the default one (the key binding
 text: hands its own #{socket_path} over; the socket is never guessed).
 text: It never runs du: lane totals are what teamctl teams left behind, and the
 text: view says so when the number is stale.
+
+command: map
+usage: teamctl map [--port <number>] [--no-open]
+summary: open the local read-only 3D map of teams and agents
+option: --port <number> | listen on this loopback port (default: choose a free port)
+option: --no-open | print the address without opening the default browser
+text: Watch the teams and agents on this machine in your browser.
+text: The server runs in the foreground. Press Ctrl-C to stop it.
+text: The address holds an access key for this run. Open the full address, and do
+text: not share it.
+text: On other systems than macOS, or with BROWSER set, it only prints the address, so
+text: that the key never shows in the process list.
+text: The map makes no change to store content (SQLite may leave -wal and -shm files
+text: or change their time stamp).
 
 command: panes
 usage: teamctl panes
