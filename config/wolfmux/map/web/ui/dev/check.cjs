@@ -104,7 +104,9 @@ async function check() {
     await visible(compact.getByText('7 without couriers'));
     const attention = compact.getByRole('button', { name: 'What needs me 3' });
     await visible(attention);
-    await visible(compact.getByText('3 messages for you', { exact: true }));
+    const unread = compact.getByText('3 messages for you', { exact: true });
+    await visible(unread);
+    assert.equal((await attention.boundingBox()).height, (await unread.boundingBox()).height);
     const cameraBefore = await compact.locator('canvas').evaluate((canvas) => canvas.toDataURL());
     await attention.press('Enter');
     await visible(compact.getByRole('heading', { name: 'keeper', exact: true }));

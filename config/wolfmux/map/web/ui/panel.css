@@ -31,7 +31,7 @@
     'directory .         detail' minmax(0, 1fr)
     'legend    legend    detail' auto
     'activity  activity  activity' auto
-    / minmax(0, 306px) minmax(0, 1fr) minmax(0, 375px);
+    / minmax(0, 306px) minmax(0, 1fr) minmax(0, 390px);
   gap: var(--wm-gap);
   padding: var(--wm-pad);
   color: var(--wm-foreground);
@@ -417,22 +417,28 @@
 .wm-needs-row { display: flex; align-items: center; gap: 5px; }
 
 .wm-need-button, .wm-drawer-button {
+  flex: none;
   min-height: 40px;
   padding: 7px 11px;
   border-radius: 8px;
   color: var(--wm-foreground);
   font-weight: 690;
+  white-space: nowrap;
 }
 
 .wm-need-button:hover:enabled, .wm-drawer-button:hover { background: var(--wm-accent-wash); }
 .wm-need-button:disabled { color: var(--wm-muted); cursor: default; }
 
 .wm-unread {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
   padding: 5px 8px;
   border-radius: 7px;
   color: var(--wm-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -615,10 +621,10 @@
   .wm-freshness { justify-content: flex-start; margin-inline-start: 0; font-size: 11px; }
   .wm-problem-list { inset-inline-start: 0; }
 
-  .wm-controls { justify-content: flex-start; }
+  .wm-controls { justify-content: flex-start; flex-wrap: wrap; }
   .wm-needs { justify-items: start; }
   .wm-need-button, .wm-drawer-button { min-height: 34px; padding-block: 4px; }
-  .wm-unread { padding-inline: 6px; font-size: 11px; }
+  .wm-unread { min-height: 34px; padding-inline: 6px; font-size: 11px; }
 
   .wm-ui :where(.wm-directory, .wm-detail) { grid-area: body; max-height: 41dvh; }
   .wm-detail { width: 100%; }
