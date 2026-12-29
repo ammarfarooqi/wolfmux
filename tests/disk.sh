@@ -377,9 +377,48 @@ mkfile "$PROJECT/node_modules/rootpkg/index.js" 500
 LINKED="$(teamctl spawn shared glm53 --no-kickoff --link-node-modules 2>&1)"
 SHARED="$(teamctl status --json | jq -r '.agents[] | select(.role == "shared") | .workdir')"
 check "--link-node-modules points the lane at the project's node_modules and says what that means" \
-  '[ -L "$SHARED/node_modules" ] && [ -f "$SHARED/node_modules/rootpkg/index.js" ] && printf "%s" "$LINKED" | grep -q "an install in any lane changes them all"'
+  '[ -L "$SHARED/node_modules" ] && [ -f "$SHARED/node_modules/rootpkg/index.js" ] &&
+   printf "%s" "$LINKED" | grep -q "Dependency installs and removals can modify the source checkout"'
+UNLINKED="$(teamctl status --json | jq -r '.agents[] | select(.role == "later") | .workdir')"
 check "without the flag, and with the policy off, a lane gets no link" \
-  'P="$(teamctl status --json | jq -r ".agents[] | select(.role == \"later\") | .workdir")" && [ ! -e "$P/node_modules" ]'
+  '[ ! -e "$UNLINKED/node_modules" ] && ! printf "%s" "$WARN" | grep -q "Dependency installs and removals can modify the source checkout"'
+
+# Feed command text to the actual hook. No command under review is run.
+guard_deps() {
+  local lane="$1" cwd="$2" expected="$3" cmd output
+  shift 3
+  for cmd in "$@"; do
+    output="$(jq -cn --arg cwd "$cwd" --arg cmd "$cmd" '{tool_name:"Bash",cwd:$cwd,tool_input:{command:$cmd}}' |
+      TEAM_ROLE=deps-test WOLFMUX_WORKTREE="$lane" WOLFMUX_ROOT="$PROJECT" "$REPO/bin/teamctl" _guard)" || return 1
+    if [ -z "$expected" ]; then
+      [ -z "$output" ] || return 1
+    else
+      printf '%s\n' "$output" | jq -e --arg expected "$expected" \
+        '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains($expected))' >/dev/null || return 1
+    fi
+  done
+}
+/bin/mkdir -p "$SHARED/nested" "$UNLINKED/install target" "$UNLINKED/local" "$UNLINKED/local-deps"
+/bin/ln -s "$PROJECT/node_modules" "$UNLINKED/install target/node_modules"
+/bin/ln -s ../local-deps "$UNLINKED/local/node_modules"
+check "destructive paths through the existing link still reach the read-only checkout rule" \
+  'guard_deps "$SHARED" "$SHARED" "read-only for you" "rm -rf node_modules/rootpkg"'
+check "dependency writes and aliases are denied through the linked lane root" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" \
+    "pnpm install" "pn i" "pnpm add lodash" "pnpm rm lodash" "pnpm un lodash" \
+    "npm install" "npm i" "npm ci" "npm clean-install" "npm add lodash" "npm r lodash" \
+    "yarn" "yarn --frozen-lockfile" "yarnpkg add lodash" "yarn remove lodash" "yarn workspace web add lodash" \
+    "bun install" "bun i" "bun ci" "bun add lodash" "bun remove lodash" "corepack pnpm@10 i"'
+check "dependency writes follow shell cwd, package directory options, and workspace-root selection" \
+  'guard_deps "$SHARED" "$SHARED/nested" "linked node_modules outside" "pnpm -w install" "npm install" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
+    "cd \"install target\" && pnpm install" "pnpm -C \"install target\" i" "pnpm add lodash --dir=\"install target\"" \
+    "pnpm --dir \"install target\" --filter web remove lodash" "npm --prefix=\"install target\" ci" "npm uninstall lodash --prefix \"install target\"" \
+    "yarn --cwd \"install target\" install" "bun add lodash --cwd=\"install target\""'
+check "local and absent dependency trees allow installs, and read-only commands still pass on a linked lane" \
+  'guard_deps "$UNLINKED" "$UNLINKED" "" "pnpm install" "npm --prefix local i" "yarn --cwd local" "bun install --cwd local" &&
+   guard_deps "$SHARED" "$SHARED" "" "npm ls" "pnpm list --depth 0" "yarn why lodash" "yarn --version" "bun pm ls" "bun install --help" \
+    "npm run install" "printf pnpm\\ install"'
 teamctl policy link-node-modules on >/dev/null 2>&1
 check "policy link-node-modules on does it for every spawn" \
   'teamctl spawn shared2 glm53 --no-kickoff >/dev/null 2>&1 && P="$(teamctl status --json | jq -r ".agents[] | select(.role == \"shared2\") | .workdir")" && [ -L "$P/node_modules" ]'
