@@ -36,8 +36,8 @@ function arrangement(snapshot) {
   });
 }
 function prepareSun(span) {
-  const sun = new T.DirectionalLight(0xffefcf,2.23);
-  sun.position.set(-41,71,36);
+  const sun = new T.DirectionalLight(0xffeed7,2.496);
+  sun.position.set(-51,68,31);
   sun.castShadow=true;
   sun.shadow.mapSize.set(4096,4096);
   Object.assign(sun.shadow.camera,{left:-span,right:span,bottom:-span,top:span,near:1,far:200});
@@ -68,11 +68,11 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
     return {object,labelAnchor,bounds,focus,color};
   }
   function build({t,crew,rx,rz,x,z,idx,color}) {
-    const team=entity(x,-.764,z,rx*1.86,1.48,rz*1.86,preset(x,1.066,z,Math.max(rx*1.38,rz*1.65+4.377),32),color);
+    const team=entity(x,-.764,z,rx*1.86,1.48,rz*1.86,preset(x,1.066,z,Math.max(rx*1.807,rz*1.656+4.728),36),color);
     team.labelAnchor.position.set(x,-1.602,z+rz*1.114);
     teams.set(t.id,team);
     const g=group(layer,x,0,z);
-    const shelf=island(g,rx,rz,t.id,color,idx,t.is_hub);
+    const shelf=island(g,rx,rz,t.id,color,idx,t.is_hub,seats(crew.length));
     const water=new T.Mesh(shelf,lagoon);
     water.position.set(x,-1.588,z);
     layer.add(water);
@@ -94,7 +94,7 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
         const parts=wolf(actor,a,state);
         const look=angle*.68;
         parts.head.rotation.y=-angle*.173;
-        const agent=entity(ax,1.243,az,1.556,2.486,1.309,preset(ax+.257*Math.sin(look),1.263,az+.257*Math.cos(look),5.765,19,look-.46),color);
+        const agent=entity(ax,1.243,az,1.556,2.486,1.309,preset(ax+.257*Math.sin(look),1.207,az+.257*Math.cos(look),4.89,27,angle+(angle>0?.591:-.591)),color);
         agent.labelAnchor.position.y=2.712;
         agents.set(a.id,agent);
       }
@@ -126,7 +126,7 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
   }
   const world={
     group:root,background:new T.Color(0x155c86),
-    lights:[new T.HemisphereLight(0xfffcff,0xffd5cd,1.712),sun],camera,
+    lights:[new T.HemisphereLight(0xe3efff,0xffcccb,1.524),sun],camera,
     team:id=>teams.get(id),agent:id=>agents.get(id),human:()=>person,
     setSnapshot(s){data=s;dirty=true;},
     setAgent(id,state){states.set(id,state);dirty=true;},
@@ -145,4 +145,13 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
   };
   rebuild();
   return world;
+}
+
+export function createLabel({kind}) {
+  const element=document.createElement('button');
+  element.type='button';
+  element.className='bay-label bay-'+kind;
+  const name=document.createElement('strong'), detail=document.createElement('span');
+  element.append(name,detail);
+  return {element,name,detail};
 }

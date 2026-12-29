@@ -28,10 +28,10 @@ export function ocean() {
         float n=noise(p*vec2(.5,1.25)+swell+vec2(0.,t*.36));
         float v=noise(p*vec2(1.25,4.45)+vec2(t,n));
         float deep=clamp(.36+sin(p.y*.049)*.17+sin(p.x*.067)*.09+swell*.37+n*.099,0.,1.);
-        vec3 col=mix(vec3(.008,.48,.61),vec3(.009,.093,.27),deep);
-        col+=vec3(.00,.042,.045)*smoothstep(.48,.58,n);
-        col+=vec3(.08,.18,.17)*smoothstep(.765,.796,v*.67+n*.33);
-        col+=vec3(.64,.85,.83)*smoothstep(.877,.9,v*.82+n*.18);
+        vec3 col=mix(vec3(.01,.488,.634),vec3(.003,.063,.248),deep);
+        col+=vec3(.00,.023,.024)*smoothstep(.48,.58,n);
+        col+=vec3(.08,.18,.17)*smoothstep(.79,.82,v*.67+n*.33);
+        col+=vec3(.64,.85,.83)*smoothstep(.912,.942,v*.82+n*.18);
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
       }`
@@ -43,17 +43,19 @@ export function ocean() {
 }
 
 const ivory=0xfff0cc, ink=0x233856, wood=0x83482e, gold=0xffb323;
-function terrain(p,rx,rz,seed,rand) {
-  const count=54, phase=rand()*TAU, a=[];
+function terrain(p,rx,rz,seed,rand,pods,kind) {
+  const count=76, phase=rand()*TAU, a=[];
   for(let i=0;i<count;i++) {
     const t=TAU*i/count;
-    const r=1+.044*Math.sin(3*t+phase)+.034*Math.sin(5*t-phase)+.022*Math.cos(8*t+phase)+rand()*.018;
+    const r=1+.052*Math.sin(3*t+phase)+.036*Math.sin(5*t-phase)+.028*Math.cos(8*t+phase)+rand()*.019;
     a.push([Math.sin(t)*r,Math.cos(t)*r]);
   }
   const verts=[], colors=[];
   function point(i,r,y){
     const q=a[i%count];
-    return [q[0]*rx*r,y,q[1]*rz*r];
+    const t=TAU*i/count;
+    const shelf=Math.max(0,r-.928)*(.67*Math.sin(t*3+phase)+.34*Math.sin(5*t));
+    return [q[0]*rx*(r+shelf),y,q[1]*rz*(r+shelf)];
   }
   function band(r,y,s,h,c,variance=.06) {
     for(let i=0;i<count;i++) {
@@ -63,8 +65,30 @@ function terrain(p,rx,rz,seed,rand) {
       for(let j=0;j<6;j++) colors.push(...tint.toArray());
     }
   }
-  band(0,0,.865,0,0xa6cf58,.014);
-  band(.865,0,.921,-.064,0x9ccc4c);
+  const turf = new T.Color([0x89c74e,0x90c853,0xa1d457,0x70c669,0xb1c954,0x6bc878,0xc2ca59][kind%7]);
+  const path = new T.Color(0xffcc76);
+  const green = new T.Color(0x4aa640);
+  function meadow([x,y,z]) {
+    const v = Math.sin(x*3+Math.cos(z*4)) * Math.cos(z*3) + Math.sin(x+phase)*Math.sin(z*1.7);
+    const dist = Math.min(...pods.map(([a,b])=>Math.hypot(x-a,z-b)));
+    const t = Math.min(1,Math.max(0, (dist-1.744+.149*v)*.91));
+    const shade = .78+.227*Math.min(1,Math.max(0,(dist-1.13)*.6));
+    const edge = Math.hypot(x/rx,z/rz);
+    return path.clone().lerp(turf,t).lerp(green,Math.max(0,edge-.606)*.957)
+      .multiplyScalar(shade*(.973+v*.054)).toArray();
+  }
+  let prev=a.map(()=>[0,0,0]);
+  for(let j=1;j<=37;j++) {
+    const next=a.map((_,i)=>point(i,.865*j/37,0));
+    const inner=prev.map(meadow),outer=next.map(meadow);
+    for (let i=0;i<count;i++) {
+      const k=(i+1)%count;
+      verts.push(...prev[i],...next[i],...prev[k],...prev[k],...next[i],...next[k]);
+      colors.push(...inner[i],...outer[i],...inner[k],...inner[k],...outer[i],...outer[k]);
+    }
+    prev=next;
+  }
+  band(.865,0,.921,-.064,0x7ebc41);
   band(.921,-.064,.959,-.245,0x65a941);
   band(.959,-.245,.942,-.381,0x408645);
   band(.942,-.381,.948,-.77,0xbc7548,.21);
@@ -84,7 +108,7 @@ function terrain(p,rx,rz,seed,rand) {
   const pos=shelf.attributes.position, col=[];
   for(let i=0;i<pos.count;i++){
     const q=a[(i%(count+1))%count];
-    const r=i<=count?1.059:1.33;
+    const r=i<=count?1.0:1.423;
     pos.setXYZ(i,q[0]*rx*r,0,q[1]*rz*r);
     col.push(.024,.79,.759,i<=count?.93:0);
   }
@@ -97,9 +121,13 @@ function pine(p,x,y,z,size,rand) {
   stick(stem,wood,[0,0,0],[.214,1.79,0],.147,.099);
   stick(stem,wood,[.108,.77,0],[-.63,1.265,0],.1,.061);
   for(const [i,j,r] of [[-.513,1.45,.677],[.468,1.832,.774],[-.1,2.318,.732]]) {
-    ball(stem,0x166149,i,j,0,r,r*.65,r,9);
-    ball(stem,0x239e59,i-.058,j+.149,-.033,r*.949,r*.648,r*.939,9);
-    ball(stem,0x74bd41,i-.198,j+r*.456,.037,r*.687,r*.368,r*.74,8);
+    ball(stem,0x105443,i,j,0,r,r*.777,r,10);
+    for (let k=0;k<5;k++) {
+      const t=k*TAU/5, dx=Math.cos(t), dz=Math.sin(t);
+      ball(stem,k%2?0x1e9052:0x2f9c46,i+dx*r*.61,j+.216,dz*r*.61,r*.549,r*.548,r*.55,8);
+      ball(stem,k%2?0x6cb438:0x96bc32,i+dx*r*.473,j+.41,dz*r*.493,r*.512,r*.432,r*.511,8);
+    }
+    ball(stem,0x74bd41,i-.098,j+.531,.037,r*.687,r*.368,r*.74,10);
   }
 }
 function brush(p,x,y,z,r,rand,flower=false) {
@@ -113,16 +141,19 @@ function brush(p,x,y,z,r,rand,flower=false) {
     if(flower && k%2) ball(s,k===3?ivory:0xff8743,0,.741,.27,.163,.139,.157,7);
   }
 }
-export function island(p,rx,rz,seed,color,kind,human) {
+export function island(p,rx,rz,seed,color,kind,human,pods) {
   const rand=random(seed);
-  const shelf=terrain(p,rx,rz,seed,rand);
+  const shelf=terrain(p,rx,rz,seed,rand,pods,kind);
   const side=kind%2?-1:1;
   for(let cluster=0;cluster<5;cluster++) {
     const angle=[-1.28,1.34,-2.229,2.249,3.17][cluster]+rand()*.23;
     const x=Math.sin(angle)*rx*.835, z=Math.cos(angle)*rz*.829;
     const nearTower=Math.sign(x)===side && z<0;
     const s=nearTower?.369:Math.min(1.275,rx*.152);
-    if(cluster>=2 && !nearTower) pine(p,x,0,z,s*(1.22+rand()*.45),rand);
+    if(cluster>=2 && !nearTower) {
+      pine(p,x,0,z,s*(.988+rand()*.416),rand);
+      pine(p,x+1.06*s,0,z-.334,s*.724,rand);
+    }
     for(let j=0;j<4;j++){
       const r=(.36+rand()*.645)*s;
       const dx=x+(rand()-.5)*1.941, dz=z+(rand()-.5)*1.288;
@@ -130,7 +161,7 @@ export function island(p,rx,rz,seed,color,kind,human) {
       else ball(p,j===2?0x529c37:0x1f8142,dx,0,dz,r,r*.88,r,8);
     }
   }
-  for(let i=0;i<rx*4;i++) {
+  for(let i=0;i<rx*8;i++) {
     const a=rand()*TAU,r=.743+rand()*.171,x=Math.sin(a)*rx*r,z=Math.cos(a)*rz*r;
     const v=rand();
     if(v<.2) brush(p,x,0,z,.317+rand()*.342,rand);
@@ -146,7 +177,7 @@ export function island(p,rx,rz,seed,color,kind,human) {
       rock(p,k%2?0x796f73:0x9c8c7d,Math.sin(t)*rx*r,-1.325,Math.cos(t)*rz*r,w,w*(.67+rand()),w*.853);
     }
   }
-  const bx=side*rx*.536, bz=-rz*.496;
+  const bx=side*rx*(rx>9?.559:.519), bz=-rz*(rx>9?.632:.558);
   landmark(group(p,bx,0,bz,-side*.32),color,kind,human);
   if(human) pier(group(p,-side*rx*.675,0,rz*.484,-side*.839));
   return shelf;
@@ -161,7 +192,7 @@ function pier(p) {
   }
 }
 function landmark(p,color,kind,hub) {
-  const h=hub?4.44:2.577;
+  const h=hub?4.44:[2.7,2.92,2.1,1.95,2.7,1.77,2.01][kind%7];
   drum(p,ink,0,.204,0,1.172,.41,1.111,12);
   drum(p,ivory,0,h/2+.21,0,1.081,h,.724,16);
   drum(p,color,0,h*.741,0,.917,.619,.848,16);
@@ -176,9 +207,24 @@ function landmark(p,color,kind,hub) {
     ball(g,0x6cddef,0,h*.75,.913,.142,.151,.064);
     stick(g,ink,[0,h+.386,.651],[0,h+1.343,.651],.057);
   }
+  if(!hub && kind%3===2) {
+    ball(p,color,0,h+.495,0,1.16,1.207,1.16,18);
+    drum(p,ivory,0,h+.49,0,1.211,.167,1.211,20);
+    const lens=group(p,0,h+1.017,.146,-.57);
+    lens.rotation.x=-.425;
+    stick(lens,ink,[0,0,0],[0,0,1.677],.318,.463,16);
+    stick(lens,gold,[0,0,1.572],[0,0,1.746],.482,.482,16);
+    ball(lens,0x4ae1e6,0,0,1.763,.418,.418,.134);
+  } else if (!hub && kind%3===0) {
+    for(let j=0;j<3;j++) {
+      drum(p,color,0,h+.619+j*.503,0,1.374-j*.31,.594,.776-j*.31,8);
+      drum(p,ivory,0,h+.351+j*.503,0,1.388-j*.31,.092,1.346-j*.31,8);
+    }
+  } else {
   drum(p,hub?0xffdd64:0x8de0ec,0,h+.891,0,.619,.86,.619,12);
   drum(p,ink,0,h+1.326,0,.887,.129,.887,16);
   drum(p,color,0,h+1.681,0,.955,.648,.165,16);
+  }
   drum(p,gold,0,h+2.081,0,.13,.201);
   stick(p,wood,[0,h+2,0],[0,h+3.214,0],.046);
   box(p,color,.594,h+2.84,0,1.18,.641,.049);
