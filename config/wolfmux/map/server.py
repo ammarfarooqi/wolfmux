@@ -2,10 +2,12 @@
 
 import argparse
 import errno
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
 import sys
 from threading import Thread
 from urllib.parse import parse_qs, unquote
@@ -13,6 +15,8 @@ import webbrowser
 
 
 LOOPBACK = "127.0.0.1"
+KEY_HEADER = "X-Wolfmux-Map-Key"
+TRUSTED_SITES = ("same-origin", "none")
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
     "font-src 'self'; connect-src 'self'; frame-ancestors 'none'"
@@ -62,9 +66,17 @@ class MapServer(ThreadingHTTPServer):
     def __init__(self, port, feed, assets):
         self.feed = feed
         self.assets = assets
+        # Other local accounts and pages can reach the port. The key lives only
+        # in this process and in the URL given to the person who started it.
+        self.key = secrets.token_urlsafe(32)
         super().__init__((LOOPBACK, port), MapHandler)
         actual_port = self.server_port
         self.allowed_hosts = {f"{LOOPBACK}:{actual_port}", f"localhost:{actual_port}"}
+
+    @property
+    def url(self):
+        # Browsers never send the fragment, so the key stays out of requests.
+        return f"http://{LOOPBACK}:{self.server_port}/#key={self.key}"
 
     def get_request(self):
         connection, address = super().get_request()
@@ -160,12 +172,19 @@ class MapHandler(BaseHTTPRequestHandler):
         else:
             self.respond(200, *asset)
 
-    def serve_api(self, path, query):
+    def may_use_api(self):
+        # Another localhost port counts as "same-site", so only the page itself
+        # and direct requests pass.
         sites = self.headers.get_all("Sec-Fetch-Site", [])
-        if any(
-            site.strip().lower() == "cross-site"
-            for field in sites for site in field.split(",")
-        ):
+        if any(site.strip().lower() not in TRUSTED_SITES for site in sites):
+            return False
+        keys = self.headers.get_all(KEY_HEADER, [])
+        return len(keys) == 1 and hmac.compare_digest(
+            keys[0].encode("utf-8", "replace"), self.server.key.encode("ascii"),
+        )
+
+    def serve_api(self, path, query):
+        if not self.may_use_api():
             self.send_error(403)
             return
         if path not in ("/api/snapshot", "/api/events"):
@@ -221,10 +240,9 @@ def main():
         return 1
     try:
         with MapServer(args.port, feed, assets) as server:
-            url = f"http://{LOOPBACK}:{server.server_port}"
-            print(url, flush=True)
+            print(server.url, flush=True)
             if not args.no_open:
-                Thread(target=open_browser, args=(url,), daemon=True).start()
+                Thread(target=open_browser, args=(server.url,), daemon=True).start()
             server.serve_forever()
     except KeyboardInterrupt:
         return 0

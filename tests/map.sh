@@ -25,13 +25,14 @@ from urllib.parse import urlencode, urlsplit
 repo = Path(sys.argv[1])
 source = repo / "config/wolfmux"
 teamctl = repo / "bin/teamctl"
+KEY_HEADER = "X-Wolfmux-Map-Key"
 
 
-def request(port, target, method="GET", headers=None):
+def request(port, target, method="GET", headers=None, key=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
         if headers is None:
-            connection.request(method, target)
+            connection.request(method, target, headers={KEY_HEADER: key} if key else {})
         else:
             connection.putrequest(method, target, skip_host=True)
             for name, value in headers:
@@ -64,8 +65,11 @@ def serve(directory, env, *args):
             assert select.select([process.stdout], [], [], 10)[0], "server address timed out"
             address = urlsplit(process.stdout.readline().strip())
             assert address.scheme == "http" and address.hostname == "127.0.0.1"
-            assert address.port
-            yield address.port
+            assert address.port and address.path == "/" and not address.query
+            assert address.fragment.startswith("key=")
+            key = address.fragment[len("key="):]
+            assert len(key) >= 43, "the access key holds 32 random bytes"
+            yield address.port, key
         finally:
             if process.poll() is None:
                 process.send_signal(signal.SIGINT)
@@ -134,7 +138,7 @@ class Feed:
         assert listener.socket.getsockname()[0] == "127.0.0.1"
     print("  pass  the server binds IPv4 loopback only")
 
-    with serve(root, env, "--no-open") as port:
+    with serve(root, env, "--no-open") as (port, key):
         host = [("Host", f"localhost:{port}")]
         status, headers, page = request(port, "/", headers=host)
         assert status == 200 and page == (web / "index.html").read_bytes()
@@ -163,22 +167,37 @@ class Feed:
 
         for hosts in ([], [("Host", f"foreign.example:{port}")], [("Host", "localhost")], host * 2):
             assert request(port, "/", headers=hosts)[0] == 403, hosts
+        keyed = host + [(KEY_HEADER, key)]
         for path in ("/api/snapshot", "/api/events", "/api/%73napshot"):
-            assert request(port, path, headers=host + [("Sec-Fetch-Site", "cross-site")])[0] == 403
-        print("  pass  foreign, missing and duplicate hosts and cross-site API requests are refused")
+            for site in ("cross-site", "same-site", "", "unknown", "same-origin, same-site"):
+                assert request(port, path, headers=keyed + [("Sec-Fetch-Site", site)])[0] == 403, site
+        print("  pass  foreign, missing and duplicate hosts and API requests of other sites are refused")
 
-        status, _, body = request(port, "/api/snapshot", headers=host + [("Sec-Fetch-Site", "same-origin")])
-        assert status == 200 and json.loads(body)["projects"] == []
-        status, _, body = request(port, "/api/events")
+        for path in ("/api/snapshot", "/api/events", "/api/%73napshot", "/api/absent"):
+            for headers in (
+                [], [(KEY_HEADER, "")], [(KEY_HEADER, "wrong")], [(KEY_HEADER, key[:-1])],
+                [(KEY_HEADER, key + "x")], [(KEY_HEADER, "\xe9" * len(key))],
+                [(KEY_HEADER, key), (KEY_HEADER, key)],
+            ):
+                status, _, body = request(port, path, headers=host + headers)
+                assert status == 403 and json.loads(body) == {"error": "Forbidden"}, (path, headers)
+            assert request(port, f"{path}?key={key}", headers=host)[0] == 403
+        assert request(port, "/api/absent", key=key)[0] == 404
+        print("  pass  the API needs exactly one correct key header; a key in the query does not count")
+
+        for site in ("same-origin", "none"):
+            status, _, body = request(port, "/api/snapshot", headers=keyed + [("Sec-Fetch-Site", site)])
+            assert status == 200 and json.loads(body)["projects"] == [], site
+        status, _, body = request(port, "/api/events", key=key)
         assert status == 200 and json.loads(body) == {"cursor": "initial", "events": []}
         cursor = "opaque=/+"
-        status, _, body = request(port, "/api/events?" + urlencode({"after": cursor}))
+        status, _, body = request(port, "/api/events?" + urlencode({"after": cursor}), key=key)
         assert status == 200 and json.loads(body) == {"cursor": cursor, "events": []}
-        status, _, body = request(port, "/api/events?after=broken")
+        status, _, body = request(port, "/api/events?after=broken", key=key)
         assert status == 500 and json.loads(body) == {"error": "Internal Server Error"}
-        status, _, body = request(port, "/api/events?after=invalid")
+        status, _, body = request(port, "/api/events?after=invalid", key=key)
         assert status == 400 and json.loads(body) == {"error": "Bad Request"}
-        status, _, body = request(port, "/api/events?after=one&after=two", method="HEAD")
+        status, _, body = request(port, "/api/events?after=one&after=two", method="HEAD", key=key)
         assert status == 400 and not body
         print("  pass  API JSON, cursor forwarding, safe errors and response headers")
 
@@ -190,11 +209,12 @@ class Feed:
         assert not occupied.stdout and not browser_log.exists()
         print("  pass  occupied port message and --no-open")
 
-    with serve(root, env, f"--port={port}") as reopened_port:
-        assert reopened_port == port
+    with serve(root, env, f"--port={port}") as (reopened_port, new_key):
+        assert reopened_port == port and new_key != key
+        assert request(port, "/api/snapshot", key=key)[0] == 403, "a restart voids the old key"
         deadline = time.monotonic() + 5
         while not browser_log.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert browser_log.read_text().strip() == f"http://127.0.0.1:{port}"
+        assert browser_log.read_text().strip() == f"http://127.0.0.1:{port}/#key={new_key}"
     print("  pass  Ctrl-C exits cleanly and the default browser opens the chosen URL")
 PY
