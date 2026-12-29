@@ -64,7 +64,7 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
     </div>
     <div class="pitch">
       <div>
-        <p>One lead plans and reviews. Workers build in their own Git branches.${flags.map ? ' You watch it all on one map.' : ''}</p>
+        <p>Orchestrate Claude, Codex and more as one engineering team. A&nbsp;lead plans, delegates and reviews. Specialists build in parallel, each in an isolated Git worktree.${flags.map ? ' You direct the work from a live map.' : ''}</p>
         ${coming ? `<p class="coming">${coming}</p>` : ''}
       </div>
       <div class="actions">${start}<a href="#${first}">See how <span aria-hidden="true">↓</span></a></div>
