@@ -324,12 +324,13 @@ if [ -e "$0.fail" ]; then echo "private detail" >&2; exit 1; fi
     osascript.chmod(0o700)
     url = "http://127.0.0.1:1/#key=KEY-marker_7"
 
-    def open_with(platform="darwin", program=osascript, **extra):
+    # Only the hanging opener may reach its limit: a busy Mac can need seconds to start one.
+    def open_with(platform="darwin", program=osascript, timeout=60, **extra):
         output = io.StringIO()
         for suffix in ("public", "stdin"):
             Path(f"{osascript}.{suffix}").unlink(missing_ok=True)
         with patch.dict(os.environ, extra), patch.object(server_module, "OSASCRIPT", str(program)), \
-                patch.object(server_module, "OPEN_TIMEOUT", 1), \
+                patch.object(server_module, "OPEN_TIMEOUT", timeout), \
                 patch.object(server_module.sys, "platform", platform), redirect_stderr(output):
             if not extra:
                 os.environ.pop("BROWSER", None)
@@ -342,10 +343,10 @@ if [ -e "$0.fail" ]; then echo "private detail" >&2; exit 1; fi
     print("  pass  macOS opens the URL without the key in an argument or the environment")
 
     fallback = f"teamctl map: open this address in your browser: {url}\n"
-    for name in ("fail", "hang"):
+    for name, timeout in (("fail", 60), ("hang", 1)):
         flag = Path(f"{osascript}.{name}")
         flag.touch()
-        assert open_with() == fallback, name
+        assert open_with(timeout=timeout) == fallback, name
         flag.unlink()
     assert open_with(program=root / "absent") == fallback
     for options in ({"platform": "linux"}, {"BROWSER": str(browser)}):
