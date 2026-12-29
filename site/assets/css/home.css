@@ -226,6 +226,5 @@
   .empty.phone { display: grid; }
   .shot.desktop, .shot a.desktop { display: none; }
   .portrait { aspect-ratio: {{phone-screenshot-ratio}}; max-width: 24.375rem; margin-inline: auto; }
-  .mac .shot:not(.empty) { aspect-ratio: 1; }
   .ribbons { height: 76%; }
 }
