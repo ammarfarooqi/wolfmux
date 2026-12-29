@@ -129,6 +129,7 @@
 }
 
 .wm-totals > div { display: flex; align-items: baseline; gap: 5px; }
+.wm-totals-unknown { font-size: 12px; }
 
 .wm-totals dd {
   order: -1;
@@ -289,6 +290,19 @@
 .wm-stopped-teams > summary { font-weight: 650; }
 .wm-stopped-agents > summary { padding-inline-start: 20px; }
 
+.wm-inactive-team > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wm-foreground);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.wm-inactive-team > summary::-webkit-details-marker { display: none; }
+.wm-inactive-team .wm-state { margin-inline-start: auto; flex: none; }
+.wm-inactive-team[open] .wm-disclosure-marker { transform: rotate(90deg); }
+
 .wm-member {
   min-height: 30px;
   padding-inline-start: 20px;
@@ -321,8 +335,12 @@
 }
 
 .wm-empty { padding: 10px 12px; color: var(--wm-muted); }
-.wm-trouble .wm-section-header { background: var(--wm-danger-wash); border-radius: 9px 9px 0 0; }
-.wm-trouble-count { color: var(--wm-danger); font-variant-numeric: tabular-nums; font-weight: 680; }
+.wm-pending-issues { padding: 0 12px 10px; color: var(--wm-muted); overflow-wrap: anywhere; }
+.wm-pending-issues > li + li { margin-top: 6px; }
+.wm-trouble .wm-section-header { background: var(--wm-accent-wash); }
+.wm-trouble[data-alert="true"] .wm-section-header { background: var(--wm-danger-wash); }
+.wm-trouble-count { color: var(--wm-accent); font-variant-numeric: tabular-nums; font-weight: 680; }
+.wm-trouble[data-alert="true"] .wm-trouble-count { color: var(--wm-danger); }
 .wm-trouble-list > li + li, .wm-event + .wm-event { border-top: 1px solid var(--wm-border); }
 
 .wm-trouble-entry {

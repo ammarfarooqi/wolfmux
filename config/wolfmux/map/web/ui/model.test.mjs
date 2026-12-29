@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ageText, groupDirectory, mergeEvents, snapshotAge, sortTasks, sortTrouble, timeSince } from './model.mjs';
+import { ageText, groupDirectory, hasTeamData, mergeEvents, snapshotAge, sortTasks, sortTrouble, timeSince } from './model.mjs';
 
 const NOW = '2026-12-29T09:30:00.000Z';
 const BEFORE = '2026-12-29T09:27:30.000Z';
@@ -22,6 +22,14 @@ test('data age uses server age when the browser clock is behind', () => {
   assert.equal(snapshotAge({ at: BEFORE, stale_seconds: 10 }, now, now + 5000), 155);
   assert.equal(snapshotAge({ at: NOW, stale_seconds: 20 }, now - 7000, now), 27);
   assert.equal(snapshotAge({ at: null, stale_seconds: null }, now, now), null);
+});
+
+test('distinguishes an empty dashboard from an unavailable sample', () => {
+  const problems = [{ project: null, what: 'Dashboard sampling' }];
+  assert.equal(hasTeamData(undefined), false);
+  assert.equal(hasTeamData({ projects: [{ teams: [] }], problems }), false);
+  assert.equal(hasTeamData({ projects: [], problems: [] }), true);
+  assert.equal(hasTeamData({ projects: [{ teams: [{}] }], problems }), true);
 });
 
 test('puts the active hub first, separates stopped agents, and searches both groups', () => {

@@ -38,9 +38,12 @@ async function check() {
     assert.match(await desktop.getByRole('region', { name: 'Directory' }).locator('h3').first().innerText(), /^CTO/);
     const stoppedTeams = desktop.locator('.wm-stopped-teams');
     assert.equal(await stoppedTeams.evaluate((node) => node.open), false);
-    await visible(desktop.getByRole('button', { name: /Workbench/ }), false);
+    await visible(desktop.getByText('Workbench', { exact: true }), false);
     await stoppedTeams.locator('summary').first().click();
-    await visible(desktop.getByRole('button', { name: /Workbench/ }));
+    await visible(desktop.getByText('Workbench', { exact: true }));
+    await visible(desktop.getByRole('button', { name: 'runner Stopped' }), false);
+    await desktop.getByText('Workbench', { exact: true }).click();
+    await visible(desktop.getByRole('button', { name: 'runner Stopped' }));
     await search.fill('runner');
     await visible(desktop.getByRole('button', { name: 'runner Stopped' }));
     await search.fill('feed');
@@ -67,6 +70,13 @@ async function check() {
     await visible(desktop.getByText('lumen · Store busy'));
     await desktop.locator('.wm-problems summary').click();
     await desktop.screenshot({ path: path.join(output, 'panel-desktop-dark.png') });
+
+    await desktop.goto(url + '?pending');
+    await visible(desktop.getByRole('banner').getByText('Teams not known yet'));
+    await visible(desktop.getByRole('region', { name: 'Directory' }).getByText('Teams not known yet'));
+    await visible(desktop.getByRole('region', { name: 'Directory' }).getByText('Dashboard sampling'));
+    await visible(desktop.getByRole('region', { name: 'Needs attention' }), false);
+    await desktop.screenshot({ path: path.join(output, 'panel-before-first-sample.png') });
 
     await mobile.goto(url + '?theme=dark&lost');
     const dock = mobile.getByRole('navigation', { name: 'Map panels' });

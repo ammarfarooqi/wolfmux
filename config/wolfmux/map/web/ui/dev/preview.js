@@ -3,6 +3,7 @@ import { createPanel } from '../index.js';
 
 const params = new URLSearchParams(location.search);
 const dark = params.get('theme') === 'dark';
+const pending = params.has('pending');
 document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 
 const now = Date.now();
@@ -142,10 +143,13 @@ const overlay = createPanel(document.querySelector('#panel'), {
 });
 
 window.addEventListener('resize', draw);
-overlay.setSnapshot(snapshot);
-overlay.addEvents(events);
+overlay.setSnapshot(pending ? {
+  at: null, stale_seconds: null, projects: [], trouble: [],
+  problems: [{ project: null, what: 'Dashboard sampling' }],
+} : snapshot);
+if (!pending) overlay.addEvents(events);
 overlay.setConnection(params.has('lost') ? 'lost' : 'live', new Date(now).toISOString());
-if (params.has('agent') || innerWidth > 760) {
+if (!pending && (params.has('agent') || innerWidth > 760)) {
   highlighted = panel.id;
   overlay.select(panel.id);
 }

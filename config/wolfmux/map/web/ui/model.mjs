@@ -34,6 +34,10 @@ export function snapshotAge(snapshot, receivedAt, now = Date.now()) {
   return Math.max(sampledAge ?? 0, snapshot.stale_seconds + elapsed);
 }
 
+export function hasTeamData(snapshot) {
+  return Boolean(snapshot && (!snapshot.problems.length || snapshot.projects.some(({ teams }) => teams.length)));
+}
+
 export function groupDirectory(projects, query = '') {
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = (value) => terms.every((term) => value.includes(term));

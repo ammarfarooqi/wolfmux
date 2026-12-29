@@ -1,5 +1,5 @@
 import {
-  UNKNOWN, TROUBLE_TYPES, ageText, groupDirectory, mergeEvents, snapshotAge,
+  UNKNOWN, TROUBLE_TYPES, ageText, groupDirectory, hasTeamData, mergeEvents, snapshotAge,
   sortTasks, sortTrouble, stateLabel, timeSince,
 } from './model.mjs';
 
@@ -136,7 +136,6 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   let agents = new Map();
   let view = 'none';
   let connection = 'pending';
-  let lostAt;
   let troubleSignature;
   let directorySignature;
   let problemSignature;
@@ -148,7 +147,10 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   const root = element('div', 'wm-ui');
   const overview = element('header', 'wm-surface wm-overview');
   const title = element('h1', '', 'Wolfmux Map');
+  const unknownTeams = 'Teams not known yet';
+  const totalsUnknown = element('p', 'wm-totals wm-totals-unknown', unknownTeams);
   const totals = element('dl', 'wm-totals');
+  totals.hidden = true;
   const counts = ['Teams', 'Running', 'Stopped'].map((label) => {
     const number = element('dd', '', '—');
     number.setAttribute('aria-label', UNKNOWN);
@@ -167,7 +169,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   const problemList = list('wm-problem-list');
   problems.append(problemSummary, problemList);
   freshness.append(dataAge, connectionStatus, problems);
-  overview.append(title, totals, freshness);
+  overview.append(title, totals, totalsUnknown, freshness);
 
   const directory = section('wm-directory', 'Directory');
   const search = element('input', 'wm-search');
@@ -260,10 +262,13 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
   function renderDirectory() {
     const matches = groupDirectory(snapshot?.projects ?? [], search.value);
     const filtering = Boolean(search.value.trim());
+    const known = hasTeamData(snapshot);
     const memberKeys = (members) => members.map(({ id, role, kind }) => [id, role, kind]);
-    const signature = JSON.stringify([Boolean(snapshot), filtering, matches.map(({ project, team, active, running, stopped }) => [
+    const groupKeys = matches.map(({ project, team, active, running, stopped }) => [
       project.root, team.id, team.name, team.state, active, memberKeys(running), memberKeys(stopped),
-    ])]);
+    ]);
+    const issues = known ? [] : snapshot?.problems ?? [];
+    const signature = JSON.stringify([known, issues, filtering, groupKeys]);
     if (signature === directorySignature) return;
     directorySignature = signature;
     const open = new Set(directoryWasFiltered ? [] :
@@ -311,18 +316,42 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
       return group;
     }
 
+    function renderStoppedTeam(group) {
+      const { project, team, stopped } = group;
+      if (!stopped.length) return renderGroup(group);
+      const key = 'stopped:' + team.id;
+      const item = disclosure(key, null, filtering || open.has(key));
+      item.classList.add('wm-group', 'wm-inactive-team');
+      const summary = item.firstElementChild;
+      const marker = element('span', 'wm-disclosure-marker', '▸');
+      marker.setAttribute('aria-hidden', 'true');
+      const name = element('span', 'wm-team-name');
+      name.append(element('span', '', team.name), element('span', 'wm-project', project.root || UNKNOWN));
+      const count = element('span', 'wm-state', stopped.length + ' stopped');
+      summary.append(marker, name, count);
+      summary.addEventListener('click', () => onFocusTeam(team.id));
+      item.append(renderMembers(stopped));
+      return item;
+    }
+
     const rendered = matches.filter(({ active }) => active).map(renderGroup);
     const stoppedTeams = matches.filter(({ active }) => !active);
     if (stoppedTeams.length) {
       const inactive = disclosure('stopped-teams', 'Stopped teams (' + stoppedTeams.length + ')',
         filtering || open.has('stopped-teams'));
       inactive.classList.add('wm-stopped-teams');
-      inactive.append(...stoppedTeams.map(renderGroup));
+      inactive.append(...stoppedTeams.map(renderStoppedTeam));
       rendered.push(inactive);
     }
-    replaceList(groups, rendered.length ? rendered : [
-      element('p', 'wm-empty', snapshot ? 'No matching teams or agents' : 'Waiting for map data'),
-    ], search);
+    if (!rendered.length) {
+      rendered.push(element('p', 'wm-empty', known ? 'No matching teams or agents' : unknownTeams));
+      if (issues.length) {
+        const pendingIssues = list('wm-pending-issues');
+        pendingIssues.append(...problemRows(issues));
+        rendered.push(pendingIssues);
+      }
+    }
+    replaceList(groups, rendered, search);
   }
 
   function renderDetail(now = Date.now()) {
@@ -342,6 +371,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     if (signature === troubleSignature) return;
     troubleSignature = signature;
     trouble.region.hidden = !items.length;
+    trouble.region.dataset.alert = String(items.some((item) => item.kind !== 'human_mail'));
     troubleCount.textContent = items.length;
 
     const rendered = items.map((item) => {
@@ -376,7 +406,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     if (id === 'human') return 'Human';
     const info = agents.get(id);
     if (info) return info.team.name + '/' + info.agent.role;
-    return UNKNOWN;
+    return id ?? UNKNOWN;
   }
 
   function renderActivity(now = Date.now()) {
@@ -407,8 +437,11 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
     problems.hidden = !snapshot.problems.length;
     if (problems.hidden) problems.open = false;
     problemSummary.textContent = snapshot.problems.length + (snapshot.problems.length === 1 ? ' data issue' : ' data issues');
-    problemList.replaceChildren(...snapshot.problems.map(({ project, what }) =>
-      element('li', '', project ? project + ' · ' + what : what)));
+    problemList.replaceChildren(...problemRows(snapshot.problems));
+  }
+
+  function problemRows(issues) {
+    return issues.map(({ project, what }) => element('li', '', project ? project + ' · ' + what : what));
   }
 
   function updateTimes(now) {
@@ -441,6 +474,8 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
       counts[index].textContent = count;
       counts[index].removeAttribute('aria-label');
     }
+    totals.hidden = !hasTeamData(value);
+    totalsUnknown.hidden = !totals.hidden;
     renderProblems();
     renderDirectory();
     renderTrouble();
@@ -474,7 +509,7 @@ export function createPanel(host, { onSelect, onFocusTeam }) {
       connection = state;
       connectionStatus.dataset.state = state;
       connectionStatus.textContent = state === 'lost' ? 'Connection lost' : 'Live';
-      lostAt = state === 'lost' ? atIso : null;
+      const lostAt = state === 'lost' ? atIso : null;
       connectionStatus.title = Number.isFinite(Date.parse(lostAt)) ?
         'Connection lost at ' + new Date(lostAt).toLocaleString() : '';
     }
