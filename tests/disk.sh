@@ -362,8 +362,9 @@ sleep 1
 check "policy disk-guard warn lets the same spawn through, with the warning" \
   'printf "%s" "$WARN" | grep -q "spawning anyway" && teamctl status --json | jq -e ".agents[] | select(.role == \"late\") | .state == \"running\""'
 teamctl policy disk-guard off >/dev/null 2>&1
+LATER="$(teamctl spawn later glm53 --no-kickoff 2>&1)"
 check "policy disk-guard off asks nothing at all" \
-  'teamctl spawn later glm53 --no-kickoff 2>&1 | grep -q "spawned:   later" && ! teamctl spawn later glm53 2>&1 | grep -q "free on this disk"'
+  'printf "%s" "$LATER" | grep -q "spawned:   later" && ! printf "%s" "$LATER" | grep -q "free on this disk"'
 check "a policy value that is not a number, or not one of the words, is refused (exit 64)" \
   'teamctl policy disk-min-gb twenty >/dev/null 2>&1; [ $? -eq 64 ] && { teamctl policy disk-min-gb -5 >/dev/null 2>&1; [ $? -eq 64 ]; } && { teamctl policy disk-guard maybe >/dev/null 2>&1; [ $? -eq 64 ]; } && { teamctl policy link-node-modules sometimes >/dev/null 2>&1; [ $? -eq 64 ]; }'
 teamctl policy disk-guard refuse >/dev/null 2>&1
@@ -377,11 +378,12 @@ mkfile "$PROJECT/node_modules/rootpkg/index.js" 500
 LINKED="$(teamctl spawn shared glm53 --no-kickoff --link-node-modules 2>&1)"
 SHARED="$(teamctl status --json | jq -r '.agents[] | select(.role == "shared") | .workdir')"
 check "--link-node-modules points the lane at the project's node_modules and says what that means" \
-  '[ -L "$SHARED/node_modules" ] && [ -f "$SHARED/node_modules/rootpkg/index.js" ] &&
+  'printf "%s" "$LINKED" | grep -q "spawned:   shared" &&
+   [ -L "$SHARED/node_modules" ] && [ -f "$SHARED/node_modules/rootpkg/index.js" ] &&
    printf "%s" "$LINKED" | grep -q "Dependency installs and removals can modify the source checkout"'
 UNLINKED="$(teamctl status --json | jq -r '.agents[] | select(.role == "later") | .workdir')"
 check "without the flag, and with the policy off, a lane gets no link" \
-  '[ ! -e "$UNLINKED/node_modules" ] && ! printf "%s" "$WARN" | grep -q "Dependency installs and removals can modify the source checkout"'
+  '[ ! -e "$UNLINKED/node_modules" ] && ! printf "%s" "$LATER" | grep -q "Dependency installs and removals can modify the source checkout"'
 
 # Feed command text to the actual hook. No command under review is run.
 guard_deps() {
@@ -427,7 +429,8 @@ check "env chdir reaches recursive commands and stays local to its command segme
     "env -C \"install target\" bash -c \"npm i\"" \
     "env -C \"install target\" -S \"yarn install\"" &&
    guard_deps "$UNLINKED" "$UNLINKED" "" \
-    "env -C \"install target\" bash -c \"npm ls\"; npm i"'
+    "env -C \"install target\" bash -c \"npm ls\"; npm i" \
+    "env -C \"install target\" bash -c \"cd .\"; npm i"'
 check "local and absent dependency trees allow installs, and read-only commands still pass on a linked lane" \
   'guard_deps "$UNLINKED" "$UNLINKED" "" "pnpm install" "npm --prefix local i" "yarn --cwd local" "bun install --cwd local" &&
    guard_deps "$SHARED" "$SHARED" "" "npm ls" "pnpm list --depth 0" "yarn why lodash" "yarn --version" "bun pm ls" "bun install --help" \

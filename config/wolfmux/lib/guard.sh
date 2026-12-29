@@ -991,16 +991,16 @@ function emit(x) {
 # Dependency writers often do not spell out node_modules. Use the same link
 # discovery and physical paths as explicit operands, checking ancestors within
 # the lane because a workspace command can install at its root.
-function depsrules(d, p, b, here,   dir, dirs, m, k, w, flag, eq, arg, verb, path) {
+function depsrules(d, p, b, here,   dir, dirs, values, m, k, w, flag, eq, arg, verb, path) {
   m = CM[d]
   if (b == "corepack" && p < m) { b = A[d, ++p]; sub(/@.*$/, "", b) }
   if (b == "pn") b = "pnpm"
   if (b == "yarnpkg") b = "yarn"
-  if (b == "npm") dirs = "^--prefix$"
-  else if (b == "pnpm") dirs = "^(-C|--dir)$"
-  else if (b == "yarn" || b == "bun") dirs = "^--cwd$"
+  if (b == "npm") { dirs = "^--prefix$"; values = "^(--workspace|-w|--registry)$" }
+  else if (b == "pnpm") { dirs = "^(-C|--dir)$"; values = "^(--filter|--filter-prod|-F)$" }
+  else if (b == "yarn") { dirs = "^--cwd$"; values = "^--network-timeout$" }
+  else if (b == "bun") dirs = "^--cwd$"
   else return ""
-  if (PENVDIR != "") here = rpath(PENVDIR, here)
   dir = here
   verb = ""
   for (k = p + 1; k <= m; k++) {
@@ -1011,8 +1011,7 @@ function depsrules(d, p, b, here,   dir, dirs, m, k, w, flag, eq, arg, verb, pat
     arg = ""
     if (flag ~ dirs) { if (eq) arg = substr(w, eq + 1); else if (k < m) arg = A[d, ++k] }
     else if (b == "pnpm" && w ~ /^-C./) arg = substr(w, 3)
-    else if (!eq && ((b == "pnpm" && w ~ /^(--filter|--filter-prod|-F)$/) ||
-                     (b == "npm" && w ~ /^(--workspace|-w)$/))) { k++; continue }
+    else if (!eq && values != "" && flag ~ values) { k++; continue }
     if (arg != "" && !index(AF[d, k], "$")) dir = rpath(arg, here)
     if (w ~ /^-/ || verb != "") continue
     if (b == "pnpm" && w == "recursive") continue
@@ -1290,12 +1289,13 @@ function phaseA(d, here,   i, e, r) {
 }
 # globby(v, f, gs): the word goes to wild() (a wildcard written out, or a group read as "*")
 function globby(v, f, gs) { return gs || (index(f, "g") && v ~ /[*?[]|\{[^}]*(,|\.\.)/) }
-function checkB(d, here, s, e, topipe,   m, k, j, v, r, p, b, walks, tool, inp, tgt, any, rp, n, i, gs) {
+function checkB(d, here, s, e, topipe,   m, k, j, v, r, p, b, walks, tool, inp, tgt, any, rp, n, i, gs, envdir, cmdhere) {
   m = CM[d]; NEWHERE = ""
   inp = PROD[d]; PROD[d] = ""
   for (k = 1; k <= NS[d]; k++) if (SA[d, k] >= s && SA[d, k] < e && (r = run(SX[d, k], d + 1, here)) != "") return r
   collect(d, s)
   p = prog(d, 1); b = (p ? gname(A[d, p], AF[d, p]) : "")
+  envdir = PENVDIR; cmdhere = envdir != "" ? rpath(envdir, here) : here
   slots(d, p); walks = WALKS; tool = TOOL; any = 0
   # every word a group word stands for is checked; with more than one, the group is also a wildcard
   for (k = 1; k <= m; k++) {
@@ -1348,14 +1348,16 @@ function checkB(d, here, s, e, topipe,   m, k, j, v, r, p, b, walks, tool, inp, 
   }
   if (b == "git" && (r = gitrules(d, p)) != "") return r
   if ((r = rootrules(d, p, b, here)) != "") return r
-  if ((r = depsrules(d, p, b, here)) != "") return r
+  if ((r = depsrules(d, p, b, cmdhere)) != "") return r
   if ((b ~ LNS || (b ~ /^g?cp$/ && (hasopt(d, p, "s", "--symbolic-link") || hasopt(d, p, "l", "--link")))) && (r = lnrule(d, p, here)) != "") return r
   tgt = ""
   if (b == "cd" || b == "pushd" || b == "popd") {
     tgt = cdto(d, p, b, here)
     if (tgt != "") { if ((r = lit(tgt)) != "") return r; if (inroot(tgt)) return R_ROOT; cand(tgt) }
   }
-  if ((r = inner(d, p, b, here, inp)) != "") return r
+  if ((r = inner(d, p, b, cmdhere, inp)) != "") return r
+  # A program launched by env cannot change the caller directory.
+  if (envdir != "") NEWHERE = ""
   if (topipe) PROD[d] = producer(d, p)
   if (tgt != "") { OLD[d] = here; NEWHERE = tgt }
   return ""
