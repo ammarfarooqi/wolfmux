@@ -88,3 +88,13 @@ html, body {
   color: var(--map-ui-foreground);
   background: var(--map-ui-background);
 }
+
+.wm-map-leader {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 1px;
+  background: var(--map-ui-muted);
+  transform-origin: left center;
+  visibility: hidden;
+}

@@ -3,23 +3,27 @@
 // snapshot cannot shift surviving teams or agents.
 const columns = 5;
 const capacity = columns * columns;
+// Give the first few desks the whole room. Later arrivals fill the gaps.
+const seatOrder = [
+  12, 13, 0, 4, 20, 24, 10, 14, 2, 22, 6, 8, 16,
+  18, 11, 7, 17, 3, 15, 23, 1, 5, 9, 19, 21,
+];
 const deskWidth = 1.75;
 const deskDepth = 1.8;
 const roomWidth = columns * deskWidth + 0.85;
-const roomDepth = columns * deskDepth + 1.1;
-const stride = 12.25;
+const roomDepth = columns * deskDepth + 2.9;
+const stride = 13.75;
 const human = { id: 'human', role: 'human', kind: 'human', state: 'running' };
 const quiet = {
   x: -stride, z: stride, width: roomWidth, depth: 4.3, seats: [], parked: true,
 };
 
 function* ringCells() {
-  for (let ring = 1; ; ring += 1) {
+  yield* [[-1, -1], [1, 1], [1, -1], [-1, 0], [1, 0], [0, -1], [0, 1]];
+  for (let ring = 2; ; ring += 1) {
     for (let i = -ring; i <= ring; i += 1) yield [i, -ring];
     for (let i = 1 - ring; i <= ring; i += 1) yield [ring, i];
-    for (let i = ring - 1; i >= -ring; i -= 1) {
-      if (i !== -1 || ring !== 1) yield [i, ring];
-    }
+    for (let i = ring - 1; i >= -ring; i -= 1) yield [i, ring];
     for (let i = ring - 1; i > -ring; i -= 1) yield [-ring, i];
   }
 }
@@ -52,11 +56,11 @@ export function createLayout() {
   }
 
   function seat(room, agent, slot) {
-    const index = slot % capacity;
+    const index = seatOrder[slot % capacity];
     return {
       agent, room, isHuman: agent.kind === 'human', isLead: agent.kind === 'lead',
       x: room.x + (index % columns - (columns - 1) / 2) * deskWidth,
-      z: room.z + (Math.floor(index / columns) - (columns - 1) / 2) * deskDepth,
+      z: room.z + 0.9 + (Math.floor(index / columns) - (columns - 1) / 2) * deskDepth,
     };
   }
 
@@ -67,7 +71,28 @@ export function createLayout() {
     const agents = [...team.agents].sort((a, b) => a.id.localeCompare(b.id));
     if (rootHub) agents.push(human);
 
+    function place(destination, location) {
+      destination.seats.push(location);
+      map.seats.set(location.agent.id, location);
+    }
+
+    const stopped = agents.filter(({ state }) => state === 'stopped');
+    const resting = rooms.get(0);
+    const restingColumns = Math.min(12, Math.max(1, Math.ceil(Math.sqrt(stopped.length * 3))));
+    const restingRows = Math.ceil(stopped.length / restingColumns);
+    const spacing = Math.min(0.7, 1.8 / Math.max(1, restingRows));
+    const scale = spacing * 0.72;
+    stopped.forEach((agent, index) => {
+      place(resting, {
+        agent, room: resting, isHuman: false, isLead: agent.kind === 'lead', scale,
+        x: resting.x + (index % restingColumns - (restingColumns - 1) / 2) * spacing,
+        z: resting.z - resting.depth / 2 + 0.55 + Math.floor(index / restingColumns) * spacing,
+      });
+    });
+    resting.stopped = stopped.length;
+
     for (const agent of agents) {
+      if (agent.state === 'stopped') continue;
       if (!slots.has(agent.id)) {
         const isFirstLead = agent.kind === 'lead' && ![...slots.values()].includes(0);
         const slot = agent === human ? 1 : isFirstLead ? 0 : desks.get(team.id).next++;
@@ -77,9 +102,7 @@ export function createLayout() {
       const index = Math.floor(slot / capacity);
       if (!rooms.has(index)) rooms.set(index, room(team, index, rootHub));
       const destination = rooms.get(index);
-      const location = seat(destination, agent, slot);
-      destination.seats.push(location);
-      map.seats.set(agent.id, location);
+      place(destination, seat(destination, agent, slot));
     }
 
     if (team.id !== null) map.teams.set(team.id, rooms.get(0));

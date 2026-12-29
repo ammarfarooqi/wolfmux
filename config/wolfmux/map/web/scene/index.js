@@ -4,6 +4,7 @@ import { createCamera } from './camera.js';
 import { createCouriers } from './couriers.js';
 import { createLabels } from './labels.js';
 import { createLayout } from './layout.js';
+import { observeOverlay } from './overlay.js';
 
 function extent(rooms) {
   return {
@@ -28,7 +29,7 @@ function unavailable(host) {
   return { setSnapshot() {}, playEvents() {}, select() {}, focusTeam() {}, dispose: () => notice.remove() };
 }
 
-export function createScene(canvasHost, { theme, onSelect }) {
+export function createScene(canvasHost, { theme, onSelect, overlay }) {
   let renderer;
   try {
     renderer = new WebGLRenderer({ antialias: true });
@@ -61,6 +62,7 @@ export function createScene(canvasHost, { theme, onSelect }) {
   let frame = null;
   let wakeup = null;
   let fitOnResize = true;
+  let focusedTeam = null;
   let disposed = false;
 
   function cancelFrame() {
@@ -89,6 +91,21 @@ export function createScene(canvasHost, { theme, onSelect }) {
     }
   }
 
+  function fitCurrent() {
+    if (!map || !fitOnResize) return;
+    const room = map.teams.get(focusedTeam);
+    const rooms = room ? map.rooms.filter((entry) => entry === room ||
+      (entry.annex && entry.team.id === focusedTeam)) : map.rooms;
+    camera.fit(extent(rooms), !room);
+  }
+
+  const overlayObserver = observeOverlay(overlay, canvasHost, (insets) => {
+    if (camera.setInsets(insets)) {
+      fitCurrent();
+      invalidate();
+    }
+  });
+
   function resize() {
     const width = canvasHost.clientWidth;
     const height = canvasHost.clientHeight;
@@ -96,7 +113,8 @@ export function createScene(canvasHost, { theme, onSelect }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height, false);
     camera.resize(width, height);
-    if (map && fitOnResize) camera.fit(extent(map.rooms));
+    overlayObserver.measure();
+    fitCurrent();
     invalidate();
   }
 
@@ -113,7 +131,10 @@ export function createScene(canvasHost, { theme, onSelect }) {
     let minimum = 13;
     for (const { seat } of agents.values()) {
       if (seat.isHuman) continue;
-      const projected = camera.screen(new Vector3(seat.x, 0.65, seat.z + 0.53));
+      const scale = seat.scale ?? 1;
+      const projected = camera.screen(new Vector3(
+        seat.x, 0.65 * scale, seat.agent.state === 'stopped' ? seat.z : seat.z + 0.53,
+      ));
       const distance = Math.hypot(point.x - projected.x, point.y - projected.y);
       if (!projected.outside && distance < minimum) {
         nearest = seat;
@@ -125,35 +146,48 @@ export function createScene(canvasHost, { theme, onSelect }) {
 
   function addRoom(room, snapshotTrouble) {
     const { x, z, width, depth, hub = false, parked = false } = room;
-    batches.add(theme.room, { width, depth, hub, parked }, x, 0, z);
+    batches.add(theme.room, { width, depth, hub, parked, stopped: Boolean(room.stopped) }, x, 0, z);
     if (room.annex) return;
     const ids = new Set(parked ? room.teams.map(({ id }) => id) : [room.team?.id]);
+    const restingIds = new Set(room.seats.filter(({ scale }) => scale).map(({ agent }) => agent.id));
     const problems = snapshotTrouble.filter(({ team, agent }) => parked
-      ? ids.has(team) || map.parkedAgents.has(agent) : ids.has(team) && !agent);
+      ? ids.has(team) || map.parkedAgents.has(agent) : ids.has(team) && (!agent || restingIds.has(agent)));
     const type = problems.length ? 'wm-map-room wm-map-problem' : 'wm-map-room';
     const label = labels.make(
       displayText(room.name, problems, theme),
       new Vector3(x, 0.32, z + depth / 2),
-      type, 87,
+      type, 80,
       [room.name, ...problems.map(({ text }) => text)].join('\n'),
     );
+    label.connect = true;
     staticLabels.push(label);
+    if (room.stopped) {
+      const stoppedLabel = labels.make(
+        `${room.stopped} stopped`, new Vector3(x, 0.65, z - depth / 2 + 1.05), 'wm-map-stopped', 35,
+      );
+      staticLabels.push(stoppedLabel);
+    }
   }
 
   function addSeat(seat, snapshotTrouble) {
-    const { x, z, agent, isLead, isHuman } = seat;
+    const { x, z, agent, isLead, isHuman, scale = 1 } = seat;
     const { state } = agent;
-    batches.add(theme.desk, { state, isHuman }, x, 0, z - 0.27);
-    batches.add(theme.character, { state, isLead, isHuman }, x, 0, z + 0.53);
+    if (state === 'running') batches.add(theme.desk, { state, isHuman }, x, 0, z - 0.27);
+    batches.add(theme.character, { state, isLead, isHuman }, x, 0,
+      state === 'running' ? z + 0.53 : z, scale);
     const problems = snapshotTrouble.filter(({ agent: id, kind }) =>
       id === agent.id || (isHuman && kind === 'human_mail'));
-    const type = problems.length ? 'wm-map-problem' : state === 'stopped' ? 'wm-map-stopped' : '';
-    const priority = problems.length ? 94 : isHuman ? 83 : isLead ? 77 : state === 'running' ? 60 : 20;
+    const type = [state === 'stopped' && 'wm-map-stopped', problems.length && 'wm-map-problem'].filter(Boolean).join(' ');
+    const priority = problems.length ? 96 : isHuman ? 95 : isLead ? 92 : state === 'running' ? 90 : 20;
     const name = isHuman ? 'Human' : agent.role;
     const label = labels.make(
-      displayText(name, problems, theme), new Vector3(x, 1.25, z + 0.53),
-      type, priority, [name, ...problems.map(({ text }) => text)].join('\n'),
+      displayText(name, problems, theme),
+      new Vector3(x, 1.25 * scale, state === 'running' ? z + 0.53 : z),
+      `wm-map-agent ${type}`, priority, [name, ...problems.map(({ text }) => text)].join('\n'),
     );
+    label.skip = state === 'stopped';
+    label.connect = true;
+    if (state === 'running') label.feet = new Vector3(x, 0, z + 0.53);
     staticLabels.push(label);
     agents.set(agent.id, { seat, label, priority });
   }
@@ -162,12 +196,14 @@ export function createScene(canvasHost, { theme, onSelect }) {
     const prior = agents.get(selected);
     if (prior) {
       prior.label.priority = prior.priority;
+      prior.label.skip = prior.seat.agent.state === 'stopped';
       prior.label.node.classList.remove('wm-map-chosen');
     }
     selected = agentId;
     const entry = agents.get(selected);
     if (entry) {
-      entry.label.priority = 105;
+      entry.label.priority = entry.seat.agent.state === 'stopped' ? 75 : 105;
+      entry.label.skip = false;
       entry.label.node.classList.add('wm-map-chosen');
     }
     invalidate();
@@ -190,7 +226,7 @@ export function createScene(canvasHost, { theme, onSelect }) {
 
     batches?.dispose();
     batches = createBatches();
-    staticLabels.forEach(({ node }) => node.remove());
+    staticLabels.forEach(({ node, line }) => { node.remove(); line?.remove(); });
     staticLabels = [];
     agents.clear();
     const bounds = extent(map.rooms);
@@ -202,17 +238,15 @@ export function createScene(canvasHost, { theme, onSelect }) {
     map.seats.forEach((seat) => addSeat(seat, trouble));
     world.add(batches.build());
     select(selected);
-    if (first) camera.fit(bounds);
+    if (first) fitCurrent();
     invalidate();
   }
 
   function focusTeam(teamId) {
-    if (!map) return;
-    const room = map.teams.get(teamId);
-    if (teamId !== null && !room) return;
-    fitOnResize = teamId === null;
-    camera.fit(room ? extent(map.rooms.filter((entry) => entry === room ||
-      (entry.annex && entry.team.id === teamId))) : extent(map.rooms));
+    if (!map || (teamId !== null && !map.teams.has(teamId))) return;
+    focusedTeam = teamId;
+    fitOnResize = true;
+    fitCurrent();
   }
 
   function playEvents(events) {
@@ -242,6 +276,7 @@ export function createScene(canvasHost, { theme, onSelect }) {
     disposed = true;
     listeners.abort();
     observer.disconnect();
+    overlayObserver.dispose();
     cancelFrame();
     couriers.dispose();
     labels.dispose();

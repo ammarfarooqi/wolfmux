@@ -41,7 +41,7 @@ export function ground({ width, depth }) {
   return box(width, 0.22, depth, '#bdbdbd', 0, -0.36);
 }
 
-export function room({ width, depth, hub, parked }) {
+export function room({ width, depth, hub, parked, stopped }) {
   const group = new Group();
   const floor = hub ? '#e6edf0' : parked ? '#b1b1b1' : '#d4d4d4';
   group.add(box(width, 0.28, depth, floor, 0, -0.14));
@@ -50,6 +50,7 @@ export function room({ width, depth, hub, parked }) {
   } else {
     group.add(box(width, 0.64, 0.12, '#979797', 0, 0.32, -depth / 2));
     group.add(box(0.12, 0.64, depth, '#a7a7a7', -width / 2, 0.32));
+    if (stopped) group.add(box(width - 1.5, 0.08, 2.2, '#bdbdbd', 0, 0.02, -depth / 2 + 1.15));
   }
   return group;
 }
@@ -86,7 +87,8 @@ export function character({ state, isLead, isHuman }) {
 
 export function courier({ kind }) {
   const group = new Group();
-  const color = kind === 'agent' ? palette.route : palette.teamRoute;
-  group.add(box(0.48, 0.14, 0.35, color), box(0.31, 0.06, 0.23, '#e3e3e3', 0, 0.08));
+  const color = kind === 'agent' ? '#b06c20' : palette.accent;
+  const packet = new Mesh(new OctahedronGeometry(0.33), new MeshStandardMaterial({ color }));
+  group.add(packet, box(0.34, 0.07, 0.3, '#f8e6b0', 0, -0.12));
   return group;
 }

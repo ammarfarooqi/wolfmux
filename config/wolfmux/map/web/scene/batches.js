@@ -7,7 +7,7 @@ export function createBatches() {
   const translation = new Matrix4();
   const group = new Group();
 
-  function add(make, options, x, y, z) {
+  function add(make, options, x, y, z, scale = 1) {
     const key = JSON.stringify(options);
     if (!templates.has(make)) templates.set(make, new Map());
     const variants = templates.get(make);
@@ -16,7 +16,7 @@ export function createBatches() {
       template.updateMatrixWorld(true);
       variants.set(key, template);
     }
-    translation.makeTranslation(x, y, z);
+    translation.makeScale(scale, scale, scale).setPosition(x, y, z);
     variants.get(key).traverse((part) => {
       if (!part.isMesh) return;
       if (!geometries.has(part.geometry)) geometries.set(part.geometry, new Map());

@@ -25,7 +25,7 @@ function select(agentId) {
   panel.select(agentId);
 }
 
-const scene = createScene(sceneHost, { theme, onSelect: select });
+const scene = createScene(sceneHost, { theme, onSelect: select, overlay: panelHost });
 const panel = createPanel(panelHost, {
   onSelect: select,
   onFocusTeam: (teamId) => scene.focusTeam(teamId),

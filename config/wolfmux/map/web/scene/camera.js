@@ -13,16 +13,19 @@ export function createCamera(canvas, invalidate, click) {
   let width = 1;
   let height = 1;
   let span = 30;
+  let insets = { left: 0, right: 0, top: 0, bottom: 0 };
   let yaw = 0.59;
   let pitch = 0.79;
   let gesture = null;
 
   function update() {
     const side = span * width / height / 2;
-    camera.left = -side;
-    camera.right = side;
-    camera.top = span / 2;
-    camera.bottom = -span / 2;
+    const offsetX = (insets.right - insets.left) * span / height / 2;
+    const offsetY = (insets.top - insets.bottom) * span / height / 2;
+    camera.left = -side + offsetX;
+    camera.right = side + offsetX;
+    camera.top = span / 2 + offsetY;
+    camera.bottom = -span / 2 + offsetY;
     const distance = Math.max(150, span * 2);
     camera.position.set(
       target.x + Math.sin(yaw) * Math.cos(pitch) * distance,
@@ -38,6 +41,23 @@ export function createCamera(canvas, invalidate, click) {
     width = Math.max(1, w);
     height = Math.max(1, h);
     update();
+  }
+
+  function setInsets(next) {
+    if (Object.keys(insets).every((key) => insets[key] === next[key])) return false;
+    insets = next;
+    update();
+    return true;
+  }
+
+  function safeArea() {
+    const left = Math.min(insets.left, width - 1);
+    const top = Math.min(insets.top, height - 1);
+    return {
+      left, top,
+      right: Math.max(left + 1, width - insets.right),
+      bottom: Math.max(top + 1, height - insets.bottom),
+    };
   }
 
   function screen(point) {
@@ -56,8 +76,12 @@ export function createCamera(canvas, invalidate, click) {
     return projected.addScaledVector(direction, -projected.y / direction.y);
   }
 
-  function fit(bounds) {
-    target.set((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
+  function fit(bounds, centered = false) {
+    target.set(
+      centered ? 0 : (bounds.minX + bounds.maxX) / 2,
+      0,
+      centered ? 0 : (bounds.minZ + bounds.maxZ) / 2,
+    );
     update();
     let extentX = 0;
     let extentY = 0;
@@ -70,7 +94,11 @@ export function createCamera(canvas, invalidate, click) {
         }
       }
     }
-    span = Math.max(7, 2.45 * Math.max(extentY, extentX * height / width));
+    const usable = safeArea();
+    span = Math.max(7, 2.24 * Math.max(
+      extentY * height / Math.max(height * 0.22, usable.bottom - usable.top),
+      extentX * height / Math.max(width * 0.22, usable.right - usable.left),
+    ));
     update();
     invalidate();
   }
@@ -173,7 +201,7 @@ export function createCamera(canvas, invalidate, click) {
   }, options);
 
   return {
-    camera, resize, fit, ground, screen,
+    camera, resize, fit, ground, screen, setInsets, safeArea,
     viewport: () => ({ width, height }),
     dispose: () => listeners.abort(),
   };

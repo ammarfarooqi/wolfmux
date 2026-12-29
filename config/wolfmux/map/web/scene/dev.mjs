@@ -70,7 +70,8 @@ for (const [id, entry] of original.seats) {
 }
 const crowd = createLayout()({ projects: [project('large', ['cto'], 99, true)] });
 assert.equal(crowd.seats.size, 101);
-assert.equal(crowd.rooms.length, 5);
+assert.equal(crowd.rooms.length, 4);
+assert.equal(crowd.rooms[0].stopped, 1);
 const empty = createLayout()({ projects: [project('empty', [], 0, false)] });
 assert.ok(empty.quiet);
 assert.equal(empty.teams.size, 0);
@@ -80,6 +81,15 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 const panel = `
 export function createPanel(host, { onFocusTeam }) {
   host.addEventListener('demo:focus', (event) => onFocusTeam(event.detail));
+  for (const [tag, name, text] of [
+    ['header', 'wm-overview', 'Wolfmux Map'],
+    ['aside', 'wm-directory', 'Directory'],
+  ]) {
+    const node = document.createElement(tag);
+    node.className = name;
+    node.textContent = text;
+    host.append(node);
+  }
   return {
     setSnapshot() {},
     addEvents(events) { host.dataset.events = events.length; },
@@ -109,7 +119,23 @@ const server = createServer(async (req, res) => {
   if (path === '/assets/ui/index.js' || path === '/assets/ui/panel.css') {
     const isModule = path.endsWith('.js');
     res.setHeader('Content-Type', isModule ? mime['.js'] : mime['.css']);
-    res.end(isModule ? panel : '');
+    res.end(isModule ? panel : `
+      .wm-overview, .wm-directory {
+        position: absolute;
+        padding: 12px;
+        box-sizing: border-box;
+        background: var(--map-ui-surface);
+        color: var(--map-ui-foreground);
+        border: 1px solid var(--map-ui-border);
+        border-radius: 6px;
+        font: 650 14px system-ui, sans-serif;
+      }
+      .wm-overview { inset: 12px 12px auto; height: 46px; }
+      .wm-directory { inset: 70px auto 12px 12px; width: 175px; }
+      @media (max-width: 760px) {
+        .wm-directory { display: none; }
+      }
+    `);
     return;
   }
   const local = path === '/' ? 'index.html' : path.match(/^\/assets\/([\w/.\-]+)$/)?.[1];
@@ -125,11 +151,11 @@ const server = createServer(async (req, res) => {
   }
 });
 
-function send(count, subject) {
+function send(count, subject, from = source, to = destination) {
   cursor += 1;
   events = Array.from({ length: count }, (_, i) => ({
-    key: `${cursor}-${i}`, at: fixture.at, kind: 'message', from: source,
-    to: destination, ref: `m${i}`, subject: count === 1 ? subject : `${subject} ${i}`, status: null,
+    key: `${cursor}-${i}`, at: fixture.at, kind: 'message', from,
+    to, ref: `m${i}`, subject: count === 1 ? subject : `${subject} ${i}`, status: null,
   }));
 }
 
@@ -174,8 +200,13 @@ try {
   await page.waitForFunction(() => window.mapInstancedDraws > 0);
   await page.waitForFunction(() => document.querySelector('#panel').dataset.connection === 'live');
   const labels = page.locator('.wm-map-label');
-  assert.equal(await page.locator('.wm-map-label:not(.wm-map-room)').count(), 101);
-  assert.ok(await page.getByText('Quiet area · 1 project', { exact: true }).isVisible());
+  assert.equal(await page.locator('.wm-map-agent').count(), 101);
+  const unavailableLabels = await page.locator('.wm-map-agent:not(.wm-map-stopped)').evaluateAll((items) =>
+    items.filter((item) => getComputedStyle(item).visibility !== 'visible').map(({ textContent }) => textContent));
+  assert.deepEqual(unavailableLabels, [], 'Every running agent has space for a label on desktop');
+  const quiet = page.getByText('Quiet area · 1 project', { exact: true });
+  assert.ok(await quiet.isVisible());
+  assert.ok((await quiet.boundingBox()).x > 187, 'The quiet area clears the directory');
   const collisions = await labels.evaluateAll((items) => {
     const visible = items.filter((item) => getComputedStyle(item).visibility === 'visible');
     const boxes = visible.map((item) => item.getBoundingClientRect());
@@ -230,8 +261,16 @@ try {
 
   await focus('demo/atlas');
   const room = await page.getByText('atlas', { exact: true }).boundingBox();
-  assert.ok(Math.abs(room.x + room.width / 2 - 600) < 190);
+  assert.ok(Math.abs(room.x + room.width / 2 - 700) < 190);
   await focus(null);
+
+  send(1, 'Within the team', 'demo/atlas/build', 'demo/atlas/ops');
+  const localCourier = page.getByText('atlas/build > atlas/ops: Within the team', { exact: true });
+  await localCourier.waitFor();
+  await page.waitForTimeout(1000);
+  if (output) await page.screenshot({ path: join(output, 'map-local.png') });
+  await page.waitForTimeout(1400);
+  assert.ok(await localCourier.isVisible(), 'A short in-team trip stays visible');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   send(200, 'Queued event');

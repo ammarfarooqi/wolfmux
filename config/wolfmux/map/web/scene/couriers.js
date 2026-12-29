@@ -2,15 +2,15 @@ import { Vector3 } from '../vendor/three.module.min.js';
 import { disposeObject } from './batches.js';
 
 const maxActive = 3;
-const maxWaiting = 30;
-const displayTime = 1700;
+const maxWaiting = 24;
+const displayTime = 2800;
 const launchSpacing = 380;
 
 function location(map, id) {
   const seat = map.seats.get(id);
   if (seat) {
     return {
-      point: new Vector3(seat.x, 1.2, seat.z),
+      point: new Vector3(seat.x, 2, seat.z),
       room: seat.room,
       teamId: seat.room.team.id,
       name: seat.isHuman ? 'human' : `${seat.room.name}/${seat.agent.role}`,
@@ -18,7 +18,7 @@ function location(map, id) {
   }
   const parked = map.parkedAgents.get(id);
   return {
-    point: parked ? new Vector3(parked.room.x, 1.2, parked.room.z) : new Vector3(0, 1.2, 0),
+    point: parked ? new Vector3(parked.room.x, 2, parked.room.z) : new Vector3(0, 2, 0),
     room: parked?.room ?? map.hub,
     teamId: parked?.team.id ?? map.hub.team.id,
     name: parked ? `${parked.team.name}/${parked.agent.role}` : (id ?? 'Unknown'),
@@ -42,14 +42,15 @@ export function createCouriers(world, labels, theme, reducedMotion) {
     const from = location(map, event.from);
     const to = location(map, event.to);
     const betweenTeams = from.teamId !== to.teamId;
-    const hub = new Vector3(0, 1.3, 0);
+    const hub = new Vector3(0, 2.1, 0);
     const waypoints = betweenTeams && from.room !== map.hub && to.room !== map.hub
       ? [from.point, hub, to.point] : [from.point, to.point];
     const mesh = theme.courier({ kind: betweenTeams ? 'team' : 'agent' });
     const subject = `${from.name} > ${to.name}: ${event.subject}`;
     const label = labels.make(subject, new Vector3(), 'wm-map-event', 110);
+    label.avoid = mesh.position;
     world.add(mesh);
-    active.push({ mesh, label, waypoints, start: now });
+    active.push({ mesh, label, waypoints, lift: betweenTeams ? 0.85 : 2, start: now });
   }
 
   function finish(index) {
@@ -66,7 +67,7 @@ export function createCouriers(world, labels, theme, reducedMotion) {
       begin(waiting.shift(), map, now);
       nextLaunch = now + launchSpacing;
     }
-    for (const { mesh, label, waypoints, start } of active) {
+    for (const { mesh, label, waypoints, lift, start } of active) {
       const end = waypoints.length - 1;
       if (reducedMotion.matches) {
         mesh.position.copy(waypoints[end]);
@@ -75,10 +76,10 @@ export function createCouriers(world, labels, theme, reducedMotion) {
         const segment = Math.min(end - 1, Math.floor(phase));
         const fraction = phase - segment;
         mesh.position.lerpVectors(waypoints[segment], waypoints[segment + 1], fraction);
-        mesh.position.y += Math.sin(Math.PI * fraction) * 0.8;
+        mesh.position.y += Math.sin(Math.PI * fraction) * lift;
       }
       label.position.copy(mesh.position);
-      label.position.y += 0.72;
+      label.position.y += 1.3;
     }
     return active.map(({ label }) => label);
   }
