@@ -656,7 +656,7 @@ _policy_no_role_die() {
   die "'teamctl $1' claims no agent role, so it needs a checked terminal (your own window, outside tmux), and this is not one: ${OPERATOR_WHY:-unknown}. The human runs it from their own terminal window; an agent asks its lead." 77
 }
 
-# human_terminal_refusal — the one line start refuses with when caller_no_role_proven said
+# human_terminal_refusal — the one line start and restore refuse with when caller_no_role_proven said
 # no: what is needed, what to do now, and which terminals work. TMUX and STY choose the words only,
 # never the answer.
 human_terminal_refusal() {

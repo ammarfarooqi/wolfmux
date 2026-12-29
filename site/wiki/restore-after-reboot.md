@@ -23,7 +23,7 @@ teamctl restore --no-tabs     # do not open iTerm2 tabs
 | `--yes` | Skips the confirmation. Without it, Enter continues and anything else aborts. |
 | `--no-tabs` | Skips opening iTerm2 tabs, so you attach yourself. |
 
-Only you may run a real restore. The orphan steward may also run it, for teams you founded in its own project. Other agents get exit 77.
+Only you may run a real restore. With a CTO team, or a delivery policy on in the project, it has to be typed in Terminal, iTerm2, Ghostty or Alacritty, outside tmux; anywhere else it stops once, before anything starts, and says so. `teamctl start` asks for the same. The orphan steward may also run it, for teams you founded in its own project. Other agents get exit 77.
 
 ## What restore does
 
