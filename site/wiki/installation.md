@@ -24,9 +24,15 @@ No Node, Docker, database server or daemon is needed.
 ## Install
 
 ```bash
-git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux
-cd ~/Documents/wolfmux
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
+```
+
+This one line checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh` from it. It never uses `sudo`.
+
+Or install with Homebrew, then run the `install.sh` line that `brew` prints:
+
+```bash
+brew install ammarfarooqi/wolfmux/wolfmux
 ```
 
 The installer is idempotent. Every file it edits gets a `<file>.backup-YYYYMMDD-HHMMSS` copy first, and running it again changes nothing. This is everything it does:
@@ -66,7 +72,7 @@ teamctl doctor                  # expect no "!! WARNING !!" and no FAIL lines
 teamctl doctor --probe          # optional: asks each endpoint whether it accepts its key (nothing is billed)
 WOLFMUX_DRY_RUN=1 claude-glm    # shows endpoint, model and auth mode; starts nothing
 WOLFMUX_DRY_RUN=1 claude-kimi   # any provider name works; also shows billing and the metered gate
-~/Documents/wolfmux/tests/smoke.sh   # the whole lifecycle with stub agents, no model calls, 2 to 4 minutes
+~/.wolfmux/src/tests/smoke.sh   # the whole lifecycle with stub agents, no model calls, 2 to 4 minutes
 ```
 
 `--probe` reads your keys and sends each provider one incomplete request. Only the HTTP status is shown.
@@ -124,7 +130,8 @@ For where each provider issues its key, see [Models and providers](/wiki/models-
 
 | What | How |
 |------|-----|
-| Wolfmux | `git pull && tests/smoke.sh && ./install.sh` |
+| Wolfmux | Run the install line again: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh \| bash` |
+| Wolfmux from Homebrew | `brew upgrade ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line that `brew` prints. |
 | Claude Code | `claude update` |
 | Codex | Update the ChatGPT desktop app. |
 | Beads (optional backend only) | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |
