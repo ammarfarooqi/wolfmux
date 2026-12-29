@@ -417,6 +417,16 @@ check "leading manager options consume their values before explicit and implicit
     "yarn --network-timeout 1000 install" "yarn --network-timeout 1000" &&
    guard_deps "$SHARED" "$SHARED" "" \
     "npm --registry https://registry.example.invalid ls" "yarn --network-timeout 1000 why lodash"'
+check "separated leading option values cannot hide dependency writes" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "npm --loglevel verbose install" &&
+   guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "yarn --mutex network install" "yarn --mutex network" &&
+   guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "pnpm --fixture-option fixture-value rm lodash" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" "npm --loglevel verbose install" "npm --prefix local --fixture-option fixture-value i"'
+check "leading option ambiguity respects read and script command boundaries" \
+  'guard_deps "$SHARED" "$SHARED" "" \
+    "npm --loglevel verbose ls" "yarn --mutex network why lodash" "npm --loglevel verbose run install" \
+    "npm --fixture-option fixture-value run install" "npm --fixture-option run install" \
+    "npm --fixture-option fixture-value custom install" "npm --fixture-option=fixture-value custom install"'
 check "dependency writes follow shell cwd, package directory options, and workspace-root selection" \
   'guard_deps "$SHARED" "$SHARED/nested" "linked node_modules outside" "pnpm -w install" "npm install" &&
    guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
