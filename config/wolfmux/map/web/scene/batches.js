@@ -1,13 +1,13 @@
 import { Group, InstancedMesh, Matrix4 } from '../vendor/three.module.min.js';
 
 // Cache each look during a rebuild and batch identical parts across rooms.
-export function createBatches() {
+export function createBatches({ disposeSources = true } = {}) {
   const templates = new Map();
   const geometries = new Map();
   const translation = new Matrix4();
   const group = new Group();
 
-  function add(make, options, x, y, z) {
+  function add(make, options, x, y, z, scale = 1) {
     const key = JSON.stringify(options);
     if (!templates.has(make)) templates.set(make, new Map());
     const variants = templates.get(make);
@@ -16,7 +16,7 @@ export function createBatches() {
       template.updateMatrixWorld(true);
       variants.set(key, template);
     }
-    translation.makeTranslation(x, y, z);
+    translation.makeScale(scale, scale, scale).setPosition(x, y, z);
     variants.get(key).traverse((part) => {
       if (!part.isMesh) return;
       if (!geometries.has(part.geometry)) geometries.set(part.geometry, new Map());
@@ -41,13 +41,13 @@ export function createBatches() {
   function dispose() {
     const materials = new Set();
     group.children.forEach((mesh) => mesh.dispose());
-    for (const [geometry, byMaterial] of geometries) {
+    for (const [geometry, byMaterial] of disposeSources ? geometries : []) {
       geometry.dispose();
       for (const material of byMaterial.keys()) {
         for (const entry of Array.isArray(material) ? material : [material]) materials.add(entry);
       }
     }
-    materials.forEach((material) => material.dispose());
+    materials.forEach((material) => { if (!material.userData.shared) material.dispose(); });
     group.removeFromParent();
   }
 
@@ -56,10 +56,11 @@ export function createBatches() {
 
 export function disposeObject(object) {
   object.traverse((part) => {
-    if (!part.isMesh) return;
-    part.geometry.dispose();
+    if (!part.isMesh && !part.isLine) return;
+    if (part.isInstancedMesh) part.dispose();
+    if (!part.geometry.userData.shared) part.geometry.dispose();
     (Array.isArray(part.material) ? part.material : [part.material])
-      .forEach((material) => material.dispose());
+      .forEach((material) => { if (!material.userData.shared) material.dispose(); });
   });
   object.removeFromParent();
 }

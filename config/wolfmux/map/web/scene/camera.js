@@ -13,16 +13,20 @@ export function createCamera(canvas, invalidate, click) {
   let width = 1;
   let height = 1;
   let span = 30;
+  let insets = { left: 0, right: 0, top: 0, bottom: 0 };
   let yaw = 0.59;
   let pitch = 0.79;
   let gesture = null;
+  let flight = null;
 
   function update() {
     const side = span * width / height / 2;
-    camera.left = -side;
-    camera.right = side;
-    camera.top = span / 2;
-    camera.bottom = -span / 2;
+    const offsetX = (insets.right - insets.left) * span / height / 2;
+    const offsetY = (insets.top - insets.bottom) * span / height / 2;
+    camera.left = -side + offsetX;
+    camera.right = side + offsetX;
+    camera.top = span / 2 + offsetY;
+    camera.bottom = -span / 2 + offsetY;
     const distance = Math.max(150, span * 2);
     camera.position.set(
       target.x + Math.sin(yaw) * Math.cos(pitch) * distance,
@@ -38,6 +42,23 @@ export function createCamera(canvas, invalidate, click) {
     width = Math.max(1, w);
     height = Math.max(1, h);
     update();
+  }
+
+  function setInsets(next) {
+    if (Object.keys(insets).every((key) => insets[key] === next[key])) return false;
+    insets = next;
+    update();
+    return true;
+  }
+
+  function safeArea() {
+    const left = Math.min(insets.left, width - 1);
+    const top = Math.min(insets.top, height - 1);
+    return {
+      left, top,
+      right: Math.max(left + 1, width - insets.right),
+      bottom: Math.max(top + 1, height - insets.bottom),
+    };
   }
 
   function screen(point) {
@@ -56,23 +77,54 @@ export function createCamera(canvas, invalidate, click) {
     return projected.addScaledVector(direction, -projected.y / direction.y);
   }
 
-  function fit(bounds) {
-    target.set((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
-    update();
+  function fittedView(bounds, centered) {
+    const center = new Vector3(
+      centered ? 0 : (bounds.minX + bounds.maxX) / 2,
+      0,
+      centered ? 0 : (bounds.minZ + bounds.maxZ) / 2,
+    );
+    const rotation = camera.matrixWorldInverse.clone().setPosition(0, 0, 0);
     let extentX = 0;
     let extentY = 0;
     for (const x of [bounds.minX, bounds.maxX]) {
       for (const z of [bounds.minZ, bounds.maxZ]) {
-        for (const y of [0, 2]) {
-          const point = new Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+        for (const y of [0, bounds.height ?? 2]) {
+          const point = new Vector3(x, y, z).sub(center).applyMatrix4(rotation);
           extentX = Math.max(extentX, Math.abs(point.x));
           extentY = Math.max(extentY, Math.abs(point.y));
         }
       }
     }
-    span = Math.max(7, 2.45 * Math.max(extentY, extentX * height / width));
-    update();
+    const usable = safeArea();
+    const size = Math.max(7, 2.24 * Math.max(
+      extentY * height / Math.max(height * 0.22, usable.bottom - usable.top),
+      extentX * height / Math.max(width * 0.22, usable.right - usable.left),
+    ));
+    return { center, size };
+  }
+
+  function fit(bounds, centered = false, duration = 0) {
+    const view = fittedView(bounds, centered);
+    if (duration) {
+      flight = { ...view, from: target.clone(), span, start: performance.now(), duration };
+    } else {
+      flight = null;
+      target.copy(view.center);
+      span = view.size;
+      update();
+    }
     invalidate();
+  }
+
+  function step(now) {
+    if (!flight) return false;
+    const phase = clamp((now - flight.start) / flight.duration, 0, 1);
+    const ease = phase * phase * (3 - 2 * phase);
+    target.lerpVectors(flight.from, flight.center, ease);
+    span = flight.span + (flight.size - flight.span) * ease;
+    update();
+    if (phase === 1) flight = null;
+    return Boolean(flight);
   }
 
   function local(event) {
@@ -106,6 +158,7 @@ export function createCamera(canvas, invalidate, click) {
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button > 2) return;
+    flight = null;
     const point = local(event);
     pointers.set(event.pointerId, point);
     if (!gesture) {
@@ -150,6 +203,7 @@ export function createCamera(canvas, invalidate, click) {
   canvas.addEventListener('contextmenu', (event) => event.preventDefault(), options);
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
+    flight = null;
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
     const { x, y } = local(event);
     zoom(Math.exp(clamp(pixels * 0.0017, -1, 1)), x, y);
@@ -168,12 +222,14 @@ export function createCamera(canvas, invalidate, click) {
     } else {
       return;
     }
+    flight = null;
     event.preventDefault();
     invalidate();
   }, options);
 
   return {
-    camera, resize, fit, ground, screen,
+    camera, resize, fit, ground, screen, setInsets, safeArea, step,
+    pixelsPerUnit: () => height / span,
     viewport: () => ({ width, height }),
     dispose: () => listeners.abort(),
   };

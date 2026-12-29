@@ -88,3 +88,41 @@ html, body {
   color: var(--map-ui-foreground);
   background: var(--map-ui-background);
 }
+
+.wm-map-leader {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 1px;
+  background: var(--map-ui-muted);
+  transform-origin: left center;
+  visibility: hidden;
+}
+
+.wm-map-board {
+  color: var(--map-ui-muted);
+  border-color: var(--map-ui-border);
+}
+
+.wm-map-auth-error {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100vw - 4rem);
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--map-ui-danger);
+  border-radius: 6px;
+  color: var(--map-ui-foreground);
+  background: var(--map-ui-background);
+  font: 650 14px/1.4 system-ui, sans-serif;
+}
+
+.wm-map-task-sign {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-width: min(15rem, calc(100vw - 2rem));
+}
