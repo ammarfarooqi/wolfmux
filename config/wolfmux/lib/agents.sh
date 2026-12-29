@@ -250,7 +250,8 @@ new_record() {
     reg_put "$1"
 }
 
-# start_permitted — who is starting this team? You: always ("operator"). An agent: only a
+# start_permitted — who is starting this team? You ("operator"), with the proof every command asks
+# of a caller with no role (caller_no_role_proven). An agent: only a
 # lead, and only its own team or a team that does not exist yet (policy lead-teams of ITS
 # team, default on). Never a worker, never somebody else's existing team. Prints the
 # founder's Beads name; exit status 1 means refused.
@@ -263,6 +264,10 @@ start_permitted() {
   fi
   role="$(caller_role)"
   if [ -z "$role" ]; then
+    caller_no_role_proven || {
+      warn "$(human_terminal_refusal)"
+      return 1
+    }
     printf 'operator\n'
     return 0
   fi

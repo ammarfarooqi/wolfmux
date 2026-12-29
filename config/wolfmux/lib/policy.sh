@@ -656,6 +656,16 @@ _policy_no_role_die() {
   die "'teamctl $1' claims no agent role, so it needs a checked terminal (your own window, outside tmux), and this is not one: ${OPERATOR_WHY:-unknown}. The human runs it from their own terminal window; an agent asks its lead." 77
 }
 
+# human_terminal_refusal — the one line start refuses with when caller_no_role_proven said
+# no: what is needed, what to do now, and which terminals work. TMUX and STY choose the words only,
+# never the answer.
+human_terminal_refusal() {
+  local todo="Open a plain iTerm2 window and run it there"
+  if [ -n "${TMUX:-}${STY:-}" ]; then todo="You are inside tmux or screen: open a plain iTerm2 window and run it there"; fi
+  printf "'teamctl %s' was not run: without an agent role it is the human's, and this terminal does not show that it is theirs. %s (works in: %s). An agent asks its lead.\n" \
+    "${TEAMCTL_ARGS:-<command>}" "$todo" "${OPERATOR_TERMINALS_OK:-a login terminal}"
+}
+
 # _policy_refuse_in_check <command> — dies (77) inside a check run (t53 #1, #13): WOLFMUX_IN_CHECK,
 # or a parent process that carries the check runner's marker (operator_in_check_run), which a
 # check cannot drop with env -u
