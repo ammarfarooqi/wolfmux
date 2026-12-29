@@ -991,16 +991,31 @@ function emit(x) {
 # Dependency writers often do not spell out node_modules. Use the same link
 # discovery and physical paths as explicit operands, checking ancestors within
 # the lane because a workspace command can install at its root.
-function depsrules(d, p, b, here,   dir, dirs, values, m, k, w, flag, eq, arg, verb, path) {
+function depsrules(d, p, b, here,   dir, dirs, values, switches, writers, commands, m, k, w, flag, eq, arg, verb, path, maybevalue) {
   m = CM[d]
   if (b == "corepack" && p < m) { b = A[d, ++p]; sub(/@.*$/, "", b) }
   if (b == "pn") b = "pnpm"
   if (b == "yarnpkg") b = "yarn"
-  if (b == "npm") { dirs = "^--prefix$"; values = "^(--workspace|-w|--registry)$" }
-  else if (b == "pnpm") { dirs = "^(-C|--dir)$"; values = "^(--filter|--filter-prod|-F)$" }
-  else if (b == "yarn") { dirs = "^--cwd$"; values = "^--network-timeout$" }
-  else if (b == "bun") dirs = "^--cwd$"
-  else return ""
+  writers = "install|add|remove|uninstall"
+  if (b == "npm") {
+    dirs = "^--prefix$"
+    values = "^(--workspace|-w|--registry|--loglevel)$"
+    writers = writers "|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|ci|clean-install|ic|install-clean|isntall-clean|unlink|rm|r|un"
+  } else if (b == "pnpm") {
+    dirs = "^(-C|--dir)$"
+    values = "^(--filter|--filter-prod|-F)$"
+    writers = writers "|i|rm|un|uni"
+  } else if (b == "yarn") {
+    dirs = "^--cwd$"
+    values = "^(--network-timeout|--mutex)$"
+    # Yarn also accepts project script names directly after these switches.
+    switches = "^(--silent|--verbose|--offline|--non-interactive|--ignore-scripts|--frozen-lockfile|--immutable)$"
+  } else if (b == "bun") {
+    dirs = "^--cwd$"
+    writers = writers "|i|ci|rm"
+  } else return ""
+  writers = "^(" writers ")$"
+  commands = "^(audit|cache|check|config|dedupe|dlx|doctor|exec|explain|help|info|list|ls|outdated|pack|pm|publish|run|run-script|search|show|test|t|view|why|whoami)$"
   dir = here
   verb = ""
   for (k = p + 1; k <= m; k++) {
@@ -1009,20 +1024,25 @@ function depsrules(d, p, b, here,   dir, dirs, values, m, k, w, flag, eq, arg, v
     if (w ~ /^(--help|-h)$/ || (verb == "" && w ~ /^(--version|-v|-V)$/)) return ""
     eq = index(w, "="); flag = eq ? substr(w, 1, eq - 1) : w
     arg = ""
+    if (w ~ /^-/) maybevalue = 0
     if (flag ~ dirs) { if (eq) arg = substr(w, eq + 1); else if (k < m) arg = A[d, ++k] }
     else if (b == "pnpm" && w ~ /^-C./) arg = substr(w, 3)
     else if (!eq && values != "" && flag ~ values) { k++; continue }
+    else if (verb == "" && !eq && w ~ /^-/ && (switches == "" || w !~ switches)) maybevalue = 1
     if (arg != "" && !index(AF[d, k], "$")) dir = rpath(arg, here)
     if (w ~ /^-/ || verb != "") continue
-    if (b == "pnpm" && w == "recursive") continue
-    if (b == "yarn" && w == "workspace" && k < m) { k++; continue }
+    if (b == "pnpm" && w == "recursive") { maybevalue = 0; continue }
+    if (b == "yarn" && w == "workspace" && k < m) { maybevalue = 0; k++; continue }
+    # An unmodeled leading flag may take one separate value. Keep established
+    # command boundaries so a later script argument does not become a verb.
+    if (maybevalue && w !~ writers && w !~ commands) {
+      maybevalue = 0
+      continue
+    }
     verb = w
   }
   if (b == "yarn" && verb == "") verb = "install"
-  if (verb !~ /^(install|add|remove|uninstall)$/ &&
-      !(b == "npm" && verb ~ /^(i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|ci|clean-install|ic|install-clean|isntall-clean|unlink|rm|r|un)$/) &&
-      !(b == "pnpm" && verb ~ /^(i|rm|un|uni)$/) &&
-      !(b == "bun" && verb ~ /^(i|ci|rm)$/)) return ""
+  if (verb !~ writers) return ""
   do {
     path = (dir == "/" ? "" : dir) "/node_modules"
     cand(path)
