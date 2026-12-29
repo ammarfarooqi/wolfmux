@@ -67,7 +67,7 @@ A `PreToolUse` hook (`teamctl _guard`) refuses a worker's tool calls that change
 
 - Any agent can run `security find-generic-password -s <service> -w` for any provider's service. The Keychain protects keys from files, history and other users, not from processes you launch yourself. A plan key's blast radius is that plan's quota. A metered key's is the balance loaded on it.
 - The manager check is cooperative. It reads the pane a command runs in, so a confused agent cannot stop, approve or spawn by accident. An agent that deliberately unset its environment or called `tmux` directly could get around it.
-- Owner-only gates are a pane proof, and a process can drop it. A caller that claims no identity is taken for you. The worker guard refuses the obvious forms, but not a script, another language, or a command handed to a fresh shell outside the pane. Leads are not guarded.
+- The owner-only commands for team memory count a caller without a role as you only in a checked terminal: your own terminal window, outside tmux, with no agent among its parent processes. If that cannot be checked, the answer is no. It holds back an agent that follows its protocol and catches slips. It is not a sandbox.
 - Team memory is private by file modes and by what the prompt carries, but every agent is your macOS user, so modes stop other accounts, not other agents.
 - Teams of different projects share nothing but your user account: separate tmux sessions, state and worktree directories, and databases.
 - An agent that sets out to tamper on purpose is not stopped. A real wall needs a separate macOS user for the agents. Wolfmux does not do that.
