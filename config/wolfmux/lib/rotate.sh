@@ -1387,8 +1387,8 @@ cmd_history() {
   if [ -n "${CALLER_ROLE:-}" ] && [ "${MAIL_GATE_OWN:-0}" != 1 ]; then
     die "'teamctl history': $(mail_caller_identity) reads its own earlier chat only, not ${role}'s" 77
   fi
-  if { memory_lead_dir "$role" >/dev/null || memory_lead_started_with "$role"; } && ! is_operator; then
-    die "the pane of '$role' shows that lead's private team memory, so only the human reads its earlier chat" 77
+  if { memory_lead_dir "$role" >/dev/null || memory_lead_started_with "$role"; } && ! is_proven_operator; then
+    die "the pane of '$role' shows that lead's private team memory, so only the human reads its earlier chat, from their own terminal window, outside tmux" 77
   fi
   hdir="$(run_dir "$role")/history"
   ids="$(_history_ids "$hdir")"

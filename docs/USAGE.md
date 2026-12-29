@@ -918,7 +918,8 @@ teamctl memory adopt <team>                      # the human only: a team an age
 ```
 
 The human runs these from their own terminal window, outside tmux: in a tmux pane or popup every one of
-them but `status` is refused (77), and so are `teamctl capture` of that lead's pane and `destroy --purge --memory`.
+them but `status` is refused (77), and so are `teamctl capture` of that lead's pane, `teamctl history` of that
+lead (also with prefix `H`) and `destroy --purge --memory`.
 
 The folder is `~/.wolfmux/memory/<project>/<team>/` (mode 700), copied once from the skeleton that
 `install.sh` puts in `~/.config/wolfmux/memory-skeleton/`. That team's lead, and nobody else, gets the
@@ -947,7 +948,8 @@ refused while that lead has no stored conversation id, because `claude --continu
 conversation in the folder every lead shares: the memory lead could get another lead's conversation, and
 any other lead the memory lead's. The refusal names the memory team. With the policy off, a lead with no
 id continues as before (the newest-transcript guess, with a warning). That lead's pane shows the card
-after a boot, so `teamctl capture` of it is the human's alone (exit 77 for anyone else), also after the
+after a boot, so `teamctl capture` of it and `teamctl history` of that lead are the human's alone
+(exit 77 for anyone else), also after the
 policy moved, for as long as the running lead's settings still carry `autoMemoryDirectory` (until its
 restart). `teamctl memory status` stays open to anyone and shows sizes, counts and the policy, never what
 a note says; the folder's path and the lead's conversation id only to the human and that lead. `destroy --purge`, `finish` and `install.sh` leave the folder alone; `teamctl destroy --purge

@@ -195,10 +195,11 @@ team's lead `~/.wolfmux/memory/<project>/<team>/`. What keeps it private, and wh
 | `--continue` | while team memory is on, refused for EVERY lead of the project that has no stored conversation id: `claude --continue` opens the newest conversation in the folder all leads share, so the memory lead could get another lead's conversation and any other lead the memory lead's, card and all. `start`, `restart` and the pane's own `_run-agent` all refuse it, naming the memory team. With the policy off, nothing is refused (the old newest-transcript guess) | a human running `claude --continue` by hand in the project is not stopped, and a Codex lead resumes with `codex resume <id>` of the id on its own record (refused when there is none) (`memory status` warns about a Codex memory lead) |
 
 **What the owner-only gates check.** `memory enable`, `memory adopt`, `memory disable`, `memory check`,
-`memory path`, `teamctl policy team-memory`, `capture` of the memory lead's pane and `destroy --purge
---memory` first ask who the caller is (`caller_resolve`). A caller that claims a role must run in that
-agent's own pane; then `disable`, `check` and `path` are open to the memory team's lead, and nothing else
-is open to an agent. A caller without a role counts as you only in a checked terminal (`operator_is_human`,
+`memory path`, `teamctl policy team-memory`, `capture` of the memory lead's pane, `history` of that lead
+and `destroy --purge --memory` first ask who the caller is (`caller_resolve`). A caller that claims a
+role must run in that agent's own pane; then `disable`, `check` and `path` are open to the memory team's
+lead, and nothing else is open to an agent.
+A caller without a role counts as you only in a checked terminal (`operator_is_human`,
 `lib/operator.sh`). A checked terminal is a login terminal window outside tmux with no agent among its
 parent processes. The check shows where a command runs, not who typed it. It is asked every time, with or
 without a CTO or a delivery policy. Where it cannot be made (the process table cannot
