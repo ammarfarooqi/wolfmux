@@ -13,7 +13,7 @@ export const SITE = Object.freeze({
   homeTitle: `Wolfmux: ${POSITIONING.tagline.replace(/\.$/, '').replace(/^./, (ch) => ch.toLowerCase())}`,
   description: POSITIONING.description,
   socialImage: '/assets/img/og.png',
-  socialImageAlt: 'The Wolfmux wolf with one lead agent and three worker agents',
+  socialImageAlt: 'Wolfmux — The operating system for AI engineering teams.',
 });
 
 /** Repository files rendered under /docs/. Title and description are written for search results. */

@@ -42,6 +42,12 @@ jobs:
         working-directory: site
       - run: npm test
         working-directory: site
+      - run: node deploy/check-screenshots.mjs
+        working-directory: site
+      - run: node deploy/sync-released-version.mjs --check
+        working-directory: site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: npm run build
         working-directory: site
       - uses: actions/configure-pages@v5

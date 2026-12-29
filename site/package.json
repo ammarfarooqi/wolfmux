@@ -7,11 +7,11 @@
   "scripts": {
     "build": "node build.mjs",
     "preview": "node build.mjs && node preview.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "devDependencies": {
-    "@fontsource-variable/ibm-plex-sans": "^5.0.0",
-    "@fontsource-variable/pixelify-sans": "^5.0.0",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource/barlow-condensed": "^6.0.1",
     "marked": "^15.0.0",
     "playwright-core": "^1.66.0"
   }

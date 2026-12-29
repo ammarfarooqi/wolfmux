@@ -13,7 +13,7 @@ function pageList(site, pages) {
   return `<ul class="page-list">\n${items}\n</ul>`;
 }
 
-export function renderIndexBody({ site, title, intro, groups, crumbs }) {
+export function renderIndexBody({ site, title, intro, groups, crumbs, html }) {
   const trail = crumbs
     .map((crumb, index) =>
       index === crumbs.length - 1
@@ -28,9 +28,9 @@ export function renderIndexBody({ site, title, intro, groups, crumbs }) {
   <nav class="breadcrumbs" aria-label="Breadcrumb"><ol>${trail}</ol></nav>
   <header class="doc__header">
     <h1>${escapeHtml(title)}</h1>
-    <p class="doc__lede">${escapeHtml(intro)}</p>
+    ${intro ? `<p class="doc__lede">${escapeHtml(intro)}</p>` : ''}
   </header>
-  ${sections}
+  ${html ? `<article class="prose">${html}</article>` : sections}
 </main>`;
 }
 

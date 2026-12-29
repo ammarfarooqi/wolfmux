@@ -44,4 +44,6 @@ http
     response.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
     response.end(fs.readFileSync(file));
   })
-  .listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}${SITE.base}/`));
+  .listen(PORT, '127.0.0.1', function () {
+    console.log(`http://127.0.0.1:${this.address().port}${SITE.base}/`);
+  });

@@ -1,6 +1,7 @@
 // No page may be wider than a phone screen. Measured in a real Chrome on the
 // built site. With isMobile, window.innerWidth grows with the page, so the
 // scroll width is compared with the viewport width we asked for.
+import { frame } from '../lib/screenshots.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -10,8 +11,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WIDTHS = [360, 390, 430, 768];
-const PAGES = { home: '/', 'quick start': '/wiki/quick-start/', 'wiki index': '/wiki/', reference: '/docs/' };
+const WIDTHS = [320, 360, 390, 430, 768, 1024, 1440];
+const PAGES = { home: '/', 'quick start': '/wiki/quick-start/', 'wiki index': '/wiki/', reference: '/docs/', article: '/docs/adr/0004-dedicated-tmux-server/', notes: '/release-notes/' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
 async function launch() {
@@ -28,7 +29,7 @@ async function launch() {
   }
 }
 
-test('no page is wider than the screen on a phone', async (t) => {
+test('no page is wider than the screen at supported viewport widths', async (t) => {
   const { browser, skip } = await launch();
   if (skip) {
     t.skip(`SKIPPED, mobile overflow not checked: ${skip}`);
@@ -52,7 +53,7 @@ test('no page is wider than the screen on a phone', async (t) => {
   const failures = [];
   try {
     for (const width of WIDTHS) {
-      const ctx = await browser.newContext({ viewport: { width, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
+      const ctx = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 768, deviceScaleFactor: 2, reducedMotion: 'reduce' });
       for (const [name, url] of Object.entries(PAGES)) {
         const page = await ctx.newPage();
         const resp = await page.goto(base + BASE + url, { waitUntil: 'load' });
@@ -61,7 +62,12 @@ test('no page is wider than the screen on a phone', async (t) => {
           await page.close();
           continue;
         }
-        if ((await page.locator('main h1').count()) === 0) failures.push(`${name} at ${width}px: no h1 inside main, page is empty`);
+        await page.evaluate(() => document.fonts.ready);
+        if ((await page.locator('main h1').count()) !== 1) failures.push(`${name} at ${width}px: expected one main heading`);
+        if (url === '/') {
+          assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+          if ([320, 390, 1440].includes(width)) await checkOriginal(page, width);
+        }
         const sw = await page.evaluate(() => document.documentElement.scrollWidth);
         if (sw > page.viewportSize().width) failures.push(`${name} at ${width}px: scrollWidth ${sw}`);
         await page.close();
@@ -74,3 +80,26 @@ test('no page is wider than the screen on a phone', async (t) => {
   }
   assert.deepEqual(failures, [], `pages wider than the screen:\n${failures.join('\n')}`);
 });
+
+
+// Supply both sources independently of which final files are in the checkout.
+async function checkOriginal(page, width) {
+  const pictures = { agent: { desktop: 'agent.png', phone: 'agent-phone.png', portrait: true } };
+  const expected = width < 576 ? 'agent-phone.png' : 'agent.png';
+  await page.route('**/assets/screenshots/*.png', (route) =>
+    route.fulfill({ path: path.join(siteDir, 'assets/img/og.png'), contentType: 'image/png' }));
+  const markup = frame('/wolfmux', 'agent', pictures, true);
+  await page.locator('main').evaluate((el, html) => el.insertAdjacentHTML('beforeend', html), markup);
+  const testFrame = page.locator('.frame').last();
+  await testFrame.locator('img').evaluate((img) => img.decode());
+  const link = testFrame.locator('a:visible');
+  assert.equal(await link.count(), 1);
+  assert.equal(await link.getAttribute('href'), '/wolfmux/assets/screenshots/' + expected);
+  assert.equal(await testFrame.locator('img').evaluate((img) => img.currentSrc), await link.evaluate((a) => a.href));
+  const original = page.url();
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/' + expected);
+  await page.goto(original);
+  await page.evaluate(() => document.fonts.ready);
+}

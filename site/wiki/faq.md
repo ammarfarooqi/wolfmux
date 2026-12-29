@@ -22,7 +22,7 @@ You need macOS, `tmux`, `git` and `jq`, plus `sqlite3` 3.38 or newer (it ships w
 
 ### Is Wolfmux production ready?
 
-It is a young project. The first commit is from 2026-09-20. There are 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. See the [releases](https://github.com/ammarfarooqi/wolfmux/releases) and the [commits](https://github.com/ammarfarooqi/wolfmux/commits/main). The test scripts are in the `tests/` folder, and `tests/smoke.sh` runs the whole lifecycle with stand-in agents. There is no CI, and no release step runs the suite, so run it yourself before you trust an update. Wolfmux is not a sandbox either (see Safety below). The licence is Apache-2.0.
+It is a young project. The first commit is from 2026-09-20. New versions come out often; the latest is v1.29.7 (2026-12-18). See the [releases](https://github.com/ammarfarooqi/wolfmux/releases) and the [commits](https://github.com/ammarfarooqi/wolfmux/commits/main). The test scripts are in the `tests/` folder, and `tests/smoke.sh` runs the whole lifecycle with stand-in agents. GitHub runs part of the test suite on every pull request and on every push to main; the rest needs a real terminal or a model login, so run it yourself before you rely on it. Wolfmux is not a sandbox either (see Safety below). The licence is Apache-2.0.
 
 ### Do I need to know tmux?
 

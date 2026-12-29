@@ -5,7 +5,7 @@
   gap: var(--space-xl);
   max-width: var(--shell);
   margin: 0 auto;
-  padding: var(--space-lg) var(--gutter) 0;
+  padding: var(--space-lg) var(--gutter) var(--space-xl);
 }
 
 .doc {
@@ -29,13 +29,9 @@
 
   .doc-nav {
     order: -1;
-    position: sticky;
-    top: calc(var(--statusline-height) + var(--space-lg));
     align-self: start;
-    max-height: calc(100vh - var(--statusline-height) - var(--space-xl));
     padding-top: 0;
     border-top: 0;
-    overflow-y: auto;
   }
 }
 
@@ -47,11 +43,7 @@
   .doc-toc {
     display: block;
     order: 3;
-    position: sticky;
-    top: calc(var(--statusline-height) + var(--space-lg));
     align-self: start;
-    max-height: calc(100vh - var(--statusline-height) - var(--space-xl));
-    overflow-y: auto;
   }
 }
 
@@ -62,12 +54,12 @@
 .doc-nav h2,
 .doc-toc h2 {
   margin-bottom: var(--space-xs);
-  font: 600 var(--text-sm) / 1.4 var(--font-body);
+  font: 800 var(--text-sm) / 1.4 var(--font-body);
   letter-spacing: 0;
 }
 
 .doc-nav h2 a {
-  color: var(--color-text);
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -92,14 +84,15 @@
 
 .doc-nav li a:hover,
 .doc-toc li a:hover {
-  border-left-color: var(--color-worker);
-  color: var(--color-text);
+  border-left-color: var(--link);
+  color: var(--ink);
 }
 
 .doc-nav li a[aria-current] {
-  border-left-color: var(--color-lead);
-  color: var(--color-lead);
-  font-weight: 600;
+  background: var(--gold);
+  border-left-color: var(--ink);
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .doc__header {
@@ -109,7 +102,8 @@
 }
 
 .doc__header h1 {
-  max-width: 24ch;
+  max-width: 26ch;
+  letter-spacing: -.01em;
   font-size: var(--text-h1);
 }
 
@@ -170,9 +164,9 @@
   text-decoration: none;
 }
 
-.prose .anchor:hover::after {
-  content: " #";
-  color: var(--color-lead);
+.prose .anchor:hover {
+  text-decoration: underline 2px;
+  text-underline-offset: .1em;
 }
 
 .prose ul,
@@ -187,19 +181,19 @@
 }
 
 .prose li::marker {
-  color: var(--color-lead);
+  color: var(--ink);
 }
 
 .prose strong {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .prose blockquote {
   margin-left: 0;
   padding: var(--space-sm) var(--space-md);
-  border-left: 3px solid var(--color-lead);
+  border-left: 3px solid var(--ink);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .prose blockquote > * + * {
@@ -243,13 +237,12 @@
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-pane);
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
-  transition: border-color var(--duration-fast), background-color var(--duration-fast);
 }
 
 .pager__link:hover {
-  border-color: var(--color-worker);
+  border-color: var(--link);
   background: var(--color-surface);
 }
 
@@ -262,4 +255,10 @@
 
 .pager__link--next {
   text-align: right;
+}
+
+.prose li > pre { margin-block: var(--space-sm); }
+.prose li > pre + p { margin-top: var(--space-sm); }
+.doc-nav li a:is(:hover, :focus-visible), .doc-toc li a:is(:hover, :focus-visible) {
+  background: var(--peach);
 }

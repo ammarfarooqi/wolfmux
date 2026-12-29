@@ -9,28 +9,75 @@ directory and served by GitHub Pages from the `gh-pages` branch.
 site/deploy/publish.sh    # from a clean checkout of main
 ```
 
-It runs the tests, builds, and replaces the `gh-pages` branch with the result. Run it
-after a change to the site or the docs. `deploy/pages.workflow.yml` is a GitHub Actions
-workflow that does the same on every push to `main`; its first lines say how to turn it on.
+The publish script runs the tests, builds, and replaces the `gh-pages` branch
+with the result. From the repository root, build the same output locally with
+`bash site/deploy/build-release.sh`. This uses the Git tag named by
+`site/RELEASED_VERSION` for reference docs and diagrams. The wiki and release
+notes come from the checkout. To serve the built output on an available
+localhost port, run `PORT=0 node site/preview.mjs`.
+
+The optional `deploy/pages.workflow.yml` template uses the checkout's reference
+docs. Its first lines say how to turn it on.
 
 | Part | Where it comes from |
 |------|---------------------|
 | Home page | `pages/home.mjs` |
 | Wiki (`/wiki/`) | one Markdown file per page in `wiki/` |
 | Reference (`/docs/`) | the repository's own `docs/*.md`, `docs/adr/*.md` and the two files in `config/wolfmux/`, rendered as they are; the list is in `config.mjs` |
-| Version in the header | `WOLFMUX_VERSION` in `config/wolfmux/lib/common.sh` |
+| Version in the header | `site/RELEASED_VERSION` |
+
+After publishing a stable Wolfmux release on GitHub, refresh the recorded
+version from the repository root and commit the resulting file.
+
+```bash
+node site/deploy/sync-released-version.mjs
+```
+
+Both publish paths run this script with `--check`. The check reads GitHub's
+latest published stable release and fails if GitHub cannot supply it or the
+recorded version differs. Normal builds and tests run offline.
 
 ## Work on it
 
 ```bash
 cd site
 npm ci
-npm test          # the Markdown and link helpers
+npm test          # content, links, layout, screenshot guard and size budgets
 npm run preview   # builds, then serves http://127.0.0.1:4173/wolfmux/
 ```
 
 The build fails when a link inside the site leads nowhere, and warns about an anchor
 that no heading has.
+
+## Prepare a release
+
+Set the release features in `features.mjs`. Turning off the Map also removes
+the screen and question flow. Typing requires the live screen. Settings only
+appears with the Mac app and replaces its screenshot.
+
+Place final PNGs in `site/screenshots/`. The build copies only the visible
+files. Run `node deploy/check-screenshots.mjs` from `site/` for a dry check.
+The `screenshotSizes` object in `lib/screenshots.mjs` sets the required pixel
+dimensions for both the check and the page. If the final phone captures use
+different dimensions, update the `phone` entry there.
+
+| View | Desktop | Phone |
+| --- | --- | --- |
+| Live screen | `agent.png` | `agent-phone.png` |
+| Team map | `overview.png` | `overview-phone.png` |
+| Mac app | `mac-app.png` | Uses desktop |
+| Settings | `settings.png` | Uses desktop |
+
+Check the alt text in `lib/screenshots.mjs` against the final captures.
+For a private preview only, run `WOLFMUX_ROUGH_DIR=/path/to/rough npm run preview`.
+This uses `agent-light.png` and `overview-light.png` when the corresponding
+desktop files are absent. Never commit rough pictures. Unset the variable and
+rebuild to clear preview files from `dist/`. Publishing checks for the variable
+and for missing or invalid final files before building.
+
+Replace the draft in `release-notes.md` and set `draft: false` when approved.
+Until then, `/release-notes/` is available for review with no incoming links,
+a noindex directive and no sitemap entry. The release link goes to GitHub.
 
 ## Add a wiki page
 
