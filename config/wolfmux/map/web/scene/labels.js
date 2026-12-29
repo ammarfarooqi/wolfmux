@@ -102,11 +102,11 @@ export function createLabels(host, camera) {
           y >= edge.top - h && y <= edge.bottom + h) {
         if (item.head) {
           const own = camera.screen(item.head);
-          const variants = [[item.node, w, h], [item.short, sw, sh]];
-          const bottom = Math.round(y - 8);
-          for (const [node, width, height] of variants) {
+          const variants = [[item.node, w, h, 8], [item.short, sw, sh, 8], [item.short, sw, sh, 4]];
+          for (const [node, width, height, gap] of variants) {
             if (!node) continue;
             const left = Math.round(x - width / 2);
+            const bottom = Math.round(y - gap);
             const rect = { left, top: bottom - height, right: left + width, bottom };
             if (!fits(rect)) continue;
             const distance = nearestDistance(own, rect);
@@ -143,7 +143,7 @@ export function createLabels(host, camera) {
     const endX = Math.max(rect.left + 4, Math.min(rect.right - 4, x));
     const endY = Math.max(rect.top + 1, Math.min(rect.bottom - 1, y));
     const length = Math.hypot(endX - x, endY - y);
-    if (length < 7) {
+    if (length < (item.head ? 2 : 7)) {
       if (item.line) item.line.style.visibility = 'hidden';
       return;
     }

@@ -111,7 +111,8 @@ export function createIslandLayout(theme) {
       if (team !== hub) addIsland(map, team, false, snapshot.at);
     }
     if (parkedProjects) {
-      const center = new Vector3(1, 0, 46);
+      // Use the gap between the first and third live island slots.
+      const center = new Vector3(harbourRadius / 2, 0, harbourRadius * Math.sqrt(3) / 2);
       const room = {
         center, x: center.x, z: center.z, width: 14, depth: 12,
         hints: { rx: 7, rz: 6 }, kind: 'quiet', seed: 19,

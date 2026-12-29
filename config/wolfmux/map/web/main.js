@@ -46,8 +46,14 @@ function select(agentId) {
 const scene = createScene(sceneHost, {
   theme, overlay: panelHost,
   onSelect: select,
-  onSelectTeam: (teamId) => panel.selectTeam?.(teamId),
-  onInspectEvent: (event) => panel.inspectEvent?.(event),
+  onSelectTeam: (teamId) => {
+    scene.select(null);
+    panel.selectTeam?.(teamId);
+  },
+  onInspectEvent: (event) => {
+    scene.select(null);
+    panel.inspectEvent?.(event);
+  },
   onOverflow: (count) => panel.setOverflow?.(count),
 });
 const panel = createPanel(panelHost, {

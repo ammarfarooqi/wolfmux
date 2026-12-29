@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createLayout } from './layout.js';
 
 const islands = process.env.MAP_THEME === 'islands';
+const panelFiles = process.env.MAP_PANEL_DIR;
 const demoKey = 'generated-browser-fixture-key';
 const fixture = {
   at: new Date().toISOString(),
@@ -36,7 +37,7 @@ function project(id, names, workers, running) {
       }),
     };
   });
-  return { id, root: `/demo/${id}`, teams };
+  return { id, teams };
 }
 
 fixture.projects = [
@@ -79,7 +80,14 @@ fixture.trouble = [
   { kind: 'lead_down', agent: 'demo/platform/lead', team: 'demo/platform', text: 'Lead stopped', since: null, count: null },
   { kind: 'human_mail', agent: null, team: null, text: 'New human mail', since: null, count: 2 },
 ];
-fixture.projects[0].teams.find(({ name }) => name === 'platform').agents[0].state = 'stopped';
+const platform = fixture.projects[0].teams.find(({ name }) => name === 'platform');
+platform.agents[0].state = 'stopped';
+if (islands) {
+  platform.agents[6].state = 'running';
+  const demoAgents = fixture.projects[0].teams.flatMap(({ agents }) => agents);
+  assert.equal(demoAgents.filter(({ state }) => state === 'running').length, 45);
+  assert.equal(demoAgents.filter(({ state }) => state === 'stopped').length, 49);
+}
 
 const layout = createLayout();
 const original = layout(fixture);
@@ -131,7 +139,7 @@ export function createPanel(host, { onFocusTeam, onFlyTo }) {
   };
 }
 `;
-const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript' };
 let events = [];
 let cursor = 0;
 const server = createServer(async (req, res) => {
@@ -147,6 +155,16 @@ const server = createServer(async (req, res) => {
     else {
       const after = url.searchParams.get('after');
       res.end(JSON.stringify({ cursor: String(cursor), events: after === null || Number(after) === cursor ? [] : events }));
+    }
+    return;
+  }
+  const panelFile = path.match(/^\/assets\/ui\/([\w.\-]+\.(?:css|m?js))$/)?.[1];
+  if (panelFiles && panelFile) {
+    try {
+      res.setHeader('Content-Type', mime[extname(panelFile)]);
+      res.end(await readFile(join(panelFiles, panelFile)));
+    } catch {
+      res.writeHead(404).end();
     }
     return;
   }
@@ -185,11 +203,11 @@ const server = createServer(async (req, res) => {
   }
 });
 
-function send(count, subject, from = source, to = destination) {
+function send(count, subject, from = source, to = destination, details = {}) {
   cursor += 1;
   events = Array.from({ length: count }, (_, i) => ({
     key: `${cursor}-${i}`, at: fixture.at, kind: 'message', from,
-    to, ref: `m${i}`, subject: count === 1 ? subject : `${subject} ${i}`, status: null,
+    to, ref: `m${i}`, subject: count === 1 ? subject : `${subject} ${i}`, status: null, ...details,
   }));
 }
 
@@ -206,6 +224,7 @@ try {
     args: ['--enable-unsafe-swiftshader'],
   });
   const page = await browser.newPage({ viewport: { width: 1200, height: 820 }, timezoneId: 'UTC' });
+  page.setDefaultTimeout(8000);
   const errors = [];
   let eventRequests = 0;
   page.on('request', (request) => {
@@ -213,7 +232,7 @@ try {
   });
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (message.type() === 'error') errors.push(`${message.text()} ${message.location().url}`);
   });
   await page.addInitScript(() => {
     window.mapFrames = 0;
@@ -245,8 +264,10 @@ try {
   } catch (error) {
     throw new Error(`Map never rendered: ${errors.join('; ')} ${await page.locator('body').innerText()}`, { cause: error });
   }
-  await page.waitForFunction(() => document.querySelector('#panel').dataset.connection === 'live');
-  if (islands) {
+  await waitForPanel(page);
+  if (panelFiles) {
+    await checkRealPanel(page);
+  } else if (islands) {
     await checkIslands(page);
   } else {
     const labels = page.locator('.wm-map-label');
@@ -352,7 +373,7 @@ try {
   }
   assert.equal(page.url(), address);
   await page.reload();
-  await page.waitForFunction(() => document.querySelector('#panel').dataset.connection === 'live');
+  await waitForPanel(page);
   assert.deepEqual(errors, []);
   const invalid = await browser.newPage();
   let deniedRequests = 0;
@@ -405,9 +426,47 @@ async function checkIslands(page) {
   assert.equal(await page.locator('#panel').getAttribute('data-inspected'), 'Island route check');
   if (output) await page.screenshot({ path: join(output, 'islands-courier.png') });
 
+  send(1, 'Station handoff', 'demo/atlas/lead', 'demo/atlas/build', { kind: 'task_assigned' });
+  await page.locator('.wm-map-event:visible').filter({ hasText: /Station handoff/ }).waitFor();
+  send(1, 'Ready for review', 'demo/atlas/build', 'demo/atlas/build', { kind: 'task_status', status: 'review' });
+  await page.locator('.wm-map-event:visible').filter({ hasText: /atlas\/build > atlas\/lead: Ready for review/ }).waitFor();
+  send(1, 'Closed item', 'demo/atlas/build', 'demo/atlas/build', {
+    kind: 'task_status', status: 'closed', at: new Date(Date.parse(fixture.at) + 5000).toISOString(),
+  });
+  await page.waitForTimeout(1100);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   send(200, 'Burst event');
   await page.waitForFunction(() => Number(document.querySelector('#panel').dataset.overflow) >= 174);
   assert.ok(await page.locator('.wm-map-event').count() <= 6);
   console.log('Islands browser smoke passed: overview, near task signs, fly-to, team selection, inspect courier, reduced motion and overflow.');
+}
+
+async function waitForPanel(page) {
+  await page.waitForFunction((real) => real
+    ? document.querySelector('.wm-connection')?.dataset.state === 'live'
+    : document.querySelector('#panel').dataset.connection === 'live', Boolean(panelFiles));
+}
+
+async function checkRealPanel(page) {
+  assert.match(await page.locator('dl.wm-totals').innerText(), /45/);
+  if (output) await page.screenshot({ path: join(output, 'islands-panel.png') });
+
+  await page.getByRole('button', { name: 'Directory', exact: true }).click();
+  await page.locator('[data-agent="demo/atlas/build"]').click();
+  assert.match(await page.locator('.wm-detail').innerText(), /build/i);
+  const close = page.getByRole('button', { name: 'Close directory' });
+  if (await close.isVisible()) await close.click();
+  await page.getByRole('button', { name: /What needs me/ }).click();
+  assert.ok(await page.locator('.wm-need-current').isVisible());
+  await page.locator('.wm-map-task-sign:visible').filter({ hasText: /Write the studio handoff/ }).first().waitFor();
+  if (output) await page.screenshot({ path: join(output, 'islands-panel-focus.png') });
+
+  await page.reload();
+  await waitForPanel(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  send(1, 'Courier inspection');
+  const event = page.locator('.wm-map-event').filter({ hasText: /Courier inspection/ });
+  await event.click();
+  assert.match(await page.locator('.wm-detail').innerText(), /Courier inspection/);
+  console.log('Integrated panel passed: snapshot totals, directory selection, needs tour, courier details.');
 }
