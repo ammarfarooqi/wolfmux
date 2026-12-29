@@ -25,7 +25,7 @@ function product(base, flags, pictures) {
   // When the overview leads the page, keep the walkthrough without repeating the picture.
   return `<section class="map" id="product">
     <p class="label">The Map &nbsp; / &nbsp; ${COMING}</p>
-    <div class="line"><h2>${flags.liveScreen ? 'From team to terminal' : 'Find your team'}</h2>${down}</div>
+    <div class="line"><h2>Your AI team. One map.</h2>${down}</div>
     <div class="split">
       ${flags.liveScreen ? frame(base, 'overview', pictures) : ''}
       ${steps(items)}
@@ -51,19 +51,19 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
   const start = `<a class="btn" href="${base}/wiki/installation/">Get started <span aria-hidden="true">↗</span></a>`;
   const live = flags.map && flags.liveScreen;
   const first = flags.map ? 'product' : flags.macApp ? 'mac' : 'teamwork';
-  const intro = flags.map && flags.macApp ? 'The Map and the Mac app are coming with the next release. '
-    : flags.map ? 'The Map is coming with the next release. '
-    : flags.macApp ? 'The Mac app is coming with the next release. ' : '';
-  const pitch = live ? 'Go from the whole team to one agent’s live screen.'
-    : flags.map ? 'See your teams and follow their work on the Map.'
-    : 'A lead plans and reviews the work. Workers build in their own Git branches.';
+  const coming = flags.map && flags.macApp ? 'The Map and the Mac app: coming with the next release'
+    : flags.map ? 'The Map: coming with the next release'
+    : flags.macApp ? 'The Mac app: coming with the next release' : '';
+  const pitch = 'One lead plans and reviews. Workers build in their own Git branches.'
+    + (flags.map ? ' You watch it all on one map.' : '');
 
   return `<main id="main" class="home">
   <div class="lead">
-    <h1>Your AI team.<br>${flags.map ? 'One map.' : 'One lead.'}${stamp}</h1>
+    <h1>The operating<br>system for AI${stamp}<br>engineering teams.</h1>
     <div class="pitch">
       <p class="label">Wolfmux for macOS</p>
-      <p>${intro}${pitch}</p>
+      <p>${pitch}</p>${coming ? `
+      <p class="coming">${coming}</p>` : ''}
       <div class="actions">${start}<a href="#${first}">See how <span aria-hidden="true">↓</span></a></div>
     </div>
   </div>
