@@ -12,6 +12,7 @@ function location(map, id) {
     return {
       point: new Vector3(seat.x, 1.2, seat.z),
       room: seat.room,
+      teamId: seat.room.team.id,
       name: seat.isHuman ? 'human' : `${seat.room.name}/${seat.agent.role}`,
     };
   }
@@ -19,6 +20,7 @@ function location(map, id) {
   return {
     point: parked ? new Vector3(parked.room.x, 1.2, parked.room.z) : new Vector3(0, 1.2, 0),
     room: parked?.room ?? map.hub,
+    teamId: parked?.team.id ?? map.hub.team.id,
     name: parked ? `${parked.team.name}/${parked.agent.role}` : (id ?? 'Unknown'),
   };
 }
@@ -39,10 +41,9 @@ export function createCouriers(world, labels, theme, reducedMotion) {
   function begin(event, map, now) {
     const from = location(map, event.from);
     const to = location(map, event.to);
-    const differentRooms = from.room !== to.room;
-    const betweenTeams = (from.room.team?.id ?? from.room) !== (to.room.team?.id ?? to.room);
+    const betweenTeams = from.teamId !== to.teamId;
     const hub = new Vector3(0, 1.3, 0);
-    const waypoints = differentRooms && betweenTeams && from.room !== map.hub && to.room !== map.hub
+    const waypoints = betweenTeams && from.room !== map.hub && to.room !== map.hub
       ? [from.point, hub, to.point] : [from.point, to.point];
     const mesh = theme.courier({ kind: betweenTeams ? 'team' : 'agent' });
     const subject = `${from.name} > ${to.name}: ${event.subject}`;

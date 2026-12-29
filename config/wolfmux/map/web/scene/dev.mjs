@@ -1,0 +1,267 @@
+// Optional development check from the repository root. Set PLAYWRIGHT to an
+// installed Playwright entry module and MAP_SCREENSHOTS to an output directory:
+// PLAYWRIGHT="$PWD/.scene-kit/node_modules/playwright/index.mjs" \
+// MAP_SCREENSHOTS="$PWD/.scene-kit" node config/wolfmux/map/web/scene/dev.mjs
+import assert from 'node:assert/strict';
+import { readFile, mkdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { resolve, join, extname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createLayout } from './layout.js';
+
+const fixture = {
+  at: new Date().toISOString(),
+  stale_seconds: 0,
+  problems: [],
+  trouble: [],
+  projects: [],
+};
+
+function project(id, names, workers, running) {
+  const teams = names.map((name) => {
+    const idFor = (role) => `${id}/${name}/${role}`;
+    return {
+      id: `${id}/${name}`, name, is_hub: name === 'cto', founder: null,
+      state: running ? 'running' : 'stopped',
+      agents: Array.from({ length: workers + 1 }, (_, i) => {
+        const role = i === 0 ? 'lead' : ['build', 'web', 'data', 'review', 'ops', 'research', 'test', 'docs', 'release', 'design'][i - 1] ?? `worker-${i}`;
+        return {
+          id: idFor(role), role, kind: i === 0 ? 'lead' : 'worker',
+          state: running && i !== 6 ? 'running' : 'stopped', model: 'demo',
+          branch: null, context_percent: null, cpu_percent: null, rss_kb: null,
+          wrote_at: null, tasks: [],
+        };
+      }),
+    };
+  });
+  return { id, root: `/demo/${id}`, teams };
+}
+
+fixture.projects = [
+  project('demo', ['cto', 'atlas', 'orchard', 'platform', 'release', 'studio', 'support', 'tooling', 'web'], 10, true),
+  project('second', ['labs'], 0, true),
+  project('quiet', ['archive', 'old tooling'], 1, false),
+];
+const source = 'demo/release/lead';
+const destination = 'demo/atlas/build';
+fixture.trouble = [
+  { kind: 'blocked', agent: destination, team: 'demo/atlas', text: 'Awaiting a review', since: null, count: null },
+  { kind: 'approval', agent: 'demo/studio/lead', team: 'demo/studio', text: 'Approval requested', since: null, count: null },
+  { kind: 'lead_down', agent: 'demo/platform/lead', team: 'demo/platform', text: 'Lead stopped', since: null, count: null },
+  { kind: 'human_mail', agent: null, team: null, text: 'New human mail', since: null, count: 2 },
+];
+fixture.projects[0].teams.find(({ name }) => name === 'platform').agents[0].state = 'stopped';
+
+const layout = createLayout();
+const original = layout(fixture);
+assert.equal(original.seats.size, 101);
+assert.equal(original.quiet.teams.length, 2);
+assert.equal(original.hub.x, 0);
+assert.ok(original.hub.seats.some(({ isHuman }) => isHuman));
+const altered = structuredClone(fixture);
+altered.projects[0].teams[1].agents.splice(4, 1);
+altered.projects[0].teams.reverse();
+altered.projects.unshift(project('new', ['added'], 2, true));
+const changed = layout(altered);
+for (const [id, entry] of original.seats) {
+  if (!changed.seats.has(id)) continue;
+  assert.equal(changed.seats.get(id).x, entry.x, `${id} moved on x`);
+  assert.equal(changed.seats.get(id).z, entry.z, `${id} moved on z`);
+}
+const crowd = createLayout()({ projects: [project('large', ['cto'], 99, true)] });
+assert.equal(crowd.seats.size, 101);
+assert.equal(crowd.rooms.length, 5);
+const empty = createLayout()({ projects: [project('empty', [], 0, false)] });
+assert.ok(empty.quiet);
+assert.equal(empty.teams.size, 0);
+
+const web = fileURLToPath(new URL('../', import.meta.url));
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'";
+const panel = `
+export function createPanel(host, { onFocusTeam }) {
+  host.addEventListener('demo:focus', (event) => onFocusTeam(event.detail));
+  return {
+    setSnapshot() {},
+    addEvents(events) { host.dataset.events = events.length; },
+    select(id) { host.dataset.selected = id ?? ''; },
+    setConnection(state) { host.dataset.connection = state; },
+  };
+}
+`;
+const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+let events = [];
+let cursor = 0;
+const server = createServer(async (req, res) => {
+  res.setHeader('Content-Security-Policy', csp);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const path = url.pathname;
+  if (path === '/favicon.ico') return res.writeHead(204).end();
+  if (path.startsWith('/api/')) {
+    res.setHeader('Content-Type', 'application/json');
+    if (path === '/api/snapshot') res.end(JSON.stringify(fixture));
+    else {
+      const after = url.searchParams.get('after');
+      res.end(JSON.stringify({ cursor: String(cursor), events: after === null || Number(after) === cursor ? [] : events }));
+    }
+    return;
+  }
+  if (path === '/assets/ui/index.js' || path === '/assets/ui/panel.css') {
+    const isModule = path.endsWith('.js');
+    res.setHeader('Content-Type', isModule ? mime['.js'] : mime['.css']);
+    res.end(isModule ? panel : '');
+    return;
+  }
+  const local = path === '/' ? 'index.html' : path.match(/^\/assets\/([\w/.\-]+)$/)?.[1];
+  if (!local || local.split('/').includes('..') || !mime[extname(local)]) {
+    res.writeHead(404).end();
+    return;
+  }
+  try {
+    res.setHeader('Content-Type', mime[extname(local)]);
+    res.end(await readFile(join(web, local)));
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+
+function send(count, subject) {
+  cursor += 1;
+  events = Array.from({ length: count }, (_, i) => ({
+    key: `${cursor}-${i}`, at: fixture.at, kind: 'message', from: source,
+    to: destination, ref: `m${i}`, subject: count === 1 ? subject : `${subject} ${i}`, status: null,
+  }));
+}
+
+const entry = process.env.PLAYWRIGHT;
+const { chromium } = await import(entry ? pathToFileURL(resolve(entry)).href : 'playwright');
+const output = process.env.MAP_SCREENSHOTS;
+if (output) await mkdir(output, { recursive: true });
+await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+
+let browser;
+try {
+  browser = await chromium.launch({
+    executablePath: process.env.CHROME_BINARY || undefined,
+    args: ['--enable-unsafe-swiftshader'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1200, height: 820 } });
+  const errors = [];
+  let eventRequests = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/events') eventRequests += 1;
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.addInitScript(() => {
+    window.mapFrames = 0;
+    window.mapInstancedDraws = 0;
+    const frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => frame((time) => {
+      window.mapFrames += 1;
+      callback(time);
+    });
+    const draw = WebGL2RenderingContext.prototype.drawElementsInstanced;
+    WebGL2RenderingContext.prototype.drawElementsInstanced = function (...args) {
+      window.mapInstancedDraws += 1;
+      return draw.apply(this, args);
+    };
+  });
+
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.waitForFunction(() => window.mapInstancedDraws > 0);
+  await page.waitForFunction(() => document.querySelector('#panel').dataset.connection === 'live');
+  const labels = page.locator('.wm-map-label');
+  assert.equal(await page.locator('.wm-map-label:not(.wm-map-room)').count(), 101);
+  assert.ok(await page.getByText('Quiet area · 1 project', { exact: true }).isVisible());
+  const collisions = await labels.evaluateAll((items) => {
+    const visible = items.filter((item) => getComputedStyle(item).visibility === 'visible');
+    const boxes = visible.map((item) => item.getBoundingClientRect());
+    return boxes.some((a, i) => boxes.slice(i + 1).some((b) =>
+      a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top));
+  });
+  assert.equal(collisions, false);
+  if (output) await page.screenshot({ path: join(output, 'map-overview.png') });
+
+  const pick = page.getByText('◆ build', { exact: true });
+  assert.equal(await pick.count(), 1);
+  const box = await pick.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(await page.locator('#panel').getAttribute('data-selected'), destination);
+  const beforePan = await pick.boundingBox();
+  await page.mouse.move(600, 700);
+  await page.mouse.down();
+  await page.mouse.move(680, 740, { steps: 6 });
+  await page.mouse.up();
+  const afterPan = await pick.boundingBox();
+  assert.ok(afterPan.x - beforePan.x > 40);
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(600, 700);
+  await page.mouse.down();
+  await page.mouse.move(640, 700, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+
+  await page.waitForTimeout(100);
+  const idleFrames = await page.evaluate(() => window.mapFrames);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.mapFrames), idleFrames);
+  send(1, 'Review is ready');
+  const eventLabel = page.getByText('release/lead > atlas/build: Review is ready', { exact: true });
+  await eventLabel.waitFor();
+  if (output) await page.screenshot({ path: join(output, 'map-courier.png') });
+  const fps = await page.evaluate(async () => {
+    const before = window.mapFrames;
+    await new Promise((ready) => setTimeout(ready, 500));
+    return (window.mapFrames - before) * 2;
+  });
+  assert.ok(fps >= 30, `Slow courier animation: about ${fps} frames/s`);
+  console.log(`Courier animation during smoke: about ${fps} frames/s`);
+
+  async function focus(id) {
+    await page.locator('#panel').evaluate((host, id) => {
+      host.dispatchEvent(new CustomEvent('demo:focus', { detail: id }));
+    }, id);
+    await page.waitForTimeout(100);
+  }
+
+  await focus('demo/atlas');
+  const room = await page.getByText('atlas', { exact: true }).boundingBox();
+  assert.ok(Math.abs(room.x + room.width / 2 - 600) < 190);
+  await focus(null);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  send(200, 'Queued event');
+  await page.waitForFunction(() => document.querySelector('#panel').dataset.events === '200');
+  await page.getByText('Queued event', { exact: false }).first().waitFor();
+  assert.ok(await page.locator('.wm-map-event').count() <= 3);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const hiddenFrames = await page.evaluate(() => window.mapFrames);
+  const hiddenRequests = eventRequests;
+  await page.waitForTimeout(1200);
+  assert.equal(await page.evaluate(() => window.mapFrames), hiddenFrames);
+  assert.equal(eventRequests, hiddenRequests);
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction((previous) => window.mapFrames > previous, hiddenFrames);
+
+  await page.setViewportSize({ width: 450, height: 740 });
+  if (output) await page.screenshot({ path: join(output, 'map-narrow.png') });
+  const reducedDraws = await page.evaluate(() => window.mapFrames);
+  await page.waitForTimeout(230);
+  assert.ok((await page.evaluate(() => window.mapFrames)) - reducedDraws < 5);
+  assert.deepEqual(errors, []);
+  console.log('Map smoke passed: 100 agents, instanced draws, label placement, selection, pan, zoom, rotation, team focus, idle and hidden rendering, polling, courier, reduced motion, burst.');
+} finally {
+  await browser?.close();
+  server.close();
+}

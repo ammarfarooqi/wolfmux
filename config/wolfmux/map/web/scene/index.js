@@ -128,7 +128,8 @@ export function createScene(canvasHost, { theme, onSelect }) {
     batches.add(theme.room, { width, depth, hub, parked }, x, 0, z);
     if (room.annex) return;
     const ids = new Set(parked ? room.teams.map(({ id }) => id) : [room.team?.id]);
-    const problems = snapshotTrouble.filter(({ team, agent }) => ids.has(team) && (!agent || parked));
+    const problems = snapshotTrouble.filter(({ team, agent }) => parked
+      ? ids.has(team) || map.parkedAgents.has(agent) : ids.has(team) && !agent);
     const type = problems.length ? 'wm-map-room wm-map-problem' : 'wm-map-room';
     const label = labels.make(
       displayText(room.name, problems, theme),
@@ -177,7 +178,7 @@ export function createScene(canvasHost, { theme, onSelect }) {
     const trouble = snapshot.trouble ?? [];
     const nextSignature = JSON.stringify([
       nextMap.rooms.map((room) => [
-        room.team?.id, room.name, room.x, room.z, room.parked, room.hub,
+        room.team?.id, room.name, room.x, room.z, room.teams?.map(({ id }) => id), room.hub,
         room.seats.map(({ agent }) => [agent.id, agent.role, agent.kind, agent.state]),
       ]),
       trouble.map(({ kind, team, agent, text }) => [kind, team, agent, text]),

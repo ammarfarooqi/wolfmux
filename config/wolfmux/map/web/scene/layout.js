@@ -82,7 +82,7 @@ export function createLayout() {
       map.seats.set(agent.id, location);
     }
 
-    map.teams.set(team.id, rooms.get(0));
+    if (team.id !== null) map.teams.set(team.id, rooms.get(0));
     map.rooms.push(...rooms.values());
   }
 
@@ -90,10 +90,16 @@ export function createLayout() {
     const map = { rooms: [], teams: new Map(), seats: new Map(), parkedAgents: new Map() };
     const active = [];
     const parked = [];
+    let parkedProjects = 0;
 
     for (const project of snapshot.projects) {
       const running = project.teams.some((team) => team.agents.some((agent) => agent.state === 'running'));
-      (running ? active : parked).push(...project.teams);
+      if (running) {
+        active.push(...project.teams);
+      } else {
+        parked.push(...project.teams);
+        parkedProjects += 1;
+      }
     }
     active.sort((a, b) => a.id.localeCompare(b.id));
 
@@ -107,11 +113,10 @@ export function createLayout() {
     }
     map.hub = map.rooms[0];
 
-    if (parked.length) {
-      const projects = snapshot.projects.filter((project) => project.teams.some((team) => parked.includes(team)));
+    if (parkedProjects) {
       map.quiet = {
         ...quiet, teams: parked,
-        name: `Quiet area · ${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`,
+        name: `Quiet area · ${parkedProjects} ${parkedProjects === 1 ? 'project' : 'projects'}`,
       };
       map.rooms.push(map.quiet);
       for (const team of parked) {

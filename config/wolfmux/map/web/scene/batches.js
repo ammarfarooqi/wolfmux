@@ -8,14 +8,16 @@ export function createBatches() {
   const group = new Group();
 
   function add(make, options, x, y, z) {
-    const key = JSON.stringify([make.name, options]);
-    if (!templates.has(key)) {
+    const key = JSON.stringify(options);
+    if (!templates.has(make)) templates.set(make, new Map());
+    const variants = templates.get(make);
+    if (!variants.has(key)) {
       const template = make(options);
       template.updateMatrixWorld(true);
-      templates.set(key, template);
+      variants.set(key, template);
     }
     translation.makeTranslation(x, y, z);
-    templates.get(key).traverse((part) => {
+    variants.get(key).traverse((part) => {
       if (!part.isMesh) return;
       if (!geometries.has(part.geometry)) geometries.set(part.geometry, new Map());
       const materials = geometries.get(part.geometry);
