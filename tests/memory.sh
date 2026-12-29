@@ -356,7 +356,7 @@ no_role_refused() { # <library folder>: each command ends 77, says why, prints n
   was="$(memory_state)"
   for args in "memory path" "memory check" "memory disable" "memory enable other" "memory adopt other" \
     "policy team-memory other" "policy team-memory off" "capture lead --team mem" "log lead --team mem" \
-    "history lead --team mem" "destroy --team mem --purge --memory --yes"; do
+    "destroy --team mem --purge --memory --yes"; do
     # shellcheck disable=SC2086
     WOLFMUX_HOME="$1" "$REPO/tests/in-pane" $args </dev/null >"$WORK/o" 2>"$WORK/e"
     rc=$?

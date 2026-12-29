@@ -573,6 +573,14 @@ is_operator() {
   caller_no_role_proven
 }
 
+# is_proven_operator — is_operator, with the proof of the human always asked, whatever the policies are and
+# with or without a CTO: for what one lead keeps private (team memory, its lead's screen).
+is_proven_operator() {
+  caller_require_proven
+  [ -z "$CALLER_ROLE" ] || return 1
+  caller_no_role_is_human
+}
+
 # _policy_human_proof_on — 0 when a caller with no agent role must also prove it is the human
 # (t53 #10): the loaded team has turned on a delivery-loop policy (task-contract, review-gate,
 # stop-gate, clocks, autonomy proceed), or a CTO exists on this machine. Otherwise "no role is the
@@ -615,13 +623,19 @@ _policy_any_team_loop_on() {
 }
 
 # caller_no_role_proven — for a caller with no agent role: 0 when it may act as the human. With
-# _policy_human_proof_on, only when operator_is_human agrees (the process tree: a worker that
-# deletes TEAM_ROLE and TMUX_PANE still runs under its pane and its agent CLI); OPERATOR_WHY says
-# why not. Without lib/operator.sh loaded it fails closed. Same user, not a sandbox: this stops one
-# command or one variable, not a process that rewrites wolfmux's own files.
+# _policy_human_proof_on, only when caller_no_role_is_human agrees.
 caller_no_role_proven() {
   _policy_human_proof_on || return 0
-  if ! type operator_is_human >/dev/null 2>&1; then
+  caller_no_role_is_human
+}
+
+# caller_no_role_is_human — for a caller with no agent role: 0 only when operator_is_human agrees (the
+# process tree: a worker that deletes TEAM_ROLE and TMUX_PANE still runs under its pane and its agent
+# CLI); OPERATOR_WHY says why not. Without lib/operator.sh loaded it fails closed, and only a function
+# counts: `type` alone would take a program of that name on PATH. Same user, not a sandbox: this stops
+# one command or one variable, not a process that rewrites wolfmux's own files.
+caller_no_role_is_human() {
+  if [ "$(type -t operator_is_human)" != function ]; then
     OPERATOR_WHY="lib/operator.sh is not loaded, so the human cannot be told apart"
     return 1
   fi
@@ -634,6 +648,11 @@ _policy_no_role_refuse() {
   caller_resolve
   [ -z "$CALLER_ROLE" ] || return 0
   caller_no_role_proven && return 0
+  _policy_no_role_die "$1"
+}
+
+# _policy_no_role_die <command> — the refusal (77) of a caller without a role that is not proven to be the human
+_policy_no_role_die() {
   die "'teamctl $1' claims no agent role, which means the human, but this process does not look like the human's: ${OPERATOR_WHY:-unknown}. The human runs it from their own terminal window; an agent asks its lead." 77
 }
 
@@ -662,10 +681,11 @@ caller_is_you() {
 }
 
 # _policy_operator_checks <what was typed> — 0 when the release 5 operator checks apply: to the cto
-# commands and the new human-only key autonomy always (no v1.28 team sets it), to everything else
-# only while a CTO exists on this machine (a file test).
+# commands and the new human-only key autonomy always (no v1.28 team sets it), to what decides over a
+# lead's private memory always, to everything else only while a CTO exists on this machine (a file test).
 _policy_operator_checks() {
-  case "$1" in "cto "* | "policy autonomy" | "policy model-routing" | "classified model "*) return 0 ;; esac
+  case "$1" in "cto "* | "policy autonomy" | "policy model-routing" | "classified model "*) return 0 ;;
+    "memory "* | "destroy --purge --memory") return 0 ;; esac
   type cto_exists >/dev/null 2>&1 && cto_exists
 }
 
@@ -692,9 +712,9 @@ require_operator() {
         die "'teamctl $1' requires proof of the human's terminal (lib/operator.sh is missing)" 77 ;;
   esac
   # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
-  # CTO exists on this machine (and always for the cto commands): without one, as in v1.28.
-  if type operator_is_human >/dev/null 2>&1 && _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! operator_is_human; then
-    die "'teamctl $1' is the human's alone, from their own terminal window, and this does not look like one: $OPERATOR_WHY" 77
+  # CTO exists on this machine (and always for what _policy_operator_checks names): without one, as in v1.28.
+  if _policy_operator_checks "$1" && [ -z "$(caller_role)" ] && ! caller_no_role_is_human; then
+    die "'teamctl $1' is the human's alone, from their own terminal window, and this does not look like one: ${OPERATOR_WHY:-unknown}" 77
   fi
   is_operator && return 0
   die "'teamctl $1' reaches $2, so it is the machine owner's alone to run, from their own terminal. You are '$(team_identity "$(caller_team | sed "s/^\$/$WOLFMUX_DEFAULT_TEAM/")" "$(caller_role)")', and a lead has no standing outside its own team — no lead can grant this one, so there is nobody to ask for it. What is yours: $3" 77
