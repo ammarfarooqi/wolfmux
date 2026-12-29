@@ -229,7 +229,10 @@ export function createCamera(canvas, invalidate, click) {
 
   return {
     camera, resize, fit, ground, screen, setInsets, safeArea, step,
-    pixelsPerUnit: () => height / span,
+    viewSize: () => {
+      const area = safeArea();
+      return Math.min(area.right - area.left, area.bottom - area.top) * span / height;
+    },
     viewport: () => ({ width, height }),
     dispose: () => listeners.abort(),
   };

@@ -30,7 +30,11 @@ export function observeOverlay(overlay, canvasHost, change) {
       if (!rect.width || !rect.height || getComputedStyle(element).visibility === 'hidden') continue;
       const centeredX = (rect.left + rect.right) / 2 - area.left;
       const centeredY = (rect.top + rect.bottom) / 2 - area.top;
-      if (rect.width >= area.width * 0.52 || element.matches('.wm-overview, .wm-dock')) {
+      if (element.matches('.wm-overview, .wm-needs')) {
+        insets.top = Math.max(insets.top, rect.bottom - area.top + 8);
+      } else if (element.matches('.wm-activity, .wm-legend, .wm-dock')) {
+        insets.bottom = Math.max(insets.bottom, area.bottom - rect.top + 8);
+      } else if (rect.width >= area.width * 0.52) {
         if (centeredY < area.height / 2) insets.top = Math.max(insets.top, rect.bottom - area.top + 8);
         else insets.bottom = Math.max(insets.bottom, area.bottom - rect.top + 8);
       } else if (centeredX < area.width / 2) {

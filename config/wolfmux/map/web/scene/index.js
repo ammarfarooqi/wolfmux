@@ -73,6 +73,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
   let sampleAt = null;
   let batches = null;
   let signature = null;
+  let layoutSignature = null;
   let staticLabels = [];
   const agents = new Map();
   const roomLabels = new Map();
@@ -100,7 +101,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
 
   function viewportLabels() {
     if (!islandView) return;
-    const zoomed = camera.pixelsPerUnit() >= 9;
+    const zoomed = camera.viewSize() <= 53;
     for (const [id, { label, seat, name, priority }] of agents) {
       const { agent, isHuman, activity: state } = seat;
       const hoveredHere = id === hovered;
@@ -202,6 +203,12 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
   function click(point) {
     fitOnResize = false;
     if (couriers.click?.(point, camera)) return;
+    const roomLabel = islands && [...roomLabels].find(([room, label]) =>
+      room.team?.id && contains(label.rect, point));
+    if (roomLabel) {
+      onSelectTeam?.(roomLabel[0].team.id);
+      return;
+    }
     const seat = pickAgent(point);
     if (seat) {
       onSelect?.(seat.agent.id);
@@ -209,7 +216,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     }
     if (islands && map) {
       const ground = camera.ground(point.x, point.y);
-      const room = map.rooms.find((entry) => contains(roomLabels.get(entry)?.rect, point) ||
+      const room = map.rooms.find((entry) =>
         Math.hypot((ground.x - entry.x) * 2 / entry.width, (ground.z - entry.z) * 2 / entry.depth) <= 1);
       if (room?.team?.id) {
         onSelectTeam?.(room.team.id);
@@ -274,7 +281,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     const type = [state === 'stopped' && 'wm-map-stopped', problems.length && 'wm-map-problem'].filter(Boolean).join(' ');
     const priority = problems.length ? 96 : isHuman ? 95 : isLead ? 92 : state === 'running' ? 90 : 20;
     const name = displayText(isHuman ? (islands ? 'You' : 'Human') : agent.role, problems, theme);
-    const point = islands ? seat.position.clone().add(new Vector3(0, 1.73 * scale, 0))
+    const point = islands ? seat.position.clone().add(new Vector3(0, (state === 'stopped' ? 0.64 : 1.73) * scale, 0))
       : new Vector3(x, 1.25 * scale, state === 'running' ? z + 0.53 : z);
     const task = currentTask(agent)?.title;
     const write = seat.activity === 'still' ? lastWrite(agent, sampleAt) : '';
@@ -345,7 +352,9 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       ]),
       trouble.map(({ kind, team, agent, text, count }) => [kind, team, agent, text, count]),
     ]);
-    const first = !map;
+    const nextLayoutSignature = JSON.stringify(nextMap.rooms.map((room) => [room.x, room.z, room.width, room.depth]));
+    const layoutChanged = layoutSignature !== nextLayoutSignature;
+    layoutSignature = nextLayoutSignature;
     if (signature === nextSignature) {
       if (islandView) islandView.sampleAt = sampleAt;
       if (islands) invalidate();
@@ -378,7 +387,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     map.seats.forEach((seat) => addSeat(seat, trouble));
     if (!islands) world.add(batches.build());
     select(selected);
-    if (first) fitCurrent();
+    if (layoutChanged) fitCurrent();
     invalidate();
   }
 
