@@ -64,6 +64,14 @@ test('no page is wider than the screen at supported viewport widths', async (t) 
         }
         const capabilities = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Capabilities' });
         assert.ok(await capabilities.isVisible(), `${name} at ${width}px has no visible Capabilities link`);
+        if (name === 'capabilities') {
+          const wrapped = await page.locator('.command-word').evaluateAll((words) => words.flatMap((word) => {
+            const range = document.createRange();
+            range.selectNodeContents(word);
+            return range.getClientRects().length > 1 ? [word.textContent] : [];
+          }));
+          assert.deepEqual(wrapped, [], `Command words break at ${width}px`);
+        }
         await page.evaluate(() => document.fonts.ready);
         if ((await page.locator('main h1').count()) !== 1) failures.push(`${name} at ${width}px: expected one main heading`);
         if (url === '/') {

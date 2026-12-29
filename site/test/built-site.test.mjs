@@ -21,7 +21,7 @@ function htmlFiles(dir) {
 }
 const unescape = (text) => text.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'");
 const pick = (html, re) => (re.exec(html) ?? [])[1];
-const withoutCodeTags = (html) => html.replaceAll(/<\/?code>/g, '');
+const withoutCodeTags = (html) => html.replaceAll(/<code>(.*?)<\/code>/g, (_, code) => code.replaceAll(/<[^>]*>/g, ''));
 const literalText = (text) => escapeHtml(text.replaceAll('`', ''));
 
 let pages;
@@ -115,8 +115,9 @@ test('the capabilities page is indexed and publishes every released capability w
   assert.match(catalog.html, /<h1>Capabilities<\/h1>/);
   assert.match(catalog.html, /<meta property="og:title" content="Capabilities[^"]*">/);
   assert.doesNotMatch(catalog.html, /coming with the next release/i);
-  for (const { id, title, items } of capabilityGroups) {
+  for (const { id, title, items, highlightCount } of capabilityGroups) {
     assert.ok(items.length > 0, title);
+    assert.equal(highlightCount % 2, 0, title);
     assert.ok(catalog.html.includes(`<h2 id="${id}-title">${escapeHtml(title)}</h2>`));
     for (const { id, name, claim, docs } of items) {
       const row = pick(catalog.html, new RegExp(`<li id="${id}">([\\s\\S]*?)</li>`));
@@ -134,13 +135,16 @@ test('the capabilities page is indexed and publishes every released capability w
 
 test('capability commands, flags and identifiers render as copyable code', () => {
   const { html } = pages.find((page) => page.url === capabilitiesPath);
-  const code = [...html.matchAll(/<code>([^<]*)<\/code>/g)].map((match) => unescape(match[1]));
+  const code = [...html.matchAll(/<code>(.*?)<\/code>/g)].map((match) => unescape(withoutCodeTags(match[0])));
   for (const token of [
     'teamctl destroy --purge', 'teamctl models --refresh', '--dry-run', '--yes', '--no-tabs',
     'teamctl doctor --prompts', 'teamctl bar --explain', 'teamctl destroy --worktrees',
     'WOLFMUX_METERED', 'claude:<id>', 'project:team.role', '/team-*',
   ]) assert.ok(code.includes(token), `Expected literal code for ${token}`);
   assert.ok(code.every((token) => !/[–—]/.test(token)), 'Only ASCII hyphens belong in command text');
+  for (const flag of ['--purge', '--from-worktree', '--probe', '--worktrees']) {
+    assert.ok(html.includes(`<span class="command-word">${flag}</span>`), `Expected one unbroken word for ${flag}`);
+  }
 });
 
 test('the home highlights six catalog entries and every page links to the catalog', () => {
