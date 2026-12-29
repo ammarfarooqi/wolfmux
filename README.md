@@ -1,48 +1,75 @@
-# A lead agent that won't let your Claude Code workers ship unverified code.
+# ![Wolfmux for macOS. The operating system for AI engineering teams.](docs/assets/readme-banner.png)
 
-Coding agents say "done" when the code was never checked.
-**Wolfmux** gives you one lead agent that plans and reviews, and workers that build on their own git branches.
-`teamctl verify` runs a task's checks again on a clean copy of the worker's commit.
-If they fail, the task cannot be accepted without an override, and the lead sends it back.
-It is for developers on a Mac who run several Claude Code agents at once.
+Orchestrate Claude, Codex and more as one engineering team. A lead plans, delegates and reviews. Workers build in parallel, each in an isolated Git worktree. You direct the work from a live map.
 
-This gate is off by default. Turn it on with `teamctl policy preset delivery`, and give each task a `--check`.
+**The Map and the Mac app are coming with the next release.** See [Capabilities in v1.29.7](#capabilities-in-v1297) for the published release.
+
+[Visit the Wolfmux site](https://ammarfarooqi.github.io/wolfmux/) · [Install Wolfmux](#install) · [Release notes](https://ammarfarooqi.github.io/wolfmux/release-notes/)
 
 [![tests](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml/badge.svg)](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml)
 
-<!-- DEMO SLOT: replace the next line with the 60-second demo recording (demo recording slot) -->
-*Demo: coming soon.*
+## Install
 
-**Install** (macOS; see [Requirements](#requirements)):
+The current macOS release is [v1.29.7](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.29.7). See [Requirements](#requirements).
 
-One line (`get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo):
+`get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh` without sudo.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
 ```
 
-Or with Homebrew: `brew install ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line brew prints.
-
-Or clone and install it yourself:
+Or install with Homebrew and then run the `install.sh` line it prints.
 
 ```bash
-git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
-./install.sh                                  # then open a new shell (it adds ~/bin to PATH)
-teamctl doctor                                # clean = "result: all checks passed"
-cd ~/code/your-project && teamctl start       # a git repo with one commit; then talk to the lead
+brew install ammarfarooqi/wolfmux/wolfmux
 ```
 
-Next: the [Quick start](#quick-start), the [documentation](#documentation), the
-[website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
+Open a new shell after installing so `~/bin` is on your `PATH`. Run `teamctl doctor` and look for `result: all checks passed`. Start Wolfmux in a Git repo with at least one commit and tell the lead what to build.
+
+```bash
+teamctl doctor
+cd ~/code/your-project && teamctl start
+```
+
+See the [Quick start](#quick-start) and [documentation](#documentation) for a full walkthrough.
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
-**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, BytePlus, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
+## Direct work from the Map
+
+**The Map · Coming with the next release**
+
+Live state for every team. Follow tasks and messages across teams. Select an agent to open its live screen.
+
+![Pip’s live screen open over the team Map while the agent checks the gift wrap tests](site/screenshots/agent.png)
+
+Agents bring you the decisions that need a human. Choose an answer on the Map and confirm it in your terminal.
+
+![The Map showing the Studio, Dispatch and Stockroom teams on three islands](site/screenshots/overview.png)
+
+## Wolfmux for Mac
+
+**Coming with the next release**
+
+Keep the Map alongside your editor. Wolfmux for Mac puts it in its own window on the machine where your agents run.
+
+![The Wolfmux Map open in its own macOS window, showing three team islands](site/screenshots/mac-app.png)
+
+## Capabilities in v1.29.7
+
+- **Build with the models you already use.** Run Claude Code and Codex in one team on your existing plans. Add provider keys for other supported models.
+- **Keep one lead accountable for the result.** The lead assigns tasks, reviews worker diffs and decides what to merge.
+- **Work in parallel without sharing a checkout.** Each worker gets its own branch and Git worktree by default.
+- **Control what agents can do.** Set permission modes for the lead and workers. The worktree guard uses Claude Code hooks to protect the lead’s checkout and other workers’ worktrees. The guard is on by default and can be turned off by policy.
+- **Carry decisions into the next session.** Save shared team notes and session checkpoints. A Claude Code lead can keep a private memory folder.
+- **Resume after a reboot.** Use `teamctl restore` to bring back team leads and reopen saved iTerm2 tabs.
+
+[Explore Wolfmux capabilities](https://ammarfarooqi.github.io/wolfmux/capabilities/)
 
 ## Is it ready?
 
-Wolfmux is a young project. Here is what you can check yourself:
+See what shipped in the [release history](https://github.com/ammarfarooqi/wolfmux/releases). The [CI runs](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml) show test results for pull requests and pushes to `main` and `release/**`.
 
-- **Releases:** 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
+- **Releases:** From v1.14.0 (2026-10-09) to v1.29.7 (2026-12-18). [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
 - **History:** over 1,000 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
 - **Tests:** 57 of 83 test scripts run their checks on every pull request and on every push to main and release/**, on GitHub Actions ([workflow](.github/workflows/tests.yml)); together with the site build and its tests that is 58 jobs. In the [run of 17 Dec 2026](https://github.com/ammarfarooqi/wolfmux/actions/runs/50116109795) all 57 ran real checks: 4635 passed, 0 failed. The 83 are the 76 in [tests/](tests/) (`needs-detached.sh` there is a helper, not a test) and the 7 in [tests/research/](tests/research/). The other 26 do not run there. In tests/ (19): `dashboard.sh` (flaky on the runner), `mail.sh` and `tasks.sh` (exit 0 without checks, `bd` not installed), `cto-off.sh` and `integration-off.sh` (compare with release/v1.28.0 and fail on the runner), `credential-routing.sh` (real Claude CLI), `recall.sh` (needs `bd`), `stopgate.sh`, `stopgate-hook.sh` and `jobs.sh` (need a terminal; seen in the `stopgate-hook.sh` log, the other two assumed to fail the same way, not checked), `inbox.sh` (real tmux client), `operator.sh` (hangs), `context.sh` ("stall: the report arrives within 6 s of a wedged bd" took longer than its 6 s limit on the runner), `stall-wedged.sh` (a helper of `context.sh` with no checks of its own), `ledger.sh`, `memory.sh` and `memory-map.sh` (checks fail there, cause not found yet), `migration.sh` (needs an old commit) and `smoke.sh` (7 of 383 checks need live panes). In tests/research/ (7): `probe.sh`, `rotate-run.sh`, `rotate-auto-run.sh` and `rotate-self-run.sh` (real Claude CLI or API), `context-settings.sh` (reads the real `~/.claude`), `iso.sh` (a wrapper, not a test) and `run-suite.sh` (a manual runner of the other suites). Run those by hand. `tests/smoke.sh` is the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
 - **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
@@ -50,7 +77,7 @@ Wolfmux is a young project. Here is what you can check yourself:
 
 ## Works with
 
-Any model can lead a team and any model can work in one. The one exception: the metered providers (`moonshot`, `deepseek`, `byteplus`, `openrouter`) refuse to start until the owner turns them on in their config. A Codex lead gets no automatic team memory (Wolfmux warns) and is woken differently from a Claude lead. The keys are in the [Models](#models) table; this is the short version.
+Choose any supported model for the lead or a worker. Pay-per-use providers (`moonshot`, `deepseek`, `byteplus`, `openrouter`) require the owner to opt in. Claude Code leads support automatic team memory. Codex leads use a different wake mechanism, and Wolfmux warns if automatic team memory is configured for one. The [Models](#models) table lists all provider keys.
 
 | Family | Keys | What you need |
 |---|---|---|
@@ -65,33 +92,21 @@ Any model can lead a team and any model can work in one. The one exception: the 
 | BytePlus | `byteplus` | its own ModelArk API key; billed per token, off until the owner turns it on |
 | OpenRouter | `openrouter` | its own key and prepaid credits; billed per token, off until the owner turns it on |
 
-Provider keys are optional. Add one when you want that family's workers.
+Add a provider key when you want agents from that provider. Claude Code and Codex can run on your existing subscriptions.
 
 ## Overview
 
-![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
+Inspect each agent while it works. The team runs locally on one Mac, with each agent’s CLI in a visible pane. In the default layout, the lead occupies the larger left pane with an amber border and wolf icon. Dog icons identify workers. The worktree guard runs as a Claude Code hook. Codex workers do not get guards that depend on those hooks.
 
-<!-- Wording: edit docs/wording.md, then copy the tagline here. -->
-**The operating system for AI engineering teams.**
+Check the commit before accepting a task. `teamctl verify` reruns the task’s checks on a clean copy of the worker’s commit. If a check fails, the lead can send the task back. Accepting it requires a recorded override. To enable the review gate, run `teamctl policy preset delivery` and give each task a `--check`.
 
-Wolfmux can also mix models in one team, such as Claude and Codex, on the plans you already pay for. Some guards are Claude Code hooks, so Codex workers do not get them.
+**Keep inference on the plans you already pay for.** Claude Code uses your Claude subscription and Codex uses your ChatGPT subscription.
 
-![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
-
-A local, multi-model AI development team on one Mac. One **lead** agent plans,
-delegates and reviews; any number of **worker** agents implement in parallel. Every
-agent is a real CLI in its own visible pane, on its own git branch and worktree.
-The lead is the wolf — 🐺 in its pane border, an amber frame, the large pane on the left —
-and every teammate is a dog of the pack (🐶), so you can always tell the manager from the rest.
-
-**Plans by default, metered providers opt-in. Inference runs on the plans you
-already pay for: Claude, ChatGPT and coding plans. Four providers are pay-as-you-go APIs
-(Moonshot's platform, DeepSeek, BytePlus, OpenRouter); they refuse to run until you store their key and
-set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
+Moonshot, DeepSeek, BytePlus and OpenRouter bill by usage. Wolfmux’s launchers configure Claude Code to use the selected provider’s API endpoint. Those launchers refuse to start until the owner stores the provider key in the Keychain and sets `WOLFMUX_METERED=on` in their Wolfmux config.
 
 ![Architecture: teamctl is the control plane, the store the data plane, one small step connects them](docs/diagrams/architecture.svg)
 
-## What you get
+## Team operations
 
 | | |
 |---|---|
@@ -106,12 +121,17 @@ set `WOLFMUX_METERED=on` yourself. No metered proxy, ever.**
 
 ## The delivery loop
 
-It is for one thing: work gets finished, not talked about. A task says what done means, the
-tool runs the tests, somebody else accepts the result, and a wait does not go unnoticed.
+Make completion verifiable. A task contract defines the outcome and the checks it must pass. Wolfmux runs the checks, a reviewer decides whether to accept the result, and clocks flag work that stays blocked or in review.
 
-**Everything here is off until you turn it on. An existing team sees no change.**
+**Delivery policies are opt-in. Existing teams keep their settings until you enable the policies for them.**
 
-### Turn it on, turn it off
+### From request to review
+
+Ask for gift wrap at checkout. The lead splits the request into tasks and gives the form and the tests to separate workers.
+
+The lead reads both diffs, requests changes or merges them.
+
+### Enable delivery policies
 
 ```bash
 teamctl policy preset delivery    # turn it on, for this team
@@ -127,8 +147,8 @@ started or restarted from then on. You can also set each key by itself with
 
 ### The task contract
 
-A task says what done means: lines in words, and commands that must exit 0.
-Policy `task-contract` is `off`, `warn` (say what is missing) or `require` (refuse).
+Define acceptance before work starts. A task contract lists the outcomes to deliver and the commands that must exit 0.
+Set `task-contract` to `off`, `warn` to report missing fields, or `require` to reject an incomplete contract.
 
 ```bash
 teamctl task api "Add paging" -d "Page the user list" \
@@ -142,9 +162,7 @@ the contract of its own task.
 
 ### `teamctl done` runs the checks
 
-With `review-gate on`, `done` runs the task's checks first. A failed check keeps the task in
-progress and prints what failed. All green: the task goes to **review**, not closed. The tree
-must be clean (commit first), because the checks must pass on the commit you report.
+Catch a failed check before sending work for review. With `review-gate on`, `done` runs the task’s checks on the commit you report. Commit your changes so the worktree is clean. Wolfmux reports any failed check and keeps the task in progress. Passing checks move the task to **review**.
 
 ```bash
 teamctl done "paging added" --tests "bash tests/api.sh: 12 passed"
@@ -155,9 +173,7 @@ A check runs with a clean environment and a fixed `PATH`. Each has 600 seconds
 
 ### `teamctl verify`
 
-Runs the checks again on a clean copy of the reported commit, so a file that only exists on
-the worker's disk cannot make them pass. The lead, you, or the CTO's checker; never the
-worker itself. Exit 0 pass, 1 fail, 2 could not run.
+Reproduce the result from the submitted commit. `teamctl verify` reruns the checks in a clean copy, independent of files on the worker’s disk. Verification is reserved for you, the lead or the CTO’s checker. Exit 0 means the checks passed, 1 means they failed, and 2 means they could not run.
 
 ```bash
 teamctl verify t5
@@ -168,8 +184,7 @@ the next model up. Nothing changes the model by itself.
 
 ### `teamctl accept`
 
-A manager closes a reviewed task. A task with checks needs the newest verify on that commit
-to have passed. `--override "<why>"` accepts anyway, and the reason is kept.
+Record the review decision with `teamctl accept`. When the task has checks, a manager can accept it after the latest verification passes on the submitted commit. `--override "<why>"` lets the manager accept with a recorded reason. For tasks in review, `teamctl close` is refused.
 
 ```bash
 teamctl accept t5
@@ -331,32 +346,27 @@ prompt health: findings above (1 file(s) read; nothing was changed)
 
 A finding is not an error. Such a rule may be what you want.
 
-## Spend fewer tokens
+## Manage context and token use
 
-- **A fresh lead conversation.** With `lead-rotation auto`, a Claude lead whose context is over
-  `context-budget` tokens (default 150000, at least 60000) gets a new conversation at its turn
-  end. The new one reads the team's state from the store. Claude only. The earlier chat is not
-  lost: it stays above the new one in the same pane (scroll up), and `teamctl history lead` or
-  prefix `H` shows it as plain text, ending where it stopped.
+- **Refresh the lead’s context.** With `lead-rotation auto`, a Claude lead that exceeds
+  `context-budget` tokens (default 150000, at least 60000) starts a fresh conversation at the
+  end of its turn. The new conversation reads team state from the store. Scroll up in the same
+  pane to see the previous conversation, or read it as plain text using `teamctl history lead`
+  or prefix `H`.
   `teamctl policy lead-rotation auto`
-- **A cheaper model for reading.** `teamctl policy reader-model haiku` runs an agent's reading
-  helpers on that model. For Claude: the model named. For Codex: any value but `off` means
-  `gpt-6-luna`. A helper that names its own model keeps it. Takes effect at the next start.
-- **A fresh worker conversation per task.** `teamctl policy task-context fresh`: when a Claude
-  worker claims a new task, it starts a new conversation with a hand-over.
-- **Route by task class.** Code starts with Sol and mechanical work starts with Luna.
-  Wolfmux checks local availability before picking a fallback.
-- **A token budget per task.** `teamctl task dev "Fix tags" --budget-tokens 200000 ...`. Over it,
-  the worker and its lead are told once. Nothing is stopped.
-- **See what it costs.** `teamctl metrics` now also shows tokens per call, how many tokens
-  went to each model, and how many lead rotations happened (Claude only).
+- **Use a smaller model for reading.** `teamctl policy reader-model haiku` selects the named
+  model for Claude reading helpers. For Codex, any value other than `off` selects `gpt-6-luna`.
+  Explicit helper models take precedence. The policy takes effect at the next start.
+- **Start tasks with focused context.** With `teamctl policy task-context fresh`, a Claude
+  worker starts a new conversation with a handover when it claims a new task.
+- **Flag token overruns.** Set a budget with `teamctl task dev "Fix tags" --budget-tokens 200000 ...`.
+  If the task exceeds it, the worker and lead get a single notice and work continues.
+- **Measure token use.** `teamctl metrics` shows tokens per call, token use by model and lead
+  rotations (Claude only).
 
 ## The CTO team
 
-One team for the whole machine that looks after your projects. It is created once and then
-only brought back, never rebuilt. It has three agents: the **lead** (plans across projects),
-**comms** (the only one that writes to you) and a **checker** (runs `teamctl verify` for the
-CTO). Without it, nothing changes.
+Coordinate work across the projects you grant to the CTO team. Create one team for the machine and restore it in later sessions. Its **lead** plans across projects. **Comms** is your point of contact. The **checker** runs `teamctl verify` for the CTO. Projects can also run their own teams independently.
 
 ```bash
 teamctl cto start                          # you, once; later it brings the team back
@@ -392,7 +402,7 @@ Not every command asks for a word. [What is not a hard lock](#what-is-not-a-hard
 
 ## What is not a hard lock
 
-Agents run as the same macOS user as you. So these are guards against mistakes, not walls:
+Wolfmux’s guard rails reduce accidental changes. Agents still run under your macOS user.
 
 - The human-only commands and the rule "a worker cannot accept its own task" are checked, so that
   a plain command or one environment variable is meant to be refused.
@@ -444,9 +454,9 @@ teamctl models
 
 `--spawn` creates a worker when the role is new. To pick the model after assigning a task,
 run `teamctl spawn <role>`. Use `teamctl restart <role>` for a parked worker.
-Classless tasks outside require mode retain their explicit-model behavior. The
-human-only premium model check applies to classified work. For a classified
-assignment to a running worker, the guard checks the model that worker is using.
+Classless tasks outside require mode retain their explicit-model behavior. An explicit
+request for a premium model such as Fable or Astra on classified work requires the owner.
+For a classified assignment to a running worker, the guard checks the model that worker is using.
 `teamctl task ... --why <reason>` records an assignment exception on the task.
 
 Wolfmux chooses the first locally available model in each ladder. The default code route
@@ -459,23 +469,27 @@ warning if it satisfies the guard. Codex checks recent local session evidence fo
 its plan and Claude checks recent tracked team sessions. Remote plan eligibility
 can still be unknown.
 
+A classified task can use a metered model only for mechanical work and with the owner’s billing setting.
+
 The owner can configure the whole project with
 `teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. Unlisted classes
 keep their defaults. `teamctl policy model-routing default` restores all defaults.
 
-`design` has an empty default ladder. From the owner's terminal, run
-`teamctl policy model-routing design=astra` to let a verified lead run
-`teamctl task designer "Design the settings page" --class design --spawn`.
-Wolfmux selects Astra when it is locally available. Explicit premium model
-requests still require human approval.
+Let a verified lead staff design tasks on Astra. The `design` ladder is empty by default.
+If your project uses the default routing, run `teamctl policy model-routing design=astra`
+from the owner’s terminal.
 
-Each write replaces the full list of overrides. If your project already has custom
-routing, copy the literal `model-routing` value shown by `teamctl policy`, then
-add `;design=astra` to the quoted list you pass to the setter. If it already has a
-`design` entry, edit that entry in place. Pass the saved value to the same setter
-to undo, or use `teamctl policy model-routing default` if you started from default.
-Undo takes effect for future policy-based launches and relaunches. Running panes
-continue on their current model.
+If you already use custom routing, save the literal `model-routing` value shown by
+`teamctl policy` first. Each write replaces the full list of overrides. Add `;design=astra`
+to the quoted list you pass to the setter, or update the existing `design` entry.
+
+A verified lead can then run `teamctl task designer "Design the settings page" --class design --spawn`.
+Wolfmux selects Astra when it verifies that the model is available locally. The policy
+applies to automatic selection for design work.
+
+To restore the previous routing, pass the saved value to the same setter. If the project
+started from the defaults, use `teamctl policy model-routing default`. The change applies
+to future policy-based launches and relaunches. Running panes keep their current model.
 
 `teamctl policy model-guard refuse|warn|off` applies to one team. In the default
 `refuse` mode an explicit choice that differs from the first available model needs a
@@ -503,18 +517,18 @@ A lead reporting direct security work needs a recorded Opus launch.
 
 ## Quick start
 
+Install Wolfmux, run `teamctl start` in your project and describe the goal. The lead takes it from there.
+
 You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checked too: with no Codex CLI, `teamctl doctor` prints a FAIL line
 ([Requirements](#requirements)). Time to first team: not measured.
 
-1. Install, either way (safe to run again; `install.sh` backs up what it edits):
-   - One line: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash`. It checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo.
-   - Or clone it yourself: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh`.
+1. Use the shell installer or Homebrew from [Install](#install). It is safe to run again, and `install.sh` backs up the files it edits.
 2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
 3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 
 What you do not need to learn: `git worktree` commands (`teamctl spawn` makes each worker's branch and worktree) and any session setup (`teamctl start` makes the session and panes; the mouse works). A few keys help; the [FAQ](#frequently-asked-questions) lists the ones you may need.
 
-More commands, once you are running:
+Task examples that use `--class` require v1.30.0.
 
 ```bash
 security add-generic-password -U -s zai-coding-plan -a "$USER" -l "Z.ai Coding Plan API key" -w   # only for GLM workers
@@ -569,9 +583,11 @@ agent has no such hook and gets the one-line notice, typed only where the typing
 
 **Teammates**
 
+In v1.29.7, use `teamctl spawn <role> <model>`. The model argument becomes optional for `spawn` in v1.30.0, which also adds `--why` to `spawn`, `restart` and `model`.
+
 | Command | Does |
 |---------|------|
-| `teamctl spawn <role> [<model>] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> \| --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]` | Start a teammate in its own pane, branch and worktree. Classified work follows its model ladder. Refused when free disk is under `disk-min-gb` (policy `disk-guard`). `--branch` names the branch exactly; `--ticket` supplies the key a [branch template](#branch-names-and-other-repositories) asks for; `--repo` puts the worktree and the branch in **another** git repository, with the guard still on. `--from-worktree <role>` gives the fresh teammate the stopped worker's built worktree, on a new branch (its branch and commits stay), so node_modules and build output survive and no install or build is repeated — **provided that lane was protected before it was parked**: from v1.17.0 `teamctl stop` sweeps a lane's build output, so run `teamctl keep <role>` first for a lane you mean to hand over. The flag travels with the worktree to the new role, and the handover line says which of the two happened. The worktree must be clean; the work is refused and listed otherwise (`--repo` does not combine with it: the worktree stays in its own repository). Only the lead, or you, may hand a worktree over; a worker is refused (exit 77) even with worker-spawn on. `--resume <session-id>` puts it into an existing conversation instead of a new one, and sends no kickoff. `--link-node-modules` points a brand-new lane's `node_modules` at its repository's copy instead of installing 2+ GB of its own — one directory for every lane, so an install in any lane changes them all |
+| `teamctl spawn <role> [<model>] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> \| --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]` | Start a teammate in its own pane, branch and worktree. Refused when free disk is under `disk-min-gb` (policy `disk-guard`). `--branch` names the branch exactly; `--ticket` supplies the key a [branch template](#branch-names-and-other-repositories) asks for; `--repo` puts the worktree and the branch in **another** git repository, with the guard still on. `--from-worktree <role>` gives the fresh teammate the stopped worker's built worktree, on a new branch (its branch and commits stay), so node_modules and build output survive and no install or build is repeated — **provided that lane was protected before it was parked**: from v1.17.0 `teamctl stop` sweeps a lane's build output, so run `teamctl keep <role>` first for a lane you mean to hand over. The flag travels with the worktree to the new role, and the handover line says which of the two happened. The worktree must be clean; the work is refused and listed otherwise (`--repo` does not combine with it: the worktree stays in its own repository). Only the lead, or you, may hand a worktree over; a worker is refused (exit 77) even with worker-spawn on. `--resume <session-id>` puts it into an existing conversation instead of a new one, and sends no kickoff. `--link-node-modules` points a brand-new lane's `node_modules` at its repository's copy instead of installing 2+ GB of its own — one directory for every lane, so an install in any lane changes them all |
 | `teamctl stop <role>` | close its pane; worktree, branch and commits stay. Its build caches (`.next`, `dist`, …) are deleted, `node_modules` is kept, so `restart` stays cheap |
 | `teamctl restart --auth-failed [--team <name>]` | after `codex login`: restart every agent of the team that shows `auth-failed` (a Codex pane whose login was refused), each on `--continue` |
 | `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>] [--adopt <id>] [--why <reason>]` | start it again in the same worktree on its recorded model, or record and use `--model`. `--continue` keeps its own conversation, `--resume` reopens the one you name (`teamctl status --json` prints each agent's `session_id`); both require the same CLI family. When the team's tmux session is gone (a reboot), `restart lead` starts the team again |
@@ -787,7 +803,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl send <role>\|<team>.<role>\|--all "<subject>" ["<body>"] [--body-file <file>\|-] [--re <bead-id>]` | message an agent, every agent of this team, or reply to a bead |
 | `teamctl mail [<role>] [--peek] [--json]` | your unread mail and open tasks; marks what it shows as read unless `--peek`. An agent reads only its own mail; a lead may look (read-only) at its own team's roles; the human reads anyone's |
 | `teamctl wait [--from <addr>]… [--count <n>] [--timeout <dur>]` | wait for your new mail, print one header line per message and exit (0 mail, 124 timeout); marks nothing read, the body still comes by the hook. Also `teamctl mail --wait` |
-| `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn [<model>]] [--class <class>] [--why <reason>] [--review-of <id>]` | assign work; `--after` adds a dependency, `--spawn` starts a new lane only if the role is not on record; restart a parked lane |
+| `teamctl task <role> "<title>" [-d "<text>"\|--body-file <file>\|-] [-p <0-4>] [--after <bead-id>]… [--spawn [<model>]] [--class <class>] [--why <reason>] [--review-of <id>]` | assign work; `--after` adds a dependency, `--spawn` starts a new lane only if the role is not on record; restart a parked lane. The `--class`, `--why` and `--review-of` options require v1.30.0. |
 | `teamctl claim [<id>]` | claim your only open task, or the one you name; refuses one still waiting on an unclosed blocker |
 | `teamctl done [<id>] "<summary>" [--task <id>] [--tests "<command: result>"] [--body-file <file>] [--allow-dirty] [--reviewed <sha>]` | report and close a task: the full report (summary, tests, commits, diff stat, `--body-file`) goes to a file, `<state>/reports/<id>.md`; the lead gets a notice of at most 600 characters, already marked read. With no id it takes the one task you have, if that one is claimed; with more than one open task it refuses and lists them (`--task <id>` names one) |
 | `teamctl blocked [<id>] "<why>" [--task <id>]` | mark a task blocked and tell the lead why; the same rule picks the task when no id is given |
@@ -816,7 +832,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | what happened to tasks and messages: closed, accepted, reopened, blocked time, messages to the human, tokens (an estimate). Native store only; the numbers start at the upgrade ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor --prompts` | prompt health of the project's instruction files; report only, not together with `--probe` ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor [--probe]` | billing and credential isolation report: launchers, inherited keys, settings overrides, Keychain, logins. `--probe` also asks each provider whose key is set up whether its endpoint accepts it: one incomplete request each, nothing billed, only the HTTP status shown. Also the Beads store: its mode, journal and index size, whether it was ever compacted, and how long one bd call takes; past 1 GB of journal, 20 MB of index or 1.5 s a call it prints the compaction command (wolfmux never runs it). It warns about a `claude daemon run` process that carries an agent's identity (TEAM_ROLE, WOLFMUX_TEAM, BEADS_ACTOR; no other variable is printed), with the pid that started it and how to clear it; it never stops it |
-| `teamctl models [--json] [--refresh]` | The configured task model ladders and what `fable`, `opus`, `sonnet` and `haiku` mean today: alias, model id, label ("Opus 5.5") and where the id came from (a config pin, today's probe, the built-in id), then the model each running agent runs, where that is known from (`record`, or `transcript` when its record does not vouch for it) and the restart that moves it to a newer one. `--refresh` asks Claude Code again now. See [Always the newest model](#always-the-newest-model) |
+| `teamctl models [--json] [--refresh]` | What `fable`, `opus`, `sonnet` and `haiku` mean today: alias, model id, label ("Opus 5.5") and where the id came from (a config pin, today's probe, the built-in id), then the model each running agent runs, where that is known from (`record`, or `transcript` when its record does not vouch for it) and the restart that moves it to a newer one. `--refresh` asks Claude Code again now. See [Always the newest model](#always-the-newest-model) |
 | `teamctl version` · `teamctl help [<command> [<sub-command>]]` | since v1.29.4 `teamctl <command> --help` (or `teamctl help <command>`) prints that command's usage, options and what it does |
 
 ### Always the newest model
@@ -962,9 +978,7 @@ For `teamctl start` and `teamctl spawn`:
 | `claude:<model-id>` · `codex:<model-id>` | any other model of those two subscriptions | the same subscription |
 | `kimi:<id>` · `moonshot:<id>` · `deepseek:<id>` · `byteplus:<id>` · `minimax:<id>` · `qwen:<id>` · `openrouter:<id>` | any other model id of that provider (GLM is not pinnable: its plan covers exactly its two) | the same plan, or the same metered account |
 
-Use `teamctl models` for the project's effective task ladders. The table above is the
-provider catalog for explicit choices. Fable and Astra are for the owner to select on
-classified work. A classified task can use a metered model only for mechanical work and with the owner's billing setting.
+Inspect the project’s effective model configuration with `teamctl models`. Use the provider catalog above to choose a model explicitly.
 
 The provider facts (endpoint, model ids, context window, billing) live in one table,
 `config/wolfmux/lib/providers.sh`; `teamctl`, the launchers, `doctor` and this page all

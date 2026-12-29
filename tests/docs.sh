@@ -363,13 +363,13 @@ has "$banner" 'tmux|multiplexer' && out="$out names-tmux-or-multiplexer"
 report "the teamctl help banner states what teamctl is for and does not lead with tmux" "$out"
 
 # (the old phrase is built from pieces so a repo-wide grep for it finds zero hits)
-# the tagline is the same in docs/wording.md, site/positioning.mjs, the README bold line and hero.svg;
+# the tagline is the same in docs/wording.md, site/positioning.mjs, the README banner alt text and hero.svg;
 # the old phrase is gone; no headline surface names tmux, multiplexer, terminal or pane
 TAG='The operating system for AI engineering teams.'
 out=""
 /usr/bin/grep -qF -- "$TAG" "$REPO/docs/wording.md" || out="$out wording.md"
 /usr/bin/grep -qF -- "tagline: '$TAG'" "$REPO/site/positioning.mjs" || out="$out positioning.mjs"
-/usr/bin/grep -qxF -- "**$TAG**" "$REPO/README.md" || out="$out README-bold-line"
+/usr/bin/grep -qxF -- "# ![Wolfmux for macOS. $TAG](docs/assets/readme-banner.png)" "$REPO/README.md" || out="$out README-banner-alt"
 /usr/bin/grep -qF -- "${TAG%.}" "$REPO/docs/diagrams/hero.svg" || out="$out hero.svg"
 report "the tagline is the same in wording.md, positioning.mjs, the README and hero.svg" "$out"
 out=""
