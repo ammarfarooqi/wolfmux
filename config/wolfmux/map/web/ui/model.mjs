@@ -56,16 +56,19 @@ export function groupDirectory(projects, query = '') {
         .filter((agent) => matches([teamText, agent.role, agent.kind, agent.id, agent.model].join(' ').toLowerCase()))
         .sort((a, b) => Number(b.kind === 'lead') - Number(a.kind === 'lead') || byName.compare(a.role, b.role));
       if (!members.length && !matches(teamText)) continue;
+      const active = team.agents.some((agent) => agent.state === 'running');
       groups.push({
         project,
         team,
-        active: team.agents.some((agent) => agent.state === 'running'),
+        active,
+        stoppedTeam: !active && team.state === 'stopped',
         running: members.filter((agent) => agent.state === 'running'),
+        notKnown: members.filter((agent) => agent.state !== 'running' && agent.state !== 'stopped'),
         stopped: members.filter((agent) => agent.state === 'stopped'),
       });
     }
   }
-  return groups.sort((a, b) => Number(b.active) - Number(a.active) ||
+  return groups.sort((a, b) => Number(a.stoppedTeam) - Number(b.stoppedTeam) || Number(b.active) - Number(a.active) ||
     Number(b.active && Boolean(b.team.is_hub)) - Number(a.active && Boolean(a.team.is_hub)) ||
     byName.compare(a.team.name, b.team.name) || byName.compare(a.project.id, b.project.id) ||
     byName.compare(a.team.id, b.team.id));

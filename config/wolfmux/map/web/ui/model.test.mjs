@@ -36,7 +36,9 @@ test('distinguishes an empty dashboard from an unavailable sample', () => {
 });
 
 test('puts the active hub first, separates stopped agents, and searches both groups', () => {
-  const team = (name, agents, is_hub = false) => ({ name, id: 'p/' + name, agents, is_hub });
+  const team = (name, agents, is_hub = false) => ({
+    name, id: 'p/' + name, agents, is_hub, state: agents.some(({ state }) => state === 'running') ? 'running' : 'stopped',
+  });
   const agent = (role, kind, state, model) => ({ role, kind, state, model });
   const projects = [{ id: 'demo', teams: [
     team('aardvark', [agent('builder', 'worker', 'stopped')]),
@@ -54,6 +56,16 @@ test('puts the active hub first, separates stopped agents, and searches both gro
   assert.equal(groupDirectory(projects, 'builder')[0].stopped[0].role, 'builder');
   assert.equal(groupDirectory(projects, 'reviewer')[0].active, true);
   assert.equal(groupDirectory(projects, 'missing').length, 0);
+});
+
+test('keeps a team and its agents without process state in the normal directory', () => {
+  const agent = { id: 'test/forge/smith', role: 'smith', kind: 'worker', state: null };
+  const team = { id: 'test/forge', name: 'Forge', state: null, agents: [agent] };
+  const [entry] = groupDirectory([{ id: 'test', teams: [team] }], 'smith');
+  assert.equal(entry.stoppedTeam, false);
+  assert.deepEqual(entry.notKnown, [agent]);
+  assert.deepEqual(entry.running, []);
+  assert.deepEqual(entry.stopped, []);
 });
 
 test('merges event batches newest first, deduplicates, and enforces the cap', () => {

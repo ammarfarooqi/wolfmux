@@ -70,7 +70,7 @@ function replaceList(target, children, fallback) {
 }
 
 function status(value) {
-  const node = element('span', 'wm-state', stateLabel(value));
+  const node = element('span', 'wm-state', value == null ? 'State not known yet' : stateLabel(value));
   if (typeof value === 'string') node.dataset.state = value;
   return node;
 }
@@ -219,8 +219,8 @@ function renderTeam(team, project, pickAgent) {
   const roster = element('div', 'wm-team-roster');
   roster.append(element('h4', '', 'Agents'));
   const members = list('wm-members');
-  const [{ running, stopped }] = groupDirectory([{ ...project, teams: [team] }]);
-  for (const member of [...running, ...stopped]) {
+  const [{ running, notKnown, stopped }] = groupDirectory([{ ...project, teams: [team] }]);
+  for (const member of [...running, ...notKnown, ...stopped]) {
     const row = element('li');
     const button = action('wm-member', null, () => pickAgent(member.id, button));
     button.append(element('span', 'wm-role', member.role));
@@ -280,6 +280,9 @@ export function createPanel(host, {
     totals.append(item);
     return number;
   });
+  const unknownStateTotal = element('div', 'wm-total-unknown-state');
+  const unknownStateCount = element('dd');
+  unknownStateTotal.append(element('dt', '', 'not known yet'), unknownStateCount);
   const freshness = element('div', 'wm-freshness');
   const dataAge = element('span', 'wm-data-age', 'Update time ' + UNKNOWN);
   const connectionStatus = element('span', 'wm-connection', 'Connecting');
@@ -391,8 +394,8 @@ export function createPanel(host, {
     const filtering = Boolean(search.value.trim());
     const known = hasTeamData(snapshot);
     const memberKeys = (members) => members.map(({ id, role, kind }) => [id, role, kind]);
-    const groupKeys = matches.map(({ project, team, active, running, stopped }) => [
-      project.id, team.id, team.name, team.state, active, memberKeys(running), memberKeys(stopped),
+    const groupKeys = matches.map(({ project, team, stoppedTeam, running, notKnown, stopped }) => [
+      project.id, team.id, team.name, team.state, stoppedTeam, memberKeys(running), memberKeys(notKnown), memberKeys(stopped),
     ]);
     const issues = known ? [] : snapshot?.problems ?? [];
     const signature = JSON.stringify([known, issues, filtering, groupKeys]);
@@ -419,7 +422,7 @@ export function createPanel(host, {
       return memberList;
     }
 
-    function renderGroup({ project, team, running, stopped }) {
+    function renderGroup({ project, team, running, notKnown, stopped }) {
       const group = element('div', 'wm-group');
       const heading = element('h3');
       const teamButton = action('wm-team', null, () => goToTeam(team.id));
@@ -430,7 +433,7 @@ export function createPanel(host, {
       heading.append(teamButton);
       group.append(heading);
 
-      if (running.length) group.append(renderMembers(running));
+      if (running.length || notKnown.length) group.append(renderMembers([...running, ...notKnown]));
       if (stopped.length) {
         const key = 'stopped:' + team.id;
         const stoppedAgents = disclosure(key, stopped.length + (stopped.length === 1 ? ' stopped agent' : ' stopped agents'),
@@ -443,8 +446,8 @@ export function createPanel(host, {
     }
 
     function renderStoppedTeam(group) {
-      const { project, team, stopped } = group;
-      if (!stopped.length) return renderGroup(group);
+      const { project, team, notKnown, stopped } = group;
+      if (!stopped.length && !notKnown.length) return renderGroup(group);
       const key = 'stopped:' + team.id;
       const item = disclosure(key, null, filtering || open.has(key));
       item.classList.add('wm-group', 'wm-inactive-team');
@@ -453,15 +456,17 @@ export function createPanel(host, {
       marker.setAttribute('aria-hidden', 'true');
       const name = element('span', 'wm-team-name');
       name.append(element('span', '', team.name), element('span', 'wm-project', project.id || UNKNOWN));
-      const count = element('span', 'wm-state', stopped.length + ' stopped');
+      const label = [stopped.length ? stopped.length + ' stopped' : '',
+        notKnown.length ? notKnown.length + ' not known yet' : ''].filter(Boolean).join(' · ');
+      const count = element('span', 'wm-state', label);
       summary.append(marker, name, count);
       summary.addEventListener('click', () => onFocusTeam(team.id));
-      item.append(renderMembers(stopped));
+      item.append(renderMembers([...notKnown, ...stopped]));
       return item;
     }
 
-    const rendered = matches.filter(({ active }) => active).map(renderGroup);
-    const stoppedTeams = matches.filter(({ active }) => !active);
+    const rendered = matches.filter(({ stoppedTeam }) => !stoppedTeam).map(renderGroup);
+    const stoppedTeams = matches.filter(({ stoppedTeam }) => stoppedTeam);
     if (stoppedTeams.length) {
       const inactive = disclosure('stopped-teams', 'Stopped teams (' + stoppedTeams.length + ')',
         filtering || open.has('stopped-teams'));
@@ -619,20 +624,29 @@ export function createPanel(host, {
     teams = new Map();
     let running = 0;
     let stopped = 0;
+    let notKnown = 0;
     for (const project of value.projects) {
       for (const team of project.teams) {
         teams.set(team.id, { team, project });
         for (const agent of team.agents) {
           agents.set(agent.id, { agent, team, project });
           if (agent.state === 'running') running += 1;
-          if (agent.state === 'stopped') stopped += 1;
+          else if (agent.state === 'stopped') stopped += 1;
+          else notKnown += 1;
         }
       }
     }
-    for (const [index, count] of [teams.size, running, stopped].entries()) {
-      counts[index].textContent = count;
-      counts[index].removeAttribute('aria-label');
+    const noKnownStates = notKnown > 0 && running + stopped === 0;
+    const totalsByLabel = [teams.size, noKnownStates ? null : running, noKnownStates ? null : stopped];
+    for (const [index, count] of totalsByLabel.entries()) {
+      counts[index].textContent = count ?? '—';
+      if (count === null) counts[index].setAttribute('aria-label', 'not known yet');
+      else counts[index].removeAttribute('aria-label');
     }
+    if (notKnown) {
+      if (!unknownStateTotal.isConnected) totals.append(unknownStateTotal);
+      unknownStateCount.textContent = notKnown;
+    } else unknownStateTotal.remove();
     totals.hidden = !hasTeamData(value);
     totalsUnknown.hidden = !totals.hidden;
     renderProblems();
