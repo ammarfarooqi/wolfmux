@@ -157,11 +157,22 @@ async function check() {
     assert.deepEqual(await desktop.locator('.wm-totals dd').allTextContents(), ['5', '—', '—', '15']);
     assert.equal(await drawer.locator('.wm-stopped-teams').count(), 0);
     assert.equal(await drawer.locator('.wm-member .wm-state').filter({ hasText: 'State not known yet' }).count(), 15);
-    assert.ok(await desktop.getByRole('button', { name: 'What needs me 0' }).isDisabled());
+    const unknownNeeds = desktop.getByRole('button', { name: 'What needs me not known yet' });
+    assert.ok(await unknownNeeds.isDisabled());
+    assert.equal(await unknownNeeds.locator('.wm-need-count').textContent(), '—');
+    assert.equal(await desktop.locator('.wm-unread').textContent(), '— messages for you');
+    assert.equal(await desktop.locator('.wm-unread').getAttribute('aria-label'), 'Messages for you not known yet');
+    const reading = desktop.getByText('Reading live state...', { exact: true });
+    await visible(reading);
+    assert.equal(await reading.evaluate((node) => getComputedStyle(node).color),
+      await desktop.locator('.wm-freshness').evaluate((node) => getComputedStyle(node).color));
+    await visible(desktop.getByText('1 data issue', { exact: true }), false);
     await shot(desktop, 'islands-provisional-state');
     await desktop.evaluate(() => window.dispatchEvent(new CustomEvent('map-preview-sample', { detail: 'partial' })));
     assert.deepEqual(await desktop.locator('.wm-totals dd').allTextContents(), ['5', '7', '1', '7']);
     assert.equal(await drawer.locator('.wm-member .wm-state').filter({ hasText: 'State not known yet' }).count(), 7);
+    await visible(desktop.getByRole('button', { name: 'What needs me 0' }));
+    await visible(desktop.getByText('0 messages for you', { exact: true }));
     await desktop.evaluate(() => window.dispatchEvent(new CustomEvent('map-preview-sample')));
     assert.deepEqual(await desktop.locator('.wm-totals dd').allTextContents(), ['5', '12', '3']);
     await visible(drawer.getByText('Stopped teams (1)', { exact: true }));

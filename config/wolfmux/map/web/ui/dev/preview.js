@@ -174,7 +174,7 @@ window.addEventListener('resize', draw);
 if (provisional) {
   overlay.setSnapshot({
     at: null, stale_seconds: null, projects: recordedProjects, trouble: [],
-    problems: [{ project: null, what: 'Reading live state' }],
+    problems: [{ project: null, what: 'Live state is still being read.' }],
   });
   window.addEventListener('map-preview-sample', ({ detail }) => {
     overlay.setSnapshot(detail === 'partial' ? {
