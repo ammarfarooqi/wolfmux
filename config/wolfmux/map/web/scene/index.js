@@ -106,8 +106,8 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       const { agent, isHuman, activity: state } = seat;
       const hoveredHere = id === hovered;
       const selectedHere = id === selected;
-      label.skip = !isHuman && (state === 'stopped'
-        ? !hoveredHere : !hoveredHere && !selectedHere && !zoomed);
+      label.skip = map.readingTeams || (!isHuman && (state === 'stopped'
+        ? !hoveredHere : !hoveredHere && !selectedHere && !zoomed));
       label.priority = hoveredHere ? 107 : selectedHere ? 105 : priority;
       const item = zoomed || hoveredHere ? taskTitle(agent) : '';
       const detail = state === 'still' && (zoomed || hoveredHere) ? lastWrite(agent, sampleAt) : '';
@@ -122,7 +122,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       }
     }
     for (const [room, label] of roomLabels) {
-      const text = !zoomed && !room.parked
+      const text = !map.readingTeams && !zoomed && !room.parked
         ? `${label.name} · ${room.working} working · ${room.attention} need attention` : label.name;
       if (label.node.textContent !== text) label.node.textContent = text;
     }
@@ -249,12 +249,12 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
     const problems = snapshotTrouble.filter(({ team, agent }) => parked
       ? ids.has(team) || map.parkedAgents.has(agent) : ids.has(team) && (!agent || restingIds.has(agent)));
     const type = problems.length ? 'wm-map-room wm-map-problem' : 'wm-map-room';
-    const name = displayText(room.name, problems, theme);
+    const name = map.readingTeams ? 'Reading teams...' : displayText(room.name, problems, theme);
     const label = labels.make(
       name,
       new Vector3(x, 0.32, z + depth * (islands ? 0.43 : 0.5)),
       type, 80,
-      [room.name, ...problems.map(({ text }) => text)].join('\n'),
+      map.readingTeams ? name : [room.name, ...problems.map(({ text }) => text)].join('\n'),
     );
     label.connect = true;
     label.name = name;
@@ -339,9 +339,13 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
   function setSnapshot(snapshot) {
     sampleAt = snapshot.at;
     setLighting(sampleAt);
-    const nextMap = layout(snapshot);
-    const trouble = snapshot.trouble ?? [];
+    const readingTeams = Boolean(snapshot.problems?.length) &&
+      !snapshot.projects.some(({ teams }) => teams.length);
+    const nextMap = layout(readingTeams ? { ...snapshot, projects: [] } : snapshot);
+    nextMap.readingTeams = readingTeams;
+    const trouble = readingTeams ? [] : snapshot.trouble ?? [];
     const nextSignature = JSON.stringify([
+      readingTeams,
       nextMap.rooms.map((room) => [
         room.team?.id, room.name, room.x, room.z, room.teams?.map(({ id }) => id), room.hub,
         room.kind, room.team?.counts, room.width, room.depth,
@@ -384,7 +388,7 @@ export function createScene(canvasHost, { theme, onSelect, onSelectTeam, onInspe
       }, (bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
     }
     map.rooms.forEach((room) => addRoom(room, trouble));
-    map.seats.forEach((seat) => addSeat(seat, trouble));
+    if (!readingTeams) map.seats.forEach((seat) => addSeat(seat, trouble));
     if (!islands) world.add(batches.build());
     select(selected);
     if (layoutChanged) fitCurrent();
