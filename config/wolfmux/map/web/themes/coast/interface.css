@@ -54,7 +54,7 @@
 .bay-ui .bay-scroll { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#758ca0 transparent; padding-bottom:8px }
 .bay-ui .bay-statbar { display:flex; padding:0 20px 16px; justify-content:space-between; font-size:12px; color:var(--muted); gap:12px }
 .bay-ui .bay-statbar b { display:block; font-size:19px; color:white; font-weight:650; font-variant-numeric:tabular-nums }
-.bay-ui .bay-row { display:flex; width:100%; border-top:1px solid var(--line); padding:11px 20px; gap:10px; border-radius:0; line-height:1.33 }
+.bay-ui .bay-row { display:flex; width:100%; border-top:1px solid var(--line); padding:9px 20px; gap:10px; border-radius:0; line-height:1.33 }
 .bay-ui .bay-row strong,.bay-ui .bay-clip { display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .bay-ui .bay-row .bay-copy { flex:1; min-width:0 }
 .bay-ui .bay-row .bay-sub,.bay-ui .bay-sub { font-weight:470; color:var(--muted); font-size:13px; margin-top:3px }
@@ -86,7 +86,7 @@
 .bay-label.bay-agent strong,.bay-label.bay-human strong { max-width:136px; font-size:13px; font-weight:650 }
 .bay-label.bay-agent::after,.bay-label.bay-human::after { position:absolute; content:""; top:100%; border:5px solid transparent; border-top-color:#0c263cee }
 .bay-label[data-activity="working"] strong::before { content:""; display:inline-block; height:7px; width:7px; background:var(--mint); border-radius:50%; margin-right:6px; vertical-align:2px }
-.bay-label[data-activity="review"] strong::before { content:"✓"; color:#dabaff; margin-right:5px }
+.bay-label[data-activity="review"] strong::before { content:"\2713"; color:#dabaff; margin-right:5px }
 .bay-label:is([data-activity="blocked"],[data-activity="urgent"],[data-activity="approval"],.bay-human) { background:var(--warm); color:#3b2514; border-color:#ffe2a0 }
 .bay-label[data-activity="urgent"] span { color:#52361d; font-weight:650 }
 .bay-label:is([data-activity="blocked"],[data-activity="approval"],.bay-human)::after { border-top-color:var(--warm) }

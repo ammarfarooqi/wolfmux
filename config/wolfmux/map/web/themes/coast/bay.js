@@ -141,7 +141,7 @@ function brush(p,x,y,z,r,rand,flower=false) {
     if(flower && k%2) ball(s,k===3?ivory:0xff8743,0,.741,.27,.163,.139,.157,7);
   }
 }
-export function island(p,rx,rz,seed,color,kind,human,pods) {
+export function island(p,rx,rz,seed,color,kind,human,pods,trees,urgent,busy) {
   const rand=random(seed);
   const shelf=terrain(p,rx,rz,seed,rand,pods,kind);
   const side=kind%2?-1:1;
@@ -151,8 +151,8 @@ export function island(p,rx,rz,seed,color,kind,human,pods) {
     const nearTower=Math.sign(x)===side && z<0;
     const s=nearTower?.369:Math.min(1.275,rx*.152);
     if(cluster>=2 && !nearTower) {
-      pine(p,x,0,z,s*(.988+rand()*.416),rand);
-      pine(p,x+1.06*s,0,z-.334,s*.724,rand);
+      pine(trees,x,0,z,s*(.988+rand()*.416),rand);
+      pine(trees,x+1.06*s,0,z-.334,s*.724,rand);
     }
     for(let j=0;j<4;j++){
       const r=(.36+rand()*.645)*s;
@@ -162,7 +162,7 @@ export function island(p,rx,rz,seed,color,kind,human,pods) {
     }
   }
   for(let i=0;i<rx*8;i++) {
-    const a=rand()*TAU,r=.743+rand()*.171,x=Math.sin(a)*rx*r,z=Math.cos(a)*rz*r;
+    const a=rand()*TAU,r=.721+rand()*.101,x=Math.sin(a)*rx*r,z=Math.cos(a)*rz*r;
     const v=rand();
     if(v<.2) brush(p,x,0,z,.317+rand()*.342,rand);
     else for(let k=0;k<3;k++) {
@@ -177,8 +177,8 @@ export function island(p,rx,rz,seed,color,kind,human,pods) {
       rock(p,k%2?0x796f73:0x9c8c7d,Math.sin(t)*rx*r,-1.325,Math.cos(t)*rz*r,w,w*(.67+rand()),w*.853);
     }
   }
-  const bx=side*rx*(rx>9?.559:.519), bz=-rz*(rx>9?.632:.558);
-  landmark(group(p,bx,0,bz,-side*.32),color,kind,human);
+  const bx=side*rx*(rx>9?.32:.519), bz=-rz*(rx>9?.767:.558);
+  landmark(group(trees,bx,0,bz,-side*.32),color,kind,human,urgent,busy);
   if(human) pier(group(p,-side*rx*.675,0,rz*.484,-side*.839));
   return shelf;
 }
@@ -191,7 +191,7 @@ function pier(p) {
     }
   }
 }
-function landmark(p,color,kind,hub) {
+function landmark(p,color,kind,hub,urgent,busy) {
   const h=hub?4.44:[2.7,2.92,2.1,1.95,2.7,1.77,2.01][kind%7];
   drum(p,ink,0,.204,0,1.172,.41,1.111,12);
   drum(p,ivory,0,h/2+.21,0,1.081,h,.724,16);
@@ -227,6 +227,20 @@ function landmark(p,color,kind,hub) {
   }
   drum(p,gold,0,h+2.081,0,.13,.201);
   stick(p,wood,[0,h+2,0],[0,h+3.214,0],.046);
+  if(urgent) {
+    const warning=group(p,0,h+3.109,0,.32);
+    warning.rotation.x=-.566;
+    ball(warning,0x752521,0,0,0,1.047,1.047,.149);
+    ball(warning,0xff652c,0,0,.096,.932,.932,.142);
+    box(warning,ivory,0,.196,.236,.264,.776,.076);
+    ball(warning,ivory,0,-.472,.222,.157,.157,.079);
+    return;
+  }
+  if(busy) {
+    for(const s of [-1,1])for(let i=0;i<2;i++)
+      stick(p,gold,[s*1.18,h+.89+i*.49,0],[s*(1.938-i*.15),h+.87+i*.849,0],.083);
+    ball(p,gold,0,h+3.222,0,.16);
+  }
   box(p,color,.594,h+2.84,0,1.18,.641,.049);
   box(p,ivory,.468,h+2.84,.031,.265,.265,.021).rotation.z=.785;
   if(!hub && kind%3===1) {
