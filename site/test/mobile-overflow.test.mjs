@@ -76,6 +76,11 @@ test('no page is wider than the screen at supported viewport widths', async (t) 
         if ((await page.locator('main h1').count()) !== 1) failures.push(`${name} at ${width}px: expected one main heading`);
         if (url === '/') {
           assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+          const teamwork = await page.locator('#teamwork').evaluate((section) => ({
+            headingBottom: section.querySelector('h2').getBoundingClientRect().bottom,
+            illustrationTop: section.querySelector('.loop').getBoundingClientRect().top,
+          }));
+          assert.ok(teamwork.illustrationTop >= teamwork.headingBottom, `Teamwork illustration overlaps the heading at ${width}px`);
           if ([320, 390, 1440].includes(width)) await checkOriginal(page, width);
         }
         const sw = await page.evaluate(() => document.documentElement.scrollWidth);
