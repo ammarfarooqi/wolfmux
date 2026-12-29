@@ -29,7 +29,7 @@
   letter-spacing: -.025em;
 }
 .brand svg { width: 1.86em; }
-.repository { gap: 1rem; }
+.repository { gap: 1.25rem; }
 .statusline__version {
   border: 1.5px solid;
   border-radius: 2rem;
