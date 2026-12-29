@@ -1,6 +1,6 @@
 ---
 title: Frequently asked questions
-description: Short answers about Wolfmux: what it is, what it runs on, which models and billing it uses, how teams and worktrees behave, and what its safety limits are.
+description: "Short answers about Wolfmux: what it is, what it runs on, which models and billing it uses, how teams and worktrees behave, and what its safety limits are."
 order: 130
 ---
 
@@ -55,7 +55,7 @@ No. Beads is optional. A new project stores tasks, messages and memory in a nati
 
 ### How do I update Wolfmux?
 
-From your clone of the repository, run `git pull && tests/smoke.sh && ./install.sh`, then `teamctl doctor`. Update Claude Code with `claude update`. Codex comes from the ChatGPT desktop app, so update that app. Some changes reach an agent only when it starts, so after an update run `teamctl restart <role> --continue`. See [Installation](/wiki/installation/).
+Run the install line again: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash`. It installs the newest release. With Homebrew, run `brew upgrade ammarfarooqi/wolfmux/wolfmux`, then the `install.sh` line that `brew` prints. After either one, run `teamctl doctor`. Update Claude Code with `claude update`. Codex comes from the ChatGPT desktop app, so update that app. Some changes reach an agent only when it starts, so after an update run `teamctl restart <role> --continue`. See [Installation](/wiki/installation/).
 
 ### Where do worktrees live?
 

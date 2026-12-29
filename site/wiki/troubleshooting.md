@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting Wolfmux
-description: Fix common Wolfmux problems: teamctl not found, 401 key errors, missing notifications, stuck workers, lost sessions after reboot, full disks and completion.
+description: "Fix common Wolfmux problems: teamctl not found, 401 key errors, missing notifications, stuck workers, lost sessions after reboot, full disks and completion."
 order: 120
 ---
 

@@ -13,7 +13,7 @@ function pageList(site, pages) {
   return `<ul class="page-list">\n${items}\n</ul>`;
 }
 
-export function renderIndexBody({ site, title, intro, groups, crumbs, html }) {
+export function renderIndexBody({ site, title, intro, groups = [], crumbs, html, content, mainClass = 'listing' }) {
   const trail = crumbs
     .map((crumb, index) =>
       index === crumbs.length - 1
@@ -24,13 +24,13 @@ export function renderIndexBody({ site, title, intro, groups, crumbs, html }) {
   const sections = groups
     .map((group) => `${group.heading ? `<h2>${escapeHtml(group.heading)}</h2>` : ''}\n${pageList(site, group.pages)}`)
     .join('\n');
-  return `<main id="main" class="listing">
+  return `<main id="main" class="${escapeHtml(mainClass)}">
   <nav class="breadcrumbs" aria-label="Breadcrumb"><ol>${trail}</ol></nav>
   <header class="doc__header">
     <h1>${escapeHtml(title)}</h1>
     ${intro ? `<p class="doc__lede">${escapeHtml(intro)}</p>` : ''}
   </header>
-  ${html ? `<article class="prose">${html}</article>` : sections}
+  ${content ?? (html ? `<article class="prose">${html}</article>` : sections)}
 </main>`;
 }
 

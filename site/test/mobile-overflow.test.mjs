@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WIDTHS = [320, 360, 390, 430, 768, 1024, 1440];
-const PAGES = { home: '/', 'quick start': '/wiki/quick-start/', 'wiki index': '/wiki/', reference: '/docs/', article: '/docs/adr/0004-dedicated-tmux-server/', notes: '/release-notes/' };
+const PAGES = { home: '/', capabilities: '/capabilities/', 'quick start': '/wiki/quick-start/', 'wiki index': '/wiki/', reference: '/docs/', article: '/docs/adr/0004-dedicated-tmux-server/', notes: '/release-notes/' };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
 async function launch() {
@@ -62,10 +62,25 @@ test('no page is wider than the screen at supported viewport widths', async (t) 
           await page.close();
           continue;
         }
+        const capabilities = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Capabilities' });
+        assert.ok(await capabilities.isVisible(), `${name} at ${width}px has no visible Capabilities link`);
+        if (name === 'capabilities') {
+          const wrapped = await page.locator('.command-word').evaluateAll((words) => words.flatMap((word) => {
+            const range = document.createRange();
+            range.selectNodeContents(word);
+            return range.getClientRects().length > 1 ? [word.textContent] : [];
+          }));
+          assert.deepEqual(wrapped, [], `Command words break at ${width}px`);
+        }
         await page.evaluate(() => document.fonts.ready);
         if ((await page.locator('main h1').count()) !== 1) failures.push(`${name} at ${width}px: expected one main heading`);
         if (url === '/') {
           assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+          const teamwork = await page.locator('#teamwork').evaluate((section) => ({
+            headingBottom: section.querySelector('h2').getBoundingClientRect().bottom,
+            illustrationTop: section.querySelector('.loop').getBoundingClientRect().top,
+          }));
+          assert.ok(teamwork.illustrationTop >= teamwork.headingBottom, `Teamwork illustration overlaps the heading at ${width}px`);
           if ([320, 390, 1440].includes(width)) await checkOriginal(page, width);
         }
         const sw = await page.evaluate(() => document.documentElement.scrollWidth);

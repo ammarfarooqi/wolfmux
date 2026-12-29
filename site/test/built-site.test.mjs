@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { capabilitiesPath, capabilityGroups, featuredCapabilities } from '../capabilities.mjs';
+import { escapeHtml } from '../lib/markdown.mjs';
 
 const SITE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(SITE_DIR, 'dist');
@@ -19,6 +21,8 @@ function htmlFiles(dir) {
 }
 const unescape = (text) => text.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'");
 const pick = (html, re) => (re.exec(html) ?? [])[1];
+const withoutCodeTags = (html) => html.replaceAll(/<code>(.*?)<\/code>/g, (_, code) => code.replaceAll(/<[^>]*>/g, ''));
+const literalText = (text) => escapeHtml(text.replaceAll('`', ''));
 
 let pages;
 before(() => {
@@ -103,6 +107,66 @@ test('draft release notes are excluded from navigation and the sitemap', () => {
   assert.ok(!indexed().includes(notes));
   for (const page of pages) assert.doesNotMatch(page.html, /<a\b[^>]*href="[^"]*\/release-notes\//);
   assert.match(home.html, /href="https:\/\/github.com\/ammarfarooqi\/wolfmux\/releases">Release notes/);
+});
+
+test('the capabilities page is indexed and publishes every released capability with a working docs link', () => {
+  const catalog = pages.find((page) => page.url === capabilitiesPath);
+  assert.ok(indexed().includes(catalog));
+  assert.match(catalog.html, /<h1>Capabilities<\/h1>/);
+  assert.match(catalog.html, /<meta property="og:title" content="Capabilities[^"]*">/);
+  assert.doesNotMatch(catalog.html, /coming with the next release/i);
+  for (const { id, title, items, highlightCount } of capabilityGroups) {
+    assert.ok(items.length > 0, title);
+    assert.equal(highlightCount % 2, 0, title);
+    assert.ok(catalog.html.includes(`<h2 id="${id}-title">${escapeHtml(title)}</h2>`));
+    for (const { id, name, claim, docs } of items) {
+      const row = pick(catalog.html, new RegExp(`<li id="${id}">([\\s\\S]*?)</li>`));
+      assert.ok(row, name);
+      assert.ok(withoutCodeTags(row).includes(`href="/wolfmux${escapeHtml(docs)}">${literalText(name)}</a>`), name);
+      assert.ok(withoutCodeTags(row).includes(`<p>${literalText(claim)}</p>`), name);
+      assert.ok(claim.trim().split(/\s+/).length <= 25, name);
+      const [target, anchor] = docs.split('#');
+      const destination = pages.find((page) => page.url === target);
+      assert.ok(destination, `${name} points to missing ${target}`);
+      if (anchor) assert.ok(destination.html.includes(`id="${anchor}"`), `${name} points to missing ${docs}`);
+    }
+  }
+});
+
+test('capability commands, flags and identifiers render as copyable code', () => {
+  const { html } = pages.find((page) => page.url === capabilitiesPath);
+  const code = [...html.matchAll(/<code>(.*?)<\/code>/g)].map((match) => unescape(withoutCodeTags(match[0])));
+  const copy = capabilityGroups.flatMap(({ intro, note, items }) =>
+    [intro ?? '', note ?? '', ...items.flatMap(({ name, claim }) => [name, claim])]);
+  const expected = copy.flatMap((text) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]));
+  for (const token of expected) assert.ok(code.includes(token), `Expected literal code for ${token}`);
+  assert.ok(code.every((token) => !/[–—]/.test(token)), 'Only ASCII hyphens belong in command text');
+  const flags = code.flatMap((token) => token.split(' ').filter((word) => word.startsWith('--')));
+  assert.ok(flags.length > 0);
+  for (const flag of flags) {
+    assert.ok(html.includes(`<span class="command-word">${escapeHtml(flag)}</span>`), `Expected one unbroken word for ${flag}`);
+  }
+});
+
+test('the home highlights six catalog entries and every page links to the catalog', () => {
+  const home = pages.find((page) => page.url === '/').html;
+  const section = pick(home, /<section id="capabilities"[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(section);
+  assert.match(section, /href="\/wolfmux\/capabilities\/">All capabilities/);
+  assert.doesNotMatch(section, /coming with the next release/i);
+  const cards = [...section.matchAll(/<h3><a href="\/wolfmux\/capabilities\/#([a-z0-9-]+)">/g)];
+  assert.equal(cards.length, 6);
+  assert.deepEqual(cards.map((match) => match[1]), featuredCapabilities.map(({ id }) => id));
+  for (const { name, claim } of featuredCapabilities) {
+    assert.ok(withoutCodeTags(section).includes(`${literalText(name)}</a>`));
+    assert.ok(withoutCodeTags(section).includes(`<p>${literalText(claim)}</p>`));
+  }
+  for (const { url, html } of pages) {
+    for (const nav of ['Main', 'Footer']) {
+      const links = pick(html, new RegExp(`<nav aria-label="${nav}">([\\s\\S]*?)</nav>`));
+      assert.match(links ?? '', /href="\/wolfmux\/capabilities\/">Capabilities/, `${nav} navigation on ${url}`);
+    }
+  }
 });
 
 test('each page stays within the compressed stylesheet and script budgets', () => {

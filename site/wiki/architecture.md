@@ -1,6 +1,6 @@
 ---
 title: How Wolfmux works
-description: An overview of Wolfmux's design: teamctl and the store as two planes, agents as separate processes, launchers, where state lives, and the goals and non-goals.
+description: "An overview of Wolfmux's design: teamctl and the store as two planes, agents as separate processes, launchers, where state lives, and the goals and non-goals."
 order: 110
 ---
 

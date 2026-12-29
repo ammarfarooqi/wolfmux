@@ -4,7 +4,21 @@ export const wolf = `<path d="M41 43L67 19L69 3L87 16L102 1L104 29L126 38L118 51
 <path d="M83 36L98 40L90 44Z" fill="#ffdd59"/>
 <path d="M51 26H14L20 19H59ZM36 39H1L7 32H44ZM118 39L123 41L117 46Z" fill="currentColor"/>`
 const colors=['#f74722','#ffda51','#b69cff','#15322c']
-export const ribbons = svg(1440,650,colors.map((c,i)=>`<path fill="none" stroke="${c}" stroke-width="25" d="M-8 ${105+i*24}H56 Q${158-i*24} ${105+i*24} ${158-i*24} 207V415 Q${158-i*24} ${505+i*24} 265 ${505+i*24}H1160 Q${1280+i*24} ${505+i*24} ${1280+i*24} 390V228Q${1280+i*24} ${85+i*24} 1416 ${85+i*24}H1455"/>`).join(''),'ribbons')
+// Extend only the horizontal runs beyond the viewBox on wide displays.
+// A one-unit overlap with each end of the path avoids a fractional-pixel seam.
+export const ribbons = svg(1440, 650, colors.map((color, i) => {
+  const offset = i * 24;
+  const left = 105 + offset;
+  const right = 85 + offset;
+  return `<g fill="none" stroke="${color}" stroke-width="25">
+    <line x1="-100vw" x2="-7" y1="${left}" y2="${left}"/>
+    <path d="M-8 ${left}H56 Q${158-offset} ${left} ${158-offset} 207V415
+      Q${158-offset} ${505+offset} 265 ${505+offset}H1160
+      Q${1280+offset} ${505+offset} ${1280+offset} 390V228
+      Q${1280+offset} ${right} 1416 ${right}H1455"/>
+    <line transform="translate(1454 0)" x2="100vw" y1="${right}" y2="${right}"/>
+  </g>`;
+}).join(''), 'ribbons');
 export const stamp=svg(154,154,`<path fill="#ffda51" d="${Array.from({length:36},(_,i)=>{
   const a=i*Math.PI/18,r=i%2?65:76
   return (i?'L':'M')+(77+Math.cos(a)*r)+' '+(77+Math.sin(a)*r)

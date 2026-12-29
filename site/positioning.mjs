@@ -5,7 +5,7 @@ export const POSITIONING = Object.freeze({
   tagline: 'The operating system for AI engineering teams.',
   // Meta description, og:description, JSON-LD description (about 160 characters).
   description:
-    'Wolfmux: the operating system for AI engineering teams. A lead plans, delegates and reviews the work; workers build in isolated git worktrees. Any mix of models, on the plans you already pay for.',
+    "Wolfmux orchestrates Claude, Codex and other coding agents as one engineering team. A lead plans and reviews; workers build in parallel, each in an isolated Git worktree.",
 });
 
 // JSON-LD author.
