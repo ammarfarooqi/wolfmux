@@ -20,7 +20,7 @@
 # `memory check` and `memory path` are yours and that lead's (memory_require_owner): check runs
 # `mem check`, which writes and names notes, and path is the folder handed to a script. Enable refuses
 # a team an agent founded; `memory adopt <team>`, yours alone, makes you its founder first. A caller
-# without a role is you only with the proof of the human (is_proven_operator, lib/policy.sh), with or
+# without a role is you only in a checked terminal (is_proven_operator, lib/policy.sh), with or
 # without a CTO or a delivery policy.
 #
 # The folder's contents (bin/mem, the templates, the schema) are the memory skeleton, installed to
@@ -129,7 +129,7 @@ memory_log() {
   fi
 }
 
-# memory_may_disable — you (is_proven_operator: the proof of the human is always asked), or the lead of the
+# memory_may_disable — you (is_proven_operator: a checked terminal is always asked for), or the lead of the
 # memory team itself (proven in its own pane)
 memory_may_disable() {
   is_proven_operator && return 0

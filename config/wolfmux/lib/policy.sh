@@ -573,7 +573,7 @@ is_operator() {
   caller_no_role_proven
 }
 
-# is_proven_operator — is_operator, with the proof of the human always asked, whatever the policies are and
+# is_proven_operator — is_operator, with a checked terminal always asked for, whatever the policies are and
 # with or without a CTO: for what one lead keeps private (team memory, its lead's screen).
 is_proven_operator() {
   caller_require_proven
@@ -581,7 +581,7 @@ is_proven_operator() {
   caller_no_role_is_human
 }
 
-# _policy_human_proof_on — 0 when a caller with no agent role must also prove it is the human
+# _policy_human_proof_on — 0 when a caller with no agent role must also be in a checked terminal
 # (t53 #10): the loaded team has turned on a delivery-loop policy (task-contract, review-gate,
 # stop-gate, clocks, autonomy proceed), or a CTO exists on this machine. Otherwise "no role is the
 # human", as on 1.28.0: existing scripts and tests send as the human with no role.
@@ -651,9 +651,9 @@ _policy_no_role_refuse() {
   _policy_no_role_die "$1"
 }
 
-# _policy_no_role_die <command> — the refusal (77) of a caller without a role that is not proven to be the human
+# _policy_no_role_die <command> — the refusal (77) of a caller without a role that is not in a checked terminal
 _policy_no_role_die() {
-  die "'teamctl $1' claims no agent role, which means the human, but this process does not look like the human's: ${OPERATOR_WHY:-unknown}. The human runs it from their own terminal window; an agent asks its lead." 77
+  die "'teamctl $1' claims no agent role, so it needs a checked terminal (your own window, outside tmux), and this is not one: ${OPERATOR_WHY:-unknown}. The human runs it from their own terminal window; an agent asks its lead." 77
 }
 
 # _policy_refuse_in_check <command> — dies (77) inside a check run (t53 #1, #13): WOLFMUX_IN_CHECK,
@@ -709,7 +709,7 @@ require_operator() {
   case "$1" in
     "policy model-routing" | "classified model "*)
       declare -F operator_is_human >/dev/null ||
-        die "'teamctl $1' requires proof of the human's terminal (lib/operator.sh is missing)" 77 ;;
+        die "'teamctl $1' needs a checked terminal, and the check is missing (lib/operator.sh)" 77 ;;
   esac
   # release 5 (security fix 2, t39 H2): decided from the process tree, not TEAM_ROLE. Only once a
   # CTO exists on this machine (and always for what _policy_operator_checks names): without one, as in v1.28.

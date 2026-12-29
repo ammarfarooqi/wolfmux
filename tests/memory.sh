@@ -84,7 +84,7 @@ EOF
 /bin/chmod 755 "$SKEL/bin/mem"
 
 teamctl() { "$REPO/tests/in-pane" "$@"; }
-# The lines of a view that only the proven human sees need lib/operator.sh's proof, which a suite is not: `human`
+# The lines of a view that only a checked terminal sees need lib/operator.sh's proof, which a suite is not: `human`
 # runs the same binary with a copy of the libraries whose proof says yes. Plain `teamctl` here has no role and no proof.
 HCONF="$WORK/hconf"
 /bin/mkdir -p "$HCONF"
@@ -346,7 +346,7 @@ check "  ... the mem lead runs both: path is the folder, check passes on mem che
 check "  ... status stays open to anyone: sizes and counts, never what a note says" \
   'as_agent mem w1 memory status >"$WORK/o" 2>&1 && grep -q "^team-memory:  mem" "$WORK/o" && ! grep -q "my note" "$WORK/o"'
 
-echo "== a caller without a role needs the proof of the human for the memory, with no CTO and no delivery policy"
+echo "== a caller without a role needs a checked terminal for the memory, with no CTO and no delivery policy"
 memory_state() { # everything these commands could write: the memory folders, the project's policy and records, the teams
   (cd "$WOLFMUX_DATA/memory" && /usr/bin/find . -type f -exec /usr/bin/cksum {} + | sort)
   /usr/bin/cksum "$(STATE)/policy.json" "$(STATE)/team-memory.jsonl" "$(STATE)"/teams/*/meta.json

@@ -77,7 +77,7 @@ rollout() {
 turn_done() { # <role> <team> <thread-id>
   as "$1" "$2" _notify --codex "{\"type\":\"agent-turn-complete\",\"thread-id\":\"$3\",\"turn-id\":\"t1\",\"cwd\":\"$TOP/proj\",\"input-messages\":[],\"last-assistant-message\":\"ok\"}"
 }
-# Turning team memory on, and the screen of the lead that has it, need the proof of the human (lib/operator.sh), which
+# Turning team memory on, and the screen of the lead that has it, need a checked terminal (lib/operator.sh), which
 # a suite is not: `human` runs the same binary with a copy of the libraries whose proof says yes.
 /bin/cp -R "$REPO/config/wolfmux" "$TOP/hconf"
 printf '\noperator_is_human() { return 0; }\n' >>"$TOP/hconf/lib/operator.sh"

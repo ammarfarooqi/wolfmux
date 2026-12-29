@@ -416,7 +416,7 @@ unset WOLFMUX_ROOT
 operator_is_human() { OPERATOR_WHY="it runs inside a Wolfmux pane (stub)"; return 1; }
 out="$( (cto_project_arg p1) 2>&1)"
 rc=$?
-check "t53 #10: no role, but not the human's process: exit 77, WOLFMUX_ROOT not set" '[ "$rc" -eq 77 ] && printf %s "$out" | grep -q "does not look like the human" && [ -z "${WOLFMUX_ROOT:-}" ]'
+check "t53 #10: no role, but not the human's process: exit 77, WOLFMUX_ROOT not set" '[ "$rc" -eq 77 ] && printf %s "$out" | grep -q "needs a checked terminal" && [ -z "${WOLFMUX_ROOT:-}" ]'
 unset -f operator_is_human
 check "t53 #10: ... and without lib/operator.sh: 77 (fail closed)" '(cto_project_arg p1) >/dev/null 2>&1; [ $? -eq 77 ]'
 unset WOLFMUX_ROOT
