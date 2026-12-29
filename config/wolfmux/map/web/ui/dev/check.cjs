@@ -12,103 +12,150 @@ async function visible(locator, expected = true) {
   await locator.waitFor({ state: expected ? 'visible' : 'hidden' });
 }
 
+async function shot(page, name) {
+  await page.screenshot({ path: path.join(output, name + '.png') });
+}
+
 async function check() {
   await mkdir(output, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.WOLFMUX_PREVIEW_CHROMIUM });
   try {
     const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const compact = await browser.newPage({ viewport: { width: 1024, height: 768 } });
     const mobile = await browser.newPage({
       viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 1, hasTouch: true,
     });
     const errors = [];
-    for (const page of [desktop, mobile]) page.on('pageerror', (error) => errors.push(error.message));
+    for (const page of [desktop, compact, mobile]) {
+      page.setDefaultTimeout(6000);
+      page.on('pageerror', (error) => errors.push(error.message));
+    }
+
     await desktop.goto(url);
-    await visible(desktop.getByRole('heading', { name: 'panel', exact: true }));
+    const legend = desktop.getByRole('region', { name: 'Map key' });
+    const drawer = desktop.getByRole('region', { name: 'Directory' });
+    const directoryButton = desktop.getByRole('button', { name: 'Directory' });
+    await visible(legend);
+    await visible(legend.getByText('Backpack = context use'));
+    await visible(legend.getByText('Agent activity'));
+    await visible(legend.getByText('No write in the last minute'));
+    await visible(legend.getByText('Desk: from task title, role or task class. Lock: security task.'));
+    assert.equal(await legend.locator('.wm-model-mark').count(), 6);
+    await visible(drawer, false);
+    await visible(desktop.getByRole('region', { name: 'Agent details' }), false);
     assert.deepEqual(await desktop.locator('.wm-totals dd').allTextContents(), ['5', '12', '3']);
     assert.match(await desktop.locator('.wm-data-age').innerText(), /^Updated \d+ s ago$/);
-    assert.equal(await desktop.getByRole('meter', { name: 'Context used' }).getAttribute('value'), '66');
-    assert.equal(await desktop.locator('.wm-event-subject').first().textContent(), 'Scene and panel wiring');
-    assert.equal(await desktop.locator('.wm-event-subject').last().textContent(), '<img src=x onerror=alert(1)>');
+    assert.equal(await desktop.locator('.wm-event-subject').first().textContent(), 'lead sent a message: The western quay is ready');
+    assert.equal(await desktop.locator('.wm-event-subject').last().textContent(),
+      'keeper sent a message: <img src=x onerror=alert(1)>');
     assert.equal(await desktop.locator('.wm-ui img').count(), 0);
     assert.equal(await desktop.evaluate(() =>
       document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('.wm-ui')), null);
-    await desktop.screenshot({ path: path.join(output, 'panel-desktop-light.png') });
+    await shot(desktop, 'islands-desktop');
 
-    const search = desktop.getByRole('searchbox', { name: 'Search teams and agents' });
-    assert.match(await desktop.getByRole('region', { name: 'Directory' }).locator('h3').first().innerText(), /^CTO/);
-    const stoppedTeams = desktop.locator('.wm-stopped-teams');
+    await directoryButton.focus();
+    await desktop.keyboard.press('Enter');
+    const search = drawer.getByRole('searchbox', { name: 'Search teams and agents' });
+    await visible(search);
+    assert.equal(await search.evaluate((input) => document.activeElement === input), true);
+    const searchBox = await search.boundingBox();
+    const drawerBox = await drawer.boundingBox();
+    assert.ok(searchBox.width > drawerBox.width - 30);
+    assert.match(await drawer.locator('h3').first().innerText(), /^Harbour/);
+    const stoppedTeams = drawer.locator('.wm-stopped-teams');
     assert.equal(await stoppedTeams.evaluate((node) => node.open), false);
-    await visible(desktop.getByText('Workbench', { exact: true }), false);
     await stoppedTeams.locator('summary').first().click();
-    await visible(desktop.getByText('Workbench', { exact: true }));
-    await visible(desktop.getByRole('button', { name: 'runner Stopped' }), false);
-    await desktop.getByText('Workbench', { exact: true }).click();
-    await visible(desktop.getByRole('button', { name: 'runner Stopped' }));
-    await search.fill('runner');
-    await visible(desktop.getByRole('button', { name: 'runner Stopped' }));
-    await search.fill('feed');
-    await visible(desktop.getByRole('button', { name: 'feed Running' }));
-    assert.equal(await desktop.locator('.wm-member').count(), 1);
+    await visible(drawer.getByText('Dry Dock', { exact: true }));
+    await visible(drawer.getByRole('button', { name: 'rigger Stopped' }), false);
+    await drawer.getByText('Dry Dock', { exact: true }).click();
+    await visible(drawer.getByRole('button', { name: 'rigger Stopped' }));
+    await search.fill('maker');
     await search.press('Tab');
     await desktop.keyboard.press('Tab');
     await desktop.keyboard.press('Enter');
-    await visible(desktop.getByRole('heading', { name: 'feed', exact: true }));
-    assert.equal(await desktop.getByRole('button', { name: 'feed Running' }).getAttribute('aria-pressed'), 'true');
+    const agent = desktop.getByRole('region', { name: 'Agent details' });
+    await visible(agent.getByRole('heading', { name: 'maker', exact: true }));
+    await visible(drawer, false);
+    assert.equal(await agent.getByRole('meter', { name: 'Context used' }).getAttribute('value'), '66');
+    await visible(agent.getByText('t101 · Design'));
+    assert.equal(await desktop.evaluate(() => document.activeElement.textContent), 'Agent details');
+    await shot(desktop, 'islands-agent');
 
-    await desktop.getByRole('button', { name: /Approval Server has an approval/ }).click();
-    await visible(desktop.getByRole('heading', { name: 'server', exact: true }));
-    const beforeTeamFocus = await desktop.locator('canvas').evaluate((canvas) => canvas.toDataURL());
-    await desktop.getByRole('button', { name: /Lead down Release/ }).click();
-    const afterTeamFocus = await desktop.locator('canvas').evaluate((canvas) => canvas.toDataURL());
-    assert.notEqual(beforeTeamFocus, afterTeamFocus);
     await desktop.getByRole('button', { name: 'Clear selection' }).click();
-    await visible(desktop.getByRole('region', { name: 'Agent details' }), false);
+    await visible(agent, false);
+    await directoryButton.click();
+    await search.fill('Chart House');
+    await drawer.getByRole('button', { name: /^Chart House .*Running/ }).click();
+    const team = desktop.getByRole('region', { name: 'Team details' });
+    await visible(team.getByRole('heading', { name: 'Chart House' }));
+    await visible(team.getByText('Mark a path across the bay'));
+    await visible(team.getByText('Done today'));
+    await visible(team.getByRole('button', { name: 'cartographer Running' }));
+    await shot(desktop, 'islands-team');
 
-    await desktop.goto(url + '?theme=dark&lost&issue');
-    await visible(desktop.getByRole('status').getByText('Connection lost'));
-    await desktop.locator('.wm-problems summary').click();
-    await visible(desktop.getByText('lumen · Store busy'));
-    await desktop.locator('.wm-problems summary').click();
-    await desktop.screenshot({ path: path.join(output, 'panel-desktop-dark.png') });
+    await desktop.getByRole('button', { name: 'maker reported: Review the quay signs' }).click();
+    const courier = desktop.getByRole('region', { name: 'Courier details' });
+    await visible(courier.getByText('Chart House/maker'));
+    await visible(courier.getByText('Chart House/lead'));
+    await visible(courier.getByText('Review the quay signs'));
+
+    await compact.goto(url + '?theme=dark&lost&overflow&missing');
+    await visible(compact.getByText('Connection lost', { exact: true }));
+    await visible(compact.getByText('7 without couriers'));
+    const attention = compact.getByRole('button', { name: 'What needs me 3' });
+    await visible(attention);
+    await visible(compact.getByText('3 messages for you', { exact: true }));
+    const cameraBefore = await compact.locator('canvas').evaluate((canvas) => canvas.toDataURL());
+    await attention.press('Enter');
+    await visible(compact.getByRole('heading', { name: 'keeper', exact: true }));
+    await visible(compact.getByText('Approval pending · Keeper requested permission'));
+    assert.notEqual(await compact.locator('canvas').evaluate((canvas) => canvas.toDataURL()), cameraBefore);
+    await attention.press('Enter');
+    await visible(compact.getByRole('heading', { name: 'scout', exact: true }));
+    await attention.press('Enter');
+    const wharf = compact.getByRole('region', { name: 'Team details' });
+    await visible(wharf.getByRole('heading', { name: 'Wharf', exact: true }));
+    await visible(wharf.getByText('not known', { exact: true }).first());
+    const noticeBox = await compact.getByText('Lead down · Wharf has running workers').boundingBox();
+    const wharfBox = await wharf.boundingBox();
+    assert.ok(noticeBox.y + noticeBox.height <= wharfBox.y);
+    await shot(compact, 'islands-compact-dark');
+    await attention.press('Enter');
+    await visible(compact.getByText('Unread mail · 3 unread messages for you'));
+    await visible(wharf, false);
+    await attention.press('Enter');
+    await visible(compact.getByRole('heading', { name: 'keeper', exact: true }));
+    assert.equal(await compact.evaluate(() => document.documentElement.scrollWidth), 1024);
+
+    await desktop.goto(url + '?invalidstatus');
+    await desktop.getByRole('button', { name: 'lead updated: Synthetic non-string status' }).click();
+    await visible(courier.getByText('not known', { exact: true }));
+
+    await desktop.goto(url + '?mailonly');
+    await desktop.getByRole('button', { name: 'What needs me 0' }).press('Enter');
+    await visible(desktop.getByText('Unread mail · 3 unread messages for you'));
 
     await desktop.goto(url + '?pending');
     await visible(desktop.getByRole('banner').getByText('Teams not known yet'));
-    await visible(desktop.getByRole('region', { name: 'Directory' }).getByText('Teams not known yet'));
-    await visible(desktop.getByRole('region', { name: 'Directory' }).getByText('Dashboard sampling'));
-    await visible(desktop.getByRole('region', { name: 'Needs attention' }), false);
-    await desktop.screenshot({ path: path.join(output, 'panel-before-first-sample.png') });
+    await desktop.getByRole('button', { name: 'Directory' }).click();
+    await visible(drawer.getByText('Teams not known yet'));
+    await visible(drawer.getByText('Dashboard sampling'));
+    await desktop.keyboard.press('Escape');
+    await visible(drawer, false);
 
-    await mobile.goto(url + '?theme=dark&lost');
-    const dock = mobile.getByRole('navigation', { name: 'Map panels' });
-    const directory = mobile.getByRole('region', { name: 'Directory' });
-    const details = mobile.getByRole('region', { name: 'Agent details' });
-    const attention = mobile.getByRole('region', { name: 'Needs attention' });
-    await visible(attention);
-    await visible(directory, false);
-    await visible(mobile.getByRole('region', { name: 'Activity' }), false);
-    await dock.getByRole('button', { name: 'Directory' }).tap();
-    await visible(directory);
-    await mobile.getByRole('searchbox').fill('panel');
-    await mobile.getByRole('button', { name: 'panel Running' }).tap();
-    await visible(details);
-    await visible(directory, false);
-    assert.equal(await mobile.evaluate(() => document.activeElement.textContent), 'Agent details');
+    await mobile.goto(url);
+    await visible(mobile.getByRole('region', { name: 'Map key' }));
+    await mobile.getByRole('button', { name: 'Directory' }).tap();
+    const mobileDrawer = mobile.getByRole('region', { name: 'Directory' });
+    await mobileDrawer.getByRole('searchbox').fill('maker');
+    await mobileDrawer.getByRole('button', { name: 'maker Running' }).tap();
+    await visible(mobile.getByRole('region', { name: 'Agent details' }));
+    await visible(mobileDrawer, false);
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
-    const troubleBox = await attention.boundingBox();
-    const detailBox = await details.boundingBox();
-    assert.ok(troubleBox.y + troubleBox.height < detailBox.y);
-    await mobile.screenshot({ path: path.join(output, 'panel-mobile-dark.png') });
+    await shot(mobile, 'islands-mobile');
 
-    await dock.getByRole('button', { name: 'Activity' }).tap();
-    await visible(mobile.getByRole('region', { name: 'Activity' }));
-    await visible(details, false);
-    await visible(attention);
-    await dock.getByRole('button', { name: 'Activity' }).tap();
-    await visible(mobile.getByRole('region', { name: 'Activity' }), false);
-    await mobile.getByRole('button', { name: /Blocked Feed is waiting/ }).tap();
-    await visible(details.getByRole('heading', { name: 'feed', exact: true }));
     assert.deepEqual(errors, []);
-    console.log('Panel browser checks passed at 1440px and 390px');
+    console.log('Islands panel browser checks passed at 1440px, 1024px and 390px');
   } finally {
     await browser.close();
   }

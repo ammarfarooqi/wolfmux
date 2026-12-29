@@ -1,6 +1,6 @@
 import {
   UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData,
-  mergeEvents, snapshotAge, sortTasks, stateLabel, timeSince,
+  mergeEvents, snapshotAge, sortTasks, stateLabel, timeSince, urgentCount,
 } from './model.mjs';
 
 const MODEL_KEY = [
@@ -11,7 +11,7 @@ const MODEL_KEY = [
 const ACTIVITY_KEY = [
   ['»', 'Wrote in the last minute', 'working'], ['!', 'Blocked', 'blocked'],
   ['?', 'Approval pending', 'approval'], ['✓', 'In review', 'review'],
-  ['·', 'Last write shown', 'still'], ['–', 'Stopped', 'stopped'],
+  ['·', 'No write in the last minute', 'still'], ['–', 'Stopped', 'stopped'],
 ];
 
 const STATIONS = [
@@ -71,7 +71,7 @@ function replaceList(target, children, fallback) {
 
 function status(value) {
   const node = element('span', 'wm-state', stateLabel(value));
-  if (value) node.dataset.state = value;
+  if (typeof value === 'string') node.dataset.state = value;
   return node;
 }
 
@@ -135,7 +135,7 @@ function makeLegend(modelColors, modelBadges) {
   const stations = element('details', 'wm-key-stations');
   const stationList = list('wm-station-list');
   for (const [kind, prop] of STATIONS) stationList.append(element('li', '', kind + ' · ' + prop));
-  stations.append(element('summary', '', 'Station: task class, else role name'), stationList);
+  stations.append(element('summary', '', 'Desk: from task title, role or task class. Lock: security task.'), stationList);
   const backpack = element('p', 'wm-key-backpack');
   const gauge = element('span', 'wm-backpack-mark');
   gauge.setAttribute('aria-hidden', 'true');
@@ -158,7 +158,9 @@ function renderAgent(agent, team, project, now) {
   facts.append(
     fact('Model', agent.model || UNKNOWN),
     fact('Last wrote', relativeTime(agent.wrote_at, now)),
-    fact('CPU', Number.isFinite(agent.cpu_percent) ? agent.cpu_percent + '%' : UNKNOWN),
+    fact('CPU', Number.isFinite(agent.cpu_percent) ? agent.cpu_percent.toLocaleString(undefined, {
+      maximumFractionDigits: 1,
+    }) + '%' : UNKNOWN),
     fact('Memory', formatMemory(agent.rss_kb)),
     fact('Branch', agent.branch || UNKNOWN, 'wm-branch'),
   );
@@ -185,7 +187,7 @@ function renderAgent(agent, team, project, now) {
   for (const task of sortTasks(agent.tasks)) {
     const row = element('li', 'wm-task');
     const metadata = element('div', 'wm-task-meta');
-    metadata.append(element('span', 'wm-task-id', [task.id, task.class ?? UNKNOWN].join(' · ')), status(task.status));
+    metadata.append(element('span', 'wm-task-id', [task.id, stateLabel(task.class)].join(' · ')), status(task.status));
     row.append(element('div', 'wm-task-title', task.title), metadata);
     taskList.append(row);
   }
@@ -314,12 +316,16 @@ export function createPanel(host, {
   const needsControl = element('div', 'wm-needs');
   const needsButton = action('wm-surface wm-need-button', 'What needs me ', visitNeed);
   needsButton.disabled = true;
-  const needsCount = element('span', 'wm-need-count', '0');
+  const needsCount = element('span', 'wm-need-count', '—');
+  needsCount.setAttribute('aria-label', UNKNOWN);
   needsButton.append(needsCount);
+  const unread = element('span', 'wm-surface wm-unread', 'Messages for you ' + UNKNOWN);
+  const needsRow = element('div', 'wm-needs-row');
+  needsRow.append(needsButton, unread);
   const needsCurrent = element('p', 'wm-surface wm-need-current');
   needsCurrent.setAttribute('role', 'status');
   needsCurrent.hidden = true;
-  needsControl.append(needsButton, needsCurrent);
+  needsControl.append(needsRow, needsCurrent);
 
   directory.region.id = prefix + '-directory';
   const directoryButton = action('wm-surface wm-drawer-button', 'Directory', () =>
@@ -497,9 +503,21 @@ export function createPanel(host, {
   function renderNeeds() {
     const previous = needs.find(({ key }) => key === lastNeed);
     needs = attentionTargets(snapshot.trouble);
-    needsCount.textContent = needs.length;
+    const urgent = urgentCount(snapshot.trouble);
+    const mail = needs.find(({ target }) => target.human);
+    const known = hasTeamData(snapshot);
+    if (known || urgent) {
+      needsCount.textContent = urgent;
+      needsCount.removeAttribute('aria-label');
+    } else {
+      needsCount.textContent = '—';
+      needsCount.setAttribute('aria-label', UNKNOWN);
+    }
+    const unreadCount = mail ? mail.item.count : known ? 0 : null;
+    unread.textContent = Number.isFinite(unreadCount) ?
+      unreadCount + (unreadCount === 1 ? ' message for you' : ' messages for you') : 'Messages for you ' + UNKNOWN;
     needsButton.disabled = !needs.length;
-    needsControl.dataset.attention = String(needs.some(({ item }) => item.kind !== 'human_mail'));
+    needsControl.dataset.attention = String(urgent > 0);
     const current = needs.find(({ key }) => key === lastNeed);
     if (!current) {
       lastNeed = null;
@@ -514,13 +532,15 @@ export function createPanel(host, {
   }
 
   function showNeed({ item, target }) {
-    const label = TROUBLE_TYPES[item.kind].label;
+    const { label, icon } = TROUBLE_TYPES[item.kind];
     let description = item.text;
     if (target.human) {
       description = Number.isFinite(item.count) ?
         item.count + (item.count === 1 ? ' unread message for you' : ' unread messages for you') : 'Unread count ' + UNKNOWN;
     }
-    needsCurrent.textContent = label + (description ? ' · ' + description : '');
+    const mark = element('span', 'wm-need-icon', icon);
+    mark.setAttribute('aria-hidden', 'true');
+    needsCurrent.replaceChildren(mark, label + (description ? ' · ' + description : ''));
     needsCurrent.hidden = false;
   }
 
@@ -541,7 +561,7 @@ export function createPanel(host, {
     if (id === 'human') return 'You';
     const info = agents.get(id);
     if (info) return info.team.name + '/' + info.agent.role;
-    return id ?? UNKNOWN;
+    return typeof id === 'string' && id ? id : UNKNOWN;
   }
 
   function activityActor(id) {

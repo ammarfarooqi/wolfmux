@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import {
   ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData, mergeEvents,
-  snapshotAge, sortTasks, timeSince,
+  snapshotAge, sortTasks, stateLabel, timeSince, urgentCount,
 } from './model.mjs';
 
 const NOW = '2026-12-29T09:30:00.000Z';
@@ -85,6 +85,8 @@ test('cycles available alerts in priority order with a single stop for the light
   assert.deepEqual(queue.map(({ target }) => target), [
     { agent: 'a' }, { agent: 'c' }, { agent: 'b' }, { team: 'd' }, { human: true },
   ]);
+  assert.equal(queue.at(-1).item.count, 3);
+  assert.equal(urgentCount(trouble), 5);
 });
 
 test('activity uses the real reporting actor when available', () => {
@@ -93,4 +95,11 @@ test('activity uses the real reporting actor when available', () => {
     'reader reported: Paper');
   assert.equal(describeEvent({ kind: 'task_assigned', from: 'lead', subject: 'Paper' }, label), 'lead assigned: Paper');
   assert.equal(describeEvent({ kind: 'message', from: null, subject: null }, label), 'not known sent a message: not known');
+});
+
+test('non-string state values display as unknown', () => {
+  for (const invalid of [null, false, 42, ['open'], { status: 'open' }]) {
+    assert.equal(stateLabel(invalid), 'not known');
+  }
+  assert.equal(stateLabel('in_progress'), 'In progress');
 });

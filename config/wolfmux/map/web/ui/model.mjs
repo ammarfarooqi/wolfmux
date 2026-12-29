@@ -11,6 +11,10 @@ export const TROUBLE_TYPES = {
 
 const NEED_ORDER = ['approval', 'blocked', 'lead_down', 'human_mail'];
 
+export function urgentCount(trouble) {
+  return trouble.filter(({ kind }) => kind === 'approval' || kind === 'blocked' || kind === 'lead_down').length;
+}
+
 function timestamp(iso) {
   return typeof iso === 'string' ? Date.parse(iso) : NaN;
 }
@@ -93,7 +97,13 @@ export function attentionTargets(trouble) {
     else if (item.team) target = { team: item.team };
     if (!target) continue;
     const key = JSON.stringify([item.kind, target]);
-    if (!stops.has(key)) stops.set(key, { key, item, target });
+    const existing = stops.get(key);
+    if (!existing) stops.set(key, { key, item, target });
+    else if (target.human) {
+      const previous = existing.item.count;
+      const count = Number.isFinite(previous) && Number.isFinite(item.count) ? previous + item.count : null;
+      existing.item = { ...existing.item, count };
+    }
   }
   return [...stops.values()];
 }
@@ -108,5 +118,5 @@ export function describeEvent(event, label) {
 }
 
 export function stateLabel(state) {
-  return state ? state[0].toUpperCase() + state.slice(1).replaceAll('_', ' ') : UNKNOWN;
+  return typeof state === 'string' && state ? state[0].toUpperCase() + state.slice(1).replaceAll('_', ' ') : UNKNOWN;
 }

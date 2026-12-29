@@ -13,6 +13,7 @@
   --wm-border: var(--map-ui-border, var(--wm-default-border));
   --wm-accent: var(--map-ui-accent, var(--wm-default-accent));
   --wm-danger: var(--map-ui-danger, var(--wm-default-danger));
+  --wm-accent-ink: color-mix(in srgb, var(--wm-accent) 62%, var(--wm-foreground));
   --wm-accent-wash: color-mix(in srgb, var(--wm-accent) 11%, var(--wm-surface));
   --wm-danger-wash: color-mix(in srgb, var(--wm-danger) 9%, var(--wm-surface));
   --wm-shadow: color-mix(in srgb, var(--wm-foreground) 11%, transparent);
@@ -30,7 +31,7 @@
     'directory .         detail' minmax(0, 1fr)
     'legend    legend    detail' auto
     'activity  activity  activity' auto
-    / minmax(0, 306px) minmax(0, 1fr) minmax(0, 310px);
+    / minmax(0, 306px) minmax(0, 1fr) minmax(0, 375px);
   gap: var(--wm-gap);
   padding: var(--wm-pad);
   color: var(--wm-foreground);
@@ -114,6 +115,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 5px 16px;
+  align-self: start;
   justify-self: start;
   padding: 8px 12px;
 }
@@ -165,7 +167,7 @@
   content: '';
 }
 
-.wm-connection[data-state="live"] { color: var(--wm-accent); }
+.wm-connection[data-state="live"] { color: var(--wm-accent-ink); }
 .wm-connection[data-state="live"]::before { background: currentColor; }
 .wm-connection[data-state="lost"], .wm-problems { color: var(--wm-danger); }
 
@@ -193,7 +195,7 @@
 .wm-ui :where(section) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .wm-directory, .wm-detail { align-self: start; max-height: 100%; }
 .wm-directory { grid-area: directory; }
-.wm-detail { grid-area: detail; }
+.wm-detail { grid-area: detail; justify-self: end; width: min(100%, 310px); }
 .wm-directory-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 
 .wm-section-header {
@@ -311,7 +313,7 @@
 
 .wm-team .wm-state, .wm-member .wm-state { margin-inline-start: auto; }
 
-.wm-state[data-state="running"], .wm-state[data-state="in_progress"] { color: var(--wm-accent); }
+.wm-state[data-state="running"], .wm-state[data-state="in_progress"] { color: var(--wm-accent-ink); }
 
 .wm-state[data-state="orphaned"], .wm-state[data-state="blocked"] { color: var(--wm-danger); }
 
@@ -411,7 +413,8 @@
   gap: 8px;
 }
 
-.wm-needs { position: relative; }
+.wm-needs { display: grid; justify-items: end; gap: 5px; }
+.wm-needs-row { display: flex; align-items: center; gap: 5px; }
 
 .wm-need-button, .wm-drawer-button {
   min-height: 40px;
@@ -424,29 +427,39 @@
 .wm-need-button:hover:enabled, .wm-drawer-button:hover { background: var(--wm-accent-wash); }
 .wm-need-button:disabled { color: var(--wm-muted); cursor: default; }
 
+.wm-unread {
+  padding: 5px 8px;
+  border-radius: 7px;
+  color: var(--wm-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .wm-need-count {
   display: inline-block;
-  min-width: 24px;
+  min-width: 27px;
   margin-inline-start: 6px;
   padding: 1px 4px;
   border-radius: 5px;
   background: var(--wm-accent-wash);
-  color: var(--wm-accent);
+  color: var(--wm-accent-ink);
   text-align: center;
+  font-size: 16px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
 .wm-needs[data-attention="true"] .wm-need-count { background: var(--wm-danger-wash); color: var(--wm-danger); }
 
 .wm-need-current {
-  position: absolute;
-  inset-inline-end: 0;
-  top: calc(100% + 6px);
-  width: min(254px, 75vw);
+  max-width: min(209px, 70vw);
   padding: 6px 9px;
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+.wm-need-icon { margin-inline-end: 5px; font-weight: 700; }
 
 .wm-legend {
   grid-area: legend;
@@ -603,10 +616,12 @@
   .wm-problem-list { inset-inline-start: 0; }
 
   .wm-controls { justify-content: flex-start; }
-  .wm-need-current { inset-inline-start: 0; }
+  .wm-needs { justify-items: start; }
   .wm-need-button, .wm-drawer-button { min-height: 34px; padding-block: 4px; }
+  .wm-unread { padding-inline: 6px; font-size: 11px; }
 
   .wm-ui :where(.wm-directory, .wm-detail) { grid-area: body; max-height: 41dvh; }
+  .wm-detail { width: 100%; }
   .wm-ui:has(.wm-directory:not([hidden])) .wm-detail { display: none; }
 
   .wm-search { font-size: 16px; }

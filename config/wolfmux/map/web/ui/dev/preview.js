@@ -25,7 +25,10 @@ const projects = [
     const teamId = project.id + '/' + slug;
     return {
       id: teamId, name, state, founder: null, is_hub: name === 'Harbour',
-      counts: { open: 2, in_progress: 1, blocked: state === 'orphaned' ? 1 : 0, review: 2, done_today: 3 },
+      counts: {
+        open: 2, in_progress: 1, blocked: state === 'orphaned' ? 1 : 0,
+        review: 2, done_today: params.has('missing') ? null : 3,
+      },
       focus: name === 'Chart House' ? { id: 't101', title: 'Mark a path across the bay', agent: teamId + '/maker' } : null,
       agents: roles.map((role, index) => {
         const running = state === 'running' || (state === 'orphaned' && index > 0);
@@ -58,8 +61,8 @@ const snapshot = {
   problems: params.has('issue') ? [{ project: 'lumen', what: 'Store busy' }] : [],
   trouble: [
     { kind: 'lead_down', team: release.id, agent: null, text: 'Wharf has running workers', since: ago(430), count: null },
-    { kind: 'blocked', team: mapTeam.id, agent: feed.id, text: 'Scout is waiting on measurements', since: ago(120), count: 1 },
-    { kind: 'approval', team: mapTeam.id, agent: server.id, text: 'Keeper requested permission', since: ago(85), count: 2 },
+    { kind: 'blocked', team: mapTeam.id, agent: feed.id, text: 'Scout is waiting on measurements', since: ago(120), count: null },
+    { kind: 'approval', team: mapTeam.id, agent: server.id, text: 'Keeper requested permission', since: ago(85), count: null },
     { kind: 'human_mail', team: cto.id, agent: null, text: 'Messages for the operator', since: ago(50), count: 3 },
   ],
 };
@@ -77,6 +80,10 @@ const events = entries.map(([kind, from, to, subject, state], index) => ({
   key: 'event-' + (entries.length - index), at: ago(20 + index * 50), kind, from, to, subject,
   status: state ?? null,
 })).reverse();
+if (params.has('invalidstatus')) events.push({
+  key: 'synthetic-status', at: ago(1), kind: 'task_status', from: lead.id, to: panel.id,
+  subject: 'Synthetic non-string status', status: { payload: 'invalid' },
+});
 
 const canvas = document.querySelector('canvas');
 const art = canvas.getContext('2d');
@@ -153,8 +160,9 @@ window.addEventListener('resize', draw);
 overlay.setSnapshot(pending ? {
   at: null, stale_seconds: null, projects: [], trouble: [],
   problems: [{ project: null, what: 'Dashboard sampling' }],
-} : snapshot);
+} : params.has('mailonly') ? { ...snapshot, trouble: snapshot.trouble.filter(({ kind }) => kind === 'human_mail') } : snapshot);
 if (!pending) overlay.addEvents(events);
+if (params.has('overflow')) overlay.setOverflow(7);
 overlay.setConnection(params.has('lost') ? 'lost' : 'live', new Date(now).toISOString());
 if (!pending && params.has('agent')) {
   highlighted = panel.id;
