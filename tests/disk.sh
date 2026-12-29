@@ -362,6 +362,8 @@ sleep 1
 check "policy disk-guard warn lets the same spawn through, with the warning" \
   'printf "%s" "$WARN" | grep -q "spawning anyway" && teamctl status --json | jq -e ".agents[] | select(.role == \"late\") | .state == \"running\""'
 teamctl policy disk-guard off >/dev/null 2>&1
+/bin/mkdir -p "$PROJECT/node_modules/rootpkg"
+mkfile "$PROJECT/node_modules/rootpkg/index.js" 500
 LATER="$(teamctl spawn later glm53 --no-kickoff 2>&1)"
 check "policy disk-guard off asks nothing at all" \
   'printf "%s" "$LATER" | grep -q "spawned:   later" && ! printf "%s" "$LATER" | grep -q "free on this disk"'
@@ -373,8 +375,6 @@ check "disk-min-gb 0 switches the limit off without switching the guard off" \
   'teamctl policy | grep -q "disk-min-gb         0" && teamctl spawn zero glm53 --no-kickoff 2>&1 | grep -q "spawned:   zero"'
 
 echo "== one node_modules for every lane, behind the flag"
-/bin/mkdir -p "$PROJECT/node_modules/rootpkg"
-mkfile "$PROJECT/node_modules/rootpkg/index.js" 500
 LINKED="$(teamctl spawn shared glm53 --no-kickoff --link-node-modules 2>&1)"
 SHARED="$(teamctl status --json | jq -r '.agents[] | select(.role == "shared") | .workdir')"
 check "--link-node-modules points the lane at the project's node_modules and says what that means" \
@@ -383,7 +383,8 @@ check "--link-node-modules points the lane at the project's node_modules and say
    printf "%s" "$LINKED" | grep -q "Dependency installs and removals can modify the source checkout"'
 UNLINKED="$(teamctl status --json | jq -r '.agents[] | select(.role == "later") | .workdir')"
 check "without the flag, and with the policy off, a lane gets no link" \
-  '[ ! -e "$UNLINKED/node_modules" ] && ! printf "%s" "$LATER" | grep -q "Dependency installs and removals can modify the source checkout"'
+  '[ -d "$UNLINKED" ] && [ ! -e "$UNLINKED/node_modules" ] && [ ! -L "$UNLINKED/node_modules" ] &&
+   ! printf "%s" "$LATER" | grep -q "Dependency installs and removals can modify the source checkout"'
 
 # Feed command text to the actual hook. No command under review is run.
 guard_deps() {
