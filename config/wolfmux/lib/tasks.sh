@@ -131,8 +131,8 @@ _tasks_commit_report() {
 _tasks_require_class() {
   [ -z "$1" ] || return 0
   case "$(policy_get task-contract)" in
-    require) die "this team requires a task class; give --class mechanical|code|review|writing|security|reading" ;;
-    warn) warn "this task has no class; give --class mechanical|code|review|writing|security|reading" ;;
+    require) die "this team requires a task class; give --class mechanical|code|review|writing|security|reading|design" ;;
+    warn) warn "this task has no class; give --class mechanical|code|review|writing|security|reading|design" ;;
   esac
 }
 
@@ -240,7 +240,7 @@ cmd_task() {
         ;;
       --class)
         [ "$#" -ge 2 ] || die_usage "--class needs a task class"
-        routing_class_valid "$2" || die_usage "unknown task class '$2' (mechanical|code|review|writing|security|reading)"
+        routing_class_valid "$2" || die_usage "unknown task class '$2' (mechanical|code|review|writing|security|reading|design)"
         class="$2"
         shift
         ;;
@@ -322,7 +322,7 @@ cmd_task() {
     if ! reg_exists "$role"; then
       require_new_role_arg "$role"
       [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "--spawn needs a worker role"
-      _o="$(agent_route_model "$role" "$spawn_model" "$why" @new "$route_class")" || exit $?
+      _o="$(agent_route_model "$role" "$spawn_model" "$why" @new "$route_class" "" staffing)" || exit $?
       model_info "$_o" || die_usage "unknown model '$_o'"
       require_metered_ok
     fi

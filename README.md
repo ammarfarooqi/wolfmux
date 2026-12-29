@@ -434,7 +434,7 @@ was not run against a real lead. Both were tested with stand-ins.
 
 ## Task model routing (v1.30.0)
 
-Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, or `reading`.
+Classify each task as `mechanical`, `code`, `review`, `writing`, `security`, `reading`, or `design`.
 With `task-contract require`, add the class, `--done` and either `--check` or `--evidence`.
 
 ```bash
@@ -462,6 +462,21 @@ can still be unknown.
 The owner can configure the whole project with
 `teamctl policy model-routing "mechanical=luna,haiku;code=sol,sonnet"`. Unlisted classes
 keep their defaults. `teamctl policy model-routing default` restores all defaults.
+
+`design` has an empty default ladder. From the owner's terminal, run
+`teamctl policy model-routing design=astra` to let a verified lead run
+`teamctl task designer "Design the settings page" --class design --spawn`.
+Wolfmux selects Astra when it is locally available. Explicit premium model
+requests still require human approval.
+
+Each write replaces the full list of overrides. If your project already has custom
+routing, copy the literal `model-routing` value shown by `teamctl policy`, then
+add `;design=astra` to the quoted list you pass to the setter. If it already has a
+`design` entry, edit that entry in place. Pass the saved value to the same setter
+to undo, or use `teamctl policy model-routing default` if you started from default.
+Undo takes effect for future policy-based launches and relaunches. Running panes
+continue on their current model.
+
 `teamctl policy model-guard refuse|warn|off` applies to one team. In the default
 `refuse` mode an explicit choice that differs from the first available model needs a
 recorded `--why <reason>`. Mixed ready classes also need an explicit model, or the

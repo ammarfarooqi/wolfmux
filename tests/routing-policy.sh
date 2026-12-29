@@ -33,6 +33,7 @@ ROUTING_AUTH_PROBE_SECONDS=10
 actor=lead
 human=no
 caller_resolve() { CALLER_ROLE="$actor" CALLER_TEAM=main CALLER_NOT_HERE=""; }
+caller_team() { printf '%s\n' main; }
 operator_is_human() { OPERATOR_WHY='mock caller is an agent'; [ "$human" = yes ]; }
 operator_confirm() { [ "$human" = yes ]; }
 operator_in_check_run() { return 1; }
@@ -112,7 +113,7 @@ expect_status() {
   if [ "$status" -ne 0 ]; then [ ! -s "$WORK/stdout" ]; fi
 }
 
-[ "$(routing_classes | paste -sd ' ' -)" = 'mechanical code review writing security reading' ]
+[ "$(routing_classes | paste -sd ' ' -)" = 'mechanical code review writing security reading design' ]
 expect_status 1 routing_class_valid security-review
 [ "$(policy_get model-routing)" = default ]
 [ "$(policy_get model-guard)" = refuse ]
@@ -121,12 +122,13 @@ routing_table --json | "$JQ_BIN" -e '
     mechanical: ["codex:gpt-6-luna", "haiku"],
     code: ["sol", "sonnet"], review: ["sol"], writing: ["codex:gpt-6.1-terra"],
     security: ["opus"], reading: ["codex:gpt-6-luna"], "security-review": ["opus"],
-    "security-reviewed": ["sol", "opus"]
+    "security-reviewed": ["sol", "opus"], design: []
   }' >/dev/null
 routing_table | grep '^security-review .*opus' >/dev/null
 expect_choice codex:gpt-6-luna mechanical
 expect_choice sol code
 expect_choice codex:gpt-6.1-terra writing
+expect_status 64 routing_choose design
 expect_choice codex:gpt-6.2-sol code gpt-6.2-sol
 expect_status 64 routing_choose code sonnet
 grep -q "'code' routes to 'sol'" "$WORK/stderr"
@@ -189,6 +191,21 @@ expect_choice sol security '' '' security-reviewed
 expect_choice astra code astra 'human requested Astra'
 expect_choice claude:claude-fable-5-2 writing claude-fable-5-2 'human requested Fable'
 expect_status 64 routing_choose security-review astra 'human requested Astra'
+saved_routing="$(policy_get model-routing)"
+policy_set model-routing "$saved_routing;design=astra"
+routing_design_astra_enabled
+(TEAM=main actor=lead human=no; expect_choice astra design '' '' '' '' staffing)
+(TEAM=main actor=lead human=no; expect_status 64 routing_choose design astra 'explicit')
+(TEAM=main actor=lead human=no; expect_status 64 routing_choose design)
+(TEAM=other actor=lead human=no; expect_status 64 routing_choose design '' '' '' '' staffing)
+expect_choice astra design astra 'human requested Astra explicitly'
+expect_choice sonnet code
+policy_set model-routing "$saved_routing"
+[ "$(policy_get model-routing)" = "$override" ]
+expect_status 1 routing_design_astra_enabled
+expect_status 1 routing_policy_valid 'design=codex:gpt-6.2-astra'
+expect_status 1 routing_policy_valid 'design=codex:gpt-6.3-astra'
+expect_status 1 routing_policy_valid 'design=astra;design=sonnet'
 (WOLFMUX_IN_CHECK=1 expect_status 77 policy_set model-routing default)
 (unset -f operator_is_human; expect_status 77 policy_set model-routing default)
 for invalid in 'review=' 'review=sol,' 'review=,sol' 'review=sol,,sonnet'   'review=sol;' ';review=sol' 'review=sol;;writing=terra' 'review=sol;review=sonnet'   'review=sol,codex:gpt-6.2-sol' 'review' 'other=sol' 'security-review=opus' 'security=luna'   'review=astra' 'review=claude:fable' 'review=deepseek' 'review=nonexistent'; do

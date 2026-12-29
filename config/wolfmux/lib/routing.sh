@@ -2,12 +2,12 @@
 # Classified task routing. Unclassified callers retain the launcher's legacy checks.
 
 routing_classes() {
-  printf '%s\n' mechanical code review writing security reading
+  printf '%s\n' mechanical code review writing security reading design
 }
 
 routing_class_valid() {
   case "${1:-}" in
-    mechanical | code | review | writing | security | reading) return 0 ;;
+    mechanical | code | review | writing | security | reading | design) return 0 ;;
   esac
   return 1
 }
@@ -49,6 +49,24 @@ _routing_premium() {
   return 1
 }
 
+# Only the canonical launcher key and model ID can be granted through this slot.
+_routing_ladder_model_permits() {
+  ! _routing_premium "$2" "$3" ||
+    { [ "$1" = design ] && [ "$2" = codex:gpt-6.3-astra ] && [ "$3" = astra ]; }
+}
+
+routing_design_astra_enabled() {
+  _routing_ladder design "$(policy_get model-routing)" | grep -qxF astra
+}
+
+_routing_design_astra_caller() (
+  _policy_refuse_in_check 'design staffing'
+  is_manager || return 1
+  if caller_is_you; then
+    require_operator 'classified model astra' 'a human-only model' 'use a verified lead pane'
+  fi
+)
+
 _routing_class_permits() {
   local class="$1" identity="$2" billing="$3" review="${4:-}"
   if [ "$billing" = metered ] && [ "$class" != mechanical ]; then
@@ -86,7 +104,7 @@ routing_policy_valid() (
       model="$(_routing_model_key "${ladder%%,*}")"
       model_info "$model" || return 1
       identity="$(_routing_model_identity)" || return 1
-      _routing_premium "$identity" "$model" && return 1
+      _routing_ladder_model_permits "$class" "$identity" "$model" || return 1
       _routing_class_permits "$class" "$identity" "$MODEL_BILLING" security-reviewed || return 1
       case "$seen" in *";$identity;"*) return 1 ;; esac
       seen="$seen$identity;"
@@ -137,7 +155,7 @@ _routing_ladder() (
   while [ -n "$ladder" ]; do
     model="$(_routing_model_key "${ladder%%,*}")"
     if model_info "$model" && identity="$(_routing_model_identity)" &&
-      ! _routing_premium "$identity" "$model" &&
+      _routing_ladder_model_permits "$class" "$identity" "$model" &&
       _routing_class_permits "$class" "$identity" "$MODEL_BILLING" "$review" &&
       [ "$identity" != "$previous" ]; then
       printf '%s\n' "$model"
@@ -250,6 +268,7 @@ _routing_warn() {
 
 # The fourth argument must come from a caller that enforces an independent
 # Opus review. The fifth is for assignment to an already-proven running model.
+# The sixth is set by worker staffing paths after resolving the task class.
 routing_choose() (
   local class="${1:-}" requested="${2:-}" why="${3:-}" review="${4:-}"
   local viability="${5:-}" reference expected ladder guard mismatch status
@@ -271,9 +290,16 @@ routing_choose() (
 
   if [ -z "$requested" ]; then
     ladder="$(_routing_ladder "$class" "$(policy_get model-routing)" "$review")"
+    if [ "$class" = design ] && grep -qxF astra <<< "$ladder"; then
+      if [ "${6:-}" != staffing ] || ! _routing_design_astra_caller; then
+        ladder="$(sed '/^astra$/d' <<< "$ladder")"
+      fi
+    fi
     _routing_scan_ladder "$ladder"
     if [ -n "$ROUTING_FIRST_AVAILABLE" ]; then
       printf '%s\n' "$ROUTING_FIRST_AVAILABLE"
+    elif [ "$ROUTING_FIRST_UNKNOWN" = astra ]; then
+      _routing_refuse "could not verify local availability for Astra; check local Codex sign-in and retry design staffing"
     elif [ -n "$ROUTING_FIRST_UNKNOWN" ]; then
       _routing_refuse "could not verify local availability for '$class'; retry with explicit model '$ROUTING_FIRST_UNKNOWN' to attempt its launch"
     else

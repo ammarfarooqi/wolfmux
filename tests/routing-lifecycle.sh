@@ -18,7 +18,7 @@ done
 
 unset WOLFMUX_ROOT TEAM_ROLE BEADS_ACTOR BEADS_DIR WOLFMUX_NOTIFY TMUX TMUX_PANE
 unset WOLFMUX_TEAM WOLFMUX_TEAM_ARG WOLFMUX_SESSION WOLFMUX_WORKTREE WOLFMUX_BRANCH WOLFMUX_MODEL WOLFMUX_EXTRA_SETTINGS
-export WOLFMUX_HOME="$REPO/config/wolfmux" WOLFMUX_BIN_DIR="$REPO/bin" WOLFMUX_DATA="$WORK/data"
+export WOLFMUX_HOME="$WORK/config" WOLFMUX_BIN_DIR="$REPO/bin" WOLFMUX_DATA="$WORK/data"
 export WOLFMUX_TMUX_SOCKET="$SOCK" WOLFMUX_STORE=native WOLFMUX_MODEL_POLICY=pinned WOLFMUX_READER_MODEL=off
 export WOLFMUX_DISK_GUARD=off ROUTING_TEST_DIR="$WORK"
 export WOLFMUX_CLAUDE_PROJECTS="$WORK/claude-projects" WOLFMUX_CODEX_SESSIONS="$WORK/codex-sessions"
@@ -26,6 +26,13 @@ export CODEX_HOME="$WORK/codex-home" ROUTING_TEST_STUB="$REPO/tests/stub-agent"
 unset WOLFMUX_OPUS_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_FABLE_MODEL
 
 mkdir -p "$WORK/project" "$CODEX_HOME"
+cp -R "$REPO/config/wolfmux" "$WOLFMUX_HOME" || exit 1
+cat >>"$WOLFMUX_HOME/lib/operator.sh" <<'SCRIPT'
+
+# Test-only owner proof. The lead and workers still use the real pane proof.
+operator_is_human() { [ "${ROUTING_FIXTURE_OWNER:-}" = yes ]; }
+operator_confirm() { [ "${ROUTING_FIXTURE_OWNER:-}" = yes ]; }
+SCRIPT
 cat >"$WORK/launcher" <<'SCRIPT'
 #!/bin/bash
 case "$*" in
@@ -34,6 +41,9 @@ case "$*" in
     [ ! -e "$ROUTING_TEST_DIR/codex-unavailable" ] || exit 1
     printf '%s\n' 'Logged in using ChatGPT'; exit ;;
 esac
+for arg in "$@"; do
+  case "$arg" in model=*) printf '%s\n' "$arg" >>"$ROUTING_TEST_DIR/launch-${TEAM_ROLE:-}" ;; esac
+done
 exec "$ROUTING_TEST_STUB" "$@"
 SCRIPT
 chmod +x "$WORK/launcher"
@@ -50,6 +60,7 @@ git init -q -b main && printf 'test\n' >README.md && git add README.md &&
   git -c user.name=test -c user.email=test@example.invalid commit -qm initial || exit 1
 tc() { "$REPO/bin/teamctl" "$@" 2>&1; }
 as() { local role="$1"; shift; TEAM_ROLE="$role" "$REPO/tests/in-pane" "$@" 2>&1; }
+owner() { ROUTING_FIXTURE_OWNER=yes tc "$@"; }
 accept_as_distinct_reviewer() (
   # Use the real accept command and native store from the test process. The fresh
   # human identity is a fixture, so this never needs to impersonate a local operator.
@@ -74,8 +85,21 @@ check() {
   fi
 }
 
+wait_for_lead_request_server() {
+  local attempt result
+  # A successful read proves that the private FIFO is serving requests from the lead pane.
+  for attempt in {1..4}; do
+    if result="$(IN_PANE_LIMIT=3 as lead mail --peek)"; then return 0; fi
+    case "$result" in *'no TMUX_PANE'* | *'no answer from pane'*) ;; *) break ;; esac
+    sleep 0.25
+  done
+  printf 'routing-lifecycle: lead request server did not become ready\n%s\n' "$result" >&2
+  return 1
+}
+
 tc start opus --no-attach --skip-beads || exit 1
 agents="$(find "$WOLFMUX_DATA/state" -name agents -type d | head -1)"
+wait_for_lead_request_server || exit 1
 out="$(as lead policy model-guard refuse)" || { printf '%s\n' "$out"; exit 1; }
 
 out="$(as lead task legacy 'Old-style task')"
@@ -87,6 +111,82 @@ out="$(as lead spawn legacy unsupported-model)"; rc=$?
 check 'legacy unknown-model errors keep the supported model list' '[ "$rc" -eq 64 ] && [[ "$out" = *"qwen:<model-id>"* ]]'
 out="$(as lead spawn legacy haiku)"; rc=$?
 check 'legacy explicit spawning still works' '[ "$rc" -eq 0 ] && [ "$(agent legacy .model)" = haiku ]'
+
+before_design="$(tc models --json | jq -cS '.routing')"
+out="$(as lead task default-design 'No owner grant' --class design --spawn)"; rc=$?
+check 'design has no default model' '[ "$rc" -eq 64 ] && [[ "$out" = *"no available model for '\''design'\''"* ]] && [ ! -e "$agents/default-design.json" ]'
+out="$(as lead policy model-routing design=astra)"; rc=$?
+check 'a verified lead cannot edit the project model routing policy' '[ "$rc" -eq 77 ] && [[ "$out" = *"owner"* ]]'
+out="$(owner policy model-routing design=astra)"; rc=$?
+with_design="$(tc models --json | jq -cS '.routing')"
+check 'one owner command sets the Astra design ladder and preserves the eight baseline ladders' '
+  [ "$rc" -eq 0 ] && [[ "$out" = *"policy: model-routing = design=astra"* ]] &&
+  jq -en --argjson before "$before_design" --argjson after "$with_design" "\$before.design == [] and (\$before | length) == 9 and \$after == (\$before + {design:[\"astra\"]})"'
+printf '    baseline ladders  %s\n    opted-in ladders  %s\n' "$before_design" "$with_design"
+out="$(owner policy model-routing code=astra)"; rc=$?
+check 'the owner cannot add Astra to a non-design ladder' '[ "$rc" -eq 64 ]'
+out="$(owner policy model-routing design=fable)"; rc=$?
+check 'the owner cannot add another premium model to the design ladder' '[ "$rc" -eq 64 ]'
+out="$(as lead task explicit-design 'Explicit Astra request' --class design --spawn astra --why fixture)"; rc=$?
+check 'the design grant does not approve an explicit lead override' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && [ ! -e "$agents/explicit-design.json" ]'
+out="$(as lead task explicit-code 'Explicit Astra on code' --class code --spawn astra --why fixture)"; rc=$?
+check 'the design grant does not approve a lead Astra override on code' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && [ ! -e "$agents/explicit-code.json" ]'
+out="$(as lead task worker-design 'A ready design task' --class design)" || exit 1
+as lead policy worker-spawn on >/dev/null || exit 1
+out="$(as legacy spawn worker-design)"; rc=$?
+check 'a worker with spawn permission cannot use the Astra design route' '[ "$rc" -eq 64 ] && [ ! -e "$agents/worker-design.json" ]'
+as lead policy worker-spawn off >/dev/null || exit 1
+out="$(as lead task lead 'Design fixture dependency')" || exit 1
+design_blocker="$(spawn_task_id "$out")"
+out="$(as lead task designlane 'Route an actual design task' --class design --spawn --after "$design_blocker")"; rc=$?
+design_task="$(spawn_task_id "$out")"
+check 'a verified lead staffs its design worker on Astra without a model argument or a premium receipt' '
+  [ "$rc" -eq 0 ] && item "$design_task" | jq -e ".class == \"design\" and (.blocked_by | length) == 1" &&
+  agent designlane '\''.model == "astra" and .model_id == "gpt-6.3-astra" and .route_policy == "design-astra" and .route_tasks == ""'\'''
+as designlane tasks >/dev/null || exit 1
+out="$(cat "$WORK/launch-designlane")"
+check 'the actual Codex launcher passes gpt-6.3-astra to the stub executable' '[ "$out" = '\''model="gpt-6.3-astra"'\'' ]'
+# Reproduce a reassignment between the parent preflight and the child launch.
+design_state="$(dirname "$agents")"
+design_launch_stamp="$design_state/run/designlane/launched"
+design_auth_marker="$design_state/auth/designlane"
+design_launch_fields='{launched_model,launched_model_id,launched_at}'
+jq '.launched_at = "2000-01-01T00:00:00Z"' "$agents/designlane.json" >"$WORK/prior-design.json" &&
+  mv "$WORK/prior-design.json" "$agents/designlane.json" || exit 1
+design_previous_launch="$(agent designlane "$design_launch_fields")"
+mkdir -p "$design_state/auth"
+: >"$design_auth_marker"
+printf '%s\n' 'previous launch' >"$design_launch_stamp"
+sqlite3 "$design_state/store.db" "UPDATE task SET assignee='legacy' WHERE id=${design_task#t};" || exit 1
+out="$(tc _run-agent "$PWD" designlane </dev/null)"; rc=$?
+check 'child startup refuses the reassigned design focus before invoking the launcher' '[ "$rc" -eq 64 ] && [[ "$out" = *"no longer an active design assignment"* ]] && [ "$(wc -l <"$WORK/launch-designlane" | tr -d '\'' '\'')" -eq 1 ]'
+check 'the refused child preserves the previous launch record, launch stamp and auth failure' '
+  [ "$(agent designlane "$design_launch_fields")" = "$design_previous_launch" ] &&
+  [ "$(cat "$design_launch_stamp")" = "previous launch" ] && [ -f "$design_auth_marker" ]'
+/bin/rm "$design_auth_marker"
+sqlite3 "$design_state/store.db" "UPDATE task SET assignee='designlane' WHERE id=${design_task#t};" || exit 1
+as lead close "$design_blocker" -r 'fixture dependency cleared' >/dev/null || exit 1
+out="$(as lead restart designlane)"; rc=$?
+check 'an unchanged restart uses ready design work and retains policy provenance' '
+  [ "$rc" -eq 0 ] && as designlane tasks && agent designlane '\''.route_policy == "design-astra" and .route_task == "" and .route_tasks == ""'\'''
+out="$(owner policy model-routing default)"; rc=$?
+check 'owner undo restores the complete baseline ladder table' '[ "$rc" -eq 0 ] && [[ "$out" = *"policy: model-routing = default"* ]] && [ "$(tc models --json | jq -cS '\''.routing'\'')" = "$before_design" ]'
+out="$(as lead task undone-design 'A design task after undo' --class design --spawn)"; rc=$?
+check 'a new automatic design launch is refused after undo' '[ "$rc" -eq 64 ] && [ ! -e "$agents/undone-design.json" ]'
+mkdir -p "$(dirname "$agents")/auth"
+: >"$(dirname "$agents")/auth/designlane"
+out="$(as lead restart --auth-failed)"; rc=$?
+check 'auth recovery refuses to relaunch the policy-derived model after undo' '[ "$rc" -ne 0 ] && [[ "$out" = *"grant is no longer active"* ]] && as designlane tasks'
+/bin/rm "$(dirname "$agents")/auth/designlane"
+as lead policy model-guard off >/dev/null || exit 1
+out="$(owner restart designlane)"; rc=$?
+check 'an unchanged owner restart after undo cannot create an explicit approval receipt' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"grant is no longer active"* ]] &&
+  agent designlane '\''.route_policy == "design-astra" and .route_tasks == ""'\'''
+as lead policy model-guard refuse >/dev/null || exit 1
+as lead close "$design_task" -r 'fixture complete' >/dev/null || exit 1
+out="$(as lead model designlane astra)"; rc=$?
+check 'closing the design task does not convert the former grant into an unclassified approval' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
 
 out="$(as lead task invalid 'bad class' --class unknown)"; rc=$?
 check 'unknown classes are refused' '[ "$rc" -eq 64 ] && [[ "$out" = *"unknown task class"* ]]'
