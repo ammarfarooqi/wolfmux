@@ -94,7 +94,7 @@ export function bake(root, material) {
     for (let k=0;k<position.count;k++,i++) {
       v.fromBufferAttribute(position,k).applyMatrix4(m).toArray(a,i*3);
       v.fromBufferAttribute(normal,k).applyNormalMatrix(n).toArray(b,i*3);
-      if(color) v.fromBufferAttribute(color,k).multiply(tint).toArray(c,i*3);
+      if(color) v.fromBufferAttribute(color,k).multiply(new T.Vector3(tint.r,tint.g,tint.b)).toArray(c,i*3);
       else tint.toArray(c,i*3);
     }
   });
