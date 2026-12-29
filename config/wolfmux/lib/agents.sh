@@ -851,7 +851,7 @@ agent_route_model() {
   local selected routes id item security
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then printf '%s\n' "$model"; return; fi
   if [ -z "$rows" ]; then rows="$(_agent_route_tasks "$role")" || exit $?; fi
-  # A recorded policy launch cannot become a legacy unclassified approval when its task closes.
+  # A design grant does not authorize an explicit switch back to Astra.
   if [ -n "$model" ] && [ "$(reg_field "$role" route_policy)" = design-astra ] &&
     (model_info "$(_routing_model_key "$model")" && [ "$(_routing_model_identity)" = codex:gpt-6.3-astra ]); then
     (require_operator 'classified model astra' 'a human-only model' 'pick a model in the class ladder') || return 64
@@ -933,7 +933,14 @@ _agent_record_route() {
   local role="$1" model="$2" why="$3" focus="$4" ids="$5" policy="${6:-}" model_id
   [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || return 0
   model_id="$(model_info "$model" && printf '%s' "$MODEL_ID")" || return 1
-  if [ -n "$policy" ]; then ids=""; fi
+  if [ -n "$policy" ]; then
+    ids=""
+  elif [ "$(reg_field "$role" route_policy)" = design-astra ] &&
+    ! (model_info "$model" && [ "$(_routing_model_identity)" = codex:gpt-6.3-astra ]); then
+    # Keep the grant provenance across model changes. An explicit owner
+    # selection of Astra can replace it.
+    policy=design-astra
+  fi
   reg_set "$role" route_why "$why" route_task "$focus" route_model "$model" route_model_id "$model_id" route_tasks "$ids" route_policy "$policy"
 }
 
@@ -1649,7 +1656,7 @@ cmd_run_agent() {
   # Where the turn hooks keep this agent's mail, memory and turn state (lib/hooks.sh). The hot
   # path in bin/teamctl reads it from the environment: it loads nothing that could work it out.
   WOLFMUX_RUN_DIR="$(run_dir_ensure "$role")"
-  if [ "$route_policy" != design-astra ]; then
+  if [ "$WOLFMUX_MODEL" != astra ] || [ "$route_policy" != design-astra ]; then
     _agent_mark_launched "$role" "$WOLFMUX_MODEL" "$(reg_field "$role" model_id)"
   fi
   export WOLFMUX_SESSION WOLFMUX_MODEL WOLFMUX_RUN_DIR
@@ -1771,7 +1778,7 @@ $prompt
   # when the team started (the environment outranks the config file). The record already says which
   # model this agent runs; the launcher reads the config file afresh for whatever else it needs.
   unset WOLFMUX_FABLE_MODEL WOLFMUX_OPUS_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_MODEL_POLICY
-  if [ "$route_policy" = design-astra ]; then
+  if [ "$WOLFMUX_MODEL" = astra ] && [ "$route_policy" = design-astra ]; then
     _agent_guard_design_launch "$role"
     _agent_mark_launched "$role" "$WOLFMUX_MODEL" "$model_id"
   fi

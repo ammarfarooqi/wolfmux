@@ -246,6 +246,13 @@ check 'an explicit restart cannot select Astra after revoke on a former design w
 out="$(owner restart designlane --model astra --why 'Explicit owner approval')"; rc=$?
 check 'the owner can explicitly authorize Astra after revoking the design grant' '
   [ "$rc" -eq 0 ] && as designlane tasks && agent designlane '\''.launched_model == "astra" and .route_policy == ""'\'''
+out="$(owner task designlane 'Design with explicit owner approval' --class design --why fixture)"; rc=$?
+owner_design="$(spawn_task_id "$out")"
+check 'the owner can assign classified work to explicitly approved Astra' '
+  [ "$rc" -eq 0 ] && item "$owner_design" | jq -e ".class == \"design\""'
+out="$(owner restart designlane --model astra --why fixture)"; rc=$?
+check 'the owner can record a classified Astra receipt after revoke' '
+  [ "$rc" -eq 0 ] && as designlane tasks && [ "$(agent designlane .route_tasks)" = "$owner_design" ]'
 
 out="$(as lead task invalid 'bad class' --class unknown)"; rc=$?
 check 'unknown classes are refused' '[ "$rc" -eq 64 ] && [[ "$out" = *"unknown task class"* ]]'
