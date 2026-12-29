@@ -1,6 +1,6 @@
 ---
 title: Security and billing isolation
-description: How Wolfmux keeps each model call on the right bill: stripped API keys, Keychain storage, the metered gate, doctor checks, and what is not protected.
+description: "How Wolfmux keeps each model call on the right bill: stripped API keys, Keychain storage, the metered gate, doctor checks, and what is not protected."
 order: 80
 ---
 

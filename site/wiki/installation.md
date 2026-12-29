@@ -1,6 +1,6 @@
 ---
 title: Install Wolfmux on macOS
-description: Install Wolfmux on macOS: prerequisites, the install script, storing provider keys in the Keychain, checking with teamctl doctor, updating and uninstalling.
+description: "Install Wolfmux on macOS: prerequisites, the install script, storing provider keys in the Keychain, checking with teamctl doctor, updating and uninstalling."
 order: 10
 ---
 

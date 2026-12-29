@@ -1,6 +1,6 @@
 ---
-title: The delivery loop: tasks that get finished
-description: How the Wolfmux delivery loop works: task contracts, checks that run on done, verify, accept, reopen rounds, clocks, the stop gate, and who decides what.
+title: "The delivery loop: tasks that get finished"
+description: "How the Wolfmux delivery loop works: task contracts, checks that run on done, verify, accept, reopen rounds, clocks, the stop gate, and who decides what."
 order: 50
 ---
 
