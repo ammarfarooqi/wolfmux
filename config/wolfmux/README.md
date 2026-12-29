@@ -485,9 +485,11 @@ teamctl dashboard --once --no-tick # skip delivery clocks and login probes
 `teamctl map [--port <number>] [--no-open]` opens a local read-only 3D map of teams and agents
 in your browser. The server prints its loopback address, chooses a free port by default
 and runs in the foreground until you press Ctrl-C. Use `--no-open` to print the address alone.
+On other systems than macOS, or with `BROWSER` set, it only prints the address, so that the key
+never shows in the process list.
 The address holds an access key that is new at each start; the map's data cannot be read without
 it, so open the full address and do not share it. The map makes no change to store content
-(SQLite may leave `-wal` and `-shm` files next to a store).
+(SQLite may leave `-wal` and `-shm` files next to a store or change their time stamp).
 
 Per agent: state, the CPU and memory of its whole process tree, context use, when its
 transcript was last written, branch. Per team: totals, state, lead, cached lane disk. At the

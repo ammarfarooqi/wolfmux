@@ -10,11 +10,11 @@ from pathlib import Path
 import secrets
 import signal
 import socket
+import subprocess
 import sys
 from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 from urllib.parse import parse_qs, unquote
-import webbrowser
 
 
 LOOPBACK = "127.0.0.1"
@@ -23,6 +23,8 @@ READ_TIMEOUT = 5
 # Seconds from accepting a connection to the last byte of its reply.
 REQUEST_DEADLINE = 15
 MAX_CONNECTIONS = 64
+OSASCRIPT = "/usr/bin/osascript"
+OPEN_TIMEOUT = 15
 TRUSTED_SITES = ("same-origin", "none")
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
@@ -261,12 +263,19 @@ class MapHandler(BaseHTTPRequestHandler):
 
 
 def open_browser(url):
-    try:
-        if webbrowser.open(url):
+    # Every account can read process arguments with ps, so the URL and its key go
+    # only to the standard input of osascript. Openers on other systems, and a
+    # BROWSER command, take the URL as an argument: there the person opens it.
+    if sys.platform == "darwin" and not os.environ.get("BROWSER"):
+        try:
+            subprocess.run(
+                [OSASCRIPT], input=f'open location "{url}"\n', text=True, check=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=OPEN_TIMEOUT,
+            )
             return
-    except (OSError, webbrowser.Error):
-        pass
-    print("teamctl map: could not open the default browser", file=sys.stderr)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    print(f"teamctl map: open this address in your browser: {url}", file=sys.stderr)
 
 
 def exit_on_signals():

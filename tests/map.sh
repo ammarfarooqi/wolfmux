@@ -5,9 +5,10 @@ set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 python3 -B - "$REPO" <<'PY'
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 import http.client
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ import sys
 import tempfile
 from threading import Thread
 import time
+from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
 
 
@@ -105,7 +107,8 @@ def serve(directory, env, *args):
     ) as process:
         try:
             assert select.select([process.stdout], [], [], 10)[0], "server address timed out"
-            address = urlsplit(process.stdout.readline().strip())
+            url = process.stdout.readline().strip()
+            address = urlsplit(url)
             assert address.scheme == "http" and address.hostname == "127.0.0.1"
             assert address.port and address.path == "/" and not address.query
             assert address.fragment.startswith("key=")
@@ -122,7 +125,8 @@ def serve(directory, env, *args):
                 process.communicate()
                 raise
             assert process.returncode == 0, (process.returncode, stdout, stderr)
-            assert not stderr, stderr
+            hint = "" if "--no-open" in args else f"teamctl map: open this address in your browser: {url}\n"
+            assert stderr == hint, stderr
 
 
 with tempfile.TemporaryDirectory(prefix="wolfmux-map-test-") as temporary:
@@ -305,11 +309,49 @@ class Feed:
     with serve(root, env, f"--port={port}") as (reopened_port, new_key):
         assert reopened_port == port and new_key != key
         assert request(port, "/api/snapshot", key=key)[0] == 403, "a restart voids the old key"
-        deadline = time.monotonic() + 5
-        while not browser_log.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert browser_log.read_text().strip() == f"http://127.0.0.1:{port}/#key={new_key}"
-    print("  pass  Ctrl-C exits cleanly and the default browser opens the chosen URL")
+        time.sleep(0.5)
+        assert not browser_log.exists(), "a BROWSER command got the key as an argument"
+    print("  pass  Ctrl-C exits cleanly and a BROWSER command never gets the key")
+
+    # Only this fake osascript runs here, never the real one or a browser.
+    osascript = root / "osascript"
+    osascript.write_text("""#!/bin/sh
+{ printf '%s\\n' "$@"; env; } >"$0.public"
+cat >"$0.stdin"
+if [ -e "$0.hang" ]; then exec sleep 30; fi
+if [ -e "$0.fail" ]; then echo "private detail" >&2; exit 1; fi
+""")
+    osascript.chmod(0o700)
+    url = "http://127.0.0.1:1/#key=KEY-marker_7"
+
+    def open_with(platform="darwin", program=osascript, **extra):
+        output = io.StringIO()
+        for suffix in ("public", "stdin"):
+            Path(f"{osascript}.{suffix}").unlink(missing_ok=True)
+        with patch.dict(os.environ, extra), patch.object(server_module, "OSASCRIPT", str(program)), \
+                patch.object(server_module, "OPEN_TIMEOUT", 1), \
+                patch.object(server_module.sys, "platform", platform), redirect_stderr(output):
+            if not extra:
+                os.environ.pop("BROWSER", None)
+            server_module.open_browser(url)
+        return output.getvalue()
+
+    assert open_with() == ""
+    assert Path(f"{osascript}.stdin").read_text() == f'open location "{url}"\n'
+    assert "KEY-marker" not in Path(f"{osascript}.public").read_text()
+    print("  pass  macOS opens the URL without the key in an argument or the environment")
+
+    fallback = f"teamctl map: open this address in your browser: {url}\n"
+    for name in ("fail", "hang"):
+        flag = Path(f"{osascript}.{name}")
+        flag.touch()
+        assert open_with() == fallback, name
+        flag.unlink()
+    assert open_with(program=root / "absent") == fallback
+    for options in ({"platform": "linux"}, {"BROWSER": str(browser)}):
+        assert open_with(**options) == fallback, options
+        assert not Path(f"{osascript}.stdin").exists() and not browser_log.exists(), options
+    print("  pass  a failure, a timeout, BROWSER and other systems print the URL instead")
 
     # The real feed with a dashboard that hangs: its whole process group must end.
     real = root / "real"
@@ -388,6 +430,6 @@ wait
     print("  pass  the install step leaves developer files out")
 
     usage = subprocess.run([teamctl, "map", "--help"], env=env, capture_output=True, text=True, timeout=10)
-    assert "no change to store content" in usage.stdout, usage.stdout
+    assert "no change to store content" in usage.stdout and "time stamp" in usage.stdout, usage.stdout
     print("  pass  the help states the store limit")
 PY

@@ -317,7 +317,10 @@ text: Watch the teams and agents on this machine in your browser.
 text: The server runs in the foreground. Press Ctrl-C to stop it.
 text: The address holds an access key for this run. Open the full address, and do
 text: not share it.
-text: The map makes no change to store content (SQLite may leave -wal and -shm files).
+text: On other systems than macOS, or with BROWSER set, it only prints the address, so
+text: that the key never shows in the process list.
+text: The map makes no change to store content (SQLite may leave -wal and -shm files
+text: or change their time stamp).
 
 command: panes
 usage: teamctl panes
