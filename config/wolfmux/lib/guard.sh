@@ -267,6 +267,7 @@ function init(   n, t, k, at) {
   R_ROOT = "that command would change a checkout that is read-only for you (" ENVIRON["GA_RO"] "). Your work belongs in your own worktree."
   R_LINK = "that command makes a link to a place outside your worktree (your home folder, /Users or Claude Code\047s temporary folder); a later command could read a private folder through it. Copy what you need into your worktree instead."
   R_LINKRT = "that command makes a link whose target is built at run time or comes from its input ($( ), ${ }, ` `, xargs, find -exec, git update-index 120000 or --index-info), so the guard cannot see where it leads. Write the paths out, or copy what you need into your worktree instead."
+  R_DEPS = "that dependency command would use linked node_modules outside your worktree. Use a lane with its own dependencies for installs and removals."
   srand(); T0 = srand(); if (ENVIRON["GA_T0"] != "") T0 = ENVIRON["GA_T0"] + 0
 }
 # list(text, arr): the newline-separated paths, lower case, squeezed, without a trailing "/", each also without
@@ -750,9 +751,9 @@ function hasopt(d, p, letter, long,   k, w) {
 }
 # prog(d, i): the word that is the program, past assignments, reserved words and the commands that only run
 # the next one (env, sudo, exec, nice, timeout, xargs, caffeinate, script, npx …); 0 for none. Sets PENVI
-# (env -i), PEXECC (exec -c) and PI[d,…] (env -S and npx -c text, which is a command)
+# (env -i), PEXECC (exec -c), PENVDIR (literal env cwd) and PI[d,…] (env -S and npx -c command text)
 function prog(d, i,   m, w, b, j, c, arg) {
-  m = CM[d]; PENVI = 0; PEXECC = 0; NPI[d] = 0
+  m = CM[d]; PENVI = 0; PEXECC = 0; PENVDIR = ""; NPI[d] = 0
   while (i <= m) {
     w = A[d, i]; b = gname(w, AF[d, i])
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/ || w ~ /^(!|\{|\}|if|then|else|elif|do|while|until|builtin|nohup|setsid|noglob)$/) { i++; continue }
@@ -769,13 +770,20 @@ function prog(d, i,   m, w, b, j, c, arg) {
         if (w == "--") { i++; break }
         if (w ~ /^--split-string=/) { addpi(d, substr(w, 16)); i++; continue }
         if (w == "--split-string") { if (i < m) addpi(d, A[d, i + 1]); i += 2; continue }
-        if (w ~ /^--(unset|chdir)$/) { i += 2; continue }
+        if (w ~ /^--chdir=/) { if (!index(AF[d, i], "$")) PENVDIR = substr(w, 9); i++; continue }
+        if (w == "--chdir") { if (i < m && !index(AF[d, i + 1], "$")) PENVDIR = A[d, i + 1]; i += 2; continue }
+        if (w == "--unset") { i += 2; continue }
         if (w ~ /^--/) { i++; continue }
         if (w ~ /^-/) {
           # -i before the first option that takes a value (u P S C), which takes the rest or the next word
           j = match(w, /[uPSC]/)
           if (index(j ? substr(w, 1, j - 1) : w, "i")) PENVI = 1
-          if (j) { c = substr(w, j, 1); arg = substr(w, j + 1); if (arg == "") { arg = (i < m) ? A[d, i + 1] : ""; i++ } if (c == "S") addpi(d, arg) }
+          if (j) {
+            c = substr(w, j, 1); arg = substr(w, j + 1)
+            if (arg == "") { arg = (i < m) ? A[d, i + 1] : ""; i++ }
+            if (c == "S") addpi(d, arg)
+            if (c == "C" && !index(AF[d, i], "$")) PENVDIR = arg
+          }
           i++; continue
         }
         break
@@ -979,6 +987,77 @@ function emit(x) {
   SEEN[x] = 1
   if (++NCAND > 12000) { if (DENY == "") DENY = R_SPLIT; return }
   print "L" x
+}
+# Dependency writers often do not spell out node_modules. Use the same link
+# discovery and physical paths as explicit operands, checking ancestors within
+# the lane because a workspace command can install at its root.
+function depsrules(d, p, b, here,   dir, dirs, values, switches, booleans, writers, m, k, w, flag, eq, arg, verb, path, maybevalue, maywrite) {
+  m = CM[d]
+  if (b == "corepack" && p < m) { b = A[d, ++p]; sub(/@.*$/, "", b) }
+  if (b == "pn") b = "pnpm"
+  if (b == "yarnpkg") b = "yarn"
+  writers = "install|add|remove|uninstall"
+  if (b == "npm") {
+    dirs = "^(--prefix|-C)$"
+    values = "^(--workspace|-w|--registry|--reg|--loglevel|--tag|--cache|--userconfig|--globalconfig|--omit|--include)$"
+    switches = "^(--silent|-s|--quiet|-q|--verbose|-d|-dd|-ddd)$"
+    booleans = "^(--(no-)?(json|all|long|global|force|workspaces|ignore-scripts|package-lock|parseable|dry-run|offline)|-a|-l|-g|-f|-p|--ws|--porcelain)$"
+    writers = writers "|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|ci|clean-install|ic|install-clean|isntall-clean|unlink|rm|r|un"
+  } else if (b == "pnpm") {
+    dirs = "^(-C|--dir)$"
+    values = "^(--filter|--filter-prod|-F|--reporter|--loglevel)$"
+    switches = "^(--recursive|-r|--workspace-root|-w|--silent|-s|--json|--long|--global|-g)$"
+    writers = writers "|i|rm|un|uni"
+  } else if (b == "yarn") {
+    dirs = "^--cwd$"
+    values = "^(--network-timeout|--mutex)$"
+    # Yarn also accepts project script names directly after these switches.
+    switches = "^(--silent|--verbose|--offline|--non-interactive|--ignore-scripts|--frozen-lockfile|--immutable)$"
+  } else if (b == "bun") {
+    dirs = "^--cwd$"
+    values = "^(--env-file|--filter|-F)$"
+    switches = "^(--silent|--verbose|--if-present|--no-env-file|--workspaces)$"
+    writers = writers "|i|ci|rm"
+  } else return ""
+  writers = "^(" writers ")$"
+  dir = here
+  verb = ""
+  for (k = p + 1; k <= m; k++) {
+    w = A[d, k]
+    if (w == "--") { if (verb == "" && k < m) verb = A[d, k + 1]; break }
+    if (w ~ /^(--help|-h)$/ || (verb == "" && !maywrite && w ~ /^(--version|-v|-V)$/)) return ""
+    eq = index(w, "="); flag = eq ? substr(w, 1, eq - 1) : w
+    arg = ""
+    if (w ~ /^-/) maybevalue = 0
+    if (flag ~ dirs) { if (eq) arg = substr(w, eq + 1); else if (k < m) arg = A[d, ++k] }
+    else if (b == "pnpm" && w ~ /^-C./) arg = substr(w, 3)
+    else if (!eq && flag ~ values) { if (A[d, k + 1] !~ /^-.+/) k++; continue }
+    # npm boolean config accepts a literal true or false as a separate value.
+    else if (!eq && b == "npm" && flag ~ booleans) { if (A[d, k + 1] ~ /^(true|false)$/) k++; continue }
+    else if (verb == "" && !eq && w ~ /^-/ && flag !~ switches) maybevalue = 1
+    if (arg != "" && !index(AF[d, k], "$")) dir = rpath(arg, here)
+    if (w ~ /^-/ || verb != "") continue
+    # An unknown flag may take this word as its value or leave it as the
+    # command. Record a possible writer and scan on only along the value branch.
+    if (maybevalue) {
+      if (w ~ writers) maywrite = 1
+      maybevalue = 0
+      continue
+    }
+    if (b == "pnpm" && w == "recursive") continue
+    if (b == "yarn" && w == "workspace" && k < m) { k++; continue }
+    verb = w
+  }
+  if (b == "yarn" && verb == "") verb = "install"
+  if (!maywrite && verb !~ writers) return ""
+  do {
+    path = (dir == "/" ? "" : dir) "/node_modules"
+    cand(path)
+    if (tolower(path) in LINK && !inown(canon(path))) return R_DEPS
+    if (!inown(dir) || dir == "/") break
+    sub(/\/[^\/]+$/, "", dir)
+  } while (inown(dir))
+  return ""
 }
 # a wildcard: refused when its folder is your home, or when the part with the wildcard can match the next part
 # of a private folder (ls /tmp/*.log passes, ls /tmp/* and cat ~/.wolfmux/mem*/… do not)
@@ -1237,12 +1316,13 @@ function phaseA(d, here,   i, e, r) {
 }
 # globby(v, f, gs): the word goes to wild() (a wildcard written out, or a group read as "*")
 function globby(v, f, gs) { return gs || (index(f, "g") && v ~ /[*?[]|\{[^}]*(,|\.\.)/) }
-function checkB(d, here, s, e, topipe,   m, k, j, v, r, p, b, walks, tool, inp, tgt, any, rp, n, i, gs) {
+function checkB(d, here, s, e, topipe,   m, k, j, v, r, p, b, walks, tool, inp, tgt, any, rp, n, i, gs, envdir, cmdhere) {
   m = CM[d]; NEWHERE = ""
   inp = PROD[d]; PROD[d] = ""
   for (k = 1; k <= NS[d]; k++) if (SA[d, k] >= s && SA[d, k] < e && (r = run(SX[d, k], d + 1, here)) != "") return r
   collect(d, s)
   p = prog(d, 1); b = (p ? gname(A[d, p], AF[d, p]) : "")
+  envdir = PENVDIR; cmdhere = envdir != "" ? rpath(envdir, here) : here
   slots(d, p); walks = WALKS; tool = TOOL; any = 0
   # every word a group word stands for is checked; with more than one, the group is also a wildcard
   for (k = 1; k <= m; k++) {
@@ -1295,13 +1375,16 @@ function checkB(d, here, s, e, topipe,   m, k, j, v, r, p, b, walks, tool, inp, 
   }
   if (b == "git" && (r = gitrules(d, p)) != "") return r
   if ((r = rootrules(d, p, b, here)) != "") return r
+  if ((r = depsrules(d, p, b, cmdhere)) != "") return r
   if ((b ~ LNS || (b ~ /^g?cp$/ && (hasopt(d, p, "s", "--symbolic-link") || hasopt(d, p, "l", "--link")))) && (r = lnrule(d, p, here)) != "") return r
   tgt = ""
   if (b == "cd" || b == "pushd" || b == "popd") {
     tgt = cdto(d, p, b, here)
     if (tgt != "") { if ((r = lit(tgt)) != "") return r; if (inroot(tgt)) return R_ROOT; cand(tgt) }
   }
-  if ((r = inner(d, p, b, here, inp)) != "") return r
+  if ((r = inner(d, p, b, cmdhere, inp)) != "") return r
+  # A program launched by env cannot change the caller directory.
+  if (envdir != "") NEWHERE = ""
   if (topipe) PROD[d] = producer(d, p)
   if (tgt != "") { OLD[d] = here; NEWHERE = tgt }
   return ""

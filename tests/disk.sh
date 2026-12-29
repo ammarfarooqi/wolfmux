@@ -362,8 +362,11 @@ sleep 1
 check "policy disk-guard warn lets the same spawn through, with the warning" \
   'printf "%s" "$WARN" | grep -q "spawning anyway" && teamctl status --json | jq -e ".agents[] | select(.role == \"late\") | .state == \"running\""'
 teamctl policy disk-guard off >/dev/null 2>&1
+/bin/mkdir -p "$PROJECT/node_modules/rootpkg"
+mkfile "$PROJECT/node_modules/rootpkg/index.js" 500
+LATER="$(teamctl spawn later glm53 --no-kickoff 2>&1)"
 check "policy disk-guard off asks nothing at all" \
-  'teamctl spawn later glm53 --no-kickoff 2>&1 | grep -q "spawned:   later" && ! teamctl spawn later glm53 2>&1 | grep -q "free on this disk"'
+  'printf "%s" "$LATER" | grep -q "spawned:   later" && ! printf "%s" "$LATER" | grep -q "free on this disk"'
 check "a policy value that is not a number, or not one of the words, is refused (exit 64)" \
   'teamctl policy disk-min-gb twenty >/dev/null 2>&1; [ $? -eq 64 ] && { teamctl policy disk-min-gb -5 >/dev/null 2>&1; [ $? -eq 64 ]; } && { teamctl policy disk-guard maybe >/dev/null 2>&1; [ $? -eq 64 ]; } && { teamctl policy link-node-modules sometimes >/dev/null 2>&1; [ $? -eq 64 ]; }'
 teamctl policy disk-guard refuse >/dev/null 2>&1
@@ -372,14 +375,96 @@ check "disk-min-gb 0 switches the limit off without switching the guard off" \
   'teamctl policy | grep -q "disk-min-gb         0" && teamctl spawn zero glm53 --no-kickoff 2>&1 | grep -q "spawned:   zero"'
 
 echo "== one node_modules for every lane, behind the flag"
-/bin/mkdir -p "$PROJECT/node_modules/rootpkg"
-mkfile "$PROJECT/node_modules/rootpkg/index.js" 500
 LINKED="$(teamctl spawn shared glm53 --no-kickoff --link-node-modules 2>&1)"
 SHARED="$(teamctl status --json | jq -r '.agents[] | select(.role == "shared") | .workdir')"
 check "--link-node-modules points the lane at the project's node_modules and says what that means" \
-  '[ -L "$SHARED/node_modules" ] && [ -f "$SHARED/node_modules/rootpkg/index.js" ] && printf "%s" "$LINKED" | grep -q "an install in any lane changes them all"'
+  'printf "%s" "$LINKED" | grep -q "spawned:   shared" &&
+   [ -L "$SHARED/node_modules" ] && [ -f "$SHARED/node_modules/rootpkg/index.js" ] &&
+   printf "%s" "$LINKED" | grep -q "Dependency installs and removals can modify the source checkout"'
+UNLINKED="$(teamctl status --json | jq -r '.agents[] | select(.role == "later") | .workdir')"
 check "without the flag, and with the policy off, a lane gets no link" \
-  'P="$(teamctl status --json | jq -r ".agents[] | select(.role == \"later\") | .workdir")" && [ ! -e "$P/node_modules" ]'
+  '[ -d "$UNLINKED" ] && [ ! -e "$UNLINKED/node_modules" ] && [ ! -L "$UNLINKED/node_modules" ] &&
+   ! printf "%s" "$LATER" | grep -q "Dependency installs and removals can modify the source checkout"'
+
+# Feed command text to the actual hook. No command under review is run.
+guard_deps() {
+  local lane="$1" cwd="$2" expected="$3" cmd output
+  shift 3
+  for cmd in "$@"; do
+    output="$(jq -cn --arg cwd "$cwd" --arg cmd "$cmd" '{tool_name:"Bash",cwd:$cwd,tool_input:{command:$cmd}}' |
+      TEAM_ROLE=deps-test WOLFMUX_WORKTREE="$lane" WOLFMUX_ROOT="$PROJECT" "$REPO/bin/teamctl" _guard)" || return 1
+    if [ -z "$expected" ]; then
+      [ -z "$output" ] || return 1
+    else
+      printf '%s\n' "$output" | jq -e --arg expected "$expected" \
+        '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains($expected))' >/dev/null || return 1
+    fi
+  done
+}
+/bin/mkdir -p "$SHARED/nested" "$UNLINKED/install target" "$UNLINKED/local" "$UNLINKED/local-deps"
+/bin/ln -s "$PROJECT/node_modules" "$UNLINKED/install target/node_modules"
+/bin/ln -s ../local-deps "$UNLINKED/local/node_modules"
+check "destructive paths through the existing link still reach the read-only checkout rule" \
+  'guard_deps "$SHARED" "$SHARED" "read-only for you" "rm -rf node_modules/rootpkg"'
+check "dependency writes and aliases are denied through the linked lane root" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" \
+    "pnpm install" "pn i" "pnpm add lodash" "pnpm rm lodash" "pnpm un lodash" \
+    "npm install" "npm i" "npm ci" "npm clean-install" "npm add lodash" "npm r lodash" \
+    "yarn" "yarn --frozen-lockfile" "yarnpkg add lodash" "yarn remove lodash" "yarn workspace web add lodash" \
+    "bun install" "bun i" "bun ci" "bun add lodash" "bun remove lodash" "corepack pnpm@10 i"'
+check "leading manager options consume their values before explicit and implicit installs" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" \
+    "npm --registry https://registry.example.invalid install" \
+    "yarn --network-timeout 1000 install" "yarn --network-timeout 1000" &&
+   guard_deps "$SHARED" "$SHARED" "" \
+    "npm --registry https://registry.example.invalid ls" "yarn --network-timeout 1000 why lodash"'
+check "separated leading option values cannot hide dependency writes" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "npm --loglevel verbose install" &&
+   guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "yarn --mutex network install" "yarn --mutex network" &&
+   guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "pnpm --fixture-option fixture-value rm lodash" "yarn --fixture-option fixture-value" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" "npm --loglevel verbose install" "npm --prefix local --fixture-option fixture-value i"'
+check "known value options consume words that also name commands" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "npm --tag ll install" &&
+   guard_deps "$SHARED" "$SHARED" "" "npm --tag install ls"'
+check "known switches preserve the first read or script command boundary" \
+  'guard_deps "$SHARED" "$SHARED" "" \
+    "npm --silent ll install" "npm -s start install" "npm --verbose run install" "npm --quiet ls install" \
+    "pnpm -r run install" "pnpm -w list install" "yarn --silent custom install" "bun --silent run install"'
+check "npm boolean config takes literal true or false and preserves other command words" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" "npm --json false install" &&
+   guard_deps "$SHARED" "$SHARED" "" "npm --json true ls install" "npm --json ls install"'
+check "unknown leading flags keep both readings of the next word" \
+  'guard_deps "$SHARED" "$SHARED" "linked node_modules outside" \
+    "npm --fixture-option ls install" "npm --fixture-option run install" "npm --fixture-option install ls" \
+    "yarn --fixture-option why" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" "npm --fixture-option ls install" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
+    "npm --fixture-option install --prefix \"install target\" ls"'
+check "unambiguous read and script arguments stay arguments" \
+  'guard_deps "$SHARED" "$SHARED" "" \
+    "npm --loglevel verbose ls" "yarn --mutex network why lodash" "npm --loglevel verbose run install" \
+    "npm --fixture-option fixture-value run install" "npm --fixture-option ls" \
+    "npm --fixture-option fixture-value custom install" "npm --fixture-option=fixture-value custom install"'
+check "dependency writes follow shell cwd, package directory options, and workspace-root selection" \
+  'guard_deps "$SHARED" "$SHARED/nested" "linked node_modules outside" "pnpm -w install" "npm install" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
+    "cd \"install target\" && pnpm install" "pnpm -C \"install target\" i" "pnpm add lodash --dir=\"install target\"" \
+    "pnpm --dir \"install target\" --filter web remove lodash" "npm --prefix=\"install target\" ci" "npm uninstall lodash --prefix \"install target\"" \
+    "npm -C \"install target\" i" "npm remove lodash -C=\"install target\"" \
+    "yarn --cwd \"install target\" install" "bun add lodash --cwd=\"install target\"" \
+    "env -C \"install target\" npm i" "env --chdir=\"install target\" pnpm i"'
+check "env chdir reaches recursive commands and stays local to its command segment" \
+  'guard_deps "$UNLINKED" "$UNLINKED" "linked node_modules outside" \
+    "env -C \"install target\" bash -c \"npm i\"" \
+    "env -C \"install target\" -S \"yarn install\"" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" \
+    "env -C \"install target\" bash -c \"npm ls\"; npm i" \
+    "env -C \"install target\" bash -c \"cd .\"; npm i"'
+check "local and absent dependency trees allow installs, and read-only commands still pass on a linked lane" \
+  'guard_deps "$UNLINKED" "$UNLINKED" "" "pnpm install" "npm --prefix local i" "npm -C local i" "yarn --cwd local" "bun install --cwd local" &&
+   guard_deps "$SHARED" "$SHARED" "" "npm ls" "pnpm list --depth 0" "yarn why lodash" "yarn --version" "bun pm ls" "bun install --help" \
+    "npm run install" "printf pnpm\\ install" &&
+   guard_deps "$UNLINKED" "$UNLINKED" "" "env -C \"install target\" npm ls"'
 teamctl policy link-node-modules on >/dev/null 2>&1
 check "policy link-node-modules on does it for every spawn" \
   'teamctl spawn shared2 glm53 --no-kickoff >/dev/null 2>&1 && P="$(teamctl status --json | jq -r ".agents[] | select(.role == \"shared2\") | .workdir")" && [ -L "$P/node_modules" ]'
