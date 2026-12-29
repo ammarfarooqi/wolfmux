@@ -94,9 +94,12 @@
 .capability-group#mix-models { background: var(--gold); }
 .capability-group#see-everything { background: var(--lilac); }
 
+.capability-group__heading { container-type: inline-size; }
+
 .capability-group h2 {
   margin: 0;
-  font-size: clamp(2.25rem, 5vw, 3.5rem);
+  /* cqi keeps the longest word, ORCHESTRATION, on one line in the narrow column. */
+  font-size: min(clamp(2.25rem, 5vw, 3.5rem), 17cqi);
   line-height: .96;
   text-transform: uppercase;
 }
