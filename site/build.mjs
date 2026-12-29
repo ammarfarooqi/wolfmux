@@ -233,7 +233,10 @@ function checkLinks(pages) {
 }
 
 function main() {
-  const { files, pictures, invalid } = screenshots(features, { rough: process.env.WOLFMUX_ROUGH_DIR });
+  const { files, pictures, invalid } = screenshots(features, {
+    rough: process.env.WOLFMUX_ROUGH_DIR,
+    requireVariants: true,
+  });
   if (invalid.length) {
     console.error('Cannot build. Invalid final files in site/screenshots/\n' + invalid.join('\n'));
     process.exitCode = 1;

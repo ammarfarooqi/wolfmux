@@ -11,17 +11,32 @@ export const screenshotSizes = {
 const slots = {
   agent: {
     title: 'Live screen',
-    alt: 'Pip’s screen beside the Studio island, showing the checkout tests for gift wrap.',
+    alt: 'Pip’s terminal shows the gift-wrap checkout tests beside the Studio island.',
     phone: true,
+    width: 1008,
   },
   overview: {
     title: 'Team map',
-    alt: 'The Studio, Dispatch and Stockroom teams on separate islands in one sea.',
+    alt: 'The Studio, Dispatch and Stockroom teams on separate islands on the map.',
     phone: true,
+    width: 728,
   },
-  'mac-app': { title: 'Wolfmux for Mac', alt: 'Wolfmux showing the team in its own macOS window.' },
+  'mac-app': { title: 'Wolfmux for Mac', alt: 'The team map in a Wolfmux window on macOS.' },
   settings: { title: 'Settings', alt: 'The Wolfmux Settings window with configuration options for the Mac app.' },
 };
+
+export function screenshotVariants(stem) {
+  const phone = stem.endsWith('-phone');
+  const original = screenshotSizes[phone ? 'phone' : 'desktop'];
+  const width = phone ? 390 : slots[stem].width ?? 728;
+  const height = Math.round(width * original.height / original.width);
+  return {
+    width,
+    height,
+    avif: [`${stem}.avif`, `${stem}@2x.avif`],
+    webp: [`${stem}.webp`, `${stem}@2x.webp`],
+  };
+}
 
 export function visibleSlots(flags) {
   const names = [];
@@ -60,12 +75,13 @@ function pngProblem(source, { width, height }) {
 
 // Publication and local builds use the same list. Rough input is never
 // searched for final files or copied wholesale into the output.
-export function screenshots(flags, { directory = finalDir, rough } = {}) {
+export function screenshots(flags, { directory = finalDir, rough, requireVariants = false } = {}) {
   const missing = [];
   const invalid = [];
   const files = {};
-  const resolve = (name, phone = false) => {
-    const filename = name + (phone ? '-phone' : '') + '.png';
+  const resolve = (name, variants, phone = false) => {
+    const stem = name + (phone ? '-phone' : '');
+    const filename = stem + '.png';
     const source = path.join(directory, filename);
     const stat = fs.statSync(source, { throwIfNoEntry: false });
     if (stat?.isFile()) {
@@ -75,7 +91,21 @@ export function screenshots(flags, { directory = finalDir, rough } = {}) {
         invalid.push(`${filename} — ${problem}, expected a ${expected.width}x${expected.height} PNG`);
         return null;
       }
-      files[filename] = source;
+      const encoded = screenshotVariants(stem);
+      const sources = [...encoded.avif, ...encoded.webp].map((file) => [file, path.join(directory, file)]);
+      const missingVariants = sources.filter(([, file]) => {
+        const variant = fs.statSync(file, { throwIfNoEntry: false });
+        return !variant?.isFile() || variant.size === 0;
+      });
+      if (!missingVariants.length) {
+        variants[filename] = encoded;
+        for (const [file, variant] of sources) files[file] = variant;
+      } else if (requireVariants) {
+        invalid.push(`${filename} is missing ${missingVariants.map(([file]) => file).join(', ')}. Run node site/deploy/prepare-screenshots.mjs <source-folder> from the repository root.`);
+        return null;
+      } else {
+        files[filename] = source;
+      }
       return filename;
     }
     missing.push(filename);
@@ -90,32 +120,46 @@ export function screenshots(flags, { directory = finalDir, rough } = {}) {
   };
   const pictures = {};
   for (const name of visibleSlots(flags)) {
-    const desktop = resolve(name);
-    const phone = slots[name].phone ? resolve(name, true) : null;
-    pictures[name] = { desktop, phone, portrait: Boolean(slots[name].phone && (!rough || phone)) };
+    const variants = {};
+    const desktop = resolve(name, variants);
+    const phone = slots[name].phone ? resolve(name, variants, true) : null;
+    pictures[name] = { desktop, phone, portrait: Boolean(slots[name].phone && (!rough || phone)), variants };
   }
   return { pictures, files, missing, invalid };
 }
 
 export function frame(base, name, pictures, eager = false) {
   const { alt, title } = slots[name];
-  const { desktop, phone, portrait } = pictures[name];
+  const { desktop, phone, portrait, variants = {} } = pictures[name];
   const url = (file) => `${base}/assets/screenshots/${file}`;
   const empty = (size) => `<div class="shot empty ${size}">
     <strong>${title}</strong><span>Screenshot to come</span></div>`;
-  const link = (file, size) => `<a class="${size}" href="${url(file)}" aria-label="Open full size — ${alt}"></a>`;
-  // Native links let keyboard and touch users open the selected original
+  const link = (file, size) => `<a class="${size}" href="${url(variants[file]?.webp[1] ?? file)}" aria-label="Open full size — ${alt}"></a>`;
+  // Native links let keyboard and touch users open the larger capture
   // even with scripting disabled. Only the matching source is downloaded.
   const image = desktop || phone;
   const both = desktop && phone;
   const size = !portrait || both ? '' : desktop ? 'desktop' : 'phone';
-  const phoneSize = screenshotSizes.phone;
-  const imageSize = desktop ? screenshotSizes.desktop : phoneSize;
+  const phoneMedia = ' media="(max-width: 36rem)"';
+  const phoneSize = variants[phone] ?? screenshotSizes.phone;
+  const imageVariants = variants[image];
+  const imageSize = imageVariants ?? (desktop ? screenshotSizes.desktop : phoneSize);
+  const dimensions = ({ width, height }) => `width="${width}" height="${height}"`;
+  const srcset = ([one, two]) => `${url(one)} 1x, ${url(two)} 2x`;
+  const source = (variant, type, media = '') =>
+    `<source${media} type="image/${type}" srcset="${srcset(variant[type])}" ${dimensions(variant)}>`;
+  let phoneSources = '';
+  if (both) {
+    phoneSources = variants[phone]
+      ? source(phoneSize, 'avif', phoneMedia) + source(phoneSize, 'webp', phoneMedia)
+      : `<source${phoneMedia} srcset="${url(phone)}" ${dimensions(phoneSize)}>`;
+  }
   const shot = image ? `<div class="shot ${size} ${portrait ? 'portrait' : ''}">
     <picture>
-      ${both ? `<source media="(max-width: 36rem)" srcset="${url(phone)}" width="${phoneSize.width}" height="${phoneSize.height}">` : ''}
-      <img src="${url(image)}" width="${imageSize.width}" height="${imageSize.height}"
-        alt="${alt}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">
+      ${phoneSources}
+      ${imageVariants ? source(imageVariants, 'avif') : ''}
+      <img src="${url(imageVariants?.webp[0] ?? image)}"${imageVariants ? ` srcset="${srcset(imageVariants.webp)}"` : ''} ${dimensions(imageSize)}
+        alt="${alt}" ${eager ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async">
     </picture>
     ${desktop ? link(desktop, both ? 'desktop' : '') : ''}${phone ? link(phone, both ? 'phone' : '') : ''}
   </div>` : '';

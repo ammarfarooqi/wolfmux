@@ -55,8 +55,11 @@ Set the release features in `features.mjs`. Turning off the Map also removes
 the screen and question flow. Typing requires the live screen. Settings only
 appears with the Mac app and replaces its screenshot.
 
-Place final PNGs in `site/screenshots/`. The build copies only the visible
-files. Run `node deploy/check-screenshots.mjs` from `site/` for a dry check.
+After `npm ci` in `site/`, run `node site/deploy/prepare-screenshots.mjs <source-folder>`
+from the repository root. It reads the five PNG captures listed below, keeps their
+original names in `site/screenshots/`, and writes 1× and 2× AVIF and WebP variants.
+The website build copies only the variants for visible slots. Run
+`node deploy/check-screenshots.mjs` from `site/` for a dry check of the source captures.
 The `screenshotSizes` object in `lib/screenshots.mjs` sets the required pixel
 dimensions for both the check and the page. If the final phone captures use
 different dimensions, update the `phone` entry there.

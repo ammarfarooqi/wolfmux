@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WIDTHS = [320, 360, 390, 430, 768, 1024, 1440];
 const PAGES = { home: '/', capabilities: '/capabilities/', 'quick start': '/wiki/quick-start/', 'wiki index': '/wiki/', reference: '/docs/', article: '/docs/adr/0004-dedicated-tmux-server/', notes: '/release-notes/' };
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.avif': 'image/avif', '.webp': 'image/webp' };
 
 async function launch() {
   let chromium;
