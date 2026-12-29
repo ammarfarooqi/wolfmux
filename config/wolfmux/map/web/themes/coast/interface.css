@@ -1,0 +1,101 @@
+.bay-ui,.bay-label {
+  --ink:#10283a;
+  --mint:#75f5c2;
+  --warm:#ffd16b;
+  --danger:#ff8969;
+  --paper:#fafffd;
+  --muted:#bad0db;
+  --glass:rgba(10,34,53,.955);
+  --line:rgba(190,236,255,.17);
+  font:500 14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased;
+  color:var(--paper);
+}
+.bay-ui,.bay-ui *,.bay-label { box-sizing:border-box }
+.bay-ui { position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:5 }
+.bay-ui button,.bay-ui input,.bay-label { appearance:none; font:inherit; background:none; color:inherit; border:none; padding:0; margin:0; cursor:pointer; pointer-events:auto }
+.bay-ui button { display:inline-flex; align-items:center; gap:9px; font-weight:600; text-align:left }
+.bay-ui :is(button,input):focus-visible,.bay-label:focus-visible { outline:3px solid var(--warm); outline-offset:2px }
+.bay-ui button:hover,.bay-label:hover { filter:brightness(1.17); background-color:#22455d }
+.bay-ui svg { display:block; flex:none; width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linejoin:round; stroke-linecap:round }
+.bay-ui .bay-card,.bay-label {
+  pointer-events:auto;
+  background:var(--glass);
+  border:1px solid var(--line);
+  border-radius:16px;
+  box-shadow:0 4px 6px #06263d20,0 10px 27px #001b3330,inset 0 1px #ffffff0c;
+}
+.bay-ui .bay-header,.bay-ui .bay-controls,.bay-ui .bay-footer { position:absolute; display:flex; gap:10px; align-items:center; top:22px; left:22px }
+.bay-ui .bay-header { max-width:calc(100% - 432px) }
+.bay-ui .bay-brand { padding:9px 16px 9px 12px; gap:12px; min-height:53px }
+.bay-brand strong { display:block; letter-spacing:-.45px; font-size:17px }
+.bay-brand span { display:block; font-size:12px; color:var(--muted); font-weight:550 }
+.bay-brand svg { width:34px; height:34px; stroke:none; fill:var(--warm) }
+.bay-ui .bay-controls { left:auto; right:22px }
+.bay-ui .bay-controls button,.bay-ui .bay-footer button { min-height:46px; justify-content:center; padding:0 14px; border-radius:14px }
+.bay-ui .bay-controls .bay-urgent { background:#ffcf65; color:#35231a; border-color:#ffde9a }
+.bay-ui .bay-pill { display:inline-flex; align-items:center; justify-content:center; min-width:22px; padding:2px 6px; background:#ffffff22; border-radius:7px; font-size:13px; font-variant-numeric:tabular-nums }
+.bay-urgent .bay-pill { background:#402616; color:#ffe7a5 }
+.bay-ui .bay-footer { top:auto; bottom:22px; max-width:calc(100% - 206px) }
+.bay-ui .bay-footer.bay-zoom { left:auto; right:22px; padding:0 3px; gap:1px }
+.bay-ui .bay-zoom button { padding:0; width:42px; min-height:42px }
+.bay-ui .bay-drawer {
+  display:flex; flex-direction:column; position:absolute; top:86px; right:22px;
+  width:336px; max-width:calc(100% - 44px); max-height:calc(100% - 178px);
+  overflow:hidden; border-radius:21px;
+}
+.bay-ui .bay-drawer h2,.bay-ui .bay-drawer p { margin:0; overflow-wrap:anywhere }
+.bay-ui .bay-drawer h2 { font-size:23px; line-height:1.18; font-weight:700; letter-spacing:-.65px; margin-top:4px }
+.bay-ui .bay-heading { display:flex; align-items:flex-start; justify-content:space-between; padding:20px 17px 16px 20px; gap:12px }
+.bay-ui .bay-heading button { padding:6px; color:var(--muted); background:#ffffff10; border-radius:9px }
+.bay-ui .bay-heading svg { width:16px; height:16px }
+.bay-ui .bay-section { padding:15px 20px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.bay-ui .bay-kicker { font-size:11px; text-transform:uppercase; letter-spacing:1.25px; font-weight:700; color:var(--muted) }
+.bay-ui .bay-scroll { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#758ca0 transparent; padding-bottom:8px }
+.bay-ui .bay-statbar { display:flex; padding:0 20px 16px; justify-content:space-between; font-size:12px; color:var(--muted); gap:12px }
+.bay-ui .bay-statbar b { display:block; font-size:19px; color:white; font-weight:650; font-variant-numeric:tabular-nums }
+.bay-ui .bay-row { display:flex; width:100%; border-top:1px solid var(--line); padding:11px 20px; gap:10px; border-radius:0; line-height:1.33 }
+.bay-ui .bay-row strong,.bay-ui .bay-clip { display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.bay-ui .bay-row .bay-copy { flex:1; min-width:0 }
+.bay-ui .bay-row .bay-sub,.bay-ui .bay-sub { font-weight:470; color:var(--muted); font-size:13px; margin-top:3px }
+.bay-ui .bay-split { display:flex; justify-content:space-between; align-items:center; min-width:0; gap:8px }
+.bay-ui .bay-state { font-size:12px; flex:none; font-weight:600; color:var(--muted) }
+.bay-ui [data-activity="working"] .bay-state,.bay-ui .bay-good { color:var(--mint) }
+.bay-ui [data-activity="review"] .bay-state { color:#dabaff }
+.bay-ui [data-activity="blocked"] .bay-state,.bay-ui .bay-bad { color:var(--danger) }
+.bay-ui [data-activity="approval"] .bay-state,.bay-ui .bay-warm { color:var(--warm) }
+.bay-ui .bay-meter { height:7px; background:#ffffff20; border-radius:9px; margin:11px 0 2px; overflow:hidden }
+.bay-ui .bay-meter div { background:currentColor; height:100%; border-radius:inherit }
+.bay-ui .bay-task { font-size:15px; font-weight:550; line-height:1.4; margin:7px 0 5px; white-space:pre-line; overflow-wrap:anywhere }
+.bay-ui .bay-find { width:calc(100% - 40px); background:#ffffff0f; padding:10px 12px; margin:0 20px 14px; border:1px solid var(--line); border-radius:9px; cursor:text }
+.bay-ui .bay-find::placeholder { color:var(--muted) }
+.bay-ui .bay-recent { max-width:min(540px,55vw); padding:8px 16px!important; display:block; font-size:13px; font-weight:500 }
+.bay-ui .bay-recent strong { display:block; font-size:14px; color:var(--warm) }
+.bay-label {
+  position:absolute; display:flex; align-items:center; flex-direction:column;
+  justify-content:center; padding:8px 14px; white-space:nowrap;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-size:14px; font-weight:600; line-height:1.2; color:var(--paper);
+  box-shadow:0 3px 9px #00192b3b,inset 0 1px #ffffff0f;
+  border-radius:13px;
+}
+.bay-label strong { font-size:15px; letter-spacing:-.2px; max-width:220px; overflow:hidden; text-overflow:ellipsis }
+.bay-label span { display:block; font-size:12px; font-weight:500; color:var(--muted); margin-top:3px }
+.bay-label span:empty { display:none }
+.bay-label.bay-agent,.bay-label.bay-human { padding:4px 9px; border-radius:9px; background:#0c263cee }
+.bay-label.bay-agent strong,.bay-label.bay-human strong { max-width:136px; font-size:13px; font-weight:650 }
+.bay-label.bay-agent::after,.bay-label.bay-human::after { position:absolute; content:""; top:100%; border:5px solid transparent; border-top-color:#0c263cee }
+.bay-label[data-activity="working"] strong::before { content:""; display:inline-block; height:7px; width:7px; background:var(--mint); border-radius:50%; margin-right:6px; vertical-align:2px }
+.bay-label[data-activity="review"] strong::before { content:"✓"; color:#dabaff; margin-right:5px }
+.bay-label:is([data-activity="blocked"],[data-activity="urgent"],[data-activity="approval"],.bay-human) { background:var(--warm); color:#3b2514; border-color:#ffe2a0 }
+.bay-label[data-activity="urgent"] span { color:#52361d; font-weight:650 }
+.bay-label:is([data-activity="blocked"],[data-activity="approval"],.bay-human)::after { border-top-color:var(--warm) }
+@media(max-width:899px) {
+  .bay-ui .bay-drawer { top:auto; bottom:78px; max-height:44%; right:14px }
+  .bay-ui .bay-header,.bay-ui .bay-controls { top:12px; max-width:none }
+  .bay-ui .bay-header { left:12px }
+  .bay-ui .bay-controls { right:12px; gap:5px }
+  .bay-ui .bay-controls button { padding:0 10px }
+  .bay-ui .bay-header .bay-brand { padding:7px; min-height:46px }
+  .bay-ui .bay-brand>div,.bay-ui .bay-controls .bay-word,.bay-ui .bay-recent { display:none }
+}
