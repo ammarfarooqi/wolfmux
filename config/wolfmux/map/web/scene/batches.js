@@ -1,0 +1,63 @@
+import { Group, InstancedMesh, Matrix4 } from '../vendor/three.module.min.js';
+
+// Cache each look during a rebuild and batch identical parts across rooms.
+export function createBatches() {
+  const templates = new Map();
+  const geometries = new Map();
+  const translation = new Matrix4();
+  const group = new Group();
+
+  function add(make, options, x, y, z) {
+    const key = JSON.stringify([make.name, options]);
+    if (!templates.has(key)) {
+      const template = make(options);
+      template.updateMatrixWorld(true);
+      templates.set(key, template);
+    }
+    translation.makeTranslation(x, y, z);
+    templates.get(key).traverse((part) => {
+      if (!part.isMesh) return;
+      if (!geometries.has(part.geometry)) geometries.set(part.geometry, new Map());
+      const materials = geometries.get(part.geometry);
+      if (!materials.has(part.material)) materials.set(part.material, []);
+      materials.get(part.material).push(new Matrix4().multiplyMatrices(translation, part.matrixWorld));
+    });
+  }
+
+  function build() {
+    for (const [geometry, materials] of geometries) {
+      for (const [material, matrices] of materials) {
+        const mesh = new InstancedMesh(geometry, material, matrices.length);
+        matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+        mesh.instanceMatrix.needsUpdate = true;
+        group.add(mesh);
+      }
+    }
+    return group;
+  }
+
+  function dispose() {
+    const materials = new Set();
+    group.children.forEach((mesh) => mesh.dispose());
+    for (const [geometry, byMaterial] of geometries) {
+      geometry.dispose();
+      for (const material of byMaterial.keys()) {
+        for (const entry of Array.isArray(material) ? material : [material]) materials.add(entry);
+      }
+    }
+    materials.forEach((material) => material.dispose());
+    group.removeFromParent();
+  }
+
+  return { add, build, dispose };
+}
+
+export function disposeObject(object) {
+  object.traverse((part) => {
+    if (!part.isMesh) return;
+    part.geometry.dispose();
+    (Array.isArray(part.material) ? part.material : [part.material])
+      .forEach((material) => material.dispose());
+  });
+  object.removeFromParent();
+}

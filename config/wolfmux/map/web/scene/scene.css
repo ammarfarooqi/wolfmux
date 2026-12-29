@@ -1,0 +1,80 @@
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+#scene, #panel {
+  position: absolute;
+  inset: 0;
+}
+
+#panel {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.wm-map-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.wm-map-canvas:focus-visible {
+  outline: 2px solid var(--map-ui-accent, currentColor);
+  outline-offset: -2px;
+}
+
+.wm-map-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  font: 500 12px/1.2 system-ui, sans-serif;
+  color: var(--map-ui-foreground);
+}
+
+.wm-map-label {
+  position: absolute;
+  box-sizing: border-box;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  white-space: nowrap;
+  max-width: min(24rem, calc(100vw - 2rem));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--map-ui-foreground);
+  background: var(--map-ui-background);
+}
+
+.wm-map-room, .wm-map-event, .wm-map-chosen {
+  padding: 4px 7px;
+  border-color: var(--map-ui-border);
+  font-weight: 650;
+}
+
+.wm-map-event, .wm-map-chosen {
+  border-color: var(--map-ui-accent);
+}
+
+.wm-map-stopped {
+  color: var(--map-ui-muted);
+  background: var(--map-ui-surface);
+}
+
+.wm-map-problem {
+  color: var(--map-ui-danger);
+  border-color: var(--map-ui-danger);
+}
+
+.wm-map-unavailable {
+  margin: 1rem;
+  color: var(--map-ui-foreground);
+  background: var(--map-ui-background);
+}
