@@ -7,10 +7,10 @@ REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 python3 -B - "$REPO" <<'PY'
 from contextlib import contextmanager
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
-import runpy
 import select
 import shutil
 import signal
@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 from urllib.parse import urlencode, urlsplit
 
@@ -53,6 +54,43 @@ def request(port, target, method="GET", headers=None, key=None):
         return response.status, response.headers, response.read()
     finally:
         connection.close()
+
+
+def load_server(path):
+    spec = importlib.util.spec_from_file_location("map_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@contextmanager
+def listen(module):
+    with module.MapServer(0, None, {"index.html": ("text/html", b"ok")}) as listener:
+        thread = Thread(target=listener.serve_forever)
+        thread.start()
+        try:
+            yield listener
+        finally:
+            listener.shutdown()
+            thread.join()
+
+
+def was_closed(connection, seconds):
+    connection.settimeout(seconds)
+    try:
+        return connection.recv(1) == b""
+    except ConnectionError:
+        return True
+    except TimeoutError:
+        return False
+
+
+def is_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 @contextmanager
@@ -96,6 +134,13 @@ with tempfile.TemporaryDirectory(prefix="wolfmux-map-test-") as temporary:
     shutil.copy(source / "map/server.py", map_dir)
     (web / "index.html").write_text("<!doctype html><title>Map test</title>")
     (web / "module.mjs").write_text("export const pilot = true;")
+    developer_files = (
+        "ui/dev/index.html", "ui/dev/check.cjs", "scene/dev.mjs", "ui/tool.cjs", "ui/model.test.mjs",
+    )
+    public_files = ("ui/model.mjs", "ui/device.mjs")
+    for name in developer_files + public_files:
+        (web / name).parent.mkdir(parents=True, exist_ok=True)
+        (web / name).write_text("fixture")
     (map_dir / "private.txt").write_text("Private fixture")
     (web / "symlink.txt").symlink_to(map_dir / "private.txt")
     (web / "linked").symlink_to(map_dir, target_is_directory=True)
@@ -116,6 +161,9 @@ class Feed:
         if after == "invalid":
             raise ValueError("sensitive cursor details")
         return {"cursor": after if after is not None else "initial", "events": []}
+
+    def close(self):
+        pass
 """)
     browser = root / "browser"
     browser.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >"$MAP_BROWSER_LOG"\n')
@@ -132,11 +180,47 @@ class Feed:
         "MAP_BROWSER_LOG": str(browser_log),
     }
 
-    server_type = runpy.run_path(str(map_dir / "server.py"))["MapServer"]
-    with server_type(0, None, {}) as listener:
+    server_module = load_server(map_dir / "server.py")
+    with server_module.MapServer(0, None, {}) as listener:
         assert listener.socket.family == socket.AF_INET
         assert listener.socket.getsockname()[0] == "127.0.0.1"
     print("  pass  the server binds IPv4 loopback only")
+
+    server_module.REQUEST_DEADLINE = 1
+    with listen(server_module) as listener:
+        with socket.create_connection(("127.0.0.1", listener.server_port)) as drip:
+            started = time.monotonic()
+            closed = False
+            while not closed and time.monotonic() - started < 4:
+                try:
+                    drip.sendall(b"G")
+                except OSError:
+                    closed = True
+                else:
+                    closed = was_closed(drip, 0.2)
+            assert closed, "a client that sends a byte now and then holds its thread"
+        assert request(listener.server_port, "/")[0] == 200
+    print("  pass  one deadline covers a whole request")
+
+    server_module.REQUEST_DEADLINE = 30
+    with listen(server_module) as listener:
+        held = [socket.create_connection(("127.0.0.1", listener.server_port)) for _ in range(64)]
+        try:
+            with socket.create_connection(("127.0.0.1", listener.server_port)) as extra:
+                assert was_closed(extra, 2), "connection 65 was accepted"
+            assert not was_closed(held[0], 0.1)
+        finally:
+            for connection in held:
+                connection.close()
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                assert request(listener.server_port, "/")[0] == 200
+                break
+            except (OSError, http.client.HTTPException):
+                assert time.monotonic() < deadline, "slots were not released"
+                time.sleep(0.05)
+    print("  pass  at most 64 connections are open, and closed ones free their slot")
 
     with serve(root, env, "--no-open") as (port, key):
         host = [("Host", f"localhost:{port}")]
@@ -151,6 +235,11 @@ class Feed:
         for path in ("/assets/late.css", "/assets/symlink.txt", "/assets/linked/private.txt"):
             assert request(port, path)[0] == 404, path
         print("  pass  GET and HEAD serve only files on the startup allow-list")
+        for name in public_files:
+            assert request(port, f"/assets/{name}")[0] == 200, name
+        for name in developer_files:
+            assert request(port, f"/assets/{name}")[0] == 404, name
+        print("  pass  developer files are not served")
 
         for method in ("POST", "PUT", "PATCH", "DELETE", "CONNECT", "OPTIONS", "TRACE", "CUSTOM"):
             status, headers, _ = request(port, "/", method=method)
@@ -217,4 +306,79 @@ class Feed:
             time.sleep(0.05)
         assert browser_log.read_text().strip() == f"http://127.0.0.1:{port}/#key={new_key}"
     print("  pass  Ctrl-C exits cleanly and the default browser opens the chosen URL")
+
+    # The real feed with a dashboard that hangs: its whole process group must end.
+    real = root / "real"
+    real.mkdir()
+    for name in ("server.py", "feed.py"):
+        shutil.copy(source / "map" / name, real)
+    hanging = root / "hanging-teamctl"
+    hanging.write_text("""#!/bin/sh
+trap '' TERM HUP INT
+sleep 30 &
+echo "$!" >> "$WOLFMUX_DATA/pids"
+echo "$$" >> "$WOLFMUX_DATA/pids"
+wait
+""")
+    hanging.chmod(0o700)
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        data = root / f"data-{signum.name}"
+        data.mkdir()
+        with subprocess.Popen(
+            [sys.executable, "-B", real / "server.py", "--no-open", "--", data, hanging],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as process:
+            pids = []
+            try:
+                address = urlsplit(process.stdout.readline().strip())
+                key = address.fragment[len("key="):]
+                assert request(address.port, "/api/snapshot", key=key)[0] == 200
+                deadline = time.monotonic() + 5
+                while len(pids) < 2:
+                    assert time.monotonic() < deadline, "the dashboard fixture did not start"
+                    time.sleep(0.02)
+                    if (data / "pids").exists():
+                        pids = [int(line) for line in (data / "pids").read_text().split()]
+                process.send_signal(signum)
+                stdout, stderr = process.communicate(timeout=5)
+                assert process.returncode == 0 and not stderr, (signum.name, process.returncode, stderr)
+                deadline = time.monotonic() + 2
+                while any(map(is_alive, pids)) and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                assert not any(map(is_alive, pids)), f"{signum.name} left the dashboard running"
+            finally:
+                process.kill()
+                for pid in filter(is_alive, pids):
+                    os.kill(pid, signal.SIGKILL)
+    print("  pass  TERM, HUP and INT exit cleanly and leave no dashboard process")
+
+    copy = root / "copy"
+    copy.mkdir()
+    for name in ("bin", "config", "claude", "codex"):
+        shutil.copytree(repo / name, copy / name, symlinks=True)
+    shutil.copy(repo / "install.sh", copy)
+    shutil.copytree(web, copy / "config/wolfmux/map/web", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("symlink.txt", "linked"))
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
+        subprocess.run(git + command, cwd=copy, env=env, check=True, capture_output=True)
+    install_home = root / "install-home"
+    installed = subprocess.run(
+        [copy / "install.sh", "--no-path", "--no-completion", "--no-claude-permissions",
+         "--no-claude-commands", "--no-codex-rules", "--no-notifier-app"],
+        env={**env, "WOLFMUX_INSTALL_HOME": str(install_home),
+             "WOLFMUX_LEGACY_SOCKET": f"wolfmux-map-test-old-{os.getpid()}"},
+        capture_output=True, text=True, timeout=120,
+    )
+    assert installed.returncode == 0, installed.stderr
+    installed_web = install_home / ".config/wolfmux/map/web"
+    for name in public_files + ("index.html",):
+        assert (installed_web / name).is_file(), name
+    for name in developer_files:
+        assert not (installed_web / name).exists(), name
+    print("  pass  the install step leaves developer files out")
+
+    usage = subprocess.run([teamctl, "map", "--help"], env=env, capture_output=True, text=True, timeout=10)
+    assert "no change to store content" in usage.stdout, usage.stdout
+    print("  pass  the help states the store limit")
 PY
