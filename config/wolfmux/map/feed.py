@@ -18,7 +18,9 @@ from threading import Lock, Thread
 from time import monotonic, time
 
 
-DASHBOARD_TIMEOUT = 60
+# The map already shows the registry while the live reading finishes. Give the
+# dashboard room to finish when process scheduling is slow on a loaded machine.
+DASHBOARD_TIMEOUT = 120
 CLOSE_TIMEOUT = 1.5
 # Senders set no limit on subjects and titles, and the map shows only a line.
 TEXT_LIMIT = 200
@@ -135,7 +137,7 @@ def _human_inbox(path):
         return count, None
 
 
-def _project(spec):
+def _project(spec, *, recorded=False):
     project_id = spec["project"]
     project = {"id": project_id, "teams": []}
     for row in spec["teams"]:
@@ -151,9 +153,12 @@ def _project(spec):
             role = agent["role"]
             context = re.search(r"(\d+)%$", agent.get("context") or "")
             wrote_at = agent.get("transcript_written_at")
+            state = None
+            if not recorded:
+                state = "running" if agent["state"] == "running" else "stopped"
             team["agents"].append({
                 "id": f"{team_id}/{role}", "role": role, "kind": agent["kind"],
-                "state": "running" if agent["state"] == "running" else "stopped",
+                "state": state,
                 "model": agent.get("model"), "branch": agent.get("branch"),
                 "context_percent": int(context[1]) if context else None,
                 "cpu_percent": agent.get("cpu_percent"), "rss_kb": agent.get("rss_kb"),
@@ -161,7 +166,9 @@ def _project(spec):
                 "tasks": [], "approval": None,
             })
         running = [agent for agent in team["agents"] if agent["state"] == "running"]
-        if not running:
+        if recorded:
+            team["state"] = None
+        elif not running:
             team["state"] = "stopped"
         elif any(agent["kind"] == "lead" for agent in running):
             team["state"] = "running"
@@ -287,19 +294,62 @@ class Feed:
         self._lock = Lock()
         self._last_refresh = float("-inf")
         self._refreshing = False
-        self._dashboard = None
+        self._last_good_snapshot = None
         self._closed = False
         self._process = None
         self._thread = None
         self._cache = {
-            "at": _iso(time()), "projects": [], "trouble": [],
-            "problems": [{"project": None, "what": "Team list not known yet. Sampling dashboard."}],
+            "at": _iso(time()), "projects": self._recorded_projects(), "trouble": [],
+            "problems": [{"project": None, "what": "Live state is still being read."}],
         }
 
     def _dirs(self):
         state = self.data_dir / "state"
         return sorted(path for path in state.iterdir()
                       if not path.name.startswith(".") and not path.is_symlink() and path.is_dir())
+
+    def _recorded_projects(self):
+        # The registry is independent of tmux and transcripts. Its identity and
+        # model fields are records, so none of its process state is projected.
+        projects = []
+        try:
+            dirs = self._dirs()
+        except OSError:
+            return projects
+        for path in dirs:
+            teams = []
+            for name, team_path in _team_dirs(path):
+                if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?", name):
+                    continue
+                if name == "default" and team_path != path:
+                    continue
+                agents_path = team_path / "agents"
+                if agents_path.is_symlink():
+                    continue
+                agents = []
+                founder = None
+                for file in sorted(agents_path.glob("*.json")):
+                    role = file.stem
+                    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?", role):
+                        continue
+                    record = _read_object(file)
+                    if record.get("role") != role:
+                        continue
+                    kind, model, branch = record.get("kind"), record.get("model"), record.get("branch")
+                    if kind == "lead" and isinstance(record.get("spawned_by"), str):
+                        founder = record["spawned_by"][:TEXT_LIMIT] or None
+                    agents.append({
+                        "role": role, "kind": kind if kind in ("lead", "worker") else None,
+                        "model": (model[:TEXT_LIMIT] or None) if isinstance(model, str) else None,
+                        "branch": (branch[:TEXT_LIMIT] or None) if isinstance(branch, str) else None,
+                    })
+                if not agents and not _read_object(team_path / "meta.json").get("session"):
+                    continue
+                agents.sort(key=lambda agent: (agent["kind"] != "lead", agent["role"]))
+                teams.append({"team": name, "founder": founder, "agents": agents})
+            if teams:
+                projects.append(_project({"project": path.name, "teams": teams}, recorded=True))
+        return projects
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -333,7 +383,7 @@ class Feed:
                 pass  # The group is gone, or macOS found only exited processes.
 
     def _run_dashboard(self):
-        command = ["env", f"WOLFMUX_DATA={self.data_dir}", self.teamctl,
+        command = ["env", f"WOLFMUX_DATA={self.data_dir}", "WOLFMUX_DASHBOARD_MAP=1", self.teamctl,
                    "dashboard", "--once", "--json", "--no-tick"]
         with self._lock:
             if self._closed:
@@ -384,7 +434,6 @@ class Feed:
             dashboard = self._run_dashboard()
             _timestamp(dashboard["at"])
             projects = [_project(spec) for spec in dashboard["projects"]]
-            self._dashboard = dashboard
         except subprocess.TimeoutExpired:
             dashboard_error = f"Dashboard command timed out after {DASHBOARD_TIMEOUT} s"
         except subprocess.CalledProcessError as error:
@@ -394,11 +443,14 @@ class Feed:
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             dashboard_error = "Dashboard command returned unreadable data"
         if dashboard_error:
-            if self._dashboard is None:
-                dashboard_error = "Team list not known yet. " + dashboard_error
-            problems.append({"project": None, "what": dashboard_error})
-            dashboard = self._dashboard or {"at": self._cache["at"], "projects": []}
-            projects = [_project(spec) for spec in dashboard["projects"]]
+            if self._last_good_snapshot is not None:
+                good = self._last_good_snapshot
+                return {**good, "problems": [
+                    *good["problems"], {"project": None, "what": dashboard_error},
+                ]}
+            problems.append({"project": None, "what": "Live state could not be read. " + dashboard_error})
+            projects = self._recorded_projects()
+            dashboard = {"at": self._cache["at"]}
         problems.extend({"project": key, "what": "Dashboard project unreadable"}
                         for key in dashboard.get("unreadable_projects", []))
         trouble = []
@@ -429,7 +481,10 @@ class Feed:
             except (OSError, sqlite3.Error, StoreProblem) as error:
                 problems.append({"project": key, "what": _problem(error)})
             trouble.extend(self._join_trouble(project, path))
-        return {"at": dashboard["at"], "projects": projects, "problems": problems, "trouble": trouble}
+        snapshot = {"at": dashboard["at"], "projects": projects, "problems": problems, "trouble": trouble}
+        if dashboard_error is None:
+            self._last_good_snapshot = snapshot
+        return snapshot
 
     def _join_store(self, project, path):
         teams = {team["name"]: team for team in project["teams"]}
