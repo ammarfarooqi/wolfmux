@@ -40,10 +40,20 @@ _routing_model_identity() {
   esac
 }
 
+_routing_astra_identity() {
+  [[ "$1" = codex:*astra* ]]
+}
+
+_routing_astra_model() (
+  model_info "$(_routing_model_key "$1")" &&
+    _routing_astra_identity "$(_routing_model_identity)"
+)
+
 _routing_premium() {
   case "${2:-}" in fable | astra) return 0 ;; esac
+  if _routing_astra_identity "$1"; then return 0; fi
   case "$1" in
-    claude:fable | claude:claude-fable* | codex:*astra* | codex:gpt-6.1-sol | codex:gpt-6.1-sol-*)
+    claude:fable | claude:claude-fable* | codex:gpt-6.1-sol | codex:gpt-6.1-sol-*)
       return 0 ;;
   esac
   return 1
@@ -56,7 +66,7 @@ _routing_ladder_model_permits() {
 }
 
 routing_design_astra_enabled() {
-  _routing_ladder design "$(policy_get model-routing)" | grep -qxF astra
+  _routing_ladder design "$(policy_get model-routing)" | grep -xF astra >/dev/null
 }
 
 _routing_design_astra_caller() (
@@ -271,7 +281,7 @@ _routing_warn() {
 # The sixth is set by worker staffing paths after resolving the task class.
 routing_choose() (
   local class="${1:-}" requested="${2:-}" why="${3:-}" review="${4:-}"
-  local viability="${5:-}" reference expected ladder guard mismatch status
+  local viability="${5:-}" reference expected ladder guard mismatch status design_astra=0
   local ROUTING_KEY="" ROUTING_IDENTITY="" ROUTING_FIRST_AVAILABLE ROUTING_FIRST_UNKNOWN ROUTING_REQUEST_STATUS=""
   if [ -z "$class" ]; then
     if [ -z "$requested" ]; then
@@ -290,9 +300,17 @@ routing_choose() (
 
   if [ -z "$requested" ]; then
     ladder="$(_routing_ladder "$class" "$(policy_get model-routing)" "$review")"
-    if [ "$class" = design ] && grep -qxF astra <<< "$ladder"; then
-      if [ "${6:-}" != staffing ] || ! _routing_design_astra_caller; then
-        ladder="$(sed '/^astra$/d' <<< "$ladder")"
+    if [ "$class" = design ]; then
+      if [ -z "$ladder" ]; then
+        _routing_refuse "design has no model configured. The owner can enable Astra with 'teamctl policy model-routing design=astra'"
+        return
+      fi
+      if grep -qxF astra <<< "$ladder"; then
+        if [ "${6:-}" = staffing ] && _routing_design_astra_caller; then
+          design_astra=1
+        else
+          ladder="$(sed '/^astra$/d' <<< "$ladder")"
+        fi
       fi
     fi
     _routing_scan_ladder "$ladder"
@@ -302,6 +320,8 @@ routing_choose() (
       _routing_refuse "could not verify local availability for Astra; check local Codex sign-in and retry design staffing"
     elif [ -n "$ROUTING_FIRST_UNKNOWN" ]; then
       _routing_refuse "could not verify local availability for '$class'; retry with explicit model '$ROUTING_FIRST_UNKNOWN' to attempt its launch"
+    elif [ "$design_astra" = 1 ]; then
+      _routing_refuse "Astra is unavailable for design staffing. Check local Codex sign-in and try again."
     else
       _routing_refuse "no available model for '$class'"
     fi

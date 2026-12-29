@@ -36,9 +36,15 @@ SCRIPT
 cat >"$WORK/launcher" <<'SCRIPT'
 #!/bin/bash
 case "$*" in
-  'auth status --json') printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai"}'; exit ;;
+  'auth status --json')
+    if [ -e "$ROUTING_TEST_DIR/claude-unavailable" ]; then
+      printf '%s\n' '{"loggedIn":false,"authMethod":"none"}'; exit 1
+    fi
+    printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai"}'; exit ;;
   *'login status')
-    [ ! -e "$ROUTING_TEST_DIR/codex-unavailable" ] || exit 1
+    if [ -e "$ROUTING_TEST_DIR/codex-unavailable" ]; then
+      printf '%s\n' 'Not logged in'; exit 1
+    fi
     printf '%s\n' 'Logged in using ChatGPT'; exit ;;
 esac
 for arg in "$@"; do
@@ -114,7 +120,7 @@ check 'legacy explicit spawning still works' '[ "$rc" -eq 0 ] && [ "$(agent lega
 
 before_design="$(tc models --json | jq -cS '.routing')"
 out="$(as lead task default-design 'No owner grant' --class design --spawn)"; rc=$?
-check 'design has no default model' '[ "$rc" -eq 64 ] && [[ "$out" = *"no available model for '\''design'\''"* ]] && [ ! -e "$agents/default-design.json" ]'
+check 'design has no default model and names the owner opt-in command' '[ "$rc" -eq 64 ] && [[ "$out" = *"teamctl policy model-routing design=astra"* ]] && [ ! -e "$agents/default-design.json" ]'
 out="$(as lead policy model-routing design=astra)"; rc=$?
 check 'a verified lead cannot edit the project model routing policy' '[ "$rc" -eq 77 ] && [[ "$out" = *"owner"* ]]'
 out="$(owner policy model-routing design=astra)"; rc=$?
@@ -123,6 +129,31 @@ check 'one owner command sets the Astra design ladder and preserves the eight ba
   [ "$rc" -eq 0 ] && [[ "$out" = *"policy: model-routing = design=astra"* ]] &&
   jq -en --argjson before "$before_design" --argjson after "$with_design" "\$before.design == [] and (\$before | length) == 9 and \$after == (\$before + {design:[\"astra\"]})"'
 printf '    baseline ladders  %s\n    opted-in ladders  %s\n' "$before_design" "$with_design"
+: >"$WORK/codex-unavailable"
+out="$(as lead task signed-out-design 'Codex is signed out' --class design --spawn)"; rc=$?
+check 'an active grant with signed-out Codex points to local sign-in' '[ "$rc" -eq 64 ] && [[ "$out" = *"Codex sign-in"* ]] && [[ "$out" != *"teamctl policy model-routing"* ]] && [ ! -e "$agents/signed-out-design.json" ]'
+/bin/rm "$WORK/codex-unavailable"
+
+for ladder in astra,sonnet sonnet,astra; do
+  role="ladder-${ladder%%,*}"
+  owner policy model-routing "design=$ladder" >/dev/null || exit 1
+  # Exercise Astra in either position with the other candidate signed out.
+  : >"$WORK/claude-unavailable"
+  as lead task "$role" 'Design with a two-model ladder' --class design >/dev/null || exit 1
+  out="$(as lead spawn "$role")"; rc=$?
+  check "spawn launches Astra with design=$ladder" '
+    [ "$rc" -eq 0 ] && as "$role" tasks &&
+    agent "$role" '\''.launched_model_id == "gpt-6.3-astra" and .route_policy == "design-astra"'\'' &&
+    [ "$(wc -l <"$WORK/launch-$role")" -eq 1 ]'
+  out="$(as lead restart "$role")"; rc=$?
+  check "restart launches Astra with design=$ladder" '
+    [ "$rc" -eq 0 ] && as "$role" tasks &&
+    agent "$role" '\''.launched_model_id == "gpt-6.3-astra" and .route_policy == "design-astra"'\'' &&
+    [ "$(wc -l <"$WORK/launch-$role")" -eq 2 ]'
+  /bin/rm "$WORK/claude-unavailable"
+  as lead stop "$role" >/dev/null || exit 1
+done
+owner policy model-routing design=astra >/dev/null || exit 1
 out="$(owner policy model-routing code=astra)"; rc=$?
 check 'the owner cannot add Astra to a non-design ladder' '[ "$rc" -eq 64 ]'
 out="$(owner policy model-routing design=fable)"; rc=$?
@@ -169,10 +200,34 @@ as lead close "$design_blocker" -r 'fixture dependency cleared' >/dev/null || ex
 out="$(as lead restart designlane)"; rc=$?
 check 'an unchanged restart uses ready design work and retains policy provenance' '
   [ "$rc" -eq 0 ] && as designlane tasks && agent designlane '\''.route_policy == "design-astra" and .route_task == "" and .route_tasks == ""'\'''
+out="$(as lead task designlane 'A second design assignment' --class design)"; rc=$?
+second_design="$(spawn_task_id "$out")"
+check 'a running design-granted Astra worker can take another design task' '
+  [ "$rc" -eq 0 ] && item "$second_design" | jq -e ".class == \"design\""'
+[ -z "$second_design" ] || as lead close "$second_design" -r 'fixture complete' >/dev/null || exit 1
+out="$(as lead task designlane 'Code on a design-granted worker' --class code --why fixture)"; rc=$?
+check 'the design grant never authorizes another class' '[ "$rc" -eq 64 ] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(tc task designlane 'Unproven code assignment' --class code --why fixture)"; rc=$?
+check 'a role-less non-owner cannot assign code to design-granted Astra' '[ "$rc" -eq 64 ] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(owner task designlane 'Owner-approved code assignment' --class code --why fixture)"; rc=$?
+owner_assignment="$(spawn_task_id "$out")"
+check 'the owner can explicitly assign code to design-granted Astra' '
+  [ "$rc" -eq 0 ] && item "$owner_assignment" | jq -e ".class == \"code\""'
+[ -z "$owner_assignment" ] || as lead close "$owner_assignment" -r 'fixture complete' >/dev/null || exit 1
 out="$(owner policy model-routing default)"; rc=$?
 check 'owner undo restores the complete baseline ladder table' '[ "$rc" -eq 0 ] && [[ "$out" = *"policy: model-routing = default"* ]] && [ "$(tc models --json | jq -cS '\''.routing'\'')" = "$before_design" ]'
 out="$(as lead task undone-design 'A design task after undo' --class design --spawn)"; rc=$?
 check 'a new automatic design launch is refused after undo' '[ "$rc" -eq 64 ] && [ ! -e "$agents/undone-design.json" ]'
+out="$(as lead task designlane 'A design assignment after undo' --class design)"; rc=$?
+check 'assigning design work to a running Astra lane after undo names the revoked grant' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"Astra design grant is no longer active"* ]] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(tc task designlane 'Unproven design assignment after undo' --class design --why fixture)"; rc=$?
+check 'a role-less non-owner cannot assign design to Astra after undo' '[ "$rc" -eq 64 ] && [ -z "$(spawn_task_id "$out")" ]'
+out="$(owner task designlane 'Owner-approved design assignment after undo' --class design --why fixture)"; rc=$?
+owner_assignment="$(spawn_task_id "$out")"
+check 'the owner can explicitly assign design to a running Astra worker after undo' '
+  [ "$rc" -eq 0 ] && item "$owner_assignment" | jq -e ".class == \"design\""'
+[ -z "$owner_assignment" ] || as lead close "$owner_assignment" -r 'fixture complete' >/dev/null || exit 1
 mkdir -p "$(dirname "$agents")/auth"
 : >"$(dirname "$agents")/auth/designlane"
 out="$(as lead restart --auth-failed)"; rc=$?
@@ -187,6 +242,40 @@ as lead policy model-guard refuse >/dev/null || exit 1
 as lead close "$design_task" -r 'fixture complete' >/dev/null || exit 1
 out="$(as lead model designlane astra)"; rc=$?
 check 'closing the design task does not convert the former grant into an unclassified approval' '[ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
+
+owner policy model-routing design=astra >/dev/null || exit 1
+as lead task designlane 'Ready unclassified work' >/dev/null || exit 1
+out="$(as lead model designlane sol)"; rc=$?
+check 'a design-granted worker can move to Sol' '[ "$rc" -eq 0 ] && agent designlane '\''.model == "sol"'\'''
+out="$(as lead model designlane astra)"; rc=$?
+check 'recording Sol does not let a lead record Astra for unclassified work' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && agent designlane '\''.model == "sol"'\'''
+out="$(as lead model designlane codex:gpt-6.3-astra-high)"; rc=$?
+check 'an active design grant does not authorize recording an Astra variant' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && agent designlane '\''.model == "sol" and .route_policy == "design-astra"'\'''
+owner policy model-routing default >/dev/null || exit 1
+out="$(as lead restart designlane)"; rc=$?
+check 'an unchanged restart after revoke launches the selected Sol' '
+  [ "$rc" -eq 0 ] && as designlane tasks && agent designlane '\''.launched_model == "sol"'\'''
+out="$(as lead model designlane codex:gpt-6.3-astra-high)"; rc=$?
+check 'a revoked design grant does not authorize recording an Astra variant' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
+out="$(as lead restart designlane --model codex:gpt-6.3-astra-high --why fixture)"; rc=$?
+check 'a revoked design grant does not authorize restarting on an Astra variant' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]]'
+out="$(as lead restart designlane --model codex:gpt-6.3-astra --why fixture)"; rc=$?
+check 'an explicit restart cannot select Astra after revoke on a former design worker' '
+  [ "$rc" -eq 64 ] && [[ "$out" = *"owner"* ]] && agent designlane '\''.launched_model == "sol"'\'''
+out="$(owner restart designlane --model astra --why 'Explicit owner approval')"; rc=$?
+check 'the owner can explicitly authorize Astra after revoking the design grant' '
+  [ "$rc" -eq 0 ] && as designlane tasks && agent designlane '\''.launched_model == "astra" and .route_policy == ""'\'''
+out="$(owner task designlane 'Design with explicit owner approval' --class design --why fixture)"; rc=$?
+owner_design="$(spawn_task_id "$out")"
+check 'the owner can assign classified work to explicitly approved Astra' '
+  [ "$rc" -eq 0 ] && item "$owner_design" | jq -e ".class == \"design\""'
+out="$(owner restart designlane --model astra --why fixture)"; rc=$?
+check 'the owner can record a classified Astra receipt after revoke' '
+  [ "$rc" -eq 0 ] && as designlane tasks && [ "$(agent designlane .route_tasks)" = "$owner_design" ]'
 
 out="$(as lead task invalid 'bad class' --class unknown)"; rc=$?
 check 'unknown classes are refused' '[ "$rc" -eq 64 ] && [[ "$out" = *"unknown task class"* ]]'
