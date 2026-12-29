@@ -90,7 +90,7 @@ def _read_object(path):
         return {}
     try:
         data = json.loads(path.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -440,7 +440,7 @@ class Feed:
             dashboard_error = f"Dashboard command failed (exit code {error.returncode})"
         except OSError:
             dashboard_error = "Dashboard command could not start"
-        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
             dashboard_error = "Dashboard command returned unreadable data"
         if dashboard_error:
             if self._last_good_snapshot is not None:
