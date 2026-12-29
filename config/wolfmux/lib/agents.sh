@@ -2478,36 +2478,75 @@ _ctx_of_transcript() {
   CTX_REQUESTS="$MT_REQUESTS"
 }
 
-# _ctx_of_codex <workdir> — sets CTX_TOKENS, CTX_REQUESTS and CTX_WINDOW from the newest
+# _ctx_codex_candidates — at most 25 rollouts, newest modification time first.
+_ctx_codex_candidates() {
+  local candidates base="${WOLFMUX_CODEX_SESSIONS:-${CODEX_HOME:-$HOME/.codex}/sessions}"
+  [ -d "$base" ] || return 0
+  candidates="$(find "$base" -type f -name 'rollout-*.jsonl' -exec stat -f '%m%t%N' {} + 2>/dev/null |
+    sort -rn | cut -f2- | sed -n '1,25p')" || return 0
+  printf '%s\n' "$candidates"
+}
+
+_ctx_codex_workdir() {
+  head -n 1 "$1" 2>/dev/null | "$JQ_BIN" -Rr 'fromjson? | select(.type == "session_meta") | .payload.cwd // empty' 2>/dev/null || true
+}
+
+# Share discovery and header reads within one dashboard. Normal context callers
+# still look up just their own rollout and stop at the first matching workdir.
+_ctx_index_codex() {
+  local file cwd
+  while IFS= read -r file; do
+    [ -n "$file" ] && [ -f "$file" ] || continue
+    cwd="$(_ctx_codex_workdir "$file")"
+    [ -n "$cwd" ] || continue
+    ctx_codex_files[$ctx_codex_count]="$file"
+    ctx_codex_cwds[$ctx_codex_count]="$cwd"
+    ctx_codex_count=$((ctx_codex_count + 1))
+  done <<EOF
+$(_ctx_codex_candidates)
+EOF
+}
+
+# _ctx_of_codex <workdir> [use-dashboard-index] — sets CTX_TOKENS, CTX_REQUESTS and CTX_WINDOW from the newest
 # rollout under the codex sessions directory (WOLFMUX_CODEX_SESSIONS, else Codex's own
 # location) whose session was started with cwd = this worktree: the last token_count event
 # in it, which also states the window Codex actually serves. The 25 newest rollouts are
 # looked at; none of them matches, or the event shape is unknown, and nothing is reported.
 _ctx_of_codex() {
-  local base="${WOLFMUX_CODEX_SESSIONS:-${CODEX_HOME:-$HOME/.codex}/sessions}" f real cands stats last="" reqs=0 line meta
+  local f real stats last="" reqs=0 line meta i
   CTX_TOKENS="" CTX_REQUESTS="" CTX_WINDOW="" CTX_FILE=""
-  [ -d "$base" ] || return 0
   real="$(cd "$1" 2>/dev/null && pwd -P)" || return 0
-  cands="$(find "$base" -type f -name 'rollout-*.jsonl' -exec stat -f '%m%t%N' {} + 2>/dev/null | sort -rn | cut -f2- | sed -n '1,25p')" || cands=""
-  while IFS= read -r f; do
-    [ -n "$f" ] && [ -f "$f" ] || continue
-    meta="$(head -n 1 "$f" 2>/dev/null | "$JQ_BIN" -Rr 'fromjson? | select(.type == "session_meta") | .payload.cwd // empty' 2>/dev/null)" || meta=""
-    if [ "$meta" != "$1" ] && [ "$meta" != "$real" ]; then continue; fi
-    stats="$(tail -n 400 "$f" 2>/dev/null | "$JQ_BIN" -Rr '
-      fromjson? | select(.type == "event_msg" and .payload.type == "token_count" and (.payload.info != null)) |
-      [(.payload.info.last_token_usage.total_tokens // .payload.info.total_token_usage.total_tokens // 0),
-       (.payload.info.model_context_window // 0)] | @tsv' 2>/dev/null)" || stats=""
-    while IFS="$(printf '\t')" read -r line; do
-      [ -n "$line" ] || continue
-      reqs=$((reqs + 1))
-      last="$line"
+  if [ "${2:-0}" = 1 ]; then
+    for ((i=0; i<ctx_codex_count; i++)); do
+      meta="${ctx_codex_cwds[i]}"
+      if [ "$meta" != "$1" ] && [ "$meta" != "$real" ]; then continue; fi
+      f="${ctx_codex_files[i]}"
+      [ -f "$f" ] || continue
+      CTX_FILE="$f"
+      break
+    done
+  else
+    while IFS= read -r f; do
+      [ -n "$f" ] && [ -f "$f" ] || continue
+      meta="$(_ctx_codex_workdir "$f")"
+      if [ "$meta" != "$1" ] && [ "$meta" != "$real" ]; then continue; fi
+      CTX_FILE="$f"
+      break
     done <<EOF
-$stats
+$(_ctx_codex_candidates)
 EOF
-    CTX_FILE="$f" # the rollout this reader opened: its timestamp is what dashboard shows
-    break         # the newest rollout of this worktree is the one
+  fi
+  [ -n "$CTX_FILE" ] || return 0
+  stats="$(tail -n 400 "$CTX_FILE" 2>/dev/null | "$JQ_BIN" -Rr '
+    fromjson? | select(.type == "event_msg" and .payload.type == "token_count" and (.payload.info != null)) |
+    [(.payload.info.last_token_usage.total_tokens // .payload.info.total_token_usage.total_tokens // 0),
+     (.payload.info.model_context_window // 0)] | @tsv' 2>/dev/null)" || stats=""
+  while IFS="$(printf '\t')" read -r line; do
+    [ -n "$line" ] || continue
+    reqs=$((reqs + 1))
+    last="$line"
   done <<EOF
-$cands
+$stats
 EOF
   [ -n "$last" ] || return 0
   CTX_TOKENS="$(printf '%s' "$last" | cut -f1)"
@@ -2516,7 +2555,7 @@ EOF
   return 0
 }
 
-# agent_context <workdir> <model-key> <family> [<session-id>] [<recorded-window>] [<recorded-id>] [<recorded-at>] [<compact-window>]
+# agent_context <workdir> <model-key> <family> [<session-id>] [<recorded-window>] [<recorded-id>] [<recorded-at>] [<compact-window>] [<use-dashboard-index>]
 # Also CTX_LIMIT: where this agent's CLI compacts (context_limit_for, lib/policy.sh), from its
 # model's window and the compact window on its record. It is the one number a view shows a share
 # of; "" = unknown, and then tokens are shown alone.
@@ -2538,7 +2577,7 @@ agent_context() {
   # the time of it on its record. An agent that is not on an alias keeps its recorded id.
   MR_ID="${6:-}" MR_HOW="" MR_LABEL="" MR_MARK="" MR_WINDOW=""
   if [ "$3" = "codex" ]; then
-    _ctx_of_codex "$1"
+    _ctx_of_codex "$1" "${9:-0}"
   else
     _ctx_of_claude "$1" "${4:-}"
   fi

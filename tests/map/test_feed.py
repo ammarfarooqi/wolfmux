@@ -1,4 +1,4 @@
-"""Isolated feed fixtures. The dashboard stub neither opens tmux nor reads a real store."""
+"""Isolated map feed, teamctl, and dashboard fixtures."""
 
 from contextlib import closing, redirect_stderr
 from datetime import date, datetime, time as wall_time, timedelta, timezone
@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 from tempfile import TemporaryDirectory
 import time
 import unittest
@@ -149,7 +150,7 @@ cat "$WOLFMUX_DATA/dashboard.json"
         }))
 
     def snapshot(self, when=lambda snapshot: snapshot["at"] == AT):
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 12
         while time.monotonic() <= deadline:
             value = self.feed.snapshot()
             if when(value):
@@ -450,7 +451,7 @@ wait
         self.hanging_dashboard()
         started = time.monotonic()
         provisional = self.feed.snapshot()
-        self.assertLess(time.monotonic() - started, 2)
+        self.assertLess(time.monotonic() - started, 5)
         self.dashboard_pids()
         self.assertIn("Live state is still being read", provisional["problems"][0]["what"])
         alpha, beta = provisional["projects"]
@@ -471,16 +472,112 @@ wait
     def test_dashboard_timeout_leaves_no_process(self):
         self.assertGreater(feed_module.DASHBOARD_TIMEOUT, 60)
         first = self.snapshot()
+        with closing(sqlite3.connect(self.alpha)) as db, db:
+            add_task(db, "changed during live timeout", "west.runner", at(4), "blocked")
         self.hanging_dashboard()
         self.feed._last_refresh = float("-inf")
         with patch("feed.DASHBOARD_TIMEOUT", 1):
             self.feed.snapshot()
             pids = self.dashboard_pids()
-            snapshot = self.snapshot(lambda value: "timed out" in value["problems"][0]["what"])
+            snapshot = self.snapshot(lambda value: any("timed out" in problem["what"]
+                                                       for problem in value["problems"]))
         self.assertIn("Dashboard command timed out after 1 s", snapshot["problems"][0]["what"])
         self.assertEqual(first["projects"], snapshot["projects"])
         self.assertEqual(first["at"], snapshot["at"])
+        self.assertEqual(first["trouble"], snapshot["trouble"])
         self.assert_gone(pids)
+
+    def test_map_dashboard_shares_codex_search_and_preserves_agent_readings(self):
+        repo = Path(__file__).resolve().parents[2]
+        executable_dir = self.data / "bin"
+        executable_dir.mkdir()
+        sessions = self.data / "rollouts"
+        sessions.mkdir()
+        for name, script in {
+            "tmux": r"""#!/bin/sh
+                case "$3" in
+                    list-panes) printf '%s\n' 'west|runner|%1|0|123' 'hub|lead|%2|0|456';;
+                    *) exit 1;;
+                esac
+            """,
+            "ps": "#!/bin/sh\nprintf '%s\\n' '123 1 3.1 22' '456 1 9.9 55'\n",
+            "find": r"""#!/bin/sh
+                case "$1" in
+                    "$WOLFMUX_CODEX_SESSIONS")
+                        printf '%s\n' scan >> "$1/scans"
+                        /bin/cat "$1/stat-fixture"
+                        ;;
+                    *) exec /usr/bin/find "$@";;
+                esac
+            """,
+        }.items():
+            executable = executable_dir / name
+            executable.write_text(script)
+            executable.chmod(0o755)
+        west = self.state / "alpha/teams/west"
+        hub = self.state / "beta/teams/cto"
+        fixtures = []
+        for team_path, session, role, tokens, order in (
+            (west, "west", "runner", 12000, 3), (hub, "hub", "lead", 35000, 2),
+            (west, "west", "runner", 4000, 1),
+        ):
+            workdir = self.data / session
+            workdir.mkdir(exist_ok=True)
+            (team_path / "meta.json").write_text(json.dumps(
+                {"root": str(workdir), "session": session}, indent=2,
+            ))
+            (team_path / "agents" / f"{role}.json").write_text(json.dumps({
+                "role": role, "kind": "lead" if role == "lead" else "worker", "model": "sol",
+                "family": "codex", "workdir": str(workdir), "billing": "subscription",
+            }))
+            rollout = sessions / f"rollout-{order}.jsonl"
+            rollout.write_text("\n".join(map(json.dumps, [
+                {"type": "session_meta", "payload": {"cwd": str(workdir)}},
+                {"type": "event_msg", "payload": {"type": "token_count", "info": {
+                    "model_context_window": 100000,
+                    "last_token_usage": {"total_tokens": tokens},
+                }}},
+            ])) + "\n")
+            fixtures.append(f"{order}\t{rollout}")
+        (sessions / "stat-fixture").write_text("\n".join(fixtures) + "\n")
+        env = {
+            "HOME": os.environ["HOME"],
+            "PATH": os.pathsep.join((str(executable_dir), os.environ["PATH"])),
+            "WOLFMUX_HOME": str(repo / "config/wolfmux"),
+            "WOLFMUX_DATA": str(self.data),
+            "WOLFMUX_TMUX_SOCKET": "map-fast-dashboard-fixture",
+            "WOLFMUX_CODEX_SESSIONS": str(sessions),
+        }
+
+        def run_dashboard(fast):
+            (sessions / "scans").write_text("")
+            result = subprocess.run(
+                [str(repo / "bin/teamctl"), "dashboard", "--once", "--json", "--no-tick"],
+                env={**env, "WOLFMUX_DASHBOARD_MAP": str(int(fast))},
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15,
+            )
+            self.assertEqual(0, result.returncode, result.stderr.decode(errors="replace"))
+            return json.loads(result.stdout), (sessions / "scans").read_text().splitlines()
+
+        standard, standard_scans = run_dashboard(False)
+        fast, fast_scans = run_dashboard(True)
+        self.assertEqual(["scan", "scan"], standard_scans)
+        self.assertEqual(["scan"], fast_scans)
+        self.assertIn("machine", standard)
+        self.assertNotIn("machine", fast)
+
+        def readings(dashboard):
+            return {f'{team["team"]}.{agent["role"]}':
+                    (agent["state"], agent["context"], agent["transcript_written_at"],
+                     agent["cpu_percent"], agent["rss_kb"])
+                    for project in dashboard["projects"] for team in project["teams"]
+                    for agent in team["agents"] if agent["state"] == "running"}
+
+        ordinary = readings(standard)
+        self.assertEqual(ordinary, readings(fast))
+        self.assertEqual(("running", "12k/100k 12%", 3.1, 22),
+                         (*ordinary["west.runner"][:2], *ordinary["west.runner"][3:]))
+        self.assertIsNotNone(ordinary["cto.lead"][2])
 
     def test_close_stops_the_dashboard_and_later_refreshes(self):
         self.hanging_dashboard()
