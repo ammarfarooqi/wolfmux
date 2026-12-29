@@ -619,8 +619,9 @@ cmd_restore() {
   /bin/rm -f "$snap"
   n="${#T_TEAM[@]}"
   # Each restart below asks for that proof. Asked once here, before anything starts: one refusal, not one per team.
+  # $proof already holds the policies of every project in the plan; the one loaded now is only the last of them.
   if [ "$dry" -eq 0 ] && [ "$RESTORE_AS" = operator ] && [ "$proof" -eq 1 ]; then
-    caller_no_role_proven || die "$(human_terminal_refusal)" 77
+    caller_no_role_is_human || die "$(human_terminal_refusal)" 77
   fi
 
   say "$WOLFMUX_LEAD_MARK restore: the teams that were running${RS_WHEN:+ when the last server was last seen ($(_finish_when "$RS_WHEN"))}"
