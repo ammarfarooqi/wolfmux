@@ -479,7 +479,12 @@ teamctl dashboard                 # the popup's view: redraws every 5 s
 teamctl dashboard --once          # print once and exit        --json for the same as JSON
 teamctl dashboard --once --full   # also read context and transcript times for stopped lanes
 teamctl dashboard --interval 15   # redraw less often
+teamctl dashboard --once --no-tick # skip delivery clocks and login probes
 ```
+
+`teamctl map [--port <number>] [--no-open]` opens a local read-only 3D map of teams and agents
+in your browser. The server prints its loopback address, chooses a free port by default
+and runs in the foreground until you press Ctrl-C. Use `--no-open` to print the address alone.
 
 Per agent: state, the CPU and memory of its whole process tree, context use, when its
 transcript was last written, branch. Per team: totals, state, lead, cached lane disk. At the
