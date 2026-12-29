@@ -917,6 +917,9 @@ teamctl memory check                             # the human, or that lead itsel
 teamctl memory adopt <team>                      # the human only: a team an agent founded becomes the human's
 ```
 
+The human runs these from their own terminal window, outside tmux: in a tmux pane or popup every one of
+them but `status` is refused (77), and so are `teamctl capture` of that lead's pane and `destroy --purge --memory`.
+
 The folder is `~/.wolfmux/memory/<project>/<team>/` (mode 700), copied once from the skeleton that
 `install.sh` puts in `~/.config/wolfmux/memory-skeleton/`. That team's lead, and nobody else, gets the
 three things below, and only while the human founded that team (a team another lead founds under the
