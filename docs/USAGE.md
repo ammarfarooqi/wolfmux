@@ -1161,7 +1161,7 @@ One team for the whole machine. You create it once; after that it is only resume
 | `teamctl cto ledger` | CTO team or you | one line per team |
 | `teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]` | CTO team or you; `--send`: `cto.comms` or you | what happened; `--send` files it to you |
 | `teamctl cto page <name> [--set <file>]` | `--set`: the CTO lead or you | a project's memory page |
-| `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages |
+| `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages (you: from your own terminal window, outside tmux; the same for reading and `--set`) |
 | `teamctl cto tidy [--dry-run]` | the CTO lead or you | run the memory tidy pass now |
 | `teamctl cto attach` | anyone who may attach | attach to the CTO team's tmux session from any folder (same as `teamctl --team cto attach`); with no CTO it says so |
 

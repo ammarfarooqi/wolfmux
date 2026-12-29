@@ -208,7 +208,10 @@ are not guarded at all: any lead can drop its identity and act as you. These gat
 that follows its protocol and catch slips; they do not stop an agent set on getting in.
 
 `teamctl memory status` may be run by anyone: it prints sizes, counts and the policy, never what a note
-says, and the path and conversation id only to you and that lead. Nothing deletes the folder except `teamctl destroy --purge --memory` (yours alone, see above) and
+says, and the path and conversation id only to you and that lead. A caller without a role counts as you
+here, and for the CTO's project pages (`teamctl cto page`, `teamctl cto tidy`), only with the proof of
+`lib/operator.sh` (`operator_is_human`: your own terminal window, outside tmux); otherwise a view says
+`hidden` and the pages are refused (77). Nothing deletes the folder except `teamctl destroy --purge --memory` (yours alone, see above) and
 `uninstall.sh --purge --purge-memory` (both words: `--purge-memory` alone removes nothing and exits 64);
 `install.sh` never touches it. `uninstall.sh` is a script you run by hand, and it checks no identity:
 whoever runs it with both words deletes every memory folder, as they could with `rm -rf`.
