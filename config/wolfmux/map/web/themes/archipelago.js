@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import { bake, box, drum, group, hash } from './coast/forms.js';
+import { postOffice } from './coast/post.js';
 import { island, ocean } from './coast/bay.js';
 import { desk, table, wolf } from './coast/crew.js';
 
@@ -52,10 +53,20 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
   root.add(sea);
   const solid=new T.MeshLambertMaterial({vertexColors:true});
   const lagoon=new T.MeshBasicMaterial({transparent:true,vertexColors:true,side:T.DoubleSide,depthWrite:false});
+  const selection=new T.MeshBasicMaterial({color:0xffff9d});
   const proxy=new T.MeshBasicMaterial({visible:false});
   const unit=new T.BoxGeometry();
   const sun=prepareSun(47);
   const teams=new Map(), agents=new Map(), states=new Map();
+  const animations=[], landmarks=[], actors=[];
+  const post=postOffice(root,id=>id==='human'?person:agents.get(id));
+  const quiet=solid.clone();
+  quiet.color.set(0xc1d8e5);
+  let level='machine', hovered=null, focused=null;
+  function visibility() {
+    for(const entry of landmarks)entry.mesh.visible=level==='machine' || level==='team' && entry.id===focused;
+    for(const entry of actors)entry.ring.visible=hovered===entry.id;
+  }
   let person=null, dirty=true, data=snapshot;
   const camera={near:.1,far:370,overview:preset(0,0,0,48),limits:{ minZoom:.28,maxZoom:13,minPolar:.27,maxPolar:1.46,panBox:[-60,-60,60,60]}};
   function entity(x,y,z,w,h,d,focus,color) {
@@ -68,11 +79,17 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
     return {object,labelAnchor,bounds,focus,color};
   }
   function build({t,crew,rx,rz,x,z,idx,color}) {
-    const team=entity(x,-.764,z,rx*1.86,1.48,rz*1.86,preset(x,1.066,z,Math.max(rx*1.807,rz*1.656+4.728),36),color);
+    const team=entity(x,-.764,z,rx*1.86,1.48,rz*1.86,preset(x,t.is_hub?1.94:1.066,z,Math.max(rx*1.891,rz*1.656+4.728,t.is_hub?16.15:13.8),36),color);
     team.labelAnchor.position.set(x,-1.602,z+rz*1.114);
     teams.set(t.id,team);
-    const g=group(layer,x,0,z);
-    const shelf=island(g,rx,rz,t.id,color,idx,t.is_hub,seats(crew.length));
+    const g=group(layer,x,0,z), trees=group(layer,x,0,z);
+    const urgent=data.trouble.some(i=>i.team===t.id && ['approval','blocked','lead_down'].includes(i.kind));
+    const busy=crew.some(a=>states.get(a.id)?.activity==='working');
+    const finish=busy || urgent?solid:quiet;
+    const shelf=island(g,rx,rz,t.id,color,idx,t.is_hub,seats(crew.length),trees,urgent,busy);
+    landmarks.push({mesh:bake(trees,finish),id:t.id});
+    crew.sort((a,b)=>Number(b.kind==='lead')-Number(a.kind==='lead') ||
+      String(states.get(a.id)?.work).localeCompare(String(states.get(b.id)?.work)));
     const water=new T.Mesh(shelf,lagoon);
     water.position.set(x,-1.588,z);
     layer.add(water);
@@ -82,20 +99,39 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
       const r=n>=4?1.677:n===1?1.036:1.366;
       const pod=group(g,cx,0,cz);
       table(pod,r);
-      const twist=n===1?-.577:cx>0?.197:-.193;
+      const twist=n===1?-.577:n===3?0:cx>0?.197:-.193;
       for(let j=0;j<n;j++) {
         const a=crew[i++], state=states.get(a.id) || {activity:'still',work:a.kind==='lead'?'lead':'general'};
-        const angle=twist+([0,1,-1,2,-2][j])*(n===2?1.695:n===4?1.25:1.442)-(n===4?.625:n===2?.847:0);
+        const angle=twist+([0,1,-1,2,-2][j])*(n===2?1.695:n===4?1.25:1.564)-(n===4?.625:n===2?.847:0);
         const dx=-Math.sin(angle)*(r+.425), dz=-Math.cos(angle)*(r+.425);
         const ax=x+cx+dx,az=z+cz+dz;
         const station=group(pod,dx,0,dz,angle);
         desk(station,state);
-        const actor=group(station,0,0,0);
+        const actor=group(station,0,0,0,['blocked','approval'].includes(state.activity)?-angle*.53:0);
         const parts=wolf(actor,a,state);
         const look=angle*.68;
-        parts.head.rotation.y=-angle*.173;
-        const agent=entity(ax,1.243,az,1.556,2.486,1.309,preset(ax+.257*Math.sin(look),1.207,az+.257*Math.cos(look),4.89,27,angle+(angle>0?.591:-.591)),color);
+        parts.head.rotation.y=-angle*.213;
+        // Detach only moving joints. A real event supplies the impulse.
+        const wave=parts.joints[0];
+        const rest=wave.rotation.x;
+        const arm=group(layer);
+        station.updateWorldMatrix(true,true);
+        arm.position.set(ax,0,az);
+        arm.rotation.y=angle+actor.rotation.y;
+        arm.add(wave);
+        bake(wave,finish);
+        const move={wave,rest,impulse:0};
+        animations.push(move);
+        const agent=entity(ax,1.243,az,1.556,2.486,1.309,preset(ax+.257*Math.sin(look),1.207,az+.257*Math.cos(look),4.398,21,angle*(actor.rotation.y?.383:.686)+(Math.abs(angle)<.51?.239:0)),color);
         agent.labelAnchor.position.y=2.712;
+        agent.gesture=(t,mode)=>{
+          if(t>.703)move.impulse=Math.sin((t-.703)/.297*Math.PI)*(mode==='send'?1.24:.984);
+        };
+        const ring=group(layer,ax,.038,az);
+        const halo=new T.Mesh(new T.RingGeometry(.682,.763,36),selection);
+        halo.rotation.x=-Math.PI/2;
+        ring.add(halo);
+        actors.push({id:a.id,ring});
         agents.set(a.id,agent);
       }
     }
@@ -106,11 +142,12 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
       const ax=x-rx*.675-1.73,az=z+rz*.484+1.556;
       person=entity(ax,1.286,az,1.538,2.572,1.365,preset(ax,1.1,az,6.25,20),color);
     }
-    bake(g,solid);
+    bake(g,finish);
   }
   function clear(){
     layer.traverse(o=>{if(o.geometry && o.geometry!==unit)o.geometry.dispose();});
     layer.clear();
+    animations.length=landmarks.length=actors.length=0;
     teams.clear();
     agents.clear();
     person=null;
@@ -119,28 +156,52 @@ export function createWorld(snapshot,{reducedMotion=false}={}) {
     clear();
     const layout=arrangement(data);
     layout.forEach(build);
+    visibility();
     if(layout.length===1) camera.overview=teams.values().next().value.focus;
     else camera.overview=preset(0,0,0,layout.length===2?31:48,37);
     world.shadowDirty=true;
     dirty=false;
   }
+  function key(s) {
+    return JSON.stringify([s.projects.flatMap(p=>p.teams.map(t=>[t.id,t.state,t.is_hub,t.agents.map(a=>[a.id,a.kind,a.state])])),
+      s.trouble.map(i=>[i.kind,i.team,i.agent])]);
+  }
+  let signature=key(snapshot);
   const world={
     group:root,background:new T.Color(0x155c86),
     lights:[new T.HemisphereLight(0xe3efff,0xffcccb,1.524),sun],camera,
     team:id=>teams.get(id),agent:id=>agents.get(id),human:()=>person,
-    setSnapshot(s){data=s;dirty=true;},
-    setAgent(id,state){states.set(id,state);dirty=true;},
-    setTeam(){},setHour(){},highlight(){},setZoom(){},finishEvents(){},
-    play(){return {done:Promise.resolve()};},
-    setReducedMotion(value){reducedMotion=value;},
-    update(seconds){
+    setSnapshot(s){
+      const next=key(s);
+      data=s;
+      if(next!==signature) {
+        signature=next;
+        rebuild();
+      }
+    },
+    setAgent(id,state){
+      const prev=states.get(id);
+      states.set(id,state);
+      if(['work','activity','secure'].some(k=>prev?.[k]!==state[k]))dirty=true;
+    },
+    setTeam(){},setHour(){},
+    highlight(id){hovered=id;visibility();},
+    setZoom(value,id){level=value;focused=id;visibility();},
+    finishEvents(){post.finish();},
+    play(event){return post.play(event,reducedMotion);},
+    setReducedMotion(value){reducedMotion=value;if(value)post.finish();},
+    update(seconds,delta=0){
+      for(const move of animations)move.impulse=0;
+      post.update(delta);
+      for(const move of animations)move.wave.rotation.x=move.rest-(reducedMotion?0:move.impulse);
       if(dirty)rebuild();
       sea.material.uniforms.time.value=reducedMotion?0:seconds;
       return !reducedMotion;
     },
     dispose(){
+      post.dispose();
       clear();
-      for(const res of [sun.shadow,unit,solid,lagoon,proxy,sea.geometry,sea.material])res.dispose();
+      for(const res of [selection,quiet,sun.shadow,unit,solid,lagoon,proxy,sea.geometry,sea.material])res.dispose();
     }
   };
   rebuild();

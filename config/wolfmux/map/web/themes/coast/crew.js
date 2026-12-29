@@ -94,7 +94,8 @@ export function wolf(parent,agent,state) {
   ball(body,trim,0,.96,0,.533,.188,.479);
   stick(body,trim,[-.202,1,.339],[-.428,.592,.374],.131,.094);
   const p = group(body,0,1.541,.014);
-  p.rotation.x=-.141;
+  p.rotation.x=state.activity==='working'?.034:state.activity==='still'?-.177:-.141;
+  if(state.activity==='review')p.rotation.z=.08;
   p.rotation.z=((seed>>>5)%7-3)*.026;
   const kind=lead?0:1+((seed>>>12)%7);
   for (const s of [-1,1]) ear(p,s,fur,dark,seed%2);
@@ -119,8 +120,8 @@ export function wolf(parent,agent,state) {
   for (const side of [-1,1]) {
     const raised = ['approval','blocked'].includes(state.activity) && side===1;
     const arm = group(body,side*.397,.828,.01);
-    arm.rotation.x = raised ? -1.94 : state.activity==='still' ? -.376 : -1.15;
-    arm.rotation.z = side*(raised?1.02:.205);
+    arm.rotation.x = raised ? -2.45 : state.activity==='still' ? -.376 : -1.15;
+    arm.rotation.z = side*(raised?.67:.205);
     drum(arm,coat,0,-.172,0,.169,.418,.146,10);
     ball(arm,coat,0,.004,0,.15);
     drum(arm,trim,0,-.361,0,.168,.093,.175,10);
@@ -175,7 +176,11 @@ function book(p,work) {
 }
 export function desk(p,{work,activity,secure}) {
   const item=group(p,0,.775,1.064);
-  if(work==='lead' || ['reading','review','writing'].includes(work)) book(item,work);
+  if(activity==='still' && !['lead','reading','writing','review','mechanical'].includes(work)) {
+    box(item,ink,0,.066,0,1.003,.106,.644,.041);
+    box(item,0x557994,0,.122,0,.974,.027,.608);
+    ball(item,milk,0,.148,0,.128,.018,.099);
+  } else if(work==='lead' || ['reading','review','writing'].includes(work)) book(item,work);
   else if(work==='mechanical') {
     for(const s of [-1,1]) {
       drum(item,ink,s*.235,.079,.01,.201,.14,.201,8);
