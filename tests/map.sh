@@ -367,10 +367,15 @@ wait
     for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
         subprocess.run(git + command, cwd=copy, env=env, check=True, capture_output=True)
     install_home = root / "install-home"
+    # The installer only checks that tmux exists. This one reports no server.
+    tools = root / "tools"
+    tools.mkdir()
+    (tools / "tmux").write_text("#!/bin/sh\nexit 1\n")
+    (tools / "tmux").chmod(0o700)
     installed = subprocess.run(
         [copy / "install.sh", "--no-path", "--no-completion", "--no-claude-permissions",
          "--no-claude-commands", "--no-codex-rules", "--no-notifier-app"],
-        env={**env, "WOLFMUX_INSTALL_HOME": str(install_home),
+        env={**env, "PATH": f"{tools}:{env['PATH']}", "WOLFMUX_INSTALL_HOME": str(install_home),
              "WOLFMUX_LEGACY_SOCKET": f"wolfmux-map-test-old-{os.getpid()}"},
         capture_output=True, text=True, timeout=120,
     )
