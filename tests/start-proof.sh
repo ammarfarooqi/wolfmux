@@ -140,6 +140,29 @@ from iterm2
 check "restore from iTerm2 brings both back" 'you "$P1" restore --yes --no-tabs; has "2 of 2 team(s) brought back"'
 check "their sessions run" '[ "$(tmux -L "$SOCK" list-sessions | grep -c .)" = 2 ]'
 
+echo "== two projects: only the first one has a policy on, the last one has none"
+from iterm2
+check "a team starts in the project with no policy" 'you "$P2" --team last start opus --no-attach'
+tmux -L "$SOCK" kill-server >/dev/null 2>&1
+snapshot
+add_last() { # the team of p2, after those of p1: its project is the one restore loads last
+  local dir sid
+  dir="$(team_dir "$P2" last)"
+  sid="$(jq -r '.session_id // ""' "$dir/agents/lead.json")"
+  printf '{}\n' >"$WOLFMUX_CLAUDE_PROJECTS/test/$sid.jsonl"
+  jq -c --arg k "$(basename "$(dirname "$(dirname "$dir")")")" --arg sid "$sid" --arg r "$P2" --arg s "$(jq -r .session "$dir/meta.json")" \
+    '.teams += [{key:$k,team:"last",root:$r,session:$s,model:"opus",family:"claude",label:"Opus",session_id:$sid,founder:"operator"}]' \
+    "$WOLFMUX_DATA/state/running.json" >"$WORK/running.json" && /bin/mv "$WORK/running.json" "$WOLFMUX_DATA/state/running.json"
+}
+add_last
+{ state_of "$P1"; state_of "$P2"; } >"$WORK/before"
+from vscode
+check "the plan names the teams of both projects" 'you "$P2" restore --dry-run --no-tabs && has "will restore 3 team"'
+check "restore from VS Code is refused once, before any team" 'you "$P2" restore --yes --no-tabs; refused $?'
+check "and no team of either project was started or written" '{ state_of "$P1"; state_of "$P2"; } | cmp - "$WORK/before" && ! tmux -L "$SOCK" list-sessions'
+from iterm2
+check "restore from iTerm2 brings all three back" 'you "$P2" restore --yes --no-tabs; has "3 of 3 team(s) brought back"'
+
 echo "== the proof is on because a CTO exists"
 tmux -L "$SOCK" kill-server >/dev/null 2>&1
 /bin/mkdir -p "$WOLFMUX_DATA/cto"
