@@ -1,9 +1,23 @@
 import {
-  AmbientLight, BoxGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial,
+  AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
+  MeshStandardMaterial, OctahedronGeometry,
 } from '../vendor/three.module.min.js';
 
 export const palette = {
   ink: '#242424',
+  muted: '#555555',
+  accent: '#235b70',
+  danger: '#9b312c',
+  markers: { blocked: '◆', lead_down: '▲', approval: '■', human_mail: '●' },
+  ui: {
+    foreground: '#242424',
+    muted: '#555555',
+    accent: '#235b70',
+    danger: '#9b312c',
+    background: '#f5f5f5',
+    surface: '#ededed',
+    border: '#a0a0a0',
+  },
   surface: '#f5f5f5',
   border: '#a0a0a0',
   route: '#232323',
@@ -29,7 +43,7 @@ export function ground({ width, depth }) {
 
 export function room({ width, depth, hub, parked }) {
   const group = new Group();
-  const floor = hub ? '#e3e3e3' : parked ? '#adadad' : '#cccccc';
+  const floor = hub ? '#e6edf0' : parked ? '#b1b1b1' : '#d4d4d4';
   group.add(box(width, 0.28, depth, floor, 0, -0.14));
   if (parked) {
     group.add(box(width - 1.2, 0.28, depth - 1.2, '#b6b6b6', 0, 0.02));
@@ -54,13 +68,19 @@ export function desk({ state, isHuman }) {
 
 export function character({ state, isLead, isHuman }) {
   const group = new Group();
-  const color = isLead || isHuman ? '#383838' : state === 'running' ? '#656565' : '#b7b7b7';
+  const color = state !== 'running' ? '#ababab' : isHuman ? '#235b70' : isLead ? '#303030' : '#565656';
   group.add(
     box(0.38, 0.46, 0.26, color, 0, 0.56),
-    box(0.28, 0.28, 0.27, color, 0, 0.94),
     box(0.13, 0.33, 0.2, color, -0.105, 0.165),
     box(0.13, 0.33, 0.2, color, 0.105, 0.165),
   );
+  const head = isLead ? new OctahedronGeometry(0.24)
+    : isHuman ? new CylinderGeometry(0.16, 0.16, 0.28, 16)
+      : new BoxGeometry(0.28, 0.28, 0.27);
+  const headMesh = new Mesh(head, new MeshStandardMaterial({ color }));
+  headMesh.position.y = 0.94;
+  group.add(headMesh);
+  if (state !== 'running') group.scale.setScalar(0.84);
   return group;
 }
 
