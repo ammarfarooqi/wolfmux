@@ -148,11 +148,11 @@ function makeLegend(modelColors, modelBadges) {
 
 function renderAgent(agent, team, project, now) {
   const identity = element('div', 'wm-agent-identity');
-  const projectPath = element('span', 'wm-project', project.root || UNKNOWN);
+  const projectName = element('span', 'wm-project', project.id || UNKNOWN);
   const name = element('h3', 'wm-agent-name', agent.role);
   const byline = element('div', 'wm-agent-byline');
   byline.append(element('span', '', team.name), element('span', '', stateLabel(agent.kind)), status(agent.state));
-  identity.append(projectPath, name, byline);
+  identity.append(projectName, name, byline);
 
   const facts = element('dl', 'wm-facts');
   facts.append(
@@ -199,7 +199,7 @@ function renderTeam(team, project, pickAgent) {
   const identity = element('div', 'wm-agent-identity');
   const state = element('div', 'wm-agent-byline');
   state.append(status(team.state));
-  identity.append(element('span', 'wm-project', project.root || UNKNOWN),
+  identity.append(element('span', 'wm-project', project.id || UNKNOWN),
     element('h3', 'wm-agent-name', team.name), state);
 
   const facts = element('dl', 'wm-facts wm-team-facts');
@@ -392,7 +392,7 @@ export function createPanel(host, {
     const known = hasTeamData(snapshot);
     const memberKeys = (members) => members.map(({ id, role, kind }) => [id, role, kind]);
     const groupKeys = matches.map(({ project, team, active, running, stopped }) => [
-      project.root, team.id, team.name, team.state, active, memberKeys(running), memberKeys(stopped),
+      project.id, team.id, team.name, team.state, active, memberKeys(running), memberKeys(stopped),
     ]);
     const issues = known ? [] : snapshot?.problems ?? [];
     const signature = JSON.stringify([known, issues, filtering, groupKeys]);
@@ -424,8 +424,7 @@ export function createPanel(host, {
       const heading = element('h3');
       const teamButton = action('wm-team', null, () => goToTeam(team.id));
       const name = element('span', 'wm-team-name');
-      const path = element('span', 'wm-project', project.root || UNKNOWN);
-      name.append(element('span', '', team.name), path);
+      name.append(element('span', '', team.name), element('span', 'wm-project', project.id || UNKNOWN));
       teamButton.dataset.focusKey = team.id;
       teamButton.append(name, status(team.state));
       heading.append(teamButton);
@@ -453,7 +452,7 @@ export function createPanel(host, {
       const marker = element('span', 'wm-disclosure-marker', '▸');
       marker.setAttribute('aria-hidden', 'true');
       const name = element('span', 'wm-team-name');
-      name.append(element('span', '', team.name), element('span', 'wm-project', project.root || UNKNOWN));
+      name.append(element('span', '', team.name), element('span', 'wm-project', project.id || UNKNOWN));
       const count = element('span', 'wm-state', stopped.length + ' stopped');
       summary.append(marker, name, count);
       summary.addEventListener('click', () => onFocusTeam(team.id));
@@ -490,7 +489,7 @@ export function createPanel(host, {
     detail.heading.textContent = title;
     const eventLabels = selectedEvent ? [selectedEvent.from, selectedEvent.to, selectedEvent.by].map(eventEndpoint) : [];
     const signature = JSON.stringify([selected, selectedTeam, agentInfo?.agent, agentInfo?.team.name,
-      agentInfo?.project.root, teamInfo?.team, teamInfo?.project.root, selectedEvent, eventLabels]);
+      agentInfo?.project.id, teamInfo?.team, teamInfo?.project.id, selectedEvent, eventLabels]);
     if (signature === detailSignature) return;
     detailSignature = signature;
     if (selectedEvent) details.replaceChildren(...renderCourier(selectedEvent, eventEndpoint, now));

@@ -51,7 +51,7 @@ export function groupDirectory(projects, query = '') {
 
   for (const project of projects) {
     for (const team of project.teams) {
-      const teamText = [team.name, team.id, project.root].join(' ').toLowerCase();
+      const teamText = [team.name, team.id, project.id].join(' ').toLowerCase();
       const members = team.agents
         .filter((agent) => matches([teamText, agent.role, agent.kind, agent.id, agent.model].join(' ').toLowerCase()))
         .sort((a, b) => Number(b.kind === 'lead') - Number(a.kind === 'lead') || byName.compare(a.role, b.role));
@@ -67,7 +67,7 @@ export function groupDirectory(projects, query = '') {
   }
   return groups.sort((a, b) => Number(b.active) - Number(a.active) ||
     Number(b.active && Boolean(b.team.is_hub)) - Number(a.active && Boolean(a.team.is_hub)) ||
-    byName.compare(a.team.name, b.team.name) || byName.compare(a.project.root, b.project.root) ||
+    byName.compare(a.team.name, b.team.name) || byName.compare(a.project.id, b.project.id) ||
     byName.compare(a.team.id, b.team.id));
 }
 

@@ -62,6 +62,11 @@ async function check() {
     const drawerBox = await drawer.boundingBox();
     assert.ok(searchBox.width > drawerBox.width - 30);
     assert.match(await drawer.locator('h3').first().innerText(), /^Harbour/);
+    const namesakes = drawer.getByRole('button', { name: /^Chart House / });
+    assert.deepEqual(await namesakes.locator('.wm-project').allTextContents(), ['forest', 'lumen']);
+    await search.fill('LUMEN chart house');
+    assert.deepEqual(await namesakes.locator('.wm-project').allTextContents(), ['lumen']);
+    await search.clear();
     const stoppedTeams = drawer.locator('.wm-stopped-teams');
     assert.equal(await stoppedTeams.evaluate((node) => node.open), false);
     await stoppedTeams.locator('summary').first().click();
@@ -75,6 +80,7 @@ async function check() {
     await desktop.keyboard.press('Enter');
     const agent = desktop.getByRole('region', { name: 'Agent details' });
     await visible(agent.getByRole('heading', { name: 'maker', exact: true }));
+    await visible(agent.getByText('forest', { exact: true }));
     await visible(drawer, false);
     assert.equal(await agent.getByRole('meter', { name: 'Context used' }).getAttribute('value'), '66');
     await visible(agent.getByText('t101 · Design'));
@@ -84,10 +90,11 @@ async function check() {
     await desktop.getByRole('button', { name: 'Clear selection' }).click();
     await visible(agent, false);
     await directoryButton.click();
-    await search.fill('Chart House');
+    await search.fill('forest Chart House');
     await drawer.getByRole('button', { name: /^Chart House .*Running/ }).click();
     const team = desktop.getByRole('region', { name: 'Team details' });
     await visible(team.getByRole('heading', { name: 'Chart House' }));
+    await visible(team.getByText('forest', { exact: true }));
     await visible(team.getByText('Mark a path across the bay'));
     await visible(team.getByText('Done today'));
     await visible(team.getByRole('button', { name: 'cartographer Running' }));

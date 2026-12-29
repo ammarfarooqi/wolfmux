@@ -9,13 +9,13 @@ document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 const now = Date.now();
 const ago = (seconds) => new Date(now - seconds * 1000).toISOString();
 const projects = [
-  { id: 'forest', root: '/workspace/forest', teams: [
+  { id: 'forest', teams: [
     ['Chart House', 'running', ['lead', 'scout', 'maker', 'cartographer', 'keeper']],
     ['Wharf', 'orphaned', ['lead', 'scribe', 'fitter']],
   ] },
-  { id: 'lumen', root: '/workspace/lumen', teams: [
+  { id: 'lumen', teams: [
     ['Harbour', 'running', ['lead', 'steward']],
-    ['Observatory', 'running', ['lead', 'telescope', 'signals']],
+    ['Chart House', 'running', ['lead', 'telescope', 'signals']],
     ['Dry Dock', 'stopped', ['lead', 'rigger']],
   ] },
 ].map((project) => ({
@@ -29,7 +29,7 @@ const projects = [
         open: 2, in_progress: 1, blocked: state === 'orphaned' ? 1 : 0,
         review: 2, done_today: params.has('missing') ? null : 3,
       },
-      focus: name === 'Chart House' ? { id: 't101', title: 'Mark a path across the bay', agent: teamId + '/maker' } : null,
+      focus: roles.includes('maker') ? { id: 't101', title: 'Mark a path across the bay', agent: teamId + '/maker' } : null,
       agents: roles.map((role, index) => {
         const running = state === 'running' || (state === 'orphaned' && index > 0);
         return {

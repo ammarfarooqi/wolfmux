@@ -38,7 +38,7 @@ test('distinguishes an empty dashboard from an unavailable sample', () => {
 test('puts the active hub first, separates stopped agents, and searches both groups', () => {
   const team = (name, agents, is_hub = false) => ({ name, id: 'p/' + name, agents, is_hub });
   const agent = (role, kind, state, model) => ({ role, kind, state, model });
-  const projects = [{ root: '/sandbox/demo', teams: [
+  const projects = [{ id: 'demo', teams: [
     team('aardvark', [agent('builder', 'worker', 'stopped')]),
     team('alpha', [agent('worker10', 'worker', 'running'), agent('worker2', 'worker', 'running', 'Sonnet'),
       agent('boss', 'lead', 'running'), agent('reviewer', 'worker', 'stopped')]),
