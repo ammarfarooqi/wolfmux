@@ -31,7 +31,8 @@
   justify-content: space-between;
 }
 .lead { padding-block: min(3.26vw, 3rem) min(4.17vw, 3.75rem); background: var(--peach); }
-.lead h1 { font-size: min(10.14vw, 9.125rem); line-height: .87; }
+.lead h1 { font-size: min(7.5vw, 6.75rem); line-height: .87; white-space: nowrap; }
+.lead .speed { width: .8em; margin-block: -.1em; transform: translateY(-.03em) rotate(-10deg); }
 .speed {
   display: inline-block;
   width: .92em;
@@ -55,6 +56,7 @@
   line-height: 1.38;
   margin: 1rem 0 1.5rem;
 }
+.home .pitch .coming { margin-top: -.5rem; font-size: .9375rem; font-weight: 800; line-height: 1.35; }
 .actions {
   font-size: clamp(1rem, 1.3vw, 1.125rem);
   font-weight: 800;
@@ -187,10 +189,11 @@
 @media (max-width: 52rem) {
   .lead, .split { display: block; }
   .lead { padding-block: 2rem 2.3125rem; }
-  .lead h1 { font-size: 15.9vw; line-height: .91; }
+  .lead h1 { font-size: 12.4vw; line-height: .91; }
   .home h2 { font-size: min(13.85vw, 5rem); }
   .pitch { width: 100%; max-width: 32rem; margin-top: 1.75rem; }
   .pitch p + p { margin: .625rem 0 1.1875rem; }
+  .home .pitch .coming { margin: -.4375rem 0 1.1875rem; }
   .stage { padding: 0 4.36vw 2.3125rem; }
   .stage .frame, .stage figcaption, .map .frame, .steps, .work .steps,
   .map .steps:not(:only-child), .mac .frame, .mac > div:first-child { width: 100%; }
