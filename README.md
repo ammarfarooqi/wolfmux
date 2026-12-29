@@ -1,48 +1,73 @@
-# A lead agent that won't let your Claude Code workers ship unverified code.
+# ![Wolfmux for macOS. The operating system for AI engineering teams.](docs/assets/readme-banner.png)
 
-Coding agents say "done" when the code was never checked.
-**Wolfmux** gives you one lead agent that plans and reviews, and workers that build on their own git branches.
-`teamctl verify` runs a task's checks again on a clean copy of the worker's commit.
-If they fail, the task cannot be accepted without an override, and the lead sends it back.
-It is for developers on a Mac who run several Claude Code agents at once.
+One lead plans and reviews. Workers build in their own Git branches. You watch it all on one map. **Coming with the next release.**
 
-This gate is off by default. Turn it on with `teamctl policy preset delivery`, and give each task a `--check`.
+[Visit the Wolfmux site](https://ammarfarooqi.github.io/wolfmux/) · [Install Wolfmux](#install) · [Release notes](https://ammarfarooqi.github.io/wolfmux/release-notes/)
 
 [![tests](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml/badge.svg)](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml)
 
-<!-- DEMO SLOT: replace the next line with the 60-second demo recording (demo recording slot) -->
-*Demo: coming soon.*
+## Install
 
-**Install** (macOS; see [Requirements](#requirements)):
+The current macOS release is [v1.29.7](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.29.7). See [Requirements](#requirements).
 
-One line (`get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo):
+`get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh` without sudo.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash
 ```
 
-Or with Homebrew: `brew install ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line brew prints.
-
-Or clone and install it yourself:
+Or install with Homebrew and then run the `install.sh` line it prints.
 
 ```bash
-git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux
-./install.sh                                  # then open a new shell (it adds ~/bin to PATH)
-teamctl doctor                                # clean = "result: all checks passed"
-cd ~/code/your-project && teamctl start       # a git repo with one commit; then talk to the lead
+brew install ammarfarooqi/wolfmux/wolfmux
 ```
 
-Next: the [Quick start](#quick-start), the [documentation](#documentation), the
-[website](https://ammarfarooqi.github.io/wolfmux/), and the full reference below.
+Open a new shell after installing so `~/bin` is on your `PATH`. Run `teamctl doctor` and look for `result: all checks passed`. Start Wolfmux in a Git repo with at least one commit and tell the lead what to build.
+
+```bash
+teamctl doctor
+cd ~/code/your-project && teamctl start
+```
+
+See the [Quick start](#quick-start) and [documentation](#documentation) for a full walkthrough.
 Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
-**Works with:** Claude (Fable, Opus, Sonnet, Haiku), GPT through Codex (Sol, Astra), Z.ai GLM, Kimi, Moonshot, DeepSeek, BytePlus, MiniMax, Qwen and OpenRouter. Any model can lead and any model can work, except that the metered providers (Moonshot, DeepSeek, BytePlus, OpenRouter) refuse to start until the owner turns them on. See [Works with](#works-with).
+## Your AI team. One map.
+
+**The Map · Coming with the next release**
+
+Go from the whole team to one agent’s live screen.
+
+![Pip’s live screen open over the team Map while the agent checks the gift wrap tests](site/screenshots/agent.png)
+
+Every island is a team. Watch tasks and messages fly between agents. Click an agent to check its live screen.
+
+![The Map showing the Studio, Dispatch and Stockroom teams on three islands](site/screenshots/overview.png)
+
+## Wolfmux for Mac
+
+**Coming with the next release**
+
+Keep the Mac app beside your editor. Your agents run on your Mac, each in a separate workspace.
+
+![The Wolfmux Map open in its own macOS window, showing three team islands](site/screenshots/mac-app.png)
+
+## What you can do today
+
+- **Mix models on one team.** Run Claude Code and Codex on your existing plans. Add provider keys for other models when you need them.
+- **Give a lead the coordination work.** Tell one lead what to build. It assigns tasks, reviews the workers’ changes and integrates the work it approves.
+- **Let workers build in parallel.** Each worker gets its own Git branch and worktree.
+- **Choose how agents ask before acting.** Set permission modes for the lead and workers. Claude Code worker hooks protect the lead’s checkout and teammates’ worktrees.
+- **Keep decisions available.** Save shared team notes and session checkpoints. A Claude Code lead can also keep a private memory folder.
+- **Pick up after a reboot.** Run `teamctl restore` to bring back your teams and tabs.
+
+[Explore Wolfmux capabilities](https://ammarfarooqi.github.io/wolfmux/capabilities/)
 
 ## Is it ready?
 
 Wolfmux is a young project. Here is what you can check yourself:
 
-- **Releases:** 16 releases, from v1.14.0 (2026-10-09) to v1.29.4 (2026-12-08), about one every 4 days. [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
+- **Releases:** From v1.14.0 (2026-10-09) to v1.29.7 (2026-12-18). [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
 - **History:** over 1,000 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
 - **Tests:** 57 of 83 test scripts run their checks on every pull request and on every push to main and release/**, on GitHub Actions ([workflow](.github/workflows/tests.yml)); together with the site build and its tests that is 58 jobs. In the [run of 17 Dec 2026](https://github.com/ammarfarooqi/wolfmux/actions/runs/50116109795) all 57 ran real checks: 4635 passed, 0 failed. The 83 are the 76 in [tests/](tests/) (`needs-detached.sh` there is a helper, not a test) and the 7 in [tests/research/](tests/research/). The other 26 do not run there. In tests/ (19): `dashboard.sh` (flaky on the runner), `mail.sh` and `tasks.sh` (exit 0 without checks, `bd` not installed), `cto-off.sh` and `integration-off.sh` (compare with release/v1.28.0 and fail on the runner), `credential-routing.sh` (real Claude CLI), `recall.sh` (needs `bd`), `stopgate.sh`, `stopgate-hook.sh` and `jobs.sh` (need a terminal; seen in the `stopgate-hook.sh` log, the other two assumed to fail the same way, not checked), `inbox.sh` (real tmux client), `operator.sh` (hangs), `context.sh` ("stall: the report arrives within 6 s of a wedged bd" took longer than its 6 s limit on the runner), `stall-wedged.sh` (a helper of `context.sh` with no checks of its own), `ledger.sh`, `memory.sh` and `memory-map.sh` (checks fail there, cause not found yet), `migration.sh` (needs an old commit) and `smoke.sh` (7 of 383 checks need live panes). In tests/research/ (7): `probe.sh`, `rotate-run.sh`, `rotate-auto-run.sh` and `rotate-self-run.sh` (real Claude CLI or API), `context-settings.sh` (reads the real `~/.claude`), `iso.sh` (a wrapper, not a test) and `run-suite.sh` (a manual runner of the other suites). Run those by hand. `tests/smoke.sh` is the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
 - **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
@@ -69,20 +94,17 @@ Provider keys are optional. Add one when you want that family's workers.
 
 ## Overview
 
-![Wolfmux: the operating system for AI engineering teams. One lead and several workers](docs/assets/hero.jpg)
-
-<!-- Wording: edit docs/wording.md, then copy the tagline here. -->
-**The operating system for AI engineering teams.**
-
 Wolfmux can also mix models in one team, such as Claude and Codex, on the plans you already pay for. Some guards are Claude Code hooks, so Codex workers do not get them.
-
-![Wolfmux: the wolf, with one lead agent and three worker agents](docs/diagrams/hero.svg)
 
 A local, multi-model AI development team on one Mac. One **lead** agent plans,
 delegates and reviews; any number of **worker** agents implement in parallel. Every
 agent is a real CLI in its own visible pane, on its own git branch and worktree.
 The lead is the wolf — 🐺 in its pane border, an amber frame, the large pane on the left —
 and every teammate is a dog of the pack (🐶), so you can always tell the manager from the rest.
+
+`teamctl verify` runs a task's checks again on a clean copy of the worker's commit.
+If they fail, the lead sends the task back. Accepting it requires an override.
+The gate is off by default. Turn it on with `teamctl policy preset delivery`, and give each task a `--check`.
 
 **Plans by default, metered providers opt-in. Inference runs on the plans you
 already pay for: Claude, ChatGPT and coding plans. Four providers are pay-as-you-go APIs
@@ -491,9 +513,7 @@ A lead reporting direct security work needs a recorded Opus launch.
 You need: a Mac, `tmux`, `git`, `jq`, and Claude Code signed in. Codex is checked too: with no Codex CLI, `teamctl doctor` prints a FAIL line
 ([Requirements](#requirements)). Time to first team: not measured.
 
-1. Install, either way (safe to run again; `install.sh` backs up what it edits):
-   - One line: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash`. It checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh`; no sudo.
-   - Or clone it yourself: `git clone https://github.com/ammarfarooqi/wolfmux ~/Documents/wolfmux && cd ~/Documents/wolfmux && ./install.sh`.
+1. Use the shell installer or Homebrew from [Install](#install). It is safe to run again, and `install.sh` backs up the files it edits.
 2. Open a new terminal (install adds `~/bin` to your PATH in `.zshrc`), then run `teamctl doctor`. It checks locally that Claude Code and the Codex CLI are signed in and which keys are stored. A clean run ends with `result: all checks passed`. A missing Codex CLI is a FAIL line; a missing GLM key is a `!! WARNING !!` line; another missing provider key is only an info note. `teamctl doctor --probe` tries an auth check for the provider keys it recognises, and skips unreadable, empty or malformed values without sending a request.
 3. In your project folder (a git repo with at least one commit), run `teamctl start`. That is your first team: talk to the lead. Tasks and mail go to the native store by default.
 
