@@ -1,6 +1,8 @@
 # ![Wolfmux for macOS. The operating system for AI engineering teams.](docs/assets/readme-banner.png)
 
-One lead plans and reviews. Workers build in their own Git branches. You watch it all on one map. **Coming with the next release.**
+One lead plans and reviews. Workers build in their own Git branches. You watch it all on one map.
+
+**The Map and the Mac app: coming with the next release.** Everything under [What you can do today](#what-you-can-do-today) works in v1.29.7.
 
 [Visit the Wolfmux site](https://ammarfarooqi.github.io/wolfmux/) · [Install Wolfmux](#install) · [Release notes](https://ammarfarooqi.github.io/wolfmux/release-notes/)
 
@@ -8,7 +10,7 @@ One lead plans and reviews. Workers build in their own Git branches. You watch i
 
 ## Install
 
-The current macOS release is [v1.29.7](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.29.7). See [Requirements](#requirements).
+The current release is [v1.29.7](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.29.7). See [Requirements](#requirements).
 
 `get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh` without sudo.
 
