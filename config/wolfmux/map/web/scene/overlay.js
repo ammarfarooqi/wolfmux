@@ -1,4 +1,4 @@
-const panels = '.wm-overview, .wm-directory, .wm-activity, .wm-trouble, .wm-detail, .wm-dock';
+const panels = '.wm-overview, .wm-directory, .wm-activity, .wm-trouble, .wm-detail, .wm-dock, .wm-legend, .wm-needs';
 
 export function observeOverlay(overlay, canvasHost, change) {
   if (!overlay) return { measure() {}, dispose() {} };

@@ -17,6 +17,7 @@ export function createCamera(canvas, invalidate, click) {
   let yaw = 0.59;
   let pitch = 0.79;
   let gesture = null;
+  let flight = null;
 
   function update() {
     const side = span * width / height / 2;
@@ -76,31 +77,54 @@ export function createCamera(canvas, invalidate, click) {
     return projected.addScaledVector(direction, -projected.y / direction.y);
   }
 
-  function fit(bounds, centered = false) {
-    target.set(
+  function fittedView(bounds, centered) {
+    const center = new Vector3(
       centered ? 0 : (bounds.minX + bounds.maxX) / 2,
       0,
       centered ? 0 : (bounds.minZ + bounds.maxZ) / 2,
     );
-    update();
+    const rotation = camera.matrixWorldInverse.clone().setPosition(0, 0, 0);
     let extentX = 0;
     let extentY = 0;
     for (const x of [bounds.minX, bounds.maxX]) {
       for (const z of [bounds.minZ, bounds.maxZ]) {
-        for (const y of [0, 2]) {
-          const point = new Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+        for (const y of [0, bounds.height ?? 2]) {
+          const point = new Vector3(x, y, z).sub(center).applyMatrix4(rotation);
           extentX = Math.max(extentX, Math.abs(point.x));
           extentY = Math.max(extentY, Math.abs(point.y));
         }
       }
     }
     const usable = safeArea();
-    span = Math.max(7, 2.24 * Math.max(
+    const size = Math.max(7, 2.24 * Math.max(
       extentY * height / Math.max(height * 0.22, usable.bottom - usable.top),
       extentX * height / Math.max(width * 0.22, usable.right - usable.left),
     ));
-    update();
+    return { center, size };
+  }
+
+  function fit(bounds, centered = false, duration = 0) {
+    const view = fittedView(bounds, centered);
+    if (duration) {
+      flight = { ...view, from: target.clone(), span, start: performance.now(), duration };
+    } else {
+      flight = null;
+      target.copy(view.center);
+      span = view.size;
+      update();
+    }
     invalidate();
+  }
+
+  function step(now) {
+    if (!flight) return false;
+    const phase = clamp((now - flight.start) / flight.duration, 0, 1);
+    const ease = phase * phase * (3 - 2 * phase);
+    target.lerpVectors(flight.from, flight.center, ease);
+    span = flight.span + (flight.size - flight.span) * ease;
+    update();
+    if (phase === 1) flight = null;
+    return Boolean(flight);
   }
 
   function local(event) {
@@ -134,6 +158,7 @@ export function createCamera(canvas, invalidate, click) {
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button > 2) return;
+    flight = null;
     const point = local(event);
     pointers.set(event.pointerId, point);
     if (!gesture) {
@@ -178,6 +203,7 @@ export function createCamera(canvas, invalidate, click) {
   canvas.addEventListener('contextmenu', (event) => event.preventDefault(), options);
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
+    flight = null;
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
     const { x, y } = local(event);
     zoom(Math.exp(clamp(pixels * 0.0017, -1, 1)), x, y);
@@ -196,12 +222,14 @@ export function createCamera(canvas, invalidate, click) {
     } else {
       return;
     }
+    flight = null;
     event.preventDefault();
     invalidate();
   }, options);
 
   return {
-    camera, resize, fit, ground, screen, setInsets, safeArea,
+    camera, resize, fit, ground, screen, setInsets, safeArea, step,
+    pixelsPerUnit: () => height / span,
     viewport: () => ({ width, height }),
     dispose: () => listeners.abort(),
   };

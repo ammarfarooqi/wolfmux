@@ -98,3 +98,8 @@ html, body {
   transform-origin: left center;
   visibility: hidden;
 }
+
+.wm-map-board {
+  color: var(--map-ui-muted);
+  border-color: var(--map-ui-border);
+}

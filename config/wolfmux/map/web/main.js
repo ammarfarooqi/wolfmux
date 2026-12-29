@@ -1,9 +1,13 @@
 import { createScene } from './scene/index.js';
-import * as theme from './themes/placeholder.js';
+import * as islands from './themes/islands.js';
+import * as placeholder from './themes/placeholder.js';
 import { createPanel } from './ui/index.js';
 
 const sceneHost = document.querySelector('#scene');
 const panelHost = document.querySelector('#panel');
+const look = new URLSearchParams(window.location.search).get('theme') === 'placeholder'
+  ? placeholder : islands;
+const theme = { ...look, palette: { ...placeholder.palette, ...look.palette, ui: look.palette.ui } };
 
 const { palette } = theme;
 const colors = {
@@ -11,8 +15,8 @@ const colors = {
   muted: palette.muted ?? palette.teamRoute,
   accent: palette.accent ?? palette.route,
   danger: palette.danger ?? palette.route,
-  background: palette.surface,
-  surface: palette.surface,
+  background: palette.paper ?? palette.surface,
+  surface: palette.paper ?? palette.surface,
   border: palette.border,
   ...palette.ui,
 };
@@ -25,10 +29,19 @@ function select(agentId) {
   panel.select(agentId);
 }
 
-const scene = createScene(sceneHost, { theme, onSelect: select, overlay: panelHost });
+const scene = createScene(sceneHost, {
+  theme, overlay: panelHost,
+  onSelect: select,
+  onSelectTeam: (teamId) => panel.selectTeam?.(teamId),
+  onInspectEvent: (event) => panel.inspectEvent?.(event),
+  onOverflow: (count) => panel.setOverflow?.(count),
+});
 const panel = createPanel(panelHost, {
   onSelect: select,
   onFocusTeam: (teamId) => scene.focusTeam(teamId),
+  onFlyTo: (target) => scene.flyTo(target),
+  modelColors: theme.modelColors,
+  modelBadges: theme.modelBadges,
 });
 
 let cursor = null;
