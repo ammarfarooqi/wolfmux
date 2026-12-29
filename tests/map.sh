@@ -85,7 +85,7 @@ def was_closed(connection, seconds):
         return connection.recv(1) == b""
     except ConnectionError:
         return True
-    except TimeoutError:
+    except socket.timeout:  # TimeoutError only since Python 3.10
         return False
 
 
