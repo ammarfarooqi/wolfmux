@@ -1,6 +1,6 @@
 #!/bin/bash
 # start-proof.sh — `teamctl start` and `teamctl restore` from a caller with no agent role ask for the
-# same proof of the human as the other commands (lib/policy.sh caller_no_role_proven).
+# same checked terminal as the other commands (lib/policy.sh caller_no_role_proven).
 #
 # The real bin/teamctl and every library, a throwaway HOME, WOLFMUX_DATA and tmux socket, stub
 # agents, no model calls. A suite has no login terminal, and an agent running it must not pass as
@@ -91,7 +91,7 @@ check() { # <description> <command string>
 }
 has() { grep -q -- "$1" "$OUT"; }
 # refused — 77, and one line that names the terminals that work
-refused() { [ "$1" = 77 ] && [ "$(grep -c 'plain iTerm2' "$OUT")" = 1 ] && has 'Terminal, iTerm2, Ghostty, Alacritty'; }
+refused() { [ "$1" = 77 ] && [ "$(grep -c 'plain iTerm2' "$OUT")" = 1 ] && has 'Terminal, iTerm2, Ghostty, Alacritty' && has "needs a checked terminal, and this is not one: [a-z]" && ! has "; run 'teamctl"; }
 
 echo "== the proof is off: no role is the human, as before"
 from vscode

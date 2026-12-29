@@ -601,7 +601,7 @@ cmd_restore() {
         restore_verdict "$seen"
         case "$RV" in
           restore)
-            # does restarting this team ask for the proof of the human (a policy of its project, or a CTO)?
+            # does restarting this team ask for the terminal check (a policy of its project, or a CTO)?
             if _policy_human_proof_on; then proof=1; fi
             T_KEY+=("$key") T_TEAM+=("$team") T_ROOT+=("$root") T_SEEN+=("$seen") T_HOW+=("$RV_HOW")
             T_SID+=("$RV_SID") T_FAMILY+=("$RV_FAMILY") T_NOTE+=("$RV_NOTE") T_LABEL+=("${label:-$model}")
