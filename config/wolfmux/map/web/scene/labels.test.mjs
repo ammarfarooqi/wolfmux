@@ -72,6 +72,38 @@ test('an 80-figure crowd keeps placed names clear and gives the selected and lea
   assert.deepEqual(crowd.map(entry => entry.rect), first, 'unchanged camera and heights keep exact positions');
 });
 
+test('GitHub marks leave eight pixels around controls and existing names and use a nearby slot', (t) => {
+  const { labels } = setup(t);
+  const anchored = item(188, 72, 93, { left: 174, right: 202, top: 72, bottom: 103 });
+  anchored.skip = true;
+  const team = { node: node(), position: { x: 188, y: 150 }, priority: 84 };
+  const control = { left: 100, top: 0, right: 245, bottom: 65 };
+  const marker = { node: node(92, 33), anchor: anchored, kind: 'alert', island: {
+    min: { x: 110, y: 0, z: 0 }, max: { x: 285, y: 0, z: 0 },
+  } };
+  labels.draw([anchored, team], { marks: [marker], fallbackReserved: () => [control] });
+  assert.ok(marker.rect);
+  assert.equal(marker.node.dataset.side, 'below');
+  assert.ok(marker.rect.top >= anchored.figureRect.bottom + 8);
+  assert.ok(!overlaps(marker.rect, team.rect));
+  labels.draw([anchored, team], { marks: [marker], reserved: [{ left: 0, top: 0, right: 440, bottom: 250 }] });
+  assert.equal(marker.rect, null);
+  assert.equal(marker.node.style.visibility, 'hidden');
+});
+
+test('an alert wins the last GitHub marker slot over a passed check', (t) => {
+  const { labels } = setup(t);
+  const anchored = item(200, 90, 93, { left: 194, right: 206, top: 90, bottom: 128 });
+  anchored.skip = true;
+  const passed = { node: node(70, 25), anchor: anchored, kind: 'passed' };
+  const alert = { node: node(70, 25), anchor: anchored, kind: 'alert' };
+  const reserved = [{ left: 0, top: 0, right: 154, bottom: 250 }, { left: 246, top: 0, right: 440, bottom: 250 },
+    { left: 155, top: 129, right: 245, bottom: 250 }];
+  labels.draw([anchored], { marks: [passed, alert], reserved });
+  assert.equal(passed.rect, null);
+  assert.ok(alert.rect);
+});
+
 test('a free remembered side stays chosen through small obstacle moves', t => {
   const { labels } = setup(t);
   const actor = item(183, 75, 96, { left: 153, top: 83, right: 211, bottom: 126 });
