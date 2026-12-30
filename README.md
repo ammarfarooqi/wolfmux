@@ -2,7 +2,7 @@
 
 Orchestrate Claude, Codex and more as one engineering team. A lead plans, delegates and reviews. Workers build in parallel, each in an isolated Git worktree.
 
-**The Map and the Mac app are coming with the next release.** See [Capabilities in v1.29.7](#capabilities-in-v1297) for the published release.
+**The Map and the Mac app are out.** [Download Wolfmux Map for Mac](https://ammarfarooqi.github.io/wolfmux/download/).
 
 [Visit the Wolfmux site](https://ammarfarooqi.github.io/wolfmux/) · [Install Wolfmux](#install) · [Release notes](https://ammarfarooqi.github.io/wolfmux/release-notes/)
 
@@ -10,7 +10,7 @@ Orchestrate Claude, Codex and more as one engineering team. A lead plans, delega
 
 ## Install
 
-The current macOS release is [v1.29.7](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.29.7). See [Requirements](#requirements).
+Get the [latest macOS release](https://github.com/ammarfarooqi/wolfmux/releases/latest). See [Requirements](#requirements).
 
 `get.sh` checks for macOS, git, tmux and jq, puts the newest release in `~/.wolfmux/src` and runs `install.sh` without sudo.
 
@@ -36,8 +36,6 @@ Built by [Ammar Farooqi](https://github.com/ammarfarooqi).
 
 ## Direct work from the Map
 
-**The Map · Coming with the next release**
-
 Live state for every team. Follow tasks and messages across teams. Select an agent to open its live screen.
 
 ![Pip’s live screen open over the team Map while the agent checks the gift wrap tests](site/screenshots/agent.png)
@@ -48,13 +46,11 @@ Agents bring you the decisions that need a human. Choose an answer on the Map an
 
 ## Wolfmux for Mac
 
-**Coming with the next release**
-
 Keep the Map alongside your editor. Wolfmux for Mac puts it in its own window on the machine where your agents run.
 
 ![The Wolfmux Map open in its own macOS window, showing three team islands](site/screenshots/mac-app.png)
 
-## Capabilities in v1.29.7
+## Capabilities
 
 - **Build with the models you already use.** Run Claude Code and Codex in one team on your existing plans. Add provider keys for other supported models.
 - **Keep one lead accountable for the result.** The lead assigns tasks, reviews worker diffs and decides what to merge.
@@ -69,7 +65,7 @@ Keep the Map alongside your editor. Wolfmux for Mac puts it in its own window on
 
 See what shipped in the [release history](https://github.com/ammarfarooqi/wolfmux/releases). The [CI runs](https://github.com/ammarfarooqi/wolfmux/actions/workflows/tests.yml) show test results for pull requests and pushes to `main` and `release/**`.
 
-- **Releases:** From v1.14.0 (2026-10-09) to v1.29.7 (2026-12-18). [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
+- **Releases:** From v1.14.0 (2026-10-09) to v1.30.1 (2026-12-30). [Releases](https://github.com/ammarfarooqi/wolfmux/releases).
 - **History:** over 1,000 commits on main; the first is from 2026-09-20. [Commits](https://github.com/ammarfarooqi/wolfmux/commits/main).
 - **Tests:** 57 of 83 test scripts run their checks on every pull request and on every push to main and release/**, on GitHub Actions ([workflow](.github/workflows/tests.yml)); together with the site build and its tests that is 58 jobs. In the [run of 17 Dec 2026](https://github.com/ammarfarooqi/wolfmux/actions/runs/50116109795) all 57 ran real checks: 4635 passed, 0 failed. The 83 are the 76 in [tests/](tests/) (`needs-detached.sh` there is a helper, not a test) and the 7 in [tests/research/](tests/research/). The other 26 do not run there. In tests/ (19): `dashboard.sh` (flaky on the runner), `mail.sh` and `tasks.sh` (exit 0 without checks, `bd` not installed), `cto-off.sh` and `integration-off.sh` (compare with release/v1.28.0 and fail on the runner), `credential-routing.sh` (real Claude CLI), `recall.sh` (needs `bd`), `stopgate.sh`, `stopgate-hook.sh` and `jobs.sh` (need a terminal; seen in the `stopgate-hook.sh` log, the other two assumed to fail the same way, not checked), `inbox.sh` (real tmux client), `operator.sh` (hangs), `context.sh` ("stall: the report arrives within 6 s of a wedged bd" took longer than its 6 s limit on the runner), `stall-wedged.sh` (a helper of `context.sh` with no checks of its own), `ledger.sh`, `memory.sh` and `memory-map.sh` (checks fail there, cause not found yet), `migration.sh` (needs an old commit) and `smoke.sh` (7 of 383 checks need live panes). In tests/research/ (7): `probe.sh`, `rotate-run.sh`, `rotate-auto-run.sh` and `rotate-self-run.sh` (real Claude CLI or API), `context-settings.sh` (reads the real `~/.claude`), `iso.sh` (a wrapper, not a test) and `run-suite.sh` (a manual runner of the other suites). Run those by hand. `tests/smoke.sh` is the lifecycle test with stand-in agents ([docs/SETUP.md](docs/SETUP.md)). The site has its own tests in [site/test](site/test).
 - **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
