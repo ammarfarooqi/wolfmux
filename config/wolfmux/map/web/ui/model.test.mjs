@@ -240,6 +240,10 @@ test('the scene shows linked PR alerts before passing checks and suppresses stal
   assert.deepEqual(noLogin.map(({ id }) => id), [alpha.id, bravo.id]);
   const urgent = [...snapshot.trouble, { kind: 'approval', agent: alpha.id }, { kind: 'blocked', agent: bravo.id }];
   assert.deepEqual(sceneGithubMarks({ ...snapshot, trouble: urgent }, sample).map(({ id }) => id), [tides.id]);
+  const mixed = [...prs, { ...on.prs[2], agent: tides.id }];
+  assert.deepEqual(sceneGithubMarks({ ...snapshot, prs: mixed }, sample).map(({ id }) => id), [alpha.id, bravo.id]);
+  mixed[mixed.length - 1] = { ...mixed.at(-1), state: 'merged' };
+  assert.deepEqual(sceneGithubMarks({ ...snapshot, prs: mixed }, sample).map(({ id }) => id), [alpha.id, bravo.id, tides.id]);
 });
 
 test('GitHub Activity identifies each PR and distinguishes seen time from GitHub time', () => {

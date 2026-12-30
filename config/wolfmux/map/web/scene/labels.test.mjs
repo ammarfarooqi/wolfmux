@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial,
-  Skeleton, SkinnedMesh, Uint16BufferAttribute,
+  Bone, Box3, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial,
+  Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3,
 } from '../vendor/three.module.min.js';
 import { createLabels } from './labels.js';
 
@@ -122,6 +122,39 @@ test('an alert can slide along the top of its figure to clear a fixed control', 
   assert.equal(mark.node.dataset.side, 'above');
   assert.ok(mark.rect.left >= control.right + 8);
   assert.ok(mark.line.style.visibility === 'visible');
+});
+
+test('a GitHub mark keeps its free slot when a control shifts by two pixels', (t) => {
+  const { labels } = setup(t);
+  const anchor = item(220, 112, 93, { left: 207, right: 233, top: 112, bottom: 146 });
+  anchor.skip = true;
+  const mark = { node: node(90, 34), anchor, kind: 'alert' };
+  const obstacle = { left: 127, right: 313, top: 24, bottom: 60 };
+  labels.draw([anchor], { marks: [mark], reserved: [obstacle] });
+  const original = { ...mark.rect };
+  assert.ok(mark.rect);
+  for (let frame = 0; frame < 32; frame += 1) {
+    const bottom = 58 + frame % 2 * 2;
+    labels.draw([anchor], { marks: [mark], reserved: [{ ...obstacle, bottom }] });
+    assert.deepEqual(mark.rect, original);
+  }
+});
+
+test('a GitHub mark measures a node once and avoids the projected lighthouse', (t) => {
+  const { labels } = setup(t);
+  const anchor = item(220, 123, 93, { left: 207, right: 233, top: 123, bottom: 153 });
+  anchor.skip = true;
+  let reads = 0;
+  const label = node(94, 34);
+  Object.defineProperty(label, 'offsetWidth', { get() { reads += 1; return 94; } });
+  const mark = { node: label, anchor, kind: 'alert' };
+  const lighthouse = new Box3(new Vector3(182, 41, 0), new Vector3(257, 98, 1));
+  for (let frame = 0; frame < 8; frame += 1) {
+    labels.draw([anchor], { marks: [mark], markObstacles: [lighthouse] });
+    assert.ok(mark.rect);
+    assert.ok(!overlaps(mark.rect, { left: 174, top: 33, right: 265, bottom: 106 }));
+  }
+  assert.equal(reads, 1);
 });
 
 test('a free remembered side stays chosen through small obstacle moves', t => {
