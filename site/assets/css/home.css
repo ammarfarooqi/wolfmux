@@ -55,7 +55,7 @@
 }
 .pitch { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem 3rem; }
 .pitch p { font-size: clamp(1.125rem, 1.7vw, 1.5rem); font-weight: 680; line-height: 1.4; max-width: 32em; }
-.pitch .coming { margin-top: .75rem; font-size: .9375rem; font-weight: 800; line-height: 1.35; }
+.pitch .get-app { margin-top: .75rem; font-size: .9375rem; font-weight: 800; line-height: 1.35; }
 .pitch .actions { flex: none; }
 .actions {
   font-size: clamp(1rem, 1.3vw, 1.125rem);

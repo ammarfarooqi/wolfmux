@@ -4,9 +4,6 @@ import { frame } from '../lib/screenshots.mjs';
 import { homeCopy } from '../home-copy.mjs';
 import { renderHomeCapabilities } from './capabilities.mjs';
 
-// The Map and the Mac app are not in the published release yet.
-const COMING = 'Coming with the next release';
-
 function steps(items) {
   return `<ol class="steps">${items.map(([id, [title, copy]]) => `
     <li data-step="${id}"><div><h3>${renderInlineText(title)}</h3><p>${renderInlineText(copy)}</p></div></li>`).join('')}
@@ -26,7 +23,7 @@ function product(base, flags, pictures) {
   }
   // When the overview leads the page, keep the walkthrough without repeating the picture.
   return `<section class="map" id="product">
-    <p class="label">The Map &nbsp; / &nbsp; ${COMING}</p>
+    <p class="label">The Map</p>
     <div class="line"><h2>${renderInlineText(homeCopy.mapHeading)}</h2>${down}</div>
     <div class="split">
       ${flags.liveScreen ? frame(base, 'overview', pictures) : ''}
@@ -41,7 +38,7 @@ function mac(base, flags, pictures) {
   const [settingsTitle, settingsClaim] = homeCopy.macSettings;
   return `<section class="mac split" id="mac">
     <div>
-      <p class="label">Wolfmux for Mac &nbsp; / &nbsp; ${COMING}</p>
+      <p class="label">Wolfmux for Mac</p>
       <h2>${renderInlineText(title)}</h2>
       <p>${renderInlineText(claim)}</p>
       ${flags.settings ? `<h3 data-feature="settings">${renderInlineText(settingsTitle)}</h3>
@@ -57,9 +54,6 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
   const start = `<a class="btn" href="${base}/wiki/installation/">Get started <span aria-hidden="true">↗</span></a>`;
   const live = flags.map && flags.liveScreen;
   const first = flags.map ? 'product' : flags.macApp ? 'mac' : 'teamwork';
-  const coming = flags.map && flags.macApp ? 'The Map and the Mac app: coming with the next release'
-    : flags.map ? 'The Map: coming with the next release'
-    : flags.macApp ? 'The Mac app: coming with the next release' : '';
 
   return `<main id="main" class="home">
   <div class="lead">
@@ -71,7 +65,7 @@ export function renderHome({ site: { base }, flags, pictures, releaseUrl }) {
     <div class="pitch">
       <div>
         <p>Orchestrate Claude, Codex and more as one engineering team. A&nbsp;lead plans, delegates and reviews. Specialists build in parallel, each in an isolated Git worktree.${flags.map ? ' You direct the work from a live map.' : ''}</p>
-        ${coming ? `<p class="coming">${coming}</p>` : ''}
+        ${flags.macApp ? `<p class="get-app"><a href="${base}/download/">Download Wolfmux Map for Mac</a></p>` : ''}
       </div>
       <div class="actions">${start}<a href="#${first}">See how <span aria-hidden="true">↓</span></a></div>
     </div>
