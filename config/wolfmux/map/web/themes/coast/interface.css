@@ -83,7 +83,11 @@
 .bay-ui .bay-kicker { font-size:11px; text-transform:uppercase; letter-spacing:1.25px; font-weight:700; color:var(--muted) }
 .bay-ui .bay-scroll { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#758ca0 transparent; padding-bottom:8px }
 /* The macOS overlay scrollbar can disappear while the end of an agent's panel is still below the fold. */
-.bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll) { scrollbar-color:#758ca0 #1b384a; scroll-padding-block:8px }
+.bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll) { scrollbar-color:#758ca0 #1b384a }
+/* The live terminal already scrolls its newest row into the available space. */
+.bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll):not(:has(.bay-terminal-layout[data-state="live"])) {
+  scroll-padding-block:8px;
+}
 @supports selector(::-webkit-scrollbar) {
   .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll) { scrollbar-width:auto; scrollbar-color:auto }
   .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll)::-webkit-scrollbar { width:11px }
