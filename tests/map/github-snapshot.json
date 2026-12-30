@@ -1,0 +1,478 @@
+{
+ "about": "Invented example of the GitHub part of /api/snapshot. 'on' holds only the added keys; trouble and recent_events also hold their other kinds. 'off', 'no_gh' and 'no_login' are the whole-feature states.",
+ "on": {
+  "github": {
+   "on": true,
+   "state": "ok",
+   "checked_at": "2026-01-15T10:00:00Z",
+   "repos": [
+    {
+     "repo": "example-org/shop",
+     "project": "shop-1a2b3c",
+     "state": "ok",
+     "capped": true,
+     "checked_at": "2026-01-15T10:00:00Z"
+    },
+    {
+     "repo": "example-org/site",
+     "project": "site-4d5e6f",
+     "state": "unreachable",
+     "capped": false,
+     "checked_at": "2026-01-15T09:52:00Z"
+    },
+    {
+     "repo": "example-org/new",
+     "project": "shop-1a2b3c",
+     "state": "not_known_yet",
+     "capped": false,
+     "checked_at": null
+    },
+    {
+     "repo": "example-org/private",
+     "project": "shop-1a2b3c",
+     "state": "no_access",
+     "capped": false,
+     "checked_at": null
+    },
+    {
+     "repo": "example-org/busy",
+     "project": "shop-1a2b3c",
+     "state": "limited",
+     "capped": false,
+     "checked_at": "2026-01-15T09:52:00Z"
+    },
+    {
+     "repo": "example-org/twenty-first",
+     "project": "shop-1a2b3c",
+     "state": "not_checked",
+     "capped": false,
+     "checked_at": null
+    },
+    {
+     "repo": null,
+     "project": "notes-7a8b9c",
+     "state": "no_github",
+     "capped": false,
+     "checked_at": null
+    }
+   ]
+  },
+  "prs": [
+   {
+    "repo": "example-org/shop",
+    "number": 101,
+    "url": "https://github.com/example-org/shop/pull/101",
+    "title": "Checks failed and a conflict: one item, two reasons",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "failed",
+     "failed": 2,
+     "running": 1,
+     "passed": 5
+    },
+    "review": "none",
+    "review_requests": 0,
+    "conflict": "yes",
+    "agent": "shop-1a2b3c/web/alpha",
+    "team": "shop-1a2b3c/web",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 102,
+    "url": "https://github.com/example-org/shop/pull/102",
+    "title": "Changes requested on a draft",
+    "draft": true,
+    "state": "open",
+    "checks": {
+     "state": "passed",
+     "failed": 0,
+     "running": 0,
+     "passed": 6
+    },
+    "review": "changes",
+    "review_requests": 0,
+    "conflict": "no",
+    "agent": "shop-1a2b3c/web/bravo",
+    "team": "shop-1a2b3c/web",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 103,
+    "url": "https://github.com/example-org/shop/pull/103",
+    "title": "Checks still running, review asked",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "running",
+     "failed": 0,
+     "running": 3,
+     "passed": 2
+    },
+    "review": "requested",
+    "review_requests": 2,
+    "conflict": "no",
+    "agent": "shop-1a2b3c/web/alpha",
+    "team": "shop-1a2b3c/web",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 104,
+    "url": "https://github.com/example-org/shop/pull/104",
+    "title": "Checks wait for a person",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "waiting",
+     "failed": 0,
+     "running": 0,
+     "passed": 2
+    },
+    "review": "none",
+    "review_requests": 0,
+    "conflict": "no",
+    "agent": "shop-1a2b3c/default/lead",
+    "team": "shop-1a2b3c/default",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 105,
+    "url": "https://github.com/example-org/shop/pull/105",
+    "title": "Checks were cancelled",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "cancelled",
+     "failed": 0,
+     "running": 0,
+     "passed": 1
+    },
+    "review": "none",
+    "review_requests": 0,
+    "conflict": "no",
+    "agent": "shop-1a2b3c/web/alpha",
+    "team": "shop-1a2b3c/web",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 106,
+    "url": "https://github.com/example-org/shop/pull/106",
+    "title": "All good, approved",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "passed",
+     "failed": 0,
+     "running": 0,
+     "passed": 8
+    },
+    "review": "approved",
+    "review_requests": 0,
+    "conflict": "no",
+    "agent": "shop-1a2b3c/web/alpha",
+    "team": "shop-1a2b3c/web",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 107,
+    "url": "https://github.com/example-org/shop/pull/107",
+    "title": "No checks, conflict not known yet",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "none",
+     "failed": 0,
+     "running": 0,
+     "passed": 0
+    },
+    "review": "none",
+    "review_requests": 0,
+    "conflict": "unknown",
+    "agent": "shop-1a2b3c/web/alpha",
+    "team": "shop-1a2b3c/web",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 108,
+    "url": "https://github.com/example-org/shop/pull/108",
+    "title": "Failed checks, no agent linked",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "failed",
+     "failed": 1,
+     "running": 0,
+     "passed": 3
+    },
+    "review": "none",
+    "review_requests": 0,
+    "conflict": "no",
+    "agent": null,
+    "team": null,
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/shop",
+    "number": 109,
+    "url": "https://github.com/example-org/shop/pull/109",
+    "title": "Merged",
+    "draft": false,
+    "state": "merged",
+    "checks": null,
+    "review": null,
+    "review_requests": 0,
+    "conflict": null,
+    "agent": "shop-1a2b3c/web/alpha",
+    "team": "shop-1a2b3c/web",
+    "project": "shop-1a2b3c",
+    "checked_at": "2026-01-15T10:00:00Z"
+   },
+   {
+    "repo": "example-org/site",
+    "number": 12,
+    "url": "https://github.com/example-org/site/pull/12",
+    "title": "Old facts: the last read failed",
+    "draft": false,
+    "state": "open",
+    "checks": {
+     "state": "passed",
+     "failed": 0,
+     "running": 0,
+     "passed": 3
+    },
+    "review": "none",
+    "review_requests": 0,
+    "conflict": "no",
+    "agent": "site-4d5e6f/default/charlie",
+    "team": "site-4d5e6f/default",
+    "project": "site-4d5e6f",
+    "checked_at": "2026-01-15T09:52:00Z"
+   }
+  ],
+  "trouble": [
+   {
+    "kind": "github_pr",
+    "text": "Checks failed and a conflict: one item, two reasons",
+    "agent": "shop-1a2b3c/web/alpha",
+    "team": "shop-1a2b3c/web",
+    "since": null,
+    "count": null,
+    "key": "github/example-org/shop#101",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 101,
+    "url": "https://github.com/example-org/shop/pull/101",
+    "draft": false,
+    "reasons": [
+     "checks",
+     "conflict"
+    ]
+   },
+   {
+    "kind": "github_pr",
+    "text": "Changes requested on a draft",
+    "agent": "shop-1a2b3c/web/bravo",
+    "team": "shop-1a2b3c/web",
+    "since": null,
+    "count": null,
+    "key": "github/example-org/shop#102",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 102,
+    "url": "https://github.com/example-org/shop/pull/102",
+    "draft": true,
+    "reasons": [
+     "changes"
+    ]
+   },
+   {
+    "kind": "github_pr",
+    "text": "Failed checks, no agent linked",
+    "agent": null,
+    "team": null,
+    "since": null,
+    "count": null,
+    "key": "github/example-org/shop#108",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 108,
+    "url": "https://github.com/example-org/shop/pull/108",
+    "draft": false,
+    "reasons": [
+     "checks"
+    ]
+   }
+  ],
+  "recent_events": [
+   {
+    "key": "shop-1a2b3c/github/example-org/shop#106/opened/1",
+    "at": "2026-01-15T09:50:10Z",
+    "kind": "github_pr",
+    "from": "shop-1a2b3c/web/alpha",
+    "to": null,
+    "ref": "#106",
+    "task": null,
+    "subject": "All good, approved",
+    "title": "All good, approved",
+    "what": "opened",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 106,
+    "url": "https://github.com/example-org/shop/pull/106",
+    "seen": false
+   },
+   {
+    "key": "shop-1a2b3c/github/example-org/shop#103/review_asked/2",
+    "at": "2026-01-15T09:53:00Z",
+    "kind": "github_pr",
+    "from": "shop-1a2b3c/web/alpha",
+    "to": null,
+    "ref": "#103",
+    "task": null,
+    "subject": "Checks still running, review asked",
+    "title": "Checks still running, review asked",
+    "what": "review_asked",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 103,
+    "url": "https://github.com/example-org/shop/pull/103",
+    "seen": true
+   },
+   {
+    "key": "shop-1a2b3c/github/example-org/shop#106/checks_passed/3",
+    "at": "2026-01-15T09:55:00Z",
+    "kind": "github_pr",
+    "from": "shop-1a2b3c/web/alpha",
+    "to": null,
+    "ref": "#106",
+    "task": null,
+    "subject": "All good, approved",
+    "title": "All good, approved",
+    "what": "checks_passed",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 106,
+    "url": "https://github.com/example-org/shop/pull/106",
+    "seen": true
+   },
+   {
+    "key": "shop-1a2b3c/github/example-org/shop#101/checks_failed/4",
+    "at": "2026-01-15T09:56:00Z",
+    "kind": "github_pr",
+    "from": "shop-1a2b3c/web/alpha",
+    "to": null,
+    "ref": "#101",
+    "task": null,
+    "subject": "Checks failed and a conflict: one item, two reasons",
+    "title": "Checks failed and a conflict: one item, two reasons",
+    "what": "checks_failed",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 101,
+    "url": "https://github.com/example-org/shop/pull/101",
+    "seen": true
+   },
+   {
+    "key": "shop-1a2b3c/github/example-org/shop#101/conflict/5",
+    "at": "2026-01-15T09:57:00Z",
+    "kind": "github_pr",
+    "from": "shop-1a2b3c/web/alpha",
+    "to": null,
+    "ref": "#101",
+    "task": null,
+    "subject": "Checks failed and a conflict: one item, two reasons",
+    "title": "Checks failed and a conflict: one item, two reasons",
+    "what": "conflict",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 101,
+    "url": "https://github.com/example-org/shop/pull/101",
+    "seen": true
+   },
+   {
+    "key": "shop-1a2b3c/github/example-org/shop#102/changes_requested/6",
+    "at": "2026-01-15T09:58:00Z",
+    "kind": "github_pr",
+    "from": "shop-1a2b3c/web/bravo",
+    "to": null,
+    "ref": "#102",
+    "task": null,
+    "subject": "Changes requested on a draft",
+    "title": "Changes requested on a draft",
+    "what": "changes_requested",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 102,
+    "url": "https://github.com/example-org/shop/pull/102",
+    "seen": true
+   },
+   {
+    "key": "shop-1a2b3c/github/example-org/shop#109/merged/7",
+    "at": "2026-01-15T09:59:30Z",
+    "kind": "github_pr",
+    "from": "shop-1a2b3c/web/alpha",
+    "to": null,
+    "ref": "#109",
+    "task": null,
+    "subject": "Merged",
+    "title": "Merged",
+    "what": "merged",
+    "project": "shop-1a2b3c",
+    "repo": "example-org/shop",
+    "number": 109,
+    "url": "https://github.com/example-org/shop/pull/109",
+    "seen": false
+   }
+  ]
+ },
+ "off": {
+  "github": {
+   "on": false,
+   "state": "off",
+   "checked_at": null,
+   "repos": []
+  },
+  "prs": []
+ },
+ "no_gh": {
+  "github": {
+   "on": true,
+   "state": "no_gh",
+   "checked_at": null,
+   "repos": []
+  },
+  "prs": []
+ },
+ "no_login": {
+  "github": {
+   "on": true,
+   "state": "no_login",
+   "checked_at": null,
+   "repos": [
+    {
+     "repo": "example-org/shop",
+     "project": "shop-1a2b3c",
+     "state": "not_known_yet",
+     "capped": false,
+     "checked_at": null
+    }
+   ]
+  },
+  "prs": []
+ }
+}
