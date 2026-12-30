@@ -12,6 +12,7 @@ import { openFixtureBrowser, visible } from './chromium-fixture.mjs';
 const web = resolve('config/wolfmux/map/web');
 const output = process.env.MAP_SCREENSHOTS ? resolve(process.env.MAP_SCREENSHOTS) :
   await mkdtemp(join(tmpdir(), 'map-github-page-'));
+const displayNoteOnly = process.env.MAP_DISPLAY_NOTE_ONLY;
 await mkdir(output, { recursive: true });
 const data = JSON.parse(await readFile('tests/map/github-snapshot.json'));
 const sampled = data.on.github.checked_at;
@@ -110,7 +111,8 @@ const server = createServer(async (request, response) => {
       body = text.replace(match, replacement);
       mutationServed = true;
     }
-    if (asset === 'main.js') body = body.toString().replace('let cursor = null;', 'window.panelProof = panel;\nlet cursor = null;');
+    if (asset === 'main.js') body = body.toString().replace('let cursor = null;',
+      'Object.assign(window, { panelProof: panel, displayModeProof: displayMode });\nlet cursor = null;');
     response.setHeader('Content-Type', contentType[extname(file)] ?? 'application/octet-stream');
     return response.end(body);
   } catch (error) {
@@ -210,6 +212,55 @@ async function screenshot(name) {
   await writeFile(resolve(output, name + '.png'), Buffer.from(capture.data, 'base64'));
 }
 
+async function checkDisplayNote() {
+  const cases = [];
+  const approval = snapshots.off.trouble.find(({ kind }) => kind === 'approval');
+  for (const theme of Object.keys(targets)) {
+    for (const width of [320, 390, 768, 1440]) {
+      for (const alerts of [false, true]) {
+        const name = `${theme}-${width}-${alerts ? 'with' : 'without'}-alerts`;
+        servedSnapshot = { ...snapshots.off, trouble: alerts ? [approval] : [] };
+        await navigate(theme, width);
+        const count = alerts ? 1 : 0;
+        await waitFor(visible(`.map-questions-entry[aria-label="What needs me ${count}"]`) + '.length===1');
+        await waitFor(visible('.bay-alerts-entry, .map-alerts-entry') + `.length===${count}`);
+        const mode = await evaluate('Boolean(window.displayModeProof)');
+        if (!mode) {
+          assert.equal(theme, 'islands');
+          assert.equal(await evaluate(visible('.bay-render-note') + '.length'), 0);
+          console.log(name, 'no display mode notice in this theme');
+          continue;
+        }
+        // Keep the status in place while the fixture's small scene finishes loading.
+        await evaluate(`(() => {
+          window.displayModeProof.setOverviewDetail('priority');
+          window.displayModeProof.setOverviewDetail = () => {};
+        })()`);
+        const boxes = await evaluate(`(() => {
+          const note = document.querySelector('.bay-render-note');
+          const box = (node) => node.getBoundingClientRect().toJSON();
+          const selectors = '.bay-header :is(button,summary), .bay-controls button,' +
+            '.wm-controls :is(button,summary), .wm-overview h1';
+          const controls = [...document.querySelectorAll(selectors)].filter((node) =>
+            node.getClientRects().length && node.checkVisibility({ visibilityProperty: true }));
+          return { text: note.textContent, note: box(note), height: innerHeight,
+            controls: controls.map((node) => ({ label: node.ariaLabel || node.innerText, ...box(node) })) };
+        })()`);
+        if (width === 390 && process.env.MAP_SCREENSHOTS) await screenshot(name + '-display-note');
+        console.log(name, JSON.stringify(boxes));
+        const { note, controls, text, height } = boxes;
+        assert.equal(text, 'Full: detail prioritizes leads and active figures', name);
+        const overlaps = controls.filter((control) =>
+          control.left < note.right && control.right > note.left && control.top < note.bottom && control.bottom > note.top);
+        if (!note.width || note.left < 0 || note.right > width || note.top < 0 || note.bottom > height || overlaps.length) {
+          cases.push({ name, note, overlaps: overlaps.map(({ label }) => label) });
+        }
+      }
+    }
+  }
+  assert.deepEqual(cases, [], 'the Full notice fits the viewport and clears every header control');
+}
+
 async function checkNeedsMeApproval(theme) {
   const approval = snapshots.off.trouble.find(({ kind }) => kind === 'approval');
   servedSnapshot = { ...snapshots.off, trouble: [approval] };
@@ -273,23 +324,26 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: 'window.proofNow = ' + Date.parse(sampled) + '; Date.now = () => window.proofNow;',
   });
-  for (const theme of Object.keys(targets)) {
-    for (const name of Object.keys(expectedFailures)) await checkWiring(theme, name);
-    await checkLoginChange(theme);
-    console.log(theme, 'card, clock, disabled Activity, focus, and login-change checks passed');
-    for (const name of Object.keys(expectedFailures)) {
-      mutation = { theme, case: name };
-      mutationServed = false;
-      await assert.rejects(checkWiring(theme, name), { name: 'AssertionError', message: expectedFailures[name] });
-      assert.ok(mutationServed);
-      console.log(theme, 'removing', name, 'fails:', expectedFailures[name]);
-      mutation = null;
-    }
-    await checkNeedsMeApproval(theme);
-  }
-  if (process.env.MAP_SCREENSHOTS) {
+  await checkDisplayNote();
+  if (!displayNoteOnly) {
     for (const theme of Object.keys(targets)) {
-      for (const width of [390, 1440]) await capturePage(theme, width);
+      for (const name of Object.keys(expectedFailures)) await checkWiring(theme, name);
+      await checkLoginChange(theme);
+      console.log(theme, 'card, clock, disabled Activity, focus, and login-change checks passed');
+      for (const name of Object.keys(expectedFailures)) {
+        mutation = { theme, case: name };
+        mutationServed = false;
+        await assert.rejects(checkWiring(theme, name), { name: 'AssertionError', message: expectedFailures[name] });
+        assert.ok(mutationServed);
+        console.log(theme, 'removing', name, 'fails:', expectedFailures[name]);
+        mutation = null;
+      }
+      await checkNeedsMeApproval(theme);
+    }
+    if (process.env.MAP_SCREENSHOTS) {
+      for (const theme of Object.keys(targets)) {
+        for (const width of [390, 1440]) await capturePage(theme, width);
+      }
     }
   }
   assert.deepEqual(errors, []);
