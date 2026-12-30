@@ -8,6 +8,9 @@ import AppKit
 //                               hidden: print what the page gets and what the window or the alert
 //                               says; quit when standard input ends. The server has <seconds> to answer
 //   <copy> --quit <home>        the same, but ask nothing and quit as soon as standard input ends
+//   <copy> --press <home> <picture.png>
+//                               the same as --start, but each line of standard input presses the button
+//                               under the text; the picture shows the window with the last such text
 //   <copy> --texts              what the exit codes of a server mean, with and without Apple's tools
 //   <copy> --menu <version>     press both update items of the app's own menu, while the download
 //                               page would answer with <version>, or "offline"
@@ -113,11 +116,32 @@ func pressMenu(version: String) {
     NSApplication.shared.run()
 }
 
+nonisolated(unsafe) var picture: String?  // With --press.
+
 func quitWhenInputEnds() {
+    guard picture == nil else { return }  // pressButtons() reads the input.
     DispatchQueue.global().async {
         _ = FileHandle.standardInput.readDataToEndOfFile()
         DispatchQueue.main.async { NSApp.terminate(nil) }
     }
+}
+
+func pressButtons(of delegate: AppDelegate) {
+    DispatchQueue.global().async {
+        while readLine() != nil {
+            DispatchQueue.main.async { delegate.map?.button?.performClick(nil) }
+        }
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+    }
+}
+
+@MainActor
+func savePicture(of window: NSWindow, to path: String) {
+    guard let view = window.contentView?.superview else { fail("no window") }
+    view.layoutSubtreeIfNeeded()
+    guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fail("no picture") }
+    view.cacheDisplay(in: view.bounds, to: image)
+    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
 }
 
 /// The app's own delegate, from its launch to its quit. Only what puts something on the screen is replaced.
@@ -139,11 +163,14 @@ func start(_ command: ServerCommand, asks: Bool) {
         print("says \(text)")
         exit(0)
     })
+    if picture != nil { pressButtons(of: delegate) }
+    var told: MapWindow?
     let looking = Timer(timeInterval: 0.05, repeats: true) { timer in
         MainActor.assumeIsolated {
-            guard let notice = delegate.map?.notice else { return }
-            timer.invalidate()
-            print("says \(notice)")
+            guard let map = delegate.map, map !== told, let notice = map.notice else { return }
+            told = map
+            if let picture { savePicture(of: map.window, to: picture) } else { timer.invalidate() }
+            print("says \(notice)\(map.button.map { " | \($0.title)" } ?? "")")
             quitWhenInputEnds()
         }
     }
@@ -167,6 +194,10 @@ case ("--start", 3), ("--start", 4), ("--quit", 3):
         command.answerWithin = seconds
     }
     MainActor.assumeIsolated { start(command, asks: arguments[1] == "--start") }
+case ("--press", 4):
+    guard arguments[2] != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
+    picture = arguments[3]
+    MainActor.assumeIsolated { start(.realData(home: arguments[2]), asks: true) }
 case ("--texts", 2):
     for status in Int32(0)...5 {
         for hasTools in [true, false] {
@@ -177,5 +208,5 @@ case ("--texts", 2):
 case ("--menu", 3):
     MainActor.assumeIsolated { pressMenu(version: arguments[2]) }
 default:
-    fail("usage: --command | --start <home> [<seconds>] | --quit <home> | --texts | --menu <version>")
+    fail("usage: --command | --start <home> [<seconds>] | --quit <home> | --press <home> <picture.png> | --texts | --menu <version>")
 }

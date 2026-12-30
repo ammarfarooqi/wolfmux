@@ -13,6 +13,10 @@ final class MapWindow: NSObject, WKNavigationDelegate {
     private var serverEnded = false
     /// The text in place of the map, once it has stopped.
     private(set) var notice: String?
+    /// The button under that text, if one can help.
+    private(set) var button: NSButton?
+    private var onButton: (() -> Void)?
+    static let stopping = "Stopping the old map…"
 
     /// `presence` is made up in the checks only.
     init(channel: Channel, presence: Presence? = nil, style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]) {
@@ -49,26 +53,56 @@ final class MapWindow: NSObject, WKNavigationDelegate {
         load()
     }
 
-    func serverStopped(_ message: String) {
+    /// `takeOver` runs when the person presses the button of an end that has one.
+    func serverStopped(_ end: ServerEnd, takeOver: @escaping () -> Void = {}) {
         serverEnded = true
-        showStopped(message)
+        if notice == nil, let title = end.takeOver {
+            onButton = takeOver
+            button = NSButton(title: title, target: self, action: #selector(pressed(_:)))
+            button?.controlSize = .large
+            button?.keyEquivalent = "\r"
+        }
+        showStopped(end.text)
+    }
+
+    @objc private func pressed(_ sender: NSButton) {
+        sender.isEnabled = false  // One press, one start.
+        onButton?()
+    }
+
+    /// Until the page arrives. The old map may take some seconds to stop.
+    func showStopping() {
+        window.contentView = MapWindow.page(MapWindow.stopping)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard notice == nil, window.contentView !== webView else { return }
+        window.contentView = webView
     }
 
     func showStopped(_ message: String = MapServerProcess.stopped) {
         guard notice == nil else { return }  // The first reason is the one that counts.
         notice = message
+        window.contentView = MapWindow.page(message, button)
+    }
+
+    private static func page(_ message: String, _ button: NSButton? = nil) -> NSView {
         let text = NSTextField(wrappingLabelWithString: message)
         text.alignment = .center
         text.font = .systemFont(ofSize: 17, weight: .medium)
-        text.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(views: [text] + (button.map { [$0] } ?? []))
+        stack.orientation = .vertical
+        stack.spacing = 20
+        stack.translatesAutoresizingMaskIntoConstraints = false
         let view = NSView()
-        view.addSubview(text)
+        view.addSubview(stack)
         NSLayoutConstraint.activate([
-            text.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            text.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            text.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -80),
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -80),
+            text.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
         ])
-        window.contentView = view
+        return view
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

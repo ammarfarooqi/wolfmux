@@ -88,8 +88,8 @@ func checkGivenUpRequests() -> Never {
 func checkServer(_ command: ServerCommand, home: String) -> Never {
     guard home != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
     do {
-        let server = try MapServerProcess(command: command) { text in
-            print("says \(text)")
+        let server = try MapServerProcess(command: command) { end in
+            print("says \(end.text)\(end.takeOver.map { " | \($0)" } ?? "")")
             exit(0)
         }
         DispatchQueue.global().async {
@@ -192,8 +192,8 @@ func run() async throws {
     let command = onlyPicture
         ? ServerCommand.trial(app: URL(fileURLWithPath: arguments[2]), home: arguments[3])
         : .madeUp(resources: URL(fileURLWithPath: arguments[1]))
-    let server = try MapServerProcess(command: command) { text in
-        fail("the server ended: \(text)")
+    let server = try MapServerProcess(command: command) { end in
+        fail("the server ended: \(end.text)")
     }
     let presence = MadeUpPresence()  // A locked Mac must not fail the checks.
     let map = MapWindow(channel: server.channel, presence: presence, style: [.borderless])
@@ -248,7 +248,7 @@ func run() async throws {
     print("crashes stopped after 3 tries")
     map.reload()
     guard map.notice == nil, map.window.contentView === map.webView else { fail("Reload did not bring the page back") }
-    map.serverStopped("gone")
+    map.serverStopped(ServerEnd(text: "gone"))
     map.reload()
     guard map.notice == "gone" else { fail("Reload hid that the server is gone") }
     print("reload brings a crashed page back, and not a stopped server")

@@ -117,12 +117,12 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     try:
         assert browser.stdout.readline().startswith("http://127.0.0.1:")
         said = app(home)
-        assert "already running" in said and "teamctl map --stop" in said, said
-        assert browser.poll() is None
+        assert "reply / 200" in said and "says" not in said, said
+        assert browser.wait(10) == 0
     finally:
         browser.terminate()
         browser.communicate(timeout=20)
-    print("  pass  with a map already running the app says so and how to end it")
+    print("  pass  the app takes the place of a map that is already running")
 
     # Everything else is whole here, so only the missing teamctl can stop the start.
     teamctl.rename(home / "teamctl-away")

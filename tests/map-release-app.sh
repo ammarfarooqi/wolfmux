@@ -51,6 +51,7 @@ from pathlib import Path
 import plistlib
 import pwd
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -223,6 +224,78 @@ assert run(check, "--start", home, input="", env=quiet).stdout == stopped
 (home / ".wolfmux/map-away").rename(home / ".wolfmux/map")
 passed("when the server is stopped or refuses the data folder, the app's own window says that the map has stopped")
 
+# A map is running already. An older one gives its place up unasked; for another open app there is a button.
+runs = ("says Another Wolfmux map is still open on this Mac. You can stop it and open the map here. "
+        "Your agents keep running. | Stop the old map and open\n")
+stays = ("says The old map did not stop. Your agents keep running. Wait a moment and try again. "
+         "If that does not help, restart your Mac. | Try again\n")
+picture = Path(os.environ.get("MAP_PICTURE") or work / "button.png")
+
+
+def browser_map():
+    child = subprocess.Popen(["/usr/bin/python3", "-B", installed, "--no-open", "--", home / ".wolfmux", teamctl],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=own)
+    assert child.stdout.readline().startswith("http://127.0.0.1:")
+    return child
+
+
+def until_ready(child):
+    lines = []
+    while (line := child.stdout.readline()) != "ready\n":
+        assert line, lines
+        lines.append(line)
+    said = "".join(lines)
+    assert said.startswith("reply / 200") and "reply /api/snapshot 200" in said and "says" not in said, said
+
+
+def press(child):
+    child.stdin.write("\n")
+    child.stdin.flush()
+
+
+old = browser_map()
+try:
+    assert opens()[0], "an older map stopped the app"
+    assert old.wait(5) == 0
+finally:
+    old.kill()
+passed("over a running browser map the app opens as always, with no word about it")
+
+first = running("--start", home)
+second = None
+try:
+    until_ready(first)
+    second = running("--press", home, picture)
+    assert second.stdout.readline() == runs
+    assert picture.stat().st_size > 5000
+    press(second)
+    until_ready(second)
+    assert first.stdout.readline() == stopped
+finally:
+    first.communicate(timeout=30)
+    if second is not None:
+        assert second.communicate(timeout=30)[0] == ""
+passed("over another open app the window has a button, and one press opens the map there")
+
+old = browser_map()
+child = None
+try:
+    old.send_signal(signal.SIGSTOP)
+    child = running("--press", home, work / "again.png")
+    assert child.stdout.readline() == runs
+    press(child)
+    assert child.stdout.readline() == stays and old.poll() is None
+    old.send_signal(signal.SIGCONT)
+    assert old.wait(10) == 0
+    press(child)
+    until_ready(child)
+finally:
+    old.kill()
+    if child is not None:
+        assert child.communicate(timeout=30)[0] == ""
+assert not [name for name in ("stop", "app.serving") if (home / ".wolfmux/map" / name).exists()]
+passed("an old map that does not stop: the button, then Try again, which opens the map once it can")
+
 damaged = "says The installed Wolfmux is damaged. Install Wolfmux again, then open Wolfmux Map again.\n"
 half = real_server[:len(real_server) // 2]
 for text in ("", half, real_server.replace("def main():", "def main(:")):
@@ -243,7 +316,7 @@ assert opens()[0], opens()
 passed("an empty, cut off or missing file of the installed server: one line, Wolfmux is damaged, install it again")
 
 texts = run(check, "--texts").stdout.splitlines()
-tools = "Wolfmux Map needs Apple's Command Line Tools. Run “xcode-select --install” in a terminal, then open Wolfmux Map again."
+tools = "Wolfmux Map needs Apple's Command Line Tools. When macOS offers to install them, choose Install. Then open Wolfmux Map again."
 for status in "01":
     assert f"{status} true {damaged[5:-1]}" in texts and f"{status} false {tools}" in texts, texts
 assert f"5 true {stopped[5:-1]}" in texts and f"5 false {stopped[5:-1]}" in texts and f"signal {stopped[5:-1]}" in texts, texts

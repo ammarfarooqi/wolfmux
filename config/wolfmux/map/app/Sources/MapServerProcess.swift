@@ -12,8 +12,8 @@ final class MapServerProcess {
     private let process = Process()
     private let ending: Ending
 
-    /// `onExit` runs once on the main thread, with the text to show, if the server ends or never answers.
-    init(command: ServerCommand, onExit: @escaping (String) -> Void) throws {
+    /// `onExit` runs once on the main thread if the server ends or never answers.
+    init(command: ServerCommand, onExit: @escaping (ServerEnd) -> Void) throws {
         try command.check()
         let (channel, serverEnd) = try Channel.open()
         self.channel = channel
@@ -31,22 +31,22 @@ final class MapServerProcess {
             // The app quits: nothing to say, and the errors kept from a real failure stay.
             guard !ending.isWanted else { return }
             let crashed = ended.terminationReason != .exit
-            let text: String
+            let end: ServerEnd
             if !crashed && ended.terminationStatus == 3 {
-                text = command.alreadyRunning
+                end = command.takesOver ? .oldMapStays : .oldMapRuns
             } else {
                 let how = crashed ? "signal \(ended.terminationStatus)" : "exit code \(ended.terminationStatus)"
-                text = MapServerProcess.text(
+                end = ServerEnd(text: MapServerProcess.text(
                     status: ended.terminationStatus, crashed: crashed, isInstalled: command.isInstalled, hasTools: ServerCommand.hasTools)
-                    + (errors?.save(ended: how).map { " What the server said last is in \($0)." } ?? "")
+                    + (errors?.save(ended: how).map { " What the server said last is in \($0)." } ?? ""))
             }
-            DispatchQueue.main.async { ending.tell(text) }
+            DispatchQueue.main.async { ending.tell(end) }
         }
         try process.run()
         try handle.close()
         DispatchQueue.main.asyncAfter(deadline: .now() + command.answerWithin) { [weak self] in
             guard let self, self.process.isRunning, !self.channel.hasAnswered else { return }
-            ending.tell(command.noAnswer)
+            ending.tell(ServerEnd(text: command.noAnswer))
             self.end()
         }
     }
@@ -96,23 +96,38 @@ final class MapServerProcess {
     }
 }
 
+/// Why there is no map, for the person.
+struct ServerEnd: Equatable {
+    let text: String
+    /// The button that stops the map that is in the way and opens this one. Without it only a new start helps.
+    var takeOver: String?
+
+    /// Another map holds the lock (exit code 3): an open app, or an older map that did not stop in time.
+    static let oldMapRuns = ServerEnd(
+        text: "Another Wolfmux map is still open on this Mac. You can stop it and open the map here. Your agents keep running.",
+        takeOver: "Stop the old map and open")
+    static let oldMapStays = ServerEnd(
+        text: "The old map did not stop. Your agents keep running. Wait a moment and try again. If that does not help, restart your Mac.",
+        takeOver: "Try again")
+}
+
 /// The first reason counts: a server that is ended because it hangs has then also ended. On the main thread.
 private final class Ending {
-    private var onExit: ((String) -> Void)?
+    private var onExit: ((ServerEnd) -> Void)?
     /// Set before the signal, so whoever hears of the end reads it later.
     var isWanted = false
 
-    init(_ onExit: @escaping (String) -> Void) { self.onExit = onExit }
+    init(_ onExit: @escaping (ServerEnd) -> Void) { self.onExit = onExit }
 
-    func tell(_ text: String) {
-        onExit?(text)
+    func tell(_ end: ServerEnd) {
+        onExit?(end)
         onExit = nil
     }
 }
 
 struct ServerCommand {
     let python: URL
-    let arguments: [String]
+    private(set) var arguments: [String]
     let environment: [String: String]
     /// Files that must be there before the start.
     let needs: [String]
@@ -123,9 +138,6 @@ struct ServerCommand {
     var dataFolder: String?
     /// Where the last lines of the server's errors go when it stops. Without it they are dropped.
     var errorFolder: String?
-    /// What to say when another server holds the lock (exit code 3).
-    var alreadyRunning = "A map is already running for this Mac. Run “teamctl map --stop” in a terminal, then open Wolfmux Map again."
-
     /// How long the server may take to its first answer. The page waits as long for it (Channel).
     var answerWithin: TimeInterval = 20
     /// What to say when it takes longer.
@@ -134,7 +146,19 @@ struct ServerCommand {
     /// Whether the server is the one Wolfmux installed.
     var isInstalled: Bool { arguments.contains("--app-interface") }
 
-    static let needsTools = "Wolfmux Map needs Apple's Command Line Tools. Run “xcode-select --install” in a terminal, then open Wolfmux Map again."
+    private static let takeOver = "--take-over"
+    var takesOver: Bool { arguments.contains(ServerCommand.takeOver) }
+
+    /// The same server, which also stops another open app's map. Only when the person asks for it.
+    func takingOver() -> ServerCommand {
+        guard !takesOver, let end = arguments.firstIndex(of: "--") else { return self }
+        var copy = self
+        copy.arguments.insert(ServerCommand.takeOver, at: end)
+        return copy
+    }
+
+    /// macOS offers to install them by itself when the app starts Apple's python3.
+    static let needsTools = "Wolfmux Map needs Apple's Command Line Tools. When macOS offers to install them, choose Install. Then open Wolfmux Map again."
 
     /// /usr/bin/python3 is only a launcher. Without the tools it starts nothing and ends with 1.
     static var hasTools: Bool {
@@ -225,7 +249,6 @@ struct ServerCommand {
             teamctl: teamctl,
             dataFolder: home + "/.wolfmux",
             errorFolder: home + "/.wolfmux/map-trial",
-            alreadyRunning: "Wolfmux Map is already open. Look for its other window.",
             noAnswer: "The map did not start in time. Quit Wolfmux Map and open it again. If that does not help, build Wolfmux Map again."
         )
     }

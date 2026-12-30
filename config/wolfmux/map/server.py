@@ -991,18 +991,33 @@ def take_inherited_socket():
     return channel
 
 
+def take_place(args, runtime, lease):
+    """Whether this app's server may serve now. A map without the app's mark is asked to stop and
+    another app's only when the person wants that. Nothing is ever signalled."""
+    with runtime.open_private("launch.lock") as launch:
+        try:
+            wait_for_lock(launch, timeout=2 * WAIT_SECONDS)
+            if not try_lock(lease):
+                if runtime.app_marked() and not args.take_over:
+                    return False
+                runtime.request_stop()
+                wait_for_lock(lease)
+        except TimeoutError:
+            return False
+        runtime.revoke()
+        runtime.clear_stop()
+        runtime.mark_app()
+    return True
+
+
 def serve_channel(args, runtime):
     # The stack unwinds before the lease goes, so the mark never outlives a clean exit.
     with take_inherited_socket() as channel, runtime.open_private("server.lock") as lease, ExitStack() as stack:
-        with runtime.open_private("launch.lock") as launch:
-            wait_for_lock(launch, timeout=3 * WAIT_SECONDS)
-            if not try_lock(lease):
-                print("teamctl map: a map is already running for this data folder", file=sys.stderr)
-                return ALREADY_RUNNING
-            runtime.revoke()
-            runtime.clear_stop()
-            stack.callback(runtime.clear_app)
-            runtime.mark_app()
+        # Both waits together leave the app's server time to answer: ServerCommand.answerWithin.
+        if not take_place(args, runtime, lease):
+            print("teamctl map: a map is already running for this data folder", file=sys.stderr)
+            return ALREADY_RUNNING
+        stack.callback(runtime.clear_app)
         server = prepare_server(args, runtime, stack, channel=channel)
         server.restore_standing()
         server.serve_forever()
@@ -1151,6 +1166,7 @@ def parse_arguments():
     parser.add_argument("--inherited-socket", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--app-interface", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--trial", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--take-over", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("data_dir")
     parser.add_argument("teamctl")
     args = parser.parse_args()
@@ -1158,6 +1174,8 @@ def parse_arguments():
         parser.error("--port must be between 0 and 65535")
     if args.trial and not args.inherited_socket:
         parser.error("--trial is for the Mac app only")
+    if args.take_over and not args.inherited_socket:
+        parser.error("--take-over is for the Mac app only")
     if args.app_interface is not None:
         if not args.inherited_socket:
             parser.error("--app-interface is for the Mac app only")

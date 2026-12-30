@@ -131,7 +131,10 @@ One server runs per data folder:
 
 - While the app is serving, `teamctl map` and `prefix W` say so, exit with 3 and leave it alone. They know it from
   `map/app.serving`, an empty file that counts only while `server.lock` is held, so a crash leaves nothing that matters.
-- While the browser map is running, the app says that a map is already running and how to end it.
+- The app takes the place of a map in the browser or in the background, of this or an older version, by itself: its
+  server asks that one to stop (`map/stop`), waits for `server.lock` and serves. No process is signalled.
+- Another open app is left alone. So is a map that does not stop within 5 seconds. Then the window has the button "Stop
+  the old map and open", which starts the server with `--take-over`, and after that "Try again".
 - `teamctl map --stop` ends either one.
 
 ## The settings window
@@ -185,6 +188,7 @@ opens by itself.
 ## Checks
 
     bash tests/map-channel.sh        # the server's side, from the repository root
+    bash tests/map-takeover.sh       # the app's server over an older map, also the one of the previous release
     bash tests/map-app.sh            # the app's command for real data, in a throwaway home; no window
     bash tests/map-app-settings.sh   # the settings window, off screen, and its changes with a software key
     bash tests/map-standing.sh       # the switch "Let me type into agents"; no proof is asked for

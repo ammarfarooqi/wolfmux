@@ -22,11 +22,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
+        open(command)
+    }
+
+    private func open(_ command: ServerCommand) {
         do {
-            let server = try MapServerProcess(command: command) { [weak self] text in
-                self?.map?.serverStopped(text)
+            let server = try MapServerProcess(command: command) { [weak self] end in
+                self?.map?.serverStopped(end) { self?.takeOver() }
             }
             let map = MapWindow(channel: server.channel)
+            if command.takesOver { map.showStopping() }
             self.server = server
             self.map = map
             showTyping(of: server.channel, on: map)
@@ -36,6 +41,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             refuse((error as? ServerCommand.Refusal)?.text ?? ServerCommand.needsTools)
         }
+    }
+
+    /// A new window over a new server, in the place of the one that says why there is no map.
+    private func takeOver() {
+        let old = map?.window
+        old?.setFrameAutosaveName("")  // The name goes to the new window, with its size and place.
+        settings?.window.close()
+        settings = nil  // It asks the server that has ended.
+        open(command.takingOver())
+        old?.close()
     }
 
     /// A change that is on its way comes to its end first. A question that still waits is taken back.

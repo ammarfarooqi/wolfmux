@@ -44,7 +44,7 @@ func checkSwitch(home: String, steps: [String]) -> Never {
     guard home != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
     Task { @MainActor in
         do {
-            let server = try MapServerProcess(command: .trial(app: Bundle.main.bundleURL, home: home)) { fail("the server ended: \($0)") }
+            let server = try MapServerProcess(command: .trial(app: Bundle.main.bundleURL, home: home)) { fail("the server ended: \($0.text)") }
             for step in steps { try await take(step, server.channel) }
             exit(0)
         } catch { fail("\(error)") }

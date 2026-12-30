@@ -773,6 +773,7 @@ bash "$REPO/tests/map-agent.sh"
 bash "$REPO/tests/map-rules.sh"
 bash "$REPO/tests/map-coming.sh"
 bash "$REPO/tests/map-channel.sh"
+bash "$REPO/tests/map-takeover.sh"
 bash "$REPO/tests/map-two-servers.sh"
 bash "$REPO/tests/map-app.sh"
 bash "$REPO/tests/map-standing.sh" --built
