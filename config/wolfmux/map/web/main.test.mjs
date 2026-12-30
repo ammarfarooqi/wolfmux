@@ -21,9 +21,11 @@ const at = (offset) => new Date(START + offset).toISOString();
 const event = (key, offset) => ({ key, at: at(offset) });
 let instance = 0;
 
-async function harness(t) {
+async function harness(t, snapshot = { at: at(0) }) {
   const log = [];
   const couriers = [];
+  const scenes = [];
+  const panels = [];
   const pending = [];
   const notices = [];
   const window = Object.assign(new EventTarget(), { location: { hash: '', search: '?theme=placeholder' } });
@@ -35,11 +37,11 @@ async function harness(t) {
     documentElement: { style: { setProperty() {} } },
   });
   const scene = {
-    setSnapshot() {},
+    setSnapshot(value) { scenes.push(value); },
     playEvents(events) { couriers.push(...events); },
   };
   const panel = {
-    setSnapshot() {},
+    setSnapshot(value) { panels.push(value); },
     setConnection() {},
     addEvents(events, { highlight = true } = {}) {
       for (const event of events) log.push({ event, highlight });
@@ -54,7 +56,7 @@ async function harness(t) {
   Object.assign(globalThis, { window, document, mapTest: { scene, panel } });
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
   t.mock.method(globalThis, 'fetch', async (path) => {
-    if (path === '/api/snapshot') return Response.json({ at: at(0) });
+    if (path === '/api/snapshot') return Response.json(snapshot);
     return new Promise((resolve) => pending.push({ path, resolve }));
   });
   const reply = async (path, { cursor, events = [], received_at, date, status = 200 } = {}) => {
@@ -73,7 +75,7 @@ async function harness(t) {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   await import(`${moduleUrl(entry)}#test-${++instance}`);
-  return { log, couriers, pending, reply, tick, visible, notices, requestChat: globalThis.mapTest.options.requestChat };
+  return { log, couriers, scenes, panels, pending, reply, tick, visible, notices, requestChat: globalThis.mapTest.options.requestChat };
 }
 
 test('chat distinguishes a private thread from a dead page key and stops requests with a dead key', async (t) => {
@@ -121,6 +123,20 @@ test('tab return logs multiple pages of earlier events with their time and anima
     { event: afterReturn, highlight: true },
   ]);
   assert.deepEqual(map.couriers, [afterReturn]);
+});
+
+test('GitHub alerts and events reach the panel without triggering scene activity', async (t) => {
+  const github = { ...event('pull-request', 1_000), kind: 'github_pr' };
+  const message = { ...event('message', 1_000), kind: 'message' };
+  const trouble = [{ kind: 'github_pr' }, { kind: 'approval' }];
+  const snapshot = { at: at(0), trouble, recent_events: [github, message] };
+  const map = await harness(t, snapshot);
+  await map.reply('/api/events', { cursor: 'initial', received_at: at(0), events: [github, message] });
+
+  assert.deepEqual(map.couriers, [message]);
+  assert.deepEqual(map.scenes, [{ ...snapshot, trouble: [trouble[1]], recent_events: [message] }]);
+  assert.deepEqual(map.panels, [snapshot]);
+  assert.deepEqual(map.log, [message, github].map((event) => ({ event, highlight: true })));
 });
 
 test('a failed event poll resets the cutoff before the next successful read', async (t) => {
