@@ -32,7 +32,6 @@ struct SettingsLogins: View {
                 }
                 .labelsHidden()
                 .fixedSize()
-                .accessibilityLabel(name)
             }
             if isOther.wrappedValue {
                 HStack(alignment: .firstTextBaseline) {
