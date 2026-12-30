@@ -10,7 +10,7 @@ draft: false
 - **Task model routing.** Project owners can set the model order for each task class. Owners can opt in to Astra for design tasks when it is available locally.
 - **Idle Claude leads.** An idle Claude lead can wake for new team notices when nobody is using its pane. The `lead-wake` policy controls this behavior.
 - **Shared dependencies.** The worktree guard blocks dependency commands that would write to a linked `node_modules` outside the worktree.
-- **Owner commands.** With a CTO team or a delivery policy in the project, start and restore teams from Terminal, iTerm2, Ghostty or Alacritty, outside tmux. The owner-only team memory commands always need this. Anywhere else, they stop and tell you how to continue.
+- **Owner commands.** With a CTO team on this Mac, or a delivery policy, start and restore teams from Terminal, iTerm2, Ghostty or Alacritty, outside tmux. The owner-only team memory commands always need this. Anywhere else, they stop and tell you how to continue.
 
 [Release vNEXT on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/vNEXT)
 
