@@ -562,7 +562,7 @@ _restore_tab_order() {
 # --- teamctl restore [--dry-run] [--yes] [--no-tabs] ------------------------------------
 cmd_restore() {
   local dry=0 yes=0 tabs=1 snap kind key team root seen session model family label sid founder
-  local n i j answer tag marker rc out bead busy=0 policy limit transcript since clients names
+  local n i j answer tag marker rc out bead busy=0 proof=0 policy limit transcript since clients names
   local -a T_KEY=() T_TEAM=() T_ROOT=() T_SEEN=() T_HOW=() T_SID=() T_FAMILY=() T_NOTE=() T_LABEL=() T_SHOWN=()
   local -a U_KEY=() U_TEAM=() U_ROOT=() R_KEY=() R_TEAM=() R_ROOT=() R_SID=() R_FAMILY=() R_SINCE=() R_LABEL=()
   local -a B_KEY=() B_TEAM=() P_KEY=() P_TEAM=() P_ROOT=() ORDER=()
@@ -601,6 +601,8 @@ cmd_restore() {
         restore_verdict "$seen"
         case "$RV" in
           restore)
+            # does restarting this team ask for the terminal check (a policy of its project, or a CTO)?
+            if _policy_human_proof_on; then proof=1; fi
             T_KEY+=("$key") T_TEAM+=("$team") T_ROOT+=("$root") T_SEEN+=("$seen") T_HOW+=("$RV_HOW")
             T_SID+=("$RV_SID") T_FAMILY+=("$RV_FAMILY") T_NOTE+=("$RV_NOTE") T_LABEL+=("${label:-$model}")
             # The memory lead's id is printed "hidden" to anybody but you and that lead (the orphan steward restores
@@ -616,6 +618,11 @@ cmd_restore() {
   done <"$snap"
   /bin/rm -f "$snap"
   n="${#T_TEAM[@]}"
+  # Each restart below asks for that proof. Asked once here, before anything starts: one refusal, not one per team.
+  # $proof already holds the policies of every project in the plan; the one loaded now is only the last of them.
+  if [ "$dry" -eq 0 ] && [ "$RESTORE_AS" = operator ] && [ "$proof" -eq 1 ]; then
+    caller_no_role_is_human || die "$(human_terminal_refusal)" 77
+  fi
 
   say "$WOLFMUX_LEAD_MARK restore: the teams that were running${RS_WHEN:+ when the last server was last seen ($(_finish_when "$RS_WHEN"))}"
   if [ "$n" -eq 0 ]; then

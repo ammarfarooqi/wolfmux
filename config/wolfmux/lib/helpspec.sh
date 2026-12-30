@@ -101,6 +101,7 @@ helpspec_is_help() { [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; }
 #   teamctl help <command> [<sub-command>]
 #   teamctl <command> --help|-h                       the word right after the command
 #   teamctl <cto|policy|memory> <sub> --help|-h       the word right after the sub-command
+#   teamctl ask --withdraw [<m-id>] --help|-h         help for withdrawal
 # Never scanned: anything after the first `--`, the words of `heavy <cmd>` and `run -- <cmd>`
 # beyond the command word, values of options (the global --team/--project/-C values are eaten
 # by main()'s own loop before this runs), internal commands (_name) and removed ones.
@@ -123,10 +124,17 @@ helpspec_hook() {
         words="$cmd"
       else
         case "$cmd" in
-          cto | policy | memory) helpspec_is_help "$third" || return 1 ;;
+          cto | policy | memory)
+            helpspec_is_help "$third" || return 1
+            words="$cmd $second"
+            ;;
+          ask)
+            [ "$second" = --withdraw ] || return 1
+            helpspec_is_help "$third" || helpspec_is_help "${4:-}" || return 1
+            words="$cmd"
+            ;;
           *) return 1 ;;
         esac
-        words="$cmd $second"
       fi
       ;;
   esac

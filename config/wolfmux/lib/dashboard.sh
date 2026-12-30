@@ -60,7 +60,8 @@ dash_projects() {
   local dir
   for dir in "$WOLFMUX_DATA"/state/*/; do
     [ -d "$dir" ] || continue
-    basename "$dir"
+    dir="${dir%/}"
+    printf '%s\n' "${dir##*/}"
   done 2>/dev/null
 }
 
@@ -138,7 +139,13 @@ dash_meta_session() {
 # and tmux (a call per team) for it, and this answers from globbing and the pane snapshot.
 dash_teams() {
   local sessions="$1" name dir session
-  for name in "$WOLFMUX_DEFAULT_TEAM" $(for dir in "$PROJECT_STATE"/teams/*/; do [ -d "$dir" ] && basename "$dir"; done 2>/dev/null); do
+  for name in "$WOLFMUX_DEFAULT_TEAM" $(
+    for dir in "$PROJECT_STATE"/teams/*/; do
+      [ -d "$dir" ] || continue
+      dir="${dir%/}"
+      printf '%s\n' "${dir##*/}"
+    done 2>/dev/null
+  ); do
     valid_team_name "$name" || continue
     team_paths "$name"
     if dash_has_records "$STATE_DIR"; then
@@ -252,24 +259,48 @@ dash_ps_snapshot() { ps -A -o pid=,ppid=,%cpu=,rss= 2>/dev/null || true; }
 # process accounts for almost nothing and the shell alone would report every agent asleep.
 # seen[] guards against a cycle in a snapshot taken while the process table changed.
 dash_tree_usage() {
-  local snapshot="$1" pid="${2:-}"
-  if [ -z "$pid" ] || [ -z "$snapshot" ]; then
+  dash_tree_usages "$1" "${2:-}" 0
+}
+
+# Use the same arithmetic for the single-tree view and the map's batch.
+dash_tree_usages() {
+  local snapshot="$1" roots="$2" tagged="$3"
+  if [ -z "$roots" ] || [ -z "$snapshot" ]; then
+    [ "$tagged" = 0 ] || return 0
     printf -- '- -\n'
     return 0
   fi
-  printf '%s\n' "$snapshot" | awk -v root="$pid" '
+  printf '%s\n' "$snapshot" | awk -v roots="$roots" -v tagged="$tagged" '
     { cpu[$1] = $3; rss[$1] = $4; kids[$2] = kids[$2] " " $1 }
     END {
-      queue[++tail] = root
-      while (head < tail) {
-        p = queue[++head]
-        if (seen[p]++) continue
-        if (p in cpu) { c += cpu[p]; m += rss[p] }
-        n = split(kids[p], kid, " ")
-        for (i = 1; i <= n; i++) if (kid[i] != "") queue[++tail] = kid[i]
+      count = split(roots, ids, " ")
+      for (r = 1; r <= count; r++) {
+        root = ids[r]
+        if (root == "" || roots_seen[root]++) continue
+        head = tail = c = m = 0
+        queue[++tail] = root
+        while (head < tail) {
+          p = queue[++head]
+          if (seen[p] == r) continue
+          seen[p] = r
+          if (p in cpu) { c += cpu[p]; m += rss[p] }
+          n = split(kids[p], kid, " ")
+          for (i = 1; i <= n; i++) if (kid[i] != "") queue[++tail] = kid[i]
+        }
+        if (tagged) printf "%s|", root
+        printf "%.1f %d\n", c, m
       }
-      printf "%.1f %d\n", c, m
     }'
+}
+
+dash_map_usage_index() {
+  local panes="$1" snapshot="$2" session role pane dead pid roots=""
+  while IFS='|' read -r session role pane dead pid; do
+    case "$pid" in "" | *[!0-9]*) ;; *) roots="$roots $pid" ;; esac
+  done <<EOF
+$panes
+EOF
+  dash_tree_usages "$snapshot" "$roots" 1
 }
 
 # --- tmux: ONE list-panes for the whole view ------------------------------------------
@@ -322,11 +353,17 @@ dash_panes() {
 # awk calls per agent is two hundred processes on this machine. The search starts at a line
 # boundary so one role can never match inside a longer one.
 dash_pane_row() {
+  dash_find_pane_row "$@"
+  [ -z "$DASH_PANE_ROW" ] || printf '%s\n' "$DASH_PANE_ROW"
+}
+
+dash_find_pane_row() {
   local key="$DASH_NL$2|$3|" rest
+  DASH_PANE_ROW=""
   rest="$DASH_NL$1"
   case "$rest" in *"$key"*) ;; *) return 0 ;; esac
   rest="${rest#*"$key"}"
-  printf '%s\n' "${rest%%"$DASH_NL"*}"
+  DASH_PANE_ROW="${rest%%"$DASH_NL"*}"
 }
 
 # dash_sessions <panes> — the session names that have at least one pane, one per line
@@ -403,12 +440,79 @@ dash_team_records() {
     | .[]
     | [.role, (.kind // ""), (.model // ""), (.label // ""), (.workdir // ""),
        (.session_id // ""), (.family // ""), (.branch // ""), (.spawned_by // ""),
-       (.model_id // ""), (.model_context // ""), (.model_at // ""), (.compact_window // ""), (.billing // "")]
+       (.model_id // ""), (.model_context // ""), (.model_at // ""), (.compact_window // ""), (.billing // ""),
+       (.about | strings // "" | @json)]
     | map(tostring) | join("\u001f")' "$STATE_DIR"/agents/*.json 2>/dev/null || true
 }
 
 # --- one team -------------------------------------------------------------------------
-# dash_team_json <panes> <ps-snapshot> <full 0|1> — the loaded team as an object.
+DASH_AGENT_ROWS_JQ='def dashboard_agents($full):
+  split("\n") | map(select(length > 0) | split("\t")) | map({
+    role: .[0], kind: .[1], model: .[2], label: .[3], label_mark: (.[12] // ""),
+    model_id: (if (.[13] // "") == "" then null else .[13] end),
+    known_from: (if (.[14] // "") == "" then null else .[14] end),
+    state: .[4], pane: .[5], family: .[15], billing: .[16],
+    branch: .[6], workdir: .[7], context: .[8],
+    detail: ($full == "1" or .[4] == "running"),
+    cpu_percent: (.[9] | tonumber? // null), rss_kb: (.[10] | tonumber? // null),
+    transcript_written_at: (.[11] | tonumber? // null)}
+    + ((.[17] | fromjson? // "") as $about | if $about == "" then {} else {about: $about} end));'
+
+# Share the live team's tail reads and JSON decoding. The shell still decides
+# which transcript belongs to each agent and how its context window is resolved.
+dash_team_contexts() {
+  local panes="$1" records="$2" role kind model label workdir session_id family rest
+  local index=0 slot dead
+  local -a paths=()
+  while IFS="$DASH_US" read -r role kind model label workdir session_id family rest; do
+    [ -n "$role" ] || continue
+    slot="$index"
+    index=$((index + 1))
+    dash_find_pane_row "$panes" "$SESSION" "$role"
+    [ -n "$DASH_PANE_ROW" ] && [ ! -f "$STATE_DIR/auth/$role" ] || continue
+    dead="${DASH_PANE_ROW#*|}"
+    [ "${dead%%|*}" != 1 ] || continue
+    if [ "$family" = codex ]; then
+      _ctx_of_codex "$workdir" 1 path-only
+    else
+      _ctx_of_claude "$workdir" "$session_id" path-only
+    fi
+    [ -n "$CTX_FILE" ] || continue
+    paths+=("$slot" "$family" "$CTX_FILE")
+  done <<EOF
+$records
+EOF
+  [ "${#paths[@]}" -gt 0 ] || return 0
+  printf '%s\0' "${paths[@]}" | python3 -B "$WOLFMUX_HOME/map/dashboard_tails.py" |
+    "$JQ_BIN" -nRr "def claude_rows: $MODELS_TRANSCRIPT_ROWS_JQ; def codex_rows: $CTX_CODEX_ROWS_JQ;"'
+      def context_line($line):
+        . as $previous |
+        try (if .family == "codex" then
+          ([$line | codex_rows | @tsv][0]) as $row |
+          if $row == null then . else .context = (($row | split("\t")) + [null, null]) end
+        else
+          ([$line | claude_rows][0]) as $row |
+          if $row == null then . else
+            (if $row[0] == "u" then .context[0] = $row[1] else . end) |
+            (if $row[2] != "" then .context[2] = $row[2] | .context[3] = $row[3] else . end)
+          end
+        end) catch ($previous | .failed = true);
+
+      foreach inputs as $line ({};
+        if ($line | startswith("S")) then
+          ($line[1:] | split("\t")) as [$slot, $family] |
+          {slot: $slot, family: $family, failed: false, context: [null, null, null, null]}
+        elif ($line | startswith("L")) and (.failed | not) then context_line($line[1:])
+        else . end;
+        if ($line | startswith("E")) then
+          ($line[1:] | split("\t")) as [$complete, $stamp] |
+          (if $complete == "1" and (.failed | not) then .context else [null, null, null, null] end) as $context |
+          [.slot, $stamp, $context[]] |
+          map(if . == null then "" else tostring | gsub("[\u001f\n\r]"; " ") end) | join("\u001f")
+        else empty end)'
+}
+
+# dash_team_json <panes> <ps-snapshot> <full 0|1> [no-probes] [map-payload] — the loaded team.
 #
 # The two per-agent FILE reads — context and the transcript's mtime — are the expensive
 # part, so by default they are taken only for an agent that is actually RUNNING. A stopped
@@ -416,14 +520,29 @@ dash_team_records() {
 # budget rule: a fast dashboard people open beats a complete one they do not.
 dash_team_json() {
   local panes="$1" snapshot="$2" full="$3" live=0 orphaned=0 rows="" lead_label="" lead_mark="" founder=""
-  local role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact billing
-  local row pane dead pid state cpu rss usage cctx active lead_row="" lanes_kb="" stamp=""
+  local role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact billing about
+  local no_probe="${4:-0}" map_payload="${5:-0}" map_usage="${6:-}" row pane dead pid state cpu rss usage usage_key cctx active lead_row="" lanes_kb="" stamp=""
+  local records contexts context_row batch=0 index=0 slot
+  local -a context_rows=()
   SESSION="$(dash_meta_session "$STATE_DIR")"
   [ -n "$SESSION" ] || SESSION="$(session_name_for_project)"
-  if dash_has_session "$(dash_sessions "$panes")" "$SESSION"; then live=1; fi
-  while IFS="$DASH_US" read -r role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact billing; do
+  if [ "$map_payload" -eq 0 ] && dash_has_session "$(dash_sessions "$panes")" "$SESSION"; then live=1; fi
+  records="$(dash_team_records)"
+  if [ "$map_payload" -eq 1 ] && contexts="$(dash_team_contexts "$panes" "$records")"; then
+    batch=1
+    while IFS="$DASH_US" read -r slot context_row; do
+      case "$slot" in "" | *[!0-9]*) continue ;; esac
+      context_rows[$slot]="$context_row"
+    done <<EOF
+$contexts
+EOF
+  fi
+  while IFS="$DASH_US" read -r role kind model label workdir session_id family branch spawned_by recorded_id recorded_window recorded_at recorded_compact billing about; do
     [ -n "$role" ] || continue
-    row="$(dash_pane_row "$panes" "$SESSION" "$role")"
+    slot="$index"
+    index=$((index + 1))
+    dash_find_pane_row "$panes" "$SESSION" "$role"
+    row="$DASH_PANE_ROW"
     # "pane|dead|pid", picked apart without a process: cut would be two more forks per agent.
     pane="${row%%|*}"
     dead="${row#*|}"
@@ -439,7 +558,15 @@ dash_team_json() {
       # A pane whose CLI cannot sign in is alive and useless: the same file status reads (agent_auth_failed)
       if [ -f "$STATE_DIR/auth/$role" ]; then state="auth-failed"; fi
     fi
-    usage="$(dash_tree_usage "$snapshot" "$pid")"
+    if [ "$map_payload" -eq 1 ]; then
+      usage="- -"
+      usage_key="$DASH_NL$pid|"
+      case "$map_usage" in
+        *"$usage_key"*) usage="${map_usage#*"$usage_key"}"; usage="${usage%%"$DASH_NL"*}" ;;
+      esac
+    else
+      usage="$(dash_tree_usage "$snapshot" "$pid")"
+    fi
     cpu="${usage%% *}"
     rss="${usage##* }"
     cctx="-"
@@ -449,14 +576,33 @@ dash_team_json() {
     # sonnet or haiku has no such answer, and keeps its record's label and id.
     MR_ID="$recorded_id" MR_HOW="" MR_LABEL="" MR_MARK=""
     if [ "$full" = "1" ] || [ "$state" = "running" ]; then
-      CTX_FILE=""
-      agent_context "$workdir" "$model" "$family" "$session_id" "$recorded_window" "$recorded_id" "$recorded_at" "$recorded_compact" || true
-      cctx="$(dash_context_label "$CTX_TOKENS" "$CTX_LIMIT")"
-      # The transcript's own mtime: the very file the context reader just opened, and it
-      # moves on every turn the agent takes. A file timestamp, not a claim about what the
-      # agent is doing.
-      active="$(dash_mtime "${CTX_FILE:-}")"
-    elif models_is_alias "$model"; then
+      if [ "$batch" -eq 1 ]; then
+        IFS="$DASH_US" read -r active CTX_TOKENS CTX_WINDOW CTX_MODEL CTX_MODEL_AT <<EOF
+${context_rows[slot]:-}
+EOF
+        # A workdir fallback can supply usage and time, but not the agent's model.
+        if [ "$family" != codex ] && [ -z "$session_id" ]; then
+          CTX_MODEL="" CTX_MODEL_AT=""
+        fi
+        agent_context_limit "$model" "$family" "$recorded_window" "$recorded_id" "$recorded_at" "$recorded_compact"
+      else
+        agent_context "$workdir" "$model" "$family" "$session_id" "$recorded_window" "$recorded_id" "$recorded_at" "$recorded_compact" "$map_payload" || true
+        active="$(dash_mtime "${CTX_FILE:-}")"
+      fi
+      # The map consumes only the context share, not the human-formatted
+      # token counts. Use the same integer percentage without an awk per pane.
+      if [ "$map_payload" -eq 1 ] && [[ "$CTX_TOKENS" =~ ^[0-9]{1,7}$ ]] &&
+         [[ "$CTX_LIMIT" =~ ^[0-9]{1,9}$ ]] && [ "$CTX_LIMIT" -gt 0 ]; then
+        cctx="$((10#$CTX_TOKENS * 100 / 10#$CTX_LIMIT))%"
+      else
+        cctx="$(dash_context_label "$CTX_TOKENS" "$CTX_LIMIT")"
+      fi
+      # Map snapshots can use transcript context and time. Keep the model
+      # grounded in the registry for those snapshots.
+      if [ "$map_payload" -eq 0 ] && [ "$no_probe" -eq 1 ] && models_is_alias "$model"; then
+        models_running "$model" "$recorded_id" "$recorded_window" "$recorded_at" "" ""
+      fi
+    elif [ "$map_payload" -eq 0 ] && models_is_alias "$model"; then
       # Its transcript is not opened (the budget rule above): what its record says, and "Opus ?"
       # where the record says nothing. Never the label an old table once gave it.
       models_running "$model" "$recorded_id" "$recorded_window" "$recorded_at" "" ""
@@ -469,14 +615,19 @@ dash_team_json() {
       lead_row="$row"
       founder="$spawned_by"
     fi
-    if [ -z "$billing" ]; then
+    if [ "$map_payload" -eq 0 ] && [ -z "$billing" ]; then
       # Older subscription records predate billing. Resolve only those records.
       billing="$(if model_info "$model"; then printf '%s' "$MODEL_BILLING"; fi)"
     fi
-    rows="$rows$role$DASH_TAB$kind$DASH_TAB$model$DASH_TAB$label$DASH_TAB$state$DASH_TAB${pane:--}$DASH_TAB${branch:--}$DASH_TAB$workdir$DASH_TAB$cctx$DASH_TAB$cpu$DASH_TAB$rss$DASH_TAB$active$DASH_TAB$MR_MARK$DASH_TAB$MR_ID$DASH_TAB$MR_HOW$DASH_TAB$family$DASH_TAB$billing$DASH_NL"
+    rows="$rows$role$DASH_TAB$kind$DASH_TAB$model$DASH_TAB$label$DASH_TAB$state$DASH_TAB${pane:--}$DASH_TAB${branch:--}$DASH_TAB$workdir$DASH_TAB$cctx$DASH_TAB$cpu$DASH_TAB$rss$DASH_TAB$active$DASH_TAB$MR_MARK$DASH_TAB$MR_ID$DASH_TAB$MR_HOW$DASH_TAB$family$DASH_TAB$billing$DASH_TAB$about$DASH_NL"
   done <<EOF
-$(dash_team_records)
+$records
 EOF
+  if [ "$map_payload" -eq 1 ]; then
+    # Keep field boundaries when collecting teams into a single project JSON pass.
+    printf '%s\0%s\0%s\0' "$TEAM" "${founder:-operator}" "$rows"
+    return
+  fi
   if dash_orphaned "$lead_row"; then orphaned=1; fi
   # The lane total as teamctl teams last measured it, whatever its age: the number the
   # dashboard's "orphaned teams: N holding X" line adds up. Never measured here.
@@ -486,32 +637,30 @@ EOF
   printf '%s' "$rows" | "$JQ_BIN" -R -s \
     --arg team "$TEAM" --arg session "$SESSION" --arg live "$live" --arg orphaned "$orphaned" \
     --arg lead "$lead_label" --arg lead_mark "$lead_mark" --arg founder "${founder:-operator}" --arg disk "$(dash_disk_label)" \
-    --arg lanes_kb "$lanes_kb" --arg full "$full" "$TEAM_MODEL_MIX_JQ"'
+    --arg lanes_kb "$lanes_kb" --arg full "$full" "$TEAM_MODEL_MIX_JQ$DASH_AGENT_ROWS_JQ"'
     {team: $team, session: $session, session_running: ($live == "1"),
      state: (if $orphaned == "1" then "orphaned" else (if $live == "1" then "running" else "not running" end) end),
      lead: $lead, lead_mark: $lead_mark, founder: $founder, lanes_disk: $disk,
      lanes_kb: ($lanes_kb | tonumber? // null),
-     agents: (split("\n") | map(select(length > 0) | split("\t")) | map({
-       role: .[0], kind: .[1], model: .[2], label: .[3], label_mark: (.[12] // ""),
-       model_id: (if (.[13] // "") == "" then null else .[13] end),
-       known_from: (if (.[14] // "") == "" then null else .[14] end),
-       state: .[4], pane: .[5], family: .[15], billing: .[16],
-       branch: .[6], workdir: .[7], context: .[8],
-       detail: ($full == "1" or .[4] == "running"),
-       cpu_percent: (.[9] | tonumber? // null), rss_kb: (.[10] | tonumber? // null),
-       transcript_written_at: (.[11] | tonumber? // null)}))}
+     agents: dashboard_agents($full)}
     | .model_mix = (.agents | model_mix(false))'
 }
 
 # --- the whole machine ----------------------------------------------------------------
-# dash_collect [--full] — one JSON document: every project, every team, every agent, and
+# dash_collect <full-option-or-empty> [no-probes: 0|1] [map-payload: 0|1] — one JSON document: every project, every team, every agent, and
 # the machine. Both the text view and --json render from this, so the two cannot drift.
 dash_collect() {
-  local full=0 panes snapshot sessions key team out="" skipped="" empty="" rc gpt_available=false
+  local full=0 no_probe="${2:-0}" map_payload="${3:-0}" panes snapshot sessions key team out="" skipped="" empty="" rc gpt_available=false
+  local ctx_codex_count=0 map_usage=""
+  local -a ctx_codex_cwds=() ctx_codex_files=()
   if [ "${1:-}" = "--full" ]; then full=1; fi
   panes="$(dash_panes)"
   snapshot="$(dash_ps_snapshot)"
   sessions="$(dash_sessions "$panes")"
+  if [ "$map_payload" -eq 1 ] && [ -n "$panes" ]; then
+    map_usage="$DASH_NL$(dash_map_usage_index "$panes" "$snapshot")"
+    _ctx_index_codex
+  fi
   # Collected into a variable, not piped: the loop that builds this used to be the left
   # side of a pipeline, and everything it assigned — the skipped list — stayed behind in
   # that subshell and never reached the output.
@@ -532,13 +681,28 @@ dash_collect() {
     out="$out$(
       for team in $(dash_teams "$sessions"); do
         team_paths "$team"
-        dash_team_json "$panes" "$snapshot" "$full"
-      done | "$JQ_BIN" -s --arg key "$key" --arg root "$(short_path "$ROOT")" \
-        '{project: $key, root: $root, teams: .}'
+        dash_team_json "$panes" "$snapshot" "$full" "$no_probe" "$map_payload" "$map_usage"
+      done | if [ "$map_payload" -eq 1 ]; then
+        "$JQ_BIN" -Rs --arg key "$key" "$DASH_AGENT_ROWS_JQ"'
+          split("\u0000") as $fields |
+          {project: $key, teams: [range(0; ($fields | length) - 1; 3) as $i |
+            {team: $fields[$i], founder: $fields[$i + 1], agents: ($fields[$i + 2] |
+              dashboard_agents("0") | map({role, kind, model, state, branch, context,
+                                          cpu_percent, rss_kb, transcript_written_at}
+                                          + (if has("about") then {about} else {} end)))}]}'
+      else
+        "$JQ_BIN" -s --arg key "$key" --arg root "$(short_path "$ROOT")" '{project: $key, root: $root, teams: .}'
+      fi
     )$DASH_NL"
   done
-  # An authentication probe is useful only if a team can display the all-Claude marker.
-  if printf '%s' "$out" | "$JQ_BIN" -se "$TEAM_MODEL_MIX_JQ"'any(.[].teams[].model_mix; all_claude)' >/dev/null; then
+  if [ "$map_payload" -eq 1 ]; then
+    printf '%s' "$out" | "$JQ_BIN" -s --arg skipped "${skipped# }" --arg at "$(now_iso)" '
+      {at: $at, projects: ., unreadable_projects: (if $skipped == "" then [] else ($skipped | split(" ")) end)}'
+    return
+  fi
+  # Only the interactive dashboard needs the all-Claude marker. The map
+  # skips the Codex login-state probe and reads local state alone.
+  if [ "$no_probe" -eq 0 ] && printf '%s' "$out" | "$JQ_BIN" -se "$TEAM_MODEL_MIX_JQ"'any(.[].teams[].model_mix; all_claude)' >/dev/null; then
     if routing_gpt_available; then gpt_available=true; fi
   fi
   printf '%s' "$out" | "$JQ_BIN" -s --arg load "$(dash_load)" --arg mem "$(dash_mem_free_kb)" \
@@ -626,14 +790,15 @@ EOF
   if [ "${CLOCK_DASHBOARD_ACTIVE:-0}" = 1 ]; then say '  enabled delivery clocks check for due notices while this view is open.'; else say '  read-only: this view changes nothing.'; fi
 }
 
-# teamctl dashboard [--json] [--once] [--interval <seconds>] [--full]
+# teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--no-tick]
 cmd_dashboard() {
-  local json=0 once=0 interval=5 full="" socket="" doc key
+  local json=0 once=0 no_tick=0 interval=5 full="" socket="" doc key
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
       --once) once=1 ;;
       --full) full="--full" ;;
+      --no-tick) no_tick=1 ;;
       --interval)
         [ "$#" -ge 2 ] || die_usage "--interval needs a number of seconds"
         interval="$2"
@@ -646,7 +811,7 @@ cmd_dashboard() {
         shift
         ;;
       --socket=*) socket="${1#--socket=}" ;;
-      *) die_usage "usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>]" ;;
+      *) die_usage "usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>] [--no-tick]" ;;
     esac
     shift
   done
@@ -657,20 +822,31 @@ cmd_dashboard() {
   # tmx and $WOLFMUX_TMUX_SOCKET, which is right for the command line.
   dash_socket_set "$socket"
   if [ "$json" -eq 1 ]; then
-    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
-    dash_collect $full
+    if [ "$no_tick" -eq 0 ] && declare -F clock_dashboard_tick >/dev/null; then
+      clock_dashboard_tick >/dev/null 2>&1 || true
+    fi
+    # The map's private one-shot input keeps only what the feed consumes.
+    if [ "${WOLFMUX_DASHBOARD_MAP:-0}" = 1 ] && [ "$no_tick" -eq 1 ] && [ "$once" -eq 1 ] && [ -z "$full" ]; then
+      dash_collect "" 1 1
+    else
+      dash_collect "$full" "$no_tick"
+    fi
     return 0
   fi
   if [ "$once" -eq 1 ]; then
-    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
-    dash_render "$(dash_collect $full)"
+    if [ "$no_tick" -eq 0 ] && declare -F clock_dashboard_tick >/dev/null; then
+      clock_dashboard_tick >/dev/null 2>&1 || true
+    fi
+    dash_render "$(dash_collect "$full" "$no_tick")"
     return 0
   fi
   # The popup: draw, then wait for the interval OR for a key. q closes it, anything else
   # redraws at once. Not a terminal (a pipe, a test) and one draw is all there is to do.
   while :; do
-    if declare -F clock_dashboard_tick >/dev/null; then clock_dashboard_tick >/dev/null 2>&1 || true; fi
-    doc="$(dash_collect $full)"
+    if [ "$no_tick" -eq 0 ] && declare -F clock_dashboard_tick >/dev/null; then
+      clock_dashboard_tick >/dev/null 2>&1 || true
+    fi
+    doc="$(dash_collect "$full" "$no_tick")"
     printf '\033[H\033[2J'
     dash_render "$doc"
     printf '\n  q quits · any other key redraws now\n'

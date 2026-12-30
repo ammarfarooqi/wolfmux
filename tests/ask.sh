@@ -55,7 +55,10 @@ caller_resolve() {
 identity_refused_log() { :; }
 reg_exists() { case "$1" in lead | backend) return 0 ;; esac; return 1; }
 reg_list() { printf 'lead\nbackend\n'; }
-mail_announce() { printf '%s %s\n' "$1" "$3" >>"$WORK/announced"; }
+mail_announce() {
+  printf '%s %s\n' "$1" "$3" >>"$WORK/announced"
+  (_human_inbox_hook "$2")
+}
 
 REAL=1
 declare -F store_native_ask_create >/dev/null || REAL=0
@@ -105,6 +108,8 @@ run() { # <role|""> args... — sets OUT, ERR, RC
 dbq() { /usr/bin/sqlite3 -cmd '.timeout 5000' "$(store_db)" "$1"; }
 msgs() { dbq 'SELECT count(*) FROM msg;' 2>/dev/null; }
 item() { store_item_json "$1" | "$JQ_BIN" -r "$2"; }
+cli() { WOLFMUX_TMUX_SOCKET="ask-test-$$" WOLFMUX_LEGACY_SOCKET="ask-old-$$" "$REPO/bin/teamctl" "$@"; }
+human_index_has() { grep -q "^$1$_HI_US" "$(human_inbox_file)"; }
 
 echo "== file a question"
 run backend lead "Skip the slow suite?" --default "Run it" --within 15 --task "$t1"
@@ -158,6 +163,97 @@ echo native >"$PROJECT_STATE/store"
 check "no new message from any refusal" '[ "$(msgs)" = "$before" ]'
 run backend lead q --task "$t2"
 check "a human-tier question on a human task is fine" '[ $RC -eq 0 ]'
+
+echo "== human request cards"
+card="$WORK/card.json"
+cat >"$card" <<'JSON'
+{"kind":"question","action":"Name the project","why":"Only you can name it.","context":["The name is available.","It will appear on the dashboard."],"reply_label":"Project name","body":"Original note.\nSecond line.\n"}
+JSON
+before="$(msgs)"
+refuse "human question needs a card" 64 backend human "Project name"
+check "missing card explains the action line" 'printf %s "$ERR" | grep -qF "Start action with a verb"'
+for action in null '""' '"    "' '"Name\nthe project"' '"Project name"'; do
+  "$JQ_BIN" --argjson action "$action" '.action = $action' "$card" >"$WORK/invalid.json"
+  refuse "invalid action $action" 64 backend human "Project name" --card-file "$WORK/invalid.json"
+  check "invalid action explains the correction" 'printf %s "$ERR" | grep -qF "Start action with a verb"'
+done
+"$JQ_BIN" '.context[1] += "\u202e"' "$card" >"$WORK/invalid.json"
+refuse "bidi in an unrelated field is refused" 64 backend human "Project name" --card-file "$WORK/invalid.json"
+check "text error names the context field and limit" 'printf %s "$ERR" | grep -q "context\[1\].*110"'
+refuse "lead ask has no card" 64 backend lead "Project name" --card-file "$card"
+refuse "human ask cannot have two clock inputs" 64 backend human "Project name" --card-file "$card" --default "Keep it" --within 5
+check "clock error says where to put the timing" 'printf %s "$ERR" | grep -qF "put deadline_at and fallback in the card"'
+check "raw writer prevents filing without a card" '! store_ask_create backend human "Project name" human "" ""'
+check "all card refusals wrote nothing" '[ "$(msgs)" = "$before" ]'
+run backend human "Project name" --card-file "$card"
+qh="$OUT"
+check "valid card preserves the subject, original note and no default" \
+  '[ $RC -eq 0 ] && store_item_json "$qh" | "$JQ_BIN" -e '\''.title == "Project name" and .description == "Original note.\nSecond line.\n" and .ask.tier == "human" and .ask.due_at == ""'\'''
+
+deadline="2099-01-02T03:04:05+05:30"
+"$JQ_BIN" --arg deadline "$deadline" '. + {deadline_at:$deadline,fallback:"Keep the current name"}' "$card" >"$WORK/timed.json"
+refuse "human-authority task cannot have a timed card" 77 backend human "Project name" --card-file "$WORK/timed.json" --task "$t2"
+run backend human "Project name" --card-file "$WORK/timed.json"
+qt="$OUT"
+check "timed card supplies the existing default and exact deadline" \
+  '[ $RC -eq 0 ] && [ "$(item "$qt" .ask.due_at)" = "$deadline" ] && [ "$(item "$qt" .ask.default)" = "Keep the current name" ]'
+clock="$(
+  . "$WOLFMUX_HOME/lib/clock.sh"
+  candidates="$(ask_clock_candidates_json | "$JQ_BIN" -c --arg ask "$qt" '[.[] | select(.ref == $ask)]')"
+  _clock_start "$candidates" '[]' 1 1
+  store_clocks_json | "$JQ_BIN" -r --arg ask "$qt" '.[] | select(.ref == $ask) | .id'
+)"
+check "clock starts at the card deadline with its original offset" \
+  '[ "$(store_clocks_json | "$JQ_BIN" -r --arg clock "$clock" '\''.[] | select(.id == $clock) | .stage1_at'\'')" = "$deadline" ]'
+check "offset deadline is due at the matching UTC instant" \
+  '[ "$(store_clocks_due_json 2099-01-01T21:34:04Z | "$JQ_BIN" --arg clock "$clock" '\''any(.id == $clock)'\'')" = false ] &&
+   [ "$(store_clocks_due_json 2099-01-01T21:34:05Z | "$JQ_BIN" --arg clock "$clock" '\''any(.id == $clock)'\'')" = true ]'
+check "clock dispatch applies the card fallback exactly once at the deadline" \
+  '(now_iso() { printf "%s\n" 2099-01-01T21:34:05Z; }; store_clock_dispatch "$clock" 1 human "Default applied" "Keep the current name" backend) &&
+   [ "$(item "$qt" .ask.state)" = defaulted ] && [ "$(item "$qt" .ask.defaulted_at)" = 2099-01-01T21:34:05Z ] &&
+   ! store_clock_dispatch "$clock" 1 human "Default applied" "Keep the current name" backend'
+
+"$JQ_BIN" '.deadline_at = "2099-02-01T02:00:00.000100+02:00"' "$WORK/timed.json" >"$WORK/precise.json"
+run backend human "Project name" --card-file "$WORK/precise.json"
+precise="$OUT"
+precise_clock="$(store_clock_set question "$precise" human "")"
+check "a fractional deadline is still in the future at the preceding whole second" \
+  '[ -n "$precise_clock" ] &&
+   [ "$(store_clocks_due_json 2099-02-01T00:00:00Z | "$JQ_BIN" --arg clock "$precise_clock" '\''any(.id == $clock)'\'')" = false ] &&
+   [ "$(store_clocks_due_json 2099-02-01T00:00:01Z | "$JQ_BIN" --arg clock "$precise_clock" '\''any(.id == $clock)'\'')" = true ]'
+check "dispatch and direct default also wait past the preceding whole second" \
+  '(now_iso() { printf "%s\n" 2099-02-01T00:00:00Z; }; ! store_clock_dispatch "$precise_clock" 1 human q a && ! store_ask_default "$precise") &&
+   [ "$(item "$precise" .ask.state)" = open ]'
+
+before="$(msgs)"
+"$JQ_BIN" '.why = ("é" * 111)' "$card" >"$WORK/invalid.json"
+refuse "a 111-code-point reason is refused without truncation" 64 backend human "Project name" --card-file "$WORK/invalid.json"
+check "overlong field error identifies the reason limit" 'printf %s "$ERR" | grep -q "why.*110"'
+"$JQ_BIN" '.body += "\u0000"' "$card" >"$WORK/invalid.json"
+refuse "an embedded NUL in the note is refused" 64 backend human "Project name" --card-file "$WORK/invalid.json"
+"$JQ_BIN" '.deadline_at = "2000-01-01T00:00:00Z"' "$WORK/timed.json" >"$WORK/invalid.json"
+refuse "a past deadline is refused at the write boundary" 64 backend human "Project name" --card-file "$WORK/invalid.json"
+"$JQ_BIN" 'del(.fallback)' "$WORK/timed.json" >"$WORK/invalid.json"
+refuse "a deadline needs a fallback" 64 backend human "Project name" --card-file "$WORK/invalid.json"
+"$JQ_BIN" '.kind="decision" | del(.reply_label) | .options=[{label:"Name it",effect:"Give it a new name"},{label:"Wait",effect:"Keep the current name"}] | .default_option_index=0' "$WORK/timed.json" >"$WORK/decision.json"
+refuse "the default option must agree with the fallback" 64 backend human "Project name" --card-file "$WORK/decision.json"
+check "clock and text validation refuse before writing" '[ "$(msgs)" = "$before" ]'
+"$JQ_BIN" '.default_option_index=1' "$WORK/decision.json" >"$WORK/default-option.json"
+run backend human "Project name" --card-file "$WORK/default-option.json"
+check "the explicitly selected non-recommended option can be the default" \
+  '[ $RC -eq 0 ] && [ "$(dbq "SELECT json_extract(detail, '\''$.card.default_option_index'\'') FROM event WHERE kind='\''ask_create'\'' AND ref='\''$OUT'\''")" = 1 ]'
+for fraction in 1 12 123 1234 12345 123456 1234567 123456789; do
+  fractional="2099-01-02T03:04:05.${fraction}+05:30"
+  "$JQ_BIN" --arg date "$fractional" '.deadline_at = $date' "$WORK/timed.json" >"$WORK/fraction.json"
+  PATH="/usr/bin:/bin:$PATH" run backend human "Project name" --card-file "$WORK/fraction.json"
+  check "system Python accepts RFC 3339 fraction .$fraction and preserves its spelling" \
+    '[ $RC -eq 0 ] && [ "$(item "$OUT" .ask.due_at)" = "$fractional" ]'
+done
+fractional="2099-01-02T03:04:05.12345678901234Z"
+"$JQ_BIN" --arg date "$fractional" '.deadline_at = $date' "$WORK/timed.json" >"$WORK/fraction.json"
+PATH="/usr/bin:/bin:$PATH" run backend human "Project name" --card-file "$WORK/fraction.json"
+check "system Python preserves all fourteen fractional digits within the 35-character limit" \
+  '[ $RC -eq 0 ] && [ "$(item "$OUT" .ask.due_at)" = "$fractional" ]'
 
 echo "== footer"
 f="$(ask_render_footer "$(store_item_json "$q1")")"
@@ -219,6 +315,127 @@ else
   check "an answered ask is not pending" '! ask_task_pending $t1 backend'
   check "a human-tier reminder keeps it open; a later reply resolves it" \
     '[ "$(item $q2 .ask.state)" = open ] && store_msg_create lead backend Answer yes $q2 && [ "$(item $q2 .ask.state)" = answered ]'
+  echo "== real store: withdraw a question"
+  closed_task="$(new_task backend)"
+  withdrawal="$(store_ask_create backend lead 'Should we keep going?' propose 'Continue' 5 "$closed_task")"
+  clock="$(store_clock_set question "$withdrawal" lead 5 10 backend 2000-01-01T00:00:00Z)"
+  store_task_close "$closed_task" 'Task finished' '' lead force
+  check 'a question and its clock remain open when its task closes' \
+    'ask_task_pending "$closed_task" backend && [ "$(store_clocks_json question "$withdrawal" | "$JQ_BIN" length)" = 1 ]'
+  run lead --withdraw "$withdrawal" 'Decided for the worker'
+  check 'the team lead who received a worker question cannot withdraw it' \
+    '[ "$RC" = 77 ] && [[ "$ERR" = *"Only the asker"* ]] && [ "$(item "$withdrawal" .ask.state)" = open ]'
+  CALLER_TEAM_STUB=review run backend --withdraw "$withdrawal" 'Same role, wrong team'
+  check 'a matching role name in a different team cannot withdraw it' '[ "$RC" = 77 ]'
+  NOT_HERE=detached run backend --withdraw "$withdrawal" 'Unproven caller'
+  check 'inherited identity cannot withdraw a question' '[ "$RC" = 77 ]'
+  run backend --withdraw "$withdrawal" $' \t\n'
+  check 'withdrawal requires a nonblank reason' \
+    '[ "$RC" = 64 ] && [ "$(item "$withdrawal" .ask.state)" = open ]'
+  run backend --withdraw "$a" 'Ordinary reply'
+  check 'an ordinary message is a missing question, distinct from a failed write' \
+    '[ "$RC" = 5 ] && [[ "$ERR" = *"No such question"* ]]'
+  run backend --withdraw "$q1" 'Already answered'
+  check 'an answered question stays answered' \
+    '[ "$RC" = 3 ] && [[ "$ERR" = *"already closed"* ]] && [ "$(item "$q1" .ask.answer)" = "$a" ]'
+  reason=$'We finished the task.\nKeep the "original" question in the record.'
+  dbq "CREATE TRIGGER refuse_withdrawal BEFORE UPDATE OF state ON ask WHEN NEW.msg_id=${withdrawal#m}
+    BEGIN SELECT RAISE(ABORT,'fixture write failure'); END;"
+  run backend --withdraw "$withdrawal" "$reason"
+  check 'a failed store write leaves the question open and reports a store failure' \
+    '[ "$RC" = 1 ] && [[ "$ERR" = *"Could not withdraw question $withdrawal"* ]] &&
+      [[ "$ERR" != *"No such question"* ]] && [ "$(item "$withdrawal" .ask.state)" = open ]'
+  dbq 'DROP TRIGGER refuse_withdrawal;'
+  CLOCKS=off run backend --withdraw "$withdrawal" "$reason"
+  check 'the asker can withdraw with clocks off, and the reason, actor and time survive' \
+    '[ "$RC" = 0 ] && [[ "$OUT" = *"Withdrew question $withdrawal"* ]] &&
+      store_item_json "$withdrawal" | "$JQ_BIN" -e --arg reason "$reason" '\''
+        .ask.state == "withdrawn" and .ask.withdrawal.by == "backend" and
+        (.ask.withdrawal.at | endswith("Z")) and .ask.withdrawal.reason == $reason and
+        .ask.answer == "" and .ask.answered_at == "" and .ask.defaulted_at == ""'\'''
+  check 'the question record shows the withdrawal and its reason' \
+    'rendered="$(ask_render_footer "$(store_item_json "$withdrawal")")" &&
+      [[ "$rendered" = *"withdrawn by backend at "*"$reason" ]]'
+  check 'the original question disappears from unread mail, open asks and clock candidates' \
+    '[ "$(item "$withdrawal" .status)" = closed ] &&
+      store_native_inbox_json lead | "$JQ_BIN" -e --arg id "$withdrawal" "all(.id != \$id)" &&
+      ! ask_task_pending "$closed_task" backend &&
+      ask_clock_candidates_json | "$JQ_BIN" -e --arg id "$withdrawal" "all(.ref != \$id)"'
+  check 'withdrawal stops both due clock stages without reminders or escalation' \
+    '[ "$(store_clocks_json question "$withdrawal" | "$JQ_BIN" length)" = 0 ] &&
+      [ "$(dbq "SELECT stop_why FROM clock WHERE id=${clock#c};")" = withdrawn ] &&
+      before="$(msgs)" && ! store_clock_dispatch "$clock" 1 lead reminder body &&
+      ! store_clock_dispatch "$clock" 2 backend escalation body && [ "$(msgs)" = "$before" ]'
+  run backend --withdraw "$withdrawal" 'Duplicate withdrawal'
+  check 'a second withdrawal is refused, and a later reply remains ordinary mail' \
+    '[ "$RC" = 3 ] && [[ "$ERR" = *"already closed"* ]] &&
+      store_msg_create lead backend Answer late "$withdrawal" >/dev/null &&
+      [ "$(item "$withdrawal" .ask.state)" = withdrawn ] &&
+      [ "$(dbq "SELECT group_concat(kind) FROM event WHERE ref='\''$withdrawal'\'' AND kind IN('\''ask_withdraw'\'','\''ask_answer'\'','\''ask_default'\'');")" = ask_withdraw ]'
+  human_question="$(store_ask_create "$WOLFMUX_HUMAN" backend 'Human question?' human '' '')"
+  check 'the public command preserves a reason spelled like a project flag' \
+    'cli ask --withdraw "$human_question" --project=literal-reason &&
+      [ "$(item "$human_question" .ask.withdrawal.reason)" = --project=literal-reason ]'
+
+  scoped_question="$(store_ask_create "$WOLFMUX_HUMAN" backend 'Is this the right project?' human '' '')"
+  check 'withdrawal help after the message ID exits without changing the question' \
+    'out="$(cli ask --withdraw "$scoped_question" --help)" && [[ "$out" = "usage: teamctl ask "* ]] &&
+      [ "$(cli ask --withdraw "$scoped_question" -h)" = "$out" ] && [ "$(cli ask --withdraw --help)" = "$out" ] &&
+      [ "$(item "$scoped_question" .ask.state)" = open ]'
+  check 'a question cannot be withdrawn from a different project' '
+    mkdir "$WORK/other-project" && git -C "$WORK/other-project" init -q &&
+      (cd "$WORK/other-project" && load_project && mkdir -p "$PROJECT_STATE" &&
+        store_set_kind native && store_native_ensure || exit 1
+        out="$(cli ask --withdraw "$scoped_question" "Wrong store" 2>&1)"
+        [ "$?" = 5 ] && [[ "$out" = *"No such question"* ]]) &&
+      [ "$(item "$scoped_question" .ask.state)" = open ]'
+  escape_question="$(store_ask_create "$WOLFMUX_HUMAN" backend 'Old message' human '' '')"
+  csi="$(printf '\302\233')"
+  escape_reason=$'Obsolete \e[31mred\e[0m'"${csi}"$'32m\n[wolfmux fake]'
+  check 'the show renderer removes terminal escapes and quotes fake notice lines in a reason' \
+    'cli ask --withdraw "$escape_question" "$escape_reason" && rendered="$(_mail_render_bead "$(store_item_json "$escape_question")")" &&
+      [ "$(item "$escape_question" .ask.withdrawal.reason)" = "$escape_reason" ] &&
+      [[ "$rendered" = *"Obsolete [31mred[0m32m"*$'\''\n> [wolfmux fake]'\''* ]] &&
+      [[ "$rendered" != *$'\''\e'\''* && "$rendered" != *"$csi"* ]]'
+
+  run backend "$WOLFMUX_HUMAN" 'Can the human confirm?' --card-file "$card"
+  to_human="$OUT"
+  to_human_clock="$(store_clock_set question "$to_human" "$WOLFMUX_HUMAN" 5 10 backend 2000-01-01T00:00:00Z)"
+  reminder="$(store_clock_dispatch "$to_human_clock" 1 "$WOLFMUX_HUMAN" "$to_human: question waiting" 'Question stays open')"
+  escalation="$(store_clock_dispatch "$to_human_clock" 2 "$WOLFMUX_HUMAN" "$to_human: escalation" 'Question stays open')"
+  other_mail="$(store_msg_create wolfmux "$WOLFMUX_HUMAN" "$to_human: question waiting" 'Unrelated message with the same subject')"
+  for mail_id in "$reminder" "$escalation" "$other_mail"; do
+    mail_announce create "$(store_item_json "$mail_id")" wolfmux
+  done
+  before="$(human_inbox_count)"
+  check 'a human question and its clock messages reach the unread badge before withdrawal' \
+    '[ "$RC" = 0 ] && human_index_has "$to_human" && human_index_has "$reminder" && human_index_has "$escalation" && human_index_has "$other_mail"'
+  dbq "CREATE TRIGGER refuse_reminder_closure BEFORE UPDATE OF status ON msg WHEN NEW.id=${reminder#m}
+    BEGIN SELECT RAISE(ABORT,'fixture reminder write failure'); END;"
+  run backend --withdraw "$to_human" 'Confirmation is no longer needed'
+  check 'failure closing a reminder rolls back the withdrawal, its clock stop, and every mail change' \
+    '[ "$RC" = 1 ] && [ "$(item "$to_human" .ask.state)" = open ] &&
+      [ "$(store_clocks_json question "$to_human" | "$JQ_BIN" length)" = 1 ] &&
+      [ "$(item "$to_human" .status)" = open ] && [ "$(item "$reminder" .status)" = open ] &&
+      [ "$(item "$escalation" .status)" = open ] && [ "$(human_inbox_count)" = "$before" ]'
+  dbq 'DROP TRIGGER refuse_reminder_closure;'
+  run backend --withdraw "$to_human" 'Confirmation is no longer needed'
+  check 'withdrawal closes the recorded reminder and escalation, while same-subject mail stays open' \
+    '[ "$RC" = 0 ] && [ "$(item "$reminder" .status)" = closed ] && [ "$(item "$escalation" .status)" = closed ] &&
+      [ "$(item "$other_mail" .status)" = open ]'
+  check 'withdrawal removes the question and its clock messages from the human inbox index' \
+    '[ "$(human_inbox_count)" = "$((before - 3))" ] &&
+      ! human_index_has "$to_human" && ! human_index_has "$reminder" && ! human_index_has "$escalation" && human_index_has "$other_mail"'
+
+  run backend "$WOLFMUX_HUMAN" 'Question answered before withdrawal' --card-file "$card"
+  answered_first="$OUT"
+  answered_clock="$(store_clock_set question "$answered_first" "$WOLFMUX_HUMAN" 5 '' '' 2000-01-01T00:00:00Z)"
+  answered_reminder="$(store_clock_dispatch "$answered_clock" 1 "$WOLFMUX_HUMAN" "$answered_first: question waiting" 'Question stays open')"
+  reply="$(store_msg_create "$WOLFMUX_HUMAN" backend Answer yes "$answered_first")"
+  run backend --withdraw "$answered_first" 'Too late'
+  check 'an answer filed first prevents withdrawal and leaves its reminder alone' \
+    '[ "$RC" = 3 ] && [ "$(item "$answered_first" .ask.answer)" = "$reply" ] && [ "$(item "$answered_reminder" .status)" = open ]'
+
   echo "== real store: reply against default"
   bad=0
   for i in 1 2 3 4 5; do

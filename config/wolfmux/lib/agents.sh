@@ -219,7 +219,7 @@ agent_state() {
 }
 
 # new_record <role> <kind> <model-key> <workdir> <branch> <base-ref> <base-commit> <kickoff>
-#            <spawned-by> [<repo>] [<branch-created 0|1>]
+#            <spawned-by> [<repo>] [<branch-created 0|1>] [<about>]
 # repo: the repository this agent's worktree and branch live in, empty for this project.
 # branch_created: 1 when teamctl made that branch, and only then is it ever deleted again.
 new_record() {
@@ -241,16 +241,18 @@ new_record() {
     --arg base_ref "$6" --arg base_commit "$7" --arg kickoff "$8" --arg now "$(now_iso)" \
     --arg spawned_by "${9:-operator}" --arg permissions "$permissions" --arg model_id "$MODEL_ID" --arg billing "$MODEL_BILLING" \
     --arg repo "${10:-}" --arg branch_created "${11:-0}" --arg session_id "$session_id" --arg model_source "$MODEL_SOURCE" \
-    --arg model_context "$MODEL_CONTEXT" \
+    --arg model_context "$MODEL_CONTEXT" --arg about "${12:-}" \
     '{role: $role, kind: $kind, model: $model, model_id: $model_id, model_source: $model_source, model_context: $model_context,
       model_at: (if $model_id == "" then "" else $now end), label: $label, family: $family, billing: $billing, launcher: $launcher,
       workdir: $workdir, repo: $repo, branch: $branch, branch_created: $branch_created, base_ref: $base_ref, base_commit: $base_commit,
       kickoff: $kickoff, spawned_by: $spawned_by, permissions: $permissions, session_id: $session_id,
-      pane_id: "", state: "starting", created_at: $now, updated_at: $now}' |
+      pane_id: "", state: "starting", created_at: $now, updated_at: $now}
+      + (if $about == "" then {} else {about: $about} end)' |
     reg_put "$1"
 }
 
-# start_permitted — who is starting this team? You: always ("operator"). An agent: only a
+# start_permitted — who is starting this team? You ("operator"), with the proof every command asks
+# of a caller with no role (caller_no_role_proven). An agent: only a
 # lead, and only its own team or a team that does not exist yet (policy lead-teams of ITS
 # team, default on). Never a worker, never somebody else's existing team. Prints the
 # founder's Beads name; exit status 1 means refused.
@@ -263,6 +265,10 @@ start_permitted() {
   fi
   role="$(caller_role)"
   if [ -z "$role" ]; then
+    caller_no_role_proven || {
+      warn "$(human_terminal_refusal)"
+      return 1
+    }
     printf 'operator\n'
     return 0
   fi
@@ -425,7 +431,7 @@ start_team_exists() {
 
 cmd_start() {
   local model="" attach=1 beads="ask" pane branch opt_lead="" opt_worker="" opt_spawn="" resume=0 role stopped="" previous previous_model="" previous_session="" previous_kept="" handover="" founder="operator" ticket="" pin=""
-  local prior_created="" prior_handover="" prior_by="" hfile="" hbody="" hsender="" hmsg=""
+  local prior_created="" prior_handover="" prior_by="" prior_about="" hfile="" hbody="" hsender="" hmsg=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --no-attach | -d) attach=0 ;;
@@ -558,6 +564,7 @@ cmd_start() {
   if reg_exists "$WOLFMUX_LEAD_ROLE"; then
     prior_created="$(reg_field "$WOLFMUX_LEAD_ROLE" created_at || true)"
     prior_handover="$(reg_field "$WOLFMUX_LEAD_ROLE" handover || true)"
+    prior_about="$(reg_field "$WOLFMUX_LEAD_ROLE" about || true)"
   fi
   prior_by="$(reg_field "$WOLFMUX_LEAD_ROLE" spawned_by 2>/dev/null || true)"
   [ -n "$prior_by" ] || prior_by="$(meta_get founder 2>/dev/null || true)"
@@ -596,7 +603,7 @@ cmd_start() {
         previous_session="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
         previous_kept="$(meta_get lead_session 2>/dev/null || true)"
         branch="$(gitr symbolic-ref --short -q HEAD || printf 'detached')"
-        new_record "$WOLFMUX_LEAD_ROLE" lead "$model" "$ROOT" "$branch" "$branch" "$(gitr rev-parse HEAD)" 0 operator "" 0
+        new_record "$WOLFMUX_LEAD_ROLE" lead "$model" "$ROOT" "$branch" "$branch" "$(gitr rev-parse HEAD)" 0 operator "" 0 "$prior_about"
         lead_restore "$prior_created" "$prior_handover" "$prior_by"
         meta_put lead_model "$model"
         # Another model, the same conversation: --continue asked for that one, not a new one (and when the
@@ -648,7 +655,7 @@ cmd_start() {
       die "teamctl start --continue: this Codex lead has no conversation of its own to reopen$([ -n "$previous_session" ] && printf ': its rollout (%s) is gone' "$previous_session" || printf ': no id is on its record (it is learned when a turn finishes)'). Name it (the id is in the rollout's name; \`codex resume\` lists them): teamctl start $model$([ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || printf ' --team %s' "$TEAM") --resume <id>. Or start it fresh, without --continue."
     fi
   fi
-  new_record "$WOLFMUX_LEAD_ROLE" lead "$model" "$ROOT" "$branch" "$branch" "$(gitr rev-parse HEAD)" 0 "$founder" "" 0
+  new_record "$WOLFMUX_LEAD_ROLE" lead "$model" "$ROOT" "$branch" "$branch" "$(gitr rev-parse HEAD)" 0 "$founder" "" 0 "$prior_about"
   lead_restore "$prior_created" "$prior_handover" "$prior_by"
   if [ -n "$handover" ]; then reg_set "$WOLFMUX_LEAD_ROLE" handover "$handover"; fi
   if [ -n "$hfile" ]; then
@@ -1015,6 +1022,34 @@ _agent_guard_security_launch() {
   done <<< "$security"
 }
 
+_agent_about_option_check() {
+  case "$1" in
+    --* | -T) die_usage "$2 description cannot start with -- or be -T." ;;
+  esac
+}
+
+_agent_about_check() {
+  printf '%s' "$1" | "$JQ_BIN" -Rse '
+    length <= 120 and test("[^[:space:]]") and (test("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]") | not)
+  ' >/dev/null || die_usage "$2 needs one plain line of 1 to 120 characters without control characters."
+}
+
+cmd_about() {
+  if [ "$#" -ge 2 ]; then _agent_about_option_check "$2" about; fi
+  [ "$#" -eq 2 ] || die_usage 'usage: teamctl about <role> "<one plain line>"'
+  require_role_arg "$1"
+  local role="$ROLE_ARG"
+  require_tools
+  _agent_about_check "$2" "about"
+  load_project
+  require_manager about "$role"
+  lock_acquire
+  reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
+  reg_set "$role" about "$2"
+  lock_release
+  say "Saved the description for $role."
+}
+
 # --- teamctl spawn <role> [<model>] ---------------------------------------------
 # The branch: the team's template, or exactly what --branch says. The repository: this
 # project, or the one --repo names. Everything is resolved and refused before a worktree,
@@ -1028,6 +1063,7 @@ _agent_spawn() {
   local from_tree="" old_record="" old_branch="" old_keep="" old_pane dirty
   local want_branch="" ticket="" repo_arg="" repo="" spawn_repo trees repo_note=""
   local pin="" link=0 linked=0 base_given=0
+  local about="" has_about=0 about_scope=""
   if [ "${WOLFMUX_NO_KICKOFF:-}" = "1" ]; then kickoff=0; fi
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -1070,6 +1106,14 @@ _agent_spawn() {
         why="$2"
         shift
         ;;
+      --about)
+        [ "$#" -ge 2 ] || die_usage "--about needs one plain line of 1 to 120 characters."
+        [ "$has_about" -eq 0 ] || die_usage "--about takes one description. Supply it once."
+        _agent_about_option_check "$2" --about
+        about="$2"
+        has_about=1
+        shift
+        ;;
       --no-kickoff) kickoff=0 ;;
       --link-node-modules) link=1 ;;
       -*) die_usage "unknown option for spawn: $1" ;;
@@ -1077,11 +1121,12 @@ _agent_spawn() {
     esac
     shift
   done
-  [ -n "$role" ] || die_usage "usage: teamctl spawn <role> [<model>] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]   (models: $WOLFMUX_MODEL_KEYS)"
+  [ -n "$role" ] || die_usage "usage: teamctl spawn <role> [<model>] [--about \"<one plain line>\"] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]   (models: $WOLFMUX_MODEL_KEYS)"
   if [ -n "$from_tree" ] && [ -n "$repo_arg" ]; then die_usage "--repo and --from-worktree do not go together: a handed-over worktree stays in the repository it belongs to"; fi
   require_new_role_arg "$role"
   [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die_usage "'lead' is reserved; the lead is created by: teamctl start"
   require_tools
+  if [ "$has_about" -eq 1 ]; then _agent_about_check "$about" "--about"; fi
   load_project
   ensure_state_dirs
   require_session
@@ -1201,7 +1246,7 @@ _agent_spawn() {
     # Only a brand-new worktree: a handed-over one already has the dependencies it installed.
     if disk_link_wanted "$link" && disk_link_node_modules "$spawn_repo" "$path"; then linked=1; fi
   fi
-  new_record "$role" worker "$model" "$path" "$branch" "$base_ref" "$base_commit" "$kickoff" "${spawner:-operator}" "$repo" 1
+  new_record "$role" worker "$model" "$path" "$branch" "$base_ref" "$base_commit" "$kickoff" "${spawner:-operator}" "$repo" 1 "$about"
   _agent_record_route "$role" "$model" "$why" "$route_focus" "$route_ids" "$route_policy"
   if [ -n "$pin" ]; then reg_set "$role" session_id "$pin"; fi
   if [ "$old_keep" = "on" ]; then reg_set "$role" keep_build on; fi
@@ -1248,6 +1293,10 @@ _agent_spawn() {
   if [ -n "$repo" ]; then say "repo:      $(short_path "$repo")   (another repository; the guard holds this teammate to the worktree below)"; fi
   say "branch:    $branch  (base: $base_ref @ $(printf '%s' "$base_commit" | cut -c1-12))"
   say "worktree:  $(short_path "$path")"
+  if [ "$has_about" -eq 0 ]; then
+    [ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || about_scope=" --team $TEAM"
+    say "Add a description with: teamctl about $role \"Describe this role\"$about_scope"
+  fi
   if [ -n "$from_tree" ]; then
     say "handed over: the worktree of $from_tree (its branch $old_branch and its commits are kept)"
     # The point of a handover is that the install is not repeated, and from v1.17.0 parking
@@ -1364,8 +1413,16 @@ build_role_prompt() {
 # review-gate) and 4 (stop-gate); release 3 (lib/authority.sh) is called next to it, each only while its
 # policy is on. Prints nothing when they are all off, so the prompt is as it was.
 _role_policy_protocol() {
-  local kind="$1" text="" gate
-  if declare -F contract_on >/dev/null && contract_on; then
+  local kind="$1" contract=0 review=0 gate=""
+  if declare -F contract_on >/dev/null && contract_on; then contract=1; fi
+  if declare -F review_on >/dev/null && review_on; then review=1; fi
+  if declare -F stopgate_hook >/dev/null; then gate="$(policy_get stop-gate 2>/dev/null)"; fi
+  _role_policy_protocol_text "$kind" "$contract" "$review" "$gate"
+}
+
+_role_policy_protocol_text() {
+  local kind="$1" contract="$2" review="$3" gate="$4" text=""
+  if [ "$contract" -eq 1 ]; then
     if [ "$kind" = "lead" ]; then
       text="$text- Classify the task with --class. Write the contract before you assign: --done, and --check or --evidence. A brief names the task id and does not retell the contract.
 "
@@ -1374,7 +1431,7 @@ _role_policy_protocol() {
 "
     fi
   fi
-  if declare -F review_on >/dev/null && review_on; then
+  if [ "$review" -eq 1 ]; then
     if [ "$kind" = "lead" ]; then
       text="$text- A reported task waits in review. Run teamctl verify <id>, merge the work, then teamctl accept <id>. Send it back with teamctl reopen <id> \"<why>\". Use accept --override only with a reason you would show the human.
 "
@@ -1383,8 +1440,7 @@ _role_policy_protocol() {
 "
     fi
   fi
-  if declare -F stopgate_hook >/dev/null; then
-    gate="$(policy_get stop-gate 2>/dev/null)"
+  if [ -n "$gate" ]; then
     if [ "$kind" = "worker" ] && { [ "$gate" = "workers" ] || [ "$gate" = "all" ]; }; then
       text="$text- Stop gate is on: do not end your turn while your task is in progress. End it with \`teamctl done\`, \`teamctl blocked \"<why>\"\` or \`teamctl ask\`.
 "
@@ -2491,10 +2547,11 @@ disk_kb() {
 # transcripts_dir <worktree> — where Claude Code keeps the conversations of an agent that ran
 # there: a folder named after the path, every other character turned into "-"
 transcripts_dir() {
-  local base real
+  local base real LC_ALL=C
   base="$(transcripts_base)"
   real="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
-  printf '%s/%s\n' "$base" "$(printf '%s' "$real" | LC_ALL=C sed 's|[^A-Za-z0-9]|-|g')"
+  # Match the path's bytes, preserving embedded line breaks as the line-based reader did.
+  printf '%s/%s\n' "$base" "${real//[^A-Za-z0-9$'\n']/-}"
 }
 
 # --- context use (status shows it; a lead reads it to decide reuse against respawn) ---
@@ -2528,6 +2585,7 @@ _ctx_of_claude() {
   # contents (teamctl dashboard shows when the transcript was last written). Set here, so
   # there is never a second piece of code working out where an agent's transcript lives.
   CTX_FILE="$newest"
+  [ "${3:-}" != "path-only" ] || return 0
   # One pass over its tail, shared with every other reader of a transcript (lib/models.sh).
   models_transcript_tail "$newest"
   # The model is taken only from the agent's OWN conversation: the newest file of a folder may
@@ -2551,45 +2609,100 @@ _ctx_of_transcript() {
   CTX_REQUESTS="$MT_REQUESTS"
 }
 
-# _ctx_of_codex <workdir> — sets CTX_TOKENS, CTX_REQUESTS and CTX_WINDOW from the newest
+# _ctx_codex_candidates — at most 25 rollouts, newest modification time first.
+_ctx_codex_candidates() {
+  local candidates base="${WOLFMUX_CODEX_SESSIONS:-${CODEX_HOME:-$HOME/.codex}/sessions}"
+  [ -d "$base" ] || return 0
+  candidates="$(find "$base" -type f -name 'rollout-*.jsonl' -exec stat -f '%m%t%N' {} + 2>/dev/null |
+    sort -rn | cut -f2- | sed -n '1,25p')" || return 0
+  printf '%s\n' "$candidates"
+}
+
+_ctx_codex_workdir() {
+  head -n 1 "$1" 2>/dev/null | "$JQ_BIN" -Rr 'fromjson? | select(.type == "session_meta") | .payload.cwd // empty' 2>/dev/null || true
+}
+
+# Share discovery and header reads within one dashboard. Normal context callers
+# still look up just their own rollout and stop at the first matching workdir.
+_ctx_index_codex() {
+  local file cwd header
+  while IFS= read -r -d '' file && IFS= read -r -d '' cwd; do
+    ctx_codex_files[$ctx_codex_count]="$file"
+    ctx_codex_cwds[$ctx_codex_count]="$cwd"
+    ctx_codex_count=$((ctx_codex_count + 1))
+  done < <(
+    while IFS= read -r file; do
+      [ -n "$file" ] && [ -f "$file" ] || continue
+      header=""
+      IFS= read -r header 2>/dev/null <"$file" || true
+      printf '%s\n%s\n' "$file" "$header"
+    done < <(_ctx_codex_candidates) |
+      "$JQ_BIN" -nRj '
+        foreach inputs as $line ({file: null};
+          if .file == null then {file: $line}
+          else {
+            file: null, path: .file,
+            cwd: (($line | fromjson? | objects | select(.type == "session_meta") |
+                  .payload.cwd? | strings | select(length > 0 and (contains("\u0000") | not))) // "")
+          } end;
+          if .cwd != null and .cwd != "" then .path, "\u0000", .cwd, "\u0000" else empty end
+        )' 2>/dev/null
+  )
+}
+
+# _ctx_of_codex <workdir> [use-dashboard-index] — sets CTX_TOKENS, CTX_REQUESTS and CTX_WINDOW from the newest
 # rollout under the codex sessions directory (WOLFMUX_CODEX_SESSIONS, else Codex's own
 # location) whose session was started with cwd = this worktree: the last token_count event
 # in it, which also states the window Codex actually serves. The 25 newest rollouts are
 # looked at; none of them matches, or the event shape is unknown, and nothing is reported.
+CTX_CODEX_ROWS_JQ='
+    fromjson? | select(.type == "event_msg" and .payload.type == "token_count" and (.payload.info != null)) |
+    [(.payload.info.last_token_usage.total_tokens // .payload.info.total_token_usage.total_tokens // 0),
+     (.payload.info.model_context_window // 0)]'
+
 _ctx_of_codex() {
-  local base="${WOLFMUX_CODEX_SESSIONS:-${CODEX_HOME:-$HOME/.codex}/sessions}" f real cands stats last="" reqs=0 line meta
+  local f real stats last="" reqs=0 line meta i tab=$'\t'
   CTX_TOKENS="" CTX_REQUESTS="" CTX_WINDOW="" CTX_FILE=""
-  [ -d "$base" ] || return 0
   real="$(cd "$1" 2>/dev/null && pwd -P)" || return 0
-  cands="$(find "$base" -type f -name 'rollout-*.jsonl' -exec stat -f '%m%t%N' {} + 2>/dev/null | sort -rn | cut -f2- | sed -n '1,25p')" || cands=""
-  while IFS= read -r f; do
-    [ -n "$f" ] && [ -f "$f" ] || continue
-    meta="$(head -n 1 "$f" 2>/dev/null | "$JQ_BIN" -Rr 'fromjson? | select(.type == "session_meta") | .payload.cwd // empty' 2>/dev/null)" || meta=""
-    if [ "$meta" != "$1" ] && [ "$meta" != "$real" ]; then continue; fi
-    stats="$(tail -n 400 "$f" 2>/dev/null | "$JQ_BIN" -Rr '
-      fromjson? | select(.type == "event_msg" and .payload.type == "token_count" and (.payload.info != null)) |
-      [(.payload.info.last_token_usage.total_tokens // .payload.info.total_token_usage.total_tokens // 0),
-       (.payload.info.model_context_window // 0)] | @tsv' 2>/dev/null)" || stats=""
-    while IFS="$(printf '\t')" read -r line; do
-      [ -n "$line" ] || continue
-      reqs=$((reqs + 1))
-      last="$line"
+  if [ "${2:-0}" = 1 ]; then
+    for ((i=0; i<ctx_codex_count; i++)); do
+      meta="${ctx_codex_cwds[i]}"
+      if [ "$meta" != "$1" ] && [ "$meta" != "$real" ]; then continue; fi
+      f="${ctx_codex_files[i]}"
+      [ -f "$f" ] || continue
+      CTX_FILE="$f"
+      break
+    done
+  else
+    while IFS= read -r f; do
+      [ -n "$f" ] && [ -f "$f" ] || continue
+      meta="$(_ctx_codex_workdir "$f")"
+      if [ "$meta" != "$1" ] && [ "$meta" != "$real" ]; then continue; fi
+      CTX_FILE="$f"
+      break
     done <<EOF
+$(_ctx_codex_candidates)
+EOF
+  fi
+  [ -n "$CTX_FILE" ] || return 0
+  [ "${3:-}" != "path-only" ] || return 0
+  stats="$(tail -n 400 "$CTX_FILE" 2>/dev/null | "$JQ_BIN" -Rr "$CTX_CODEX_ROWS_JQ | @tsv" 2>/dev/null)" || stats=""
+  while IFS="$tab" read -r line; do
+    [ -n "$line" ] || continue
+    reqs=$((reqs + 1))
+    last="$line"
+  done <<EOF
 $stats
 EOF
-    CTX_FILE="$f" # the rollout this reader opened: its timestamp is what dashboard shows
-    break         # the newest rollout of this worktree is the one
-  done <<EOF
-$cands
-EOF
   [ -n "$last" ] || return 0
-  CTX_TOKENS="$(printf '%s' "$last" | cut -f1)"
-  CTX_WINDOW="$(printf '%s' "$last" | cut -f2)"
+  CTX_TOKENS="${last%%"$tab"*}"
+  CTX_WINDOW="${last#*"$tab"}"
+  CTX_WINDOW="${CTX_WINDOW%%"$tab"*}"
   CTX_REQUESTS="$reqs"
   return 0
 }
 
-# agent_context <workdir> <model-key> <family> [<session-id>] [<recorded-window>] [<recorded-id>] [<recorded-at>] [<compact-window>]
+# agent_context <workdir> <model-key> <family> [<session-id>] [<recorded-window>] [<recorded-id>] [<recorded-at>] [<compact-window>] [<use-dashboard-index>]
 # Also CTX_LIMIT: where this agent's CLI compacts (context_limit_for, lib/policy.sh), from its
 # model's window and the compact window on its record. It is the one number a view shows a share
 # of; "" = unknown, and then tokens are shown alone.
@@ -2605,24 +2718,28 @@ EOF
 # and MR_WINDOW behind for the caller. A model nobody can name has no window either: tokens
 # alone, never a share of what the key happens to mean today.
 agent_context() {
-  local computed
   CTX_TOKENS="" CTX_WINDOW="" CTX_LIMIT="" CTX_REQUESTS="0" CTX_FILE="" CTX_MODEL="" CTX_MODEL_AT=""
-  # MR_*: which model it runs, by the one resolver (lib/models.sh). Args 6 and 7 are the id and
-  # the time of it on its record. An agent that is not on an alias keeps its recorded id.
-  MR_ID="${6:-}" MR_HOW="" MR_LABEL="" MR_MARK="" MR_WINDOW=""
   if [ "$3" = "codex" ]; then
-    _ctx_of_codex "$1"
+    _ctx_of_codex "$1" "${9:-0}"
   else
     _ctx_of_claude "$1" "${4:-}"
   fi
-  if models_is_alias "$2"; then
-    models_running "$2" "${6:-}" "${5:-}" "${7:-}" "$CTX_MODEL" "$CTX_MODEL_AT"
+  agent_context_limit "$2" "$3" "${5:-}" "${6:-}" "${7:-}" "${8:-}"
+}
+
+# agent_context_limit <model> <family> <window> <recorded-id> <recorded-at> <compact-window>
+# Resolve a window from the context reader's observations and the registry.
+agent_context_limit() {
+  local computed
+  MR_ID="$4" MR_HOW="" MR_LABEL="" MR_MARK="" MR_WINDOW=""
+  if models_is_alias "$1"; then
+    models_running "$1" "$4" "$3" "$5" "$CTX_MODEL" "$CTX_MODEL_AT"
     computed="$MR_WINDOW"
   else
-    computed="$(model_context_window "$2" 2>/dev/null)" || computed=""
+    computed="$(model_context_window "$1" 2>/dev/null)" || computed=""
   fi
   [ -n "$CTX_WINDOW" ] || CTX_WINDOW="$computed"
-  context_limit_for "$3" "$CTX_WINDOW" "${8:-}"
+  context_limit_for "$2" "$CTX_WINDOW" "$6"
   return 0
 }
 

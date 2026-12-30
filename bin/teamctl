@@ -148,7 +148,7 @@ unset _wm_home_given _wm_data_given
 # and `teamctl policy` still set them.
 unset WOLFMUX_ORPHAN_STEWARD
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard map map-confirm map-terminal restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -164,7 +164,6 @@ for module in provider-env common registry tmuxctl worktree disk reclaim finish 
 done
 TEAMCTL_ARGS="$*"
 trap 'teamctl_on_exit' EXIT
-tm_adopt_legacy_server
 
 usage() {
   /bin/cat <<'EOF'
@@ -210,7 +209,8 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       too, but writes ~/.claude/settings.json for every new session
                   --ticket: the team's default ticket key, for a branch template that asks for one
   Workers
-    teamctl spawn <role> [<model>] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
+    teamctl spawn <role> [<model>] [--about "<one plain line>"] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
+        --about records what the agent is for in one line of up to 120 characters.
         --branch: that exact branch name · --ticket: the key a branch template asks for (teamctl policy branch-template)
         --repo: worktree and branch in ANOTHER git repository; the guard holds the teammate to that worktree
         --from-worktree: a fresh conversation in a stopped worker's built worktree, on a new branch
@@ -233,6 +233,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                 worker sweeps its build output first (policy auto-prune), so run
                 teamctl keep <role> BEFORE stopping the lane you mean to hand over; the flag
                 comes across with the worktree
+    teamctl about <role> "<one plain line>"           set the description shown in Map (lead or human)
     teamctl stop <role>                               close the pane; worktree, branch and record stay — unless the
                                                       lane's work is all in main, then it is reclaimed (see Disk)
     teamctl remove <role>... [--force] [--yes]        take a stopped worker off the books (worktree, branch,
@@ -351,7 +352,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       API error, with a task in progress, is told to the lead once (also by the
                                                       lead's own hooks); "stalled" lines under the table
     teamctl teams [--json]                            the short list: state (running or orphaned), lead, agents, disk and founder per team
-    teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>]
+    teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>] [--no-tick]
                                                       EVERY team on this machine, across every project, in one read-only view:
                                                       per agent its state, the cpu and memory of its process tree, context use and
                                                       when its transcript was last written; per team its totals, state and cached
@@ -362,7 +363,15 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       --socket asks that tmux server instead of the default one (the key binding
                                                       hands its own #{socket_path} over; the socket is never guessed).
                                                       It never runs du: lane totals are what teamctl teams left behind, and the
-                                                      view says so when the number is stale.
+                                                      view says so when the number is stale. --no-tick skips delivery clocks and login probes.
+    teamctl map [--port <number>] [--no-open]          open the local read-only 3D map of this machine.
+                                                      Ctrl-C stops the server. --no-open prints the URL.
+    teamctl map --stop                                stop the map for this data folder. Prefix W opens or reuses the map.
+    teamctl map confirm [--once]                      human only, in your own terminal outside tmux: show the list you ticked
+                                                      on the map (tasks to unblock, or answers to
+                                                      questions) and run it after one typed word
+    teamctl map terminal                              human only, in your own terminal outside tmux: type the code that
+                                                      the map shows, so that this one tab can open live terminals
     teamctl panes                                     what tmux reports per pane
     teamctl capture <role> [-n|--lines <count>] [--all]    recent terminal output
     teamctl log <role>                                full scrollback
@@ -470,6 +479,9 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
     teamctl ask <to> "<question>" --default "<fallback>" --within <minutes> [--task <id>]
                                                       clocks on: a question with a timed default; prints its message id
     teamctl ask <to> "<question>" [--task <id>]       clocks on: a human-tier question, a reminder and no default
+    teamctl ask --withdraw <m-id> "<reason>"         withdraw your open question
+    teamctl ask human "<subject>" --card-file <json-path> [--task <id>]
+                                                      clocks on: a request card for the human
     teamctl mail [<role>] [--peek] [--json]           unread mail + open tasks; marks messages
                                                       read for you, unless --peek
     teamctl wait [--from <addr>]... [--count <n>] [--timeout 10m]
@@ -483,7 +495,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
     teamctl claim [<id>]                              the caller's only open task, if none is named
     teamctl done [--task <id>|<id>] "<summary>" [--tests "<cmd: result>"] [--reviewed <sha>] [--body-file <file>] [--allow-dirty]
     teamctl blocked [--task <id>|<id>] "<why>"            marks it blocked, tells the lead
-    teamctl unblock [--task <id>|<id>] ["<why>"]          clears blocked (assignee or lead): back to in_progress
+    teamctl unblock [--task <id>|<id>] ["<why>"]          clears blocked (assignee, lead, or you in your terminal)
     teamctl tasks [<role>|--all] [--status <list>] [--json]      default status: open,in_progress,blocked
     teamctl show <id> [--json]                        one task (body, notes, blockers), or a message with its thread
     teamctl show <id> --report                        the whole report teamctl done stored for that task (ADR-0040)
@@ -534,9 +546,20 @@ WOLFMUX_INTERNAL_FLAGS="FINISH_LEAD_BACK ROTATE_ACTING ROTATE_HAVE_LOCK ROTATE_S
 main() {
   # shellcheck disable=SC2086
   unset $WOLFMUX_INTERNAL_FLAGS
-  # --team <name> may stand anywhere: `teamctl --team review status`, `teamctl stop qa --team review`
+  # --team <name> may precede or follow command arguments: `teamctl --team review status`,
+  # `teamctl stop qa --team review`. Description values belong to their command.
   local rest=() command
   while [ "$#" -gt 0 ]; do
+    if [ "${rest[0]:-}" = about ] && [ "${#rest[@]}" -eq 2 ]; then
+      case "${rest[1]}" in
+        --help | -h) ;;
+        *)
+          rest+=("$1")
+          shift
+          continue
+          ;;
+      esac
+    fi
     case "$1" in
       # _complete reads the raw line (the --team parsing below would eat the word
       # being completed and refuse an empty --team value): cmd_complete parses itself.
@@ -556,6 +579,21 @@ main() {
           break
         fi
         rest+=("$1")
+        ;;
+      --about)
+        rest+=("$1")
+        if [ "${rest[0]}" = spawn ] && [ "$#" -ge 2 ]; then
+          rest+=("$2")
+          shift
+        fi
+        ;;
+      --withdraw)
+        rest+=("$1")
+        # The message id and reason are operands of this ask mode.
+        if [ "${rest[0]}" = ask ] && [ "${#rest[@]}" -eq 2 ] && [ "$#" -ge 3 ]; then
+          rest+=("$2" "$3")
+          shift 2
+        fi
         ;;
       --team | -T)
         [ "$#" -ge 2 ] || die_usage "--team needs a name"
@@ -588,6 +626,9 @@ main() {
   # per-command help (lib/helpspec.sh, one spec file): before the --team and --project checks and
   # before every gate, so it works for a caller who may not run the command and outside a repository
   if [ "${#rest[@]}" -gt 0 ] && helpspec_hook "${rest[@]}"; then exit 0; fi
+  # The map server only needs its HTTP listener at startup. Its dashboard
+  # subprocess resolves the tmux socket when it collects agent state.
+  case "${1:-}" in map | _map-open | _map-rules-read) ;; *) tm_adopt_legacy_server ;; esac
   TEAMCTL_REST=(${rest[@]+"${rest[@]}"}) # the command as typed, for the "which project?" lines
   if [ -n "${WOLFMUX_TEAM_ARG:-}" ]; then
     valid_team_name "$WOLFMUX_TEAM_ARG" || die_usage "$(team_name_error "$WOLFMUX_TEAM_ARG")"
@@ -602,19 +643,21 @@ main() {
   command="${1:-help}"
   [ "$#" -gt 0 ] && shift
   TEAMCTL_COMMAND="$command" # t58 #4: load_project refuses an unknown --team for these
-  TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked unblock send approve deny stop remove restart model destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
+  TEAMCTL_TEAM_MUST_EXIST="close accept reopen verify decide contract task note claim done blocked unblock send approve deny stop remove restart model about destroy finish nudge reclaim keep remember forget checkpoint spawn rotate"
   # t93: commands with no positional word refuse a stray one (64) before they do anything
   case "$command" in
     status | workers | teams | panes | attach | open | worktrees | doctor | models | ledger | bar | approvals | restore | prune | reclaim | finish | destroy | version | --version | -V)
       no_stray_word "$command" -- "$@"
       ;;
     dashboard) no_stray_word dashboard --interval --socket -- "$@" ;;
+    map) [ "${1:-}" = confirm ] || [ "${1:-}" = terminal ] || no_stray_word map --port -- "$@" ;;
     metrics) no_stray_word metrics --since -- "$@" ;;
   esac
   if [ "$command" = ask ] && ! declare -F cmd_ask >/dev/null; then die "teamctl ask is unavailable" 78; fi
   case "$command" in
     start) cmd_start "$@" ;;
     spawn) cmd_spawn "$@" ;;
+    about) cmd_about "$@" ;;
     stop) cmd_stop "$@" ;;
     remove) cmd_remove "$@" ;;
     restart) cmd_restart "$@" ;;
@@ -639,6 +682,10 @@ main() {
     status | workers) cmd_status "$@" ;;
     teams) cmd_teams "$@" ;;
     dashboard) cmd_dashboard "$@" ;;
+    map) cmd_map "$@" ;;
+    _map-open) cmd_map_open "$@" ;;
+    _map-send) cmd_map_send "$@" ;;
+    _map-rules-read) cmd_map_rules_read "$@" ;;
     _overview-badge) cmd_overview_badge "$@" ;;
     _prompt) cmd_prompt "$@" ;;
     panes) cmd_panes "$@" ;;

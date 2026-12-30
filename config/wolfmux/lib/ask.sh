@@ -2,7 +2,7 @@
 # A question is a normal message plus the store's ask row. A reply from the asked recipient to
 # the asker answers it (store trigger). Nothing here waits for an answer or for a clock.
 
-_ASK_USAGE='usage: teamctl ask <role>|<team>.<role> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]'
+_ASK_USAGE='usage: teamctl ask <role>|<team>.<role> "<question>" [--card-file <json-path> | --default "<fallback>" --within <minutes>] [--task <id>]'
 
 # _ask_minutes <value> — 0 for a canonical whole number of minutes, 1 to 10080
 _ask_minutes() {
@@ -32,11 +32,41 @@ _ask_self() {
   fi
 }
 
-# teamctl ask <to> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]
+_ask_withdraw() {
+  [ "$#" -eq 2 ] || die_usage 'usage: teamctl ask --withdraw <m-id> "<reason>"'
+  local id="$1" reason="$2" rc=0 closed_ids closed_id
+  _store_native_num m "$id" >/dev/null || die_usage 'Give the question message ID (m followed by digits).'
+  [[ "$reason" = *[![:space:]]* ]] || die_usage 'Give a reason for withdrawing the question.'
+  require_tools
+  load_project
+  _ask_self
+  [ "$(store_kind)" = native ] || die "teamctl ask needs the native store: teamctl store native --migrate" 78
+  store_backend_ready
+  closed_ids="$(store_ask_withdraw "$id" "$ASK_SELF" "$reason")" || rc=$?
+  case "$rc" in
+    0)
+      while IFS= read -r closed_id; do
+        mail_announce close "$(store_item_json "$closed_id" 2>/dev/null)" "$ASK_SELF" >/dev/null || true
+      done <<< "$closed_ids"
+      say "Withdrew question $id."
+      ;;
+    5) die "No such question: $id." 5 ;;
+    3) die "Question $id is already closed." 3 ;;
+    4) die "Only the asker can withdraw question $id." 77 ;;
+    *) die "Could not withdraw question $id." "$rc" ;;
+  esac
+}
+
+# teamctl ask <to> "<question>" [--card-file <file> | --default "<fallback>" --within <minutes>] [--task <id>]
 # With a default it is a propose-tier question, without one a human-tier question.
 cmd_ask() {
+  if [ "${1:-}" = --withdraw ]; then
+    shift
+    _ask_withdraw "$@"
+    return
+  fi
   local word="" question="" fallback="" within="" task="" has_default=0 has_within=0 has_task=0
-  local n=0 target to_team to_role to item tier=human id asked_role
+  local n=0 target to_team to_role to item tier=human id asked_role card_file="" has_card=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --default)
@@ -54,6 +84,11 @@ cmd_ask() {
         task="$2" has_task=1
         shift
         ;;
+      --card-file)
+        [ "$#" -ge 2 ] && [ "$has_card" -eq 0 ] && [ -n "$2" ] || die_usage "$_ASK_USAGE"
+        card_file="$2" has_card=1
+        shift
+        ;;
       -*) die_usage "unknown option for ask: $1" ;;
       *)
         n=$((n + 1))
@@ -67,6 +102,9 @@ cmd_ask() {
     shift
   done
   [ -n "$word" ] && [ -n "$question" ] || die_usage "$_ASK_USAGE"
+  if [ "$has_card" -eq 1 ] && { [ "$has_default" -eq 1 ] || [ "$has_within" -eq 1 ]; }; then
+    die_usage "put deadline_at and fallback in the card"
+  fi
   [ "$has_default" -eq "$has_within" ] || die_usage "--default and --within go together. $_ASK_USAGE"
   if [ "$has_default" -eq 1 ]; then
     [ -n "$fallback" ] || die_usage "--default needs the fallback text"
@@ -103,7 +141,7 @@ cmd_ask() {
     fi
   fi
 
-  id="$(store_ask_create "$ASK_SELF" "$to" "$question" "$tier" "$fallback" "$within" ${task:+"$task"})" || exit $?
+  id="$(store_ask_create "$ASK_SELF" "$to" "$question" "$tier" "$fallback" "$within" "$task" "$card_file")" || exit $?
   # Asked of a lead, held by its front door (ADR-0043 step 4 point 10): that lead may answer too.
   case "$word" in *.*) identity_split "$word" && asked_role="$ID_ROLE" ;; *) asked_role="$word" ;; esac
   if [ "$asked_role" = "$WOLFMUX_LEAD_ROLE" ] && [ "$to_role" != "$WOLFMUX_LEAD_ROLE" ]; then
@@ -118,10 +156,10 @@ cmd_ask() {
 # ask_render_footer <message-json> — what the reader of a question can do, or how it ended.
 # Returns 1 and prints nothing for a message that is no question.
 ask_render_footer() {
-  local fields id state tier task due answer at asker recipient fallback
+  local fields id state tier task due answer at asker recipient fallback reason
   # one field per line: none of these can hold a newline (the default text is read on its own)
   fields="$(printf '%s' "$1" | "$JQ_BIN" -r 'select(.ask != null) | [.id, .ask.state, .ask.tier,
-    .ask.task, .ask.due_at, .ask.answer, .ask.defaulted_at, .created_by, .assignee]
+    .ask.task, .ask.due_at, .ask.answer, (.ask.withdrawal.at // .ask.defaulted_at), .created_by, .assignee]
     | .[] | (. // "") | tostring | gsub("[[:cntrl:]]"; " ")' 2>/dev/null)" || return 1
   [ -n "$fields" ] || return 1
   {
@@ -155,7 +193,16 @@ ASKFIELDS
       ;;
     answered) printf 'Question %s: answered in %s.' "$id" "$answer" ;;
     defaulted) printf 'Question %s: no answer in time; default applied at %s:\n%s' "$id" "$at" "$fallback" ;;
-    withdrawn) printf 'Question %s: withdrawn by the asker.' "$id" ;;
+    withdrawn)
+      if [ -n "$at" ]; then
+        printf 'Question %s: withdrawn by %s at %s.' "$id" "$asker" "$at"
+        reason="$(printf '%s' "$1" | "$JQ_BIN" -r '(.ask.withdrawal.reason // "") | gsub("[\u0080-\u009f]"; "")')"
+        reason="$(_mail_sanitize_body "$reason" "$id")"
+        if [ -n "$reason" ]; then printf '\n%s' "$reason"; fi
+      else
+        printf 'Question %s: withdrawn by the asker.' "$id"
+      fi
+      ;;
     *) return 1 ;;
   esac
 }

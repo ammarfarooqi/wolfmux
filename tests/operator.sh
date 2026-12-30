@@ -296,6 +296,13 @@ check "... and require_manager close dies 77 naming the reason" \
 check "no role, each of task-contract, stop-gate, clocks, autonomy proceed: not the human" \
   'pol "POL_task_contract=warn; ! is_manager" && pol "POL_stop_gate=workers; ! is_manager" && pol "POL_clocks=on; ! is_manager" && pol "POL_autonomy=proceed; ! is_manager"'
 check "no role, a CTO exists, not the human: is_operator says no" 'pol "CTO=1; ! is_operator"'
+check "no role, no loop policy, no CTO, not the human: the memory commands are refused, is_proven_operator says no" \
+  'pol "! is_proven_operator" && for c in "memory enable" "memory adopt" "destroy --purge --memory"; do (pol "require_operator \"$c\" x y") 2>/dev/null; [ $? = 77 ] || exit 1; done'
+check "... and the proven human passes" \
+  'pol "HUMAN=1; is_proven_operator" && for c in "memory enable" "memory adopt" "destroy --purge --memory"; do pol "HUMAN=1; require_operator \"$c\" x y" || exit 1; done'
+check "... a program named operator_is_human on PATH is not the proof (review-gate on, and the cto commands)" \
+  'd="$(mktemp -d)"; printf "#!/bin/bash\nexit 0\n" >"$d/operator_is_human"; chmod 755 "$d/operator_is_human"
+   (PATH="$d:$PATH"; pol "unset -f operator_is_human; POL_review_gate=on; ! is_manager" && { (pol "unset -f operator_is_human; require_operator \"cto grant\" x y") 2>/dev/null; [ $? = 77 ]; }); rc=$?; rm -r "$d"; [ $rc = 0 ]'
 check "no role, review-gate on, operator_is_human agrees: the human" 'pol "POL_review_gate=on; HUMAN=1; is_manager && is_operator"'
 check "no role, review-gate on, operator.sh not loaded: no (fail closed)" 'pol "unset -f operator_is_human; POL_review_gate=on; ! is_manager"'
 check "the proven lead is the lead, whatever the policies" 'pol "ROLE=lead; POL_review_gate=on; CTO=1; is_manager"'

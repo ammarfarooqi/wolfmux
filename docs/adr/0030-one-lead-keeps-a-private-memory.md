@@ -143,10 +143,11 @@ session id) and the pane says so.
   which `tests/memory.sh` pins), a program known only at run time (`c=claude; $c -r <id>`), `CDPATH`, a
   path built at run time, code in another language that builds the path (`python3 -c "…"`), a script the
   command runs, and tree walkers it does not know (`cp -R`, `rsync`, `zip -r`). Every
-  owner-only gate is a pane proof that a process can drop by unsetting `TEAM_ROLE` and `TMUX_PANE`; the
-  worker guard refuses the obvious forms (`env -u`, `env -i`, `unset`, an `X=` prefix). Leads of other
-  teams are not guarded at all, and a team with `worker-isolation off` has no guard. docs/SECURITY.md
-  lists every layer and where it ends.
+  owner-only gate of team memory asks a caller without a role for a checked terminal (`operator_is_human`), every time,
+  with or without a CTO or a delivery policy; when the check cannot be made the answer is no (exit 77).
+  Leads are not guarded, and a team with `worker-isolation off` has no guard. The check shows where a
+  command runs, not who typed it, and it is not a sandbox. docs/SECURITY.md lists every layer and where
+  it ends.
 - `teamctl memory check` writes (it rebuilds `MEMORY.md` and the card) and prints ask ids and names, and
   `teamctl memory path` hands out the path for `$(teamctl memory path)`, which the guard cannot read: both
   are the owner's and that lead's only (exit 77 for anyone else). `teamctl memory status` stays open and
@@ -157,8 +158,7 @@ session id) and the pane says so.
   leads). The id is no secret: `ps -axww` and `~/.claude/sessions/<pid>.json` show it to every process
   on the Mac, so `hidden` is a courtesy. The control for workers is the guard's refusal of
   `claude --resume`; leads are not guarded.
-- `destroy --purge --memory` is protected by the pane proof, not by the typed team name: a process can
-  get a terminal from a piped `script -q /dev/null` and type the name itself.
+- `destroy --purge --memory` is protected by the checked terminal; the typed team name only prevents slips.
 - The boot prompt with `--resume` is documented, not yet observed on a live pane: the first real
   restart of the memory lead is that observation.
 

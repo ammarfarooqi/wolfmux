@@ -318,6 +318,49 @@ TEAM_ROLE=nworker teamctl blocked "$NW_H" "h" >/dev/null 2>&1
 TEAM_ROLE=nworker teamctl unblock "answer came" >/dev/null 2>&1
 check "t105 unblock: a lone word that is not a task id is the why; the caller's only blocked task is the one cleared" \
   '[ "$(nstatus "$NW_H")" = in_progress ] && teamctl show "$NW_H" --json | grep -q "unblocked by nworker: answer came"'
+
+# t691: teamctl unblock as the human. human: a COPY of the tree whose operator.sh says yes (as in
+# tests/mailgate.sh); this suite itself runs detached, so the real proof says no.
+UTREE="$WORK/unblock-tree"
+/bin/mkdir -p "$UTREE"
+/bin/cp -R "$REPO/bin" "$REPO/config" "$UTREE/"
+printf '\noperator_is_human() { return 0; }\noperator_refuse_in_check() { return 0; }\n' >>"$UTREE/config/wolfmux/lib/operator.sh"
+human() { env -u TEAM_ROLE -u BEADS_ACTOR -u TMUX -u TMUX_PANE WOLFMUX_HOME="$UTREE/config/wolfmux" WOLFMUX_BIN_DIR="$UTREE/bin" "$UTREE/bin/teamctl" "$@"; }
+nblocked() { # <title> — a new task of nworker, blocked; prints its id
+  local t
+  t="$(teamctl task nworker "$1" -d x | last_task_id)"
+  TEAM_ROLE=nworker BEADS_ACTOR=nworker teamctl claim "$t" >/dev/null 2>&1
+  TEAM_ROLE=nworker teamctl blocked "$t" "which font?" >/dev/null 2>&1
+  printf '%s\n' "$t"
+}
+nmark() { sqlite3 "$NDB" "SELECT MAX(rowid) FROM event WHERE kind='status' AND ref='$1' AND json_extract(detail,'\$.to')='blocked'"; }
+NH_A="$(nblocked "Human A")"
+nstore() { sqlite3 "$NDB" .dump; }
+NH_BEFORE="$(nstore)"
+check "t691 unblock: no agent role and no human terminal is refused (77), whatever the environment claims, and the store is unchanged" \
+  '(unset TEAM_ROLE BEADS_ACTOR TMUX TMUX_PANE
+    "$REPO/bin/teamctl" unblock "$NH_A" x </dev/null; [ $? = 77 ] || exit 1
+    printf x | "$REPO/bin/teamctl" unblock --task "$NH_A" --why-file -; [ $? = 77 ] || exit 1
+    BEADS_ACTOR=human WOLFMUX_IDENTITY=human "$REPO/bin/teamctl" unblock "$NH_A" x </dev/null; [ $? = 77 ]) && [ "$(nstore)" = "$NH_BEFORE" ]'
+check "t691 unblock: inside a check run it is refused (77)" 'WOLFMUX_IN_CHECK=1 "$REPO/bin/teamctl" unblock "$NH_A" x; [ $? = 77 ]'
+check "t691 unblock: the human names the task and gives a reason, else 64 and nothing changes" \
+  'for a in "" "$NH_A" "just words"; do human unblock ${a:+"$a"}; [ $? = 64 ] || exit 1; done; human unblock "$NH_A" "  "; [ $? = 64 ] && [ "$(nstore)" = "$NH_BEFORE" ]'
+check "t691 unblock: a wrong --if-mark is refused (65), nothing changes" 'human unblock "$NH_A" x --if-mark 1; [ $? = 65 ] && [ "$(nstore)" = "$NH_BEFORE" ]'
+NH_WHY="$(printf -- '--use Inter, not $(id)\nand "quotes"')"
+NH_OUT="$(printf '%s' "$NH_WHY" | human unblock --task "$NH_A" --if-mark "$(nmark "$NH_A")" --why-file - --via map 2>&1)"; NH_RC=$?
+check "t691 unblock: the human unblocks a worker's task; a reason that begins with '-' arrives word for word, from human" \
+  '[ "$NH_RC" = 0 ] && [ "$(nstatus "$NH_A")" = in_progress ] && [ "$(teamctl show "$NH_A" --json | jq -r .assignee)" = nworker ] && [ "$(sqlite3 "$NDB" "SELECT body FROM msg WHERE recipient=\"nworker\" AND sender=\"human\" AND subject=\"Unblocked: Human A\"")" = "$NH_WHY" ]'
+check "t691 unblock: the lead gets a copy" '[ "$(sqlite3 "$NDB" "SELECT COUNT(*) FROM msg WHERE recipient=\"lead\" AND sender=\"human\" AND subject=\"Unblocked: Human A\"")" = 1 ]'
+check "t691 unblock: a second run is refused (64)" 'human unblock "$NH_A" again; [ $? = 64 ]'
+NH_B="$(nblocked "Human B")"
+BEADS_ACTOR=nworker human unblock "$NH_B" "typed" >/dev/null 2>&1
+check "t691 unblock: BEADS_ACTOR does not name the actor" \
+  '[ "$(sqlite3 "$NDB" "SELECT actor FROM event WHERE kind=\"task_unblock\" AND ref=\"$NH_B\"")" = human ]'
+printf 'from a file' >"$WORK/why"
+NH_C="$(nblocked "Human C")"
+TEAM_ROLE=nworker teamctl unblock "$NH_C" --why-file "$WORK/why" >/dev/null 2>&1
+check "t691 unblock: an agent may use --why-file too, and is still the actor" \
+  '[ "$(nstatus "$NH_C")" = in_progress ] && teamctl show "$NH_C" --json | grep -q "unblocked by nworker: from a file"'
 cd "$PROJECT" || exit 1
 
 echo "== beads store: done and blocked belong to the assignee"

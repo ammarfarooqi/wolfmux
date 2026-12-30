@@ -1541,7 +1541,7 @@ cmd_inbox() {
   # t83: notices are private like mail (mail_inbox_gate, lib/mailwait.sh): an agent reads its
   # own, the lead looks at its team's, the human at all. Somebody else's notices are only
   # looked at by an AGENT: never marked seen, or the looker eats them before their agent gets
-  # them. New-ness is the human's (the badge): the proven human's read still clears it.
+  # them. New-ness is the human's (the badge): a read from a checked terminal still clears it.
   caller_resolve
   if [ "$all" -eq 1 ]; then
     [ -z "$role" ] || die_usage "inbox: --all takes no role"
@@ -1756,7 +1756,7 @@ EOF
 # and using up the lead's notices. So a caller with an agent role, or in an agent's pane, or under
 # an agent CLI, is refused (77) before tmux is asked for anything.
 cmd_popup() {
-  local socket="${1:-}" client="${2:-}" dir="${3:-}" height="${4:-}" args
+  local socket="${1:-}" client="${2:-}" dir="${3:-}" height="${4:-}" close=-E args
   if operator_is_agent_caller; then
     die "'teamctl _popup' is for the human's key bindings (prefix N, prefix O), and this caller is an agent's: $OPERATOR_WHY. Its command would run as the human. An agent runs 'teamctl mail' or 'teamctl inbox' in its own pane for its own." 77
   fi
@@ -1764,7 +1764,9 @@ cmd_popup() {
   case "$height" in "" | *[!0-9%]*) die_usage "_popup: the height is a number or a percentage, not '$height'" ;; esac
   shift 4
   [ -n "$TMUX_BIN" ] || die "tmux not found (run: teamctl doctor)"
-  args=(display-popup -E -w 90% -h "$height")
+  # Keep a history refusal readable until Escape. Successful history still closes on exit.
+  [ "$1" != history ] || close=-EE
+  args=(display-popup "$close" -w 90% -h "$height")
   [ -z "$client" ] || args+=(-c "$client")
   [ -z "$dir" ] || args+=(-d "$dir")
   args+=("$TEAMCTL_SELF")
