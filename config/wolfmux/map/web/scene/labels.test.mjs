@@ -8,7 +8,7 @@ import { createLabels } from './labels.js';
 
 function node(width = 96, height = 20) {
   return {
-    offsetWidth: width, offsetHeight: height, style: {}, dataset: {}, children: [],
+    offsetWidth: width, offsetHeight: height, style: { setProperty(name, value) { this[name] = value; } }, dataset: {}, children: [],
     setAttribute() {}, append(child) { this.children.push(child); },
     prepend(child) { this.children.unshift(child); }, remove() {},
   };
@@ -77,9 +77,9 @@ test('GitHub marks leave eight pixels around controls and existing names and use
   const anchored = item(188, 72, 93, { left: 174, right: 202, top: 72, bottom: 103 });
   anchored.skip = true;
   const team = { node: node(), position: { x: 188, y: 180 }, priority: 84 };
-  const control = { left: 100, top: 0, right: 245, bottom: 65 };
+  const control = { left: 60, top: 0, right: 310, bottom: 65 };
   const marker = { node: node(92, 33), anchor: anchored, kind: 'alert', island: {
-    min: { x: 140, y: 0, z: 0 }, max: { x: 240, y: 0, z: 0 },
+    min: { x: 140, y: 68, z: 0 }, max: { x: 240, y: 148, z: 0 },
   } };
   labels.draw([anchored, team], { marks: [marker], fallbackReserved: () => [control] });
   assert.ok(marker.rect);
@@ -98,6 +98,7 @@ test('an alert wins the last GitHub marker slot over a passed check', (t) => {
   const passed = { node: node(70, 25), anchor: anchored, kind: 'passed' };
   const alert = { node: node(70, 25), anchor: anchored, kind: 'alert' };
   const reserved = [{ left: 0, top: 0, right: 154, bottom: 250 }, { left: 246, top: 0, right: 440, bottom: 250 },
+    { left: 155, top: 0, right: 245, bottom: 43 },
     { left: 155, top: 129, right: 245, bottom: 250 }];
   labels.draw([anchored], { marks: [passed, alert], reserved });
   assert.equal(passed.rect, null);

@@ -74,6 +74,7 @@ async function startPage(search, {
   const exports = new Map([
     ['./ui/terminal-access.mjs', { createTerminalAccess: () => ({ start() {}, pause() {}, pageExit() {} }) }],
     ['./scene/index.js', { createScene(_host, { theme }) { chosen.theme = theme.name; return {}; } }],
+    ['./scene/github-marks.mjs', { sceneGithubMarks: () => [] }],
     ['./themes/islands.js', { name: 'islands', palette: {} }],
     ['./themes/placeholder.js', { name: 'placeholder', palette: {} }],
     ['./themes/archipelago.js', { name: 'archipelago', palette: {}, createWorld() {} }],
@@ -231,6 +232,8 @@ test('the scene sends updated step tools while activity stays working', async ()
     ['./overview-quality.mjs', { createOverviewQuality: () => ({ observe() {}, reset() {}, setFigureCount() {}, mode: () => 'all', reducedEffects: () => false }) }],
     ['./camera.js', { createCamera: () => ({ camera: {}, resize() {}, dispose() {} }) }],
     ['./labels.js', { createLabels: () => ({ dispose() {} }) }],
+    ['./github-marks.mjs', { createGithubMarkNodes: () => () => [] }],
+    ['./overlay.js', { observeOverlay: () => ({ dispose() {} }), overlayObstacle: () => null }],
   ]);
   const module = new SourceTextModule(await readFile(new URL('./themed-scene.js', import.meta.url), 'utf8'), { context });
   await module.link((specifier) => syntheticModule(context, specifier, modules.get(specifier)));

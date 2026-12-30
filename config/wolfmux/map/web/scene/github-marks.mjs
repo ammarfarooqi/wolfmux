@@ -25,7 +25,7 @@ export function sceneGithubMarks(snapshot, now = Date.now()) {
     for (const team of project.teams) {
       for (const agent of team.agents) {
         const status = attention(agent);
-        if (agent.state !== 'running' || urgentAgents.has(agent.id) || urgentKinds.has(status) ||
+        if (urgentAgents.has(agent.id) || urgentKinds.has(status) ||
             (agent.kind === 'lead' && stoppedLeads.has(team.id))) continue;
         agents.set(agent.id, agent.role);
       }
@@ -105,6 +105,10 @@ function markNode({ role, kind, number, reasons = [], problem, age }) {
 export function createGithubMarkNodes(append) {
   const nodes = new Map();
   let previous;
+  function remove(mark) {
+    mark?.node.remove();
+    mark?.line?.remove();
+  }
   return function position(marks, locate) {
     if (previous !== marks) {
       previous = marks;
@@ -113,14 +117,14 @@ export function createGithubMarkNodes(append) {
         retained.add(mark.id);
         const key = JSON.stringify(mark);
         if (nodes.get(mark.id)?.key === key) continue;
-        nodes.get(mark.id)?.node.remove();
+        remove(nodes.get(mark.id));
         const node = markNode(mark);
         append(node);
         nodes.set(mark.id, { node, key, kind: mark.kind });
       }
       for (const [id, mark] of nodes) {
         if (retained.has(id)) continue;
-        mark.node.remove();
+        remove(mark);
         nodes.delete(id);
       }
     }

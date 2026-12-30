@@ -61,14 +61,14 @@ html, body {
 .wm-map-github-mark small { color: var(--mark-muted); font-size: 13px; font-weight: 500; }
 .wm-map-github-mark svg { width: 16px; height: 16px; fill: none; stroke: var(--mark-alert); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .wm-map-github-mark span { display: block; margin-top: 2px; color: var(--mark-alert); }
-.wm-map-github-mark[data-stale] :is(span, svg) { color: var(--mark-muted); }
+.wm-map-github-mark[data-stale] span { color: var(--mark-muted); }
 .wm-map-github-mark[data-stale] svg { stroke: var(--mark-muted); }
 .wm-map-github-mark[data-kind="passed"] { padding: 4px 9px; }
 .wm-map-github-mark[data-kind="passed"] strong { color: var(--mark-muted); font-size: 13px; font-weight: 550; }
 .wm-map-github-mark[data-kind="passed"] svg { width: 14px; height: 14px; stroke: var(--mark-pass); }
 .wm-map-github-mark::after { position: absolute; content: ''; border: 6px solid transparent; }
-.wm-map-github-mark[data-side="above"]::after { top: 100%; left: calc(50% - 6px); border-top-color: var(--mark-fill); }
-.wm-map-github-mark[data-side="below"]::after { bottom: 100%; left: calc(50% - 6px); border-bottom-color: var(--mark-fill); }
+.wm-map-github-mark[data-side="above"]::after { top: 100%; left: calc(var(--mark-arrow, 50%) - 6px); border-top-color: var(--mark-fill); }
+.wm-map-github-mark[data-side="below"]::after { bottom: 100%; left: calc(var(--mark-arrow, 50%) - 6px); border-bottom-color: var(--mark-fill); }
 .wm-map-github-mark[data-side="right"]::after { right: 100%; top: calc(50% - 6px); border-right-color: var(--mark-fill); }
 .wm-map-github-mark[data-side="left"]::after { left: 100%; top: calc(50% - 6px); border-left-color: var(--mark-fill); }
 

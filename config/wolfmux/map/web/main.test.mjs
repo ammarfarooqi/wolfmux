@@ -25,6 +25,7 @@ let instance = 0;
 async function harness(t, snapshot = { at: at(0) }) {
   const log = [];
   const couriers = [];
+  const githubMarks = [];
   const scenes = [];
   const panels = [];
   const pending = [];
@@ -39,6 +40,7 @@ async function harness(t, snapshot = { at: at(0) }) {
   });
   const scene = {
     setSnapshot(value) { scenes.push(value); },
+    setGithubMarks(value) { githubMarks.push(value); },
     playEvents(events) { couriers.push(...events); },
   };
   const panel = {
@@ -76,7 +78,8 @@ async function harness(t, snapshot = { at: at(0) }) {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   await import(`${moduleUrl(entry)}#test-${++instance}`);
-  return { log, couriers, scenes, panels, pending, reply, tick, visible, notices, requestChat: globalThis.mapTest.options.requestChat };
+  return { log, couriers, githubMarks, scenes, panels, pending, reply, tick, visible, notices,
+    requestChat: globalThis.mapTest.options.requestChat };
 }
 
 test('chat distinguishes a private thread from a dead page key and stops requests with a dead key', async (t) => {
@@ -138,6 +141,27 @@ test('GitHub alerts and events reach the panel without triggering scene activity
   assert.deepEqual(map.scenes, [{ ...snapshot, trouble: [trouble[1]], recent_events: [message] }]);
   assert.deepEqual(map.panels, [snapshot]);
   assert.deepEqual(map.log, [message, github].map((event) => ({ event, highlight: true })));
+});
+
+test('scene marks use the approved PR facts and clear when the feature is turned off', async (t) => {
+  const agent = { id: 'project/team/agent', role: 'agent', state: 'running' };
+  const team = { id: 'project/team', agents: [agent] };
+  const pr = { project: 'project', repo: 'example-team/project', number: 7, agent: agent.id,
+    checks: { failed: 2, state: 'failed' }, checked_at: at(0), state: 'open' };
+  const snapshot = {
+    at: at(0), projects: [{ id: 'project', teams: [team] }], prs: [pr],
+    trouble: [{ ...pr, kind: 'github_pr', reasons: ['checks'] }],
+    github: { on: true, state: 'ok', repos: [{ project: 'project', repo: pr.repo, state: 'ok' }] },
+  };
+  const map = await harness(t, snapshot);
+  await map.reply('/api/events', { cursor: 'start', received_at: at(0) });
+  assert.deepEqual(map.githubMarks, [[{ id: agent.id, role: 'agent', kind: 'alert', number: 7,
+    reasons: ['2 checks failed'], problem: '', age: '' }]]);
+  assert.deepEqual(map.scenes[0].trouble, []);
+
+  snapshot.github = { on: false, state: 'off', repos: [] };
+  await map.tick(2_000);
+  assert.deepEqual(map.githubMarks.at(-1), []);
 });
 
 test('a failed event poll resets the cutoff before the next successful read', async (t) => {

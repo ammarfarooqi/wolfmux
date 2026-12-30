@@ -173,7 +173,7 @@ export function createScene(canvasHost, config) {
       if (!member || !islandView?.actors.has(id)) return null;
       const { room } = member.seat;
       if (!islandBounds.has(room)) islandBounds.set(room, {
-        min: { x: room.x - room.width / 2, z: room.z - room.depth / 2 },
+        min: { x: room.x - room.width / 2, y: 0, z: room.z - room.depth / 2 },
         max: { x: room.x + room.width / 2, y: 0, z: room.z + room.depth / 2 },
       });
       return { anchor: member.label, island: islandBounds.get(room) };
@@ -208,8 +208,7 @@ export function createScene(canvasHost, config) {
     if (camera.setInsets(insets)) {
       fitCurrent();
       invalidate();
-    }
-    else if (githubMarks.length) invalidate();
+    } else if (githubMarks.length) invalidate();
   });
 
   function markControls() {
