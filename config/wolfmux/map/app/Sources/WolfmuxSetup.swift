@@ -17,7 +17,8 @@ struct WolfmuxSetup: Equatable {
         let has = FileManager.default.fileExists(atPath:)
         let isThere = ["lib/common.sh", "map/server.py"].contains { has("\(home)/.config/wolfmux/\($0)") }
         if homebrew.contains(where: { has($0 + "/opt/wolfmux") }) {
-            return WolfmuxSetup(isUpdate: true, command: "brew upgrade \(formula) && \(intoHome)")
+            // "brew upgrade" alone looks for a new release once a day only. Until then it calls the old one current.
+            return WolfmuxSetup(isUpdate: true, command: "brew update && brew upgrade \(formula) && \(intoHome)")
         }
         if !isThere, homebrew.contains(where: { has($0 + "/bin/brew") }) {
             return WolfmuxSetup(isUpdate: false, command: "brew install \(formula) && \(intoHome)")
@@ -26,15 +27,17 @@ struct WolfmuxSetup: Equatable {
     }
 }
 
-/// The command under a text that has one, to read and to select.
-@MainActor
-enum CommandCopy {
-    static let title = "Copy Command"
-    static let done = "Copied"
-    static let width: CGFloat = 400
+/// The command under a text that has one, to read, to select, and to copy with its button.
+final class CommandField: NSTextField {
+    static let copyTitle = "Copy Command"
+    static let copiedTitle = "Copied"
+    private static let width: CGFloat = 400
+    /// Made up in the checks only.
+    private var pasteboard = NSPasteboard.general
 
-    static func field(_ command: String) -> NSTextField {
-        let field = NSTextField(wrappingLabelWithString: command)
+    static func of(_ command: String, pasteboard: NSPasteboard = .general) -> CommandField {
+        let field = CommandField(wrappingLabelWithString: command)
+        field.pasteboard = pasteboard
         field.isSelectable = true
         field.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         field.preferredMaxLayoutWidth = width
@@ -43,8 +46,17 @@ enum CommandCopy {
         return field
     }
 
-    static func copy(_ command: String, to pasteboard: NSPasteboard = .general) {
+    /// In an alert this takes the place of the button's own action, which would close the alert.
+    func connect(_ button: NSButton) {
+        button.title = CommandField.copyTitle
+        button.target = self
+        button.action = #selector(copyCommand(_:))
+        button.keyEquivalent = "\r"
+    }
+
+    @objc private func copyCommand(_ sender: NSButton) {
         pasteboard.clearContents()
-        pasteboard.setString(command, forType: .string)
+        guard pasteboard.setString(stringValue, forType: .string) else { return }
+        sender.title = CommandField.copiedTitle
     }
 }

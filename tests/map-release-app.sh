@@ -145,7 +145,7 @@ def asks_for_wolfmux(said, button=""):
     """The version and one command, whose choice tests/map-app.sh checks: it depends on the Homebrew of this Mac."""
     return re.fullmatch(
         rf"says Wolfmux Map needs Wolfmux {re.escape(version)} or later\. To (install|update) Wolfmux, run this command in Terminal\. "
-        rf"Then open Wolfmux Map again\.\n\n(brew (install|upgrade) ammarfarooqi/wolfmux/wolfmux && .+|curl .+/get\.sh \| bash){re.escape(button)}\n", said)
+        rf"Then open Wolfmux Map again\.\n\n(brew (install|update && brew upgrade) ammarfarooqi/wolfmux/wolfmux && .+|curl .+/get\.sh \| bash){re.escape(button)}\n", said)
 
 
 def start():

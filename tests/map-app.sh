@@ -58,7 +58,7 @@ def names_a_command(said):
 
 formula = "ammarfarooqi/wolfmux/wolfmux"
 into_home = 'bash "$(brew --prefix wolfmux)/libexec/install.sh"'
-install, upgrade = (f"brew {verb} {formula} && {into_home}" for verb in ("install", "upgrade"))
+install, upgrade = f"brew install {formula} && {into_home}", f"brew update && brew upgrade {formula} && {into_home}"
 script = "curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash"
 readme = (repo / "README.md").read_text().splitlines()
 assert f"brew install {formula}" in readme and script in readme, "the README names other commands"
@@ -79,9 +79,9 @@ with tempfile.TemporaryDirectory() as root:
         assert said.stdout.splitlines() == [
             "Wolfmux Map could not start",
             f"Wolfmux Map needs a newer Wolfmux. To {verb} Wolfmux, run this command in Terminal. Then open Wolfmux Map again.",
-            command, "Copy Command | Quit"], (number, said)
+            command, "Copy Command | Quit", "copied"], (number, said)
         assert (place / "alert.png").stat().st_size and (place / "window.png").stat().st_size
-print("  pass  the alert names the command that fits, to install or to update, and it can be copied")
+print("  pass  the alert names the command that fits, to install or to update, and Copy Command copies it in the alert, which stays open, and in the window")
 
 given_up = subprocess.run([check, "--given-up"], capture_output=True, text=True, timeout=30)
 assert given_up.stdout == "left open 0\n", given_up

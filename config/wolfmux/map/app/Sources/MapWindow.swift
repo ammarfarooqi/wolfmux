@@ -11,6 +11,9 @@ final class MapWindow: NSObject, WKNavigationDelegate {
     private let linkPress = LinkPress()
     /// How a pull request reaches the browser. Made up in the checks only.
     var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Where the command under a text is copied to. Made up in the checks only.
+    var pasteboard = NSPasteboard.general
+    private var commandField: CommandField?
     private static let maxCrashes = 3
     private static let crashWindow: TimeInterval = 60
     private var crashes: [Date] = []
@@ -69,16 +72,14 @@ final class MapWindow: NSObject, WKNavigationDelegate {
             button?.controlSize = .large
             button?.keyEquivalent = "\r"
         } else if notice == nil, let command = end.command {
-            button = NSButton(title: CommandCopy.title, target: self, action: #selector(copied(_:)))
-            button?.controlSize = .large
-            onButton = { CommandCopy.copy(command) }
+            let field = CommandField.of(command, pasteboard: pasteboard), copy = NSButton()
+            copy.bezelStyle = .rounded
+            copy.controlSize = .large
+            field.connect(copy)
+            commandField = field
+            button = copy
         }
-        showStopped(end.text, command: end.command)
-    }
-
-    @objc private func copied(_ sender: NSButton) {
-        onButton?()
-        sender.title = CommandCopy.done
+        showStopped(end.text)
     }
 
     @objc private func pressed(_ sender: NSButton) {
@@ -88,7 +89,7 @@ final class MapWindow: NSObject, WKNavigationDelegate {
 
     /// Until the page arrives. The old map may take some seconds to stop.
     func showStopping() {
-        window.contentView = MapWindow.page(MapWindow.stopping)
+        window.contentView = MapWindow.page(MapWindow.stopping, [])
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -96,17 +97,17 @@ final class MapWindow: NSObject, WKNavigationDelegate {
         window.contentView = webView
     }
 
-    func showStopped(_ message: String = MapServerProcess.stopped, command: String? = nil) {
+    func showStopped(_ message: String = MapServerProcess.stopped) {
         guard notice == nil else { return }  // The first reason is the one that counts.
-        notice = ServerEnd(text: message, command: command).whole
-        window.contentView = MapWindow.page(message, command: command, button)
+        notice = ServerEnd(text: message, command: commandField?.stringValue).whole
+        window.contentView = MapWindow.page(message, [commandField, button])
     }
 
-    private static func page(_ message: String, command: String? = nil, _ button: NSButton? = nil) -> NSView {
+    private static func page(_ message: String, _ below: [NSView?]) -> NSView {
         let text = NSTextField(wrappingLabelWithString: message)
         text.alignment = .center
         text.font = .systemFont(ofSize: 17, weight: .medium)
-        let stack = NSStackView(views: [text] + (command.map { [CommandCopy.field($0)] } ?? []) + (button.map { [$0] } ?? []))
+        let stack = NSStackView(views: [text] + below.compactMap { $0 })
         stack.orientation = .vertical
         stack.spacing = 20
         stack.translatesAutoresizingMaskIntoConstraints = false

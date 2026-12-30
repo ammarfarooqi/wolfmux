@@ -77,23 +77,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func refuseOnScreen(_ end: ServerEnd) {
-        let alert = refusal(end)
-        // Copying leaves the alert open: the person may still want to read it.
-        while let command = end.command, alert.runModal() == .alertFirstButtonReturn {
-            CommandCopy.copy(command)
-            alert.buttons.first?.title = CommandCopy.done
-        }
-        if end.command == nil { alert.runModal() }
+        refusal(end).runModal()
         NSApp.terminate(nil)
     }
 
-    static func refusal(_ end: ServerEnd) -> NSAlert {
+    static func refusal(_ end: ServerEnd, pasteboard: NSPasteboard = .general) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = "Wolfmux Map could not start"
         alert.informativeText = end.text
         guard let command = end.command else { return alert }
-        alert.accessoryView = CommandCopy.field(command)
-        alert.addButton(withTitle: CommandCopy.title)
+        let field = CommandField.of(command, pasteboard: pasteboard)
+        alert.accessoryView = field
+        field.connect(alert.addButton(withTitle: CommandField.copyTitle))  // The alert stays open: there may be more to read.
         alert.addButton(withTitle: "Quit").keyEquivalent = "\u{1b}"
         return alert
     }
