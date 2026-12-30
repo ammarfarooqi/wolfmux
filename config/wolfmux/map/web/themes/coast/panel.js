@@ -844,7 +844,9 @@ export function createPanel(host, {
     }
     const below = div();
     agentRecord(info, below, expandedMetrics);
-    for (const child of [...tools[0].parentElement.children]) if (!tools.includes(child)) child.remove();
+    for (const child of [...tools[0].parentElement.children]) {
+      if (!child.classList.contains('bay-agent-summary') && !tools.includes(child)) child.remove();
+    }
     const github = agentGithubSection(info.agent);
     if (github) tools[0].before(github);
     tools.at(-1).after(...below.childNodes);
@@ -893,6 +895,7 @@ export function createPanel(host, {
 
     drawer = div('drawer');
     drawer.classList.add('bay-card');
+    drawer.classList.toggle('bay-agent-drawer', view === 'agent');
     drawer.setAttribute('role', 'region');
     drawer.setAttribute('aria-labelledby', headingId);
     const title = div('heading');
@@ -906,12 +909,11 @@ export function createPanel(host, {
     text.append(heading);
     const back = view === 'agent';
     title.append(text, button('drawer-close', '', back ? 'Back to team' : 'Close', closeDrawer, icon(back ? 'back' : 'close')));
-    drawer.append(title);
-    if (view === 'agent') drawer.append(agentSummary(agent));
-    drawer.append(list);
+    drawer.append(title, list);
 
     if (view === 'team') teamBody(team, list);
     if (view === 'agent') {
+      list.append(agentSummary(agent));
       const github = agentGithubSection(agent.agent);
       if (github) list.append(github);
       list.append(...tools);

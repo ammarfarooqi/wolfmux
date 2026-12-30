@@ -82,6 +82,16 @@
 .bay-ui .bay-section { padding:15px 20px; border-top:1px solid var(--line); overflow-wrap:anywhere }
 .bay-ui .bay-kicker { font-size:11px; text-transform:uppercase; letter-spacing:1.25px; font-weight:700; color:var(--muted) }
 .bay-ui .bay-scroll { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#758ca0 transparent; padding-bottom:8px }
+/* The macOS overlay scrollbar can disappear while the end of an agent's panel is still below the fold. */
+.bay-ui .bay-agent-drawer > .bay-scroll { scrollbar-color:#758ca0 #1b384a; scroll-padding-block:8px }
+@supports selector(::-webkit-scrollbar) {
+  .bay-ui .bay-agent-drawer > .bay-scroll { scrollbar-width:auto; scrollbar-color:auto }
+  .bay-ui .bay-agent-drawer > .bay-scroll::-webkit-scrollbar { width:11px }
+  .bay-ui .bay-agent-drawer > .bay-scroll::-webkit-scrollbar-track { background:#1b384a }
+  .bay-ui .bay-agent-drawer > .bay-scroll::-webkit-scrollbar-thumb {
+    background:#758ca0; border:2px solid #1b384a; border-radius:8px;
+  }
+}
 .bay-ui .bay-statbar { display:flex; padding:0 20px 16px; justify-content:space-between; font-size:12px; color:var(--muted); gap:12px }
 .bay-ui .bay-statbar b { display:block; font-size:19px; color:white; font-weight:650; font-variant-numeric:tabular-nums }
 .bay-ui .bay-row { display:flex; width:100%; border-top:1px solid var(--line); padding:9px 20px; gap:10px; border-radius:0; line-height:1.33 }
@@ -291,6 +301,11 @@
   .bay-ui .bay-controls button { padding:0 10px }
   .bay-ui .bay-header .bay-brand { padding:7px; min-height:46px }
   .bay-ui .bay-brand>div,.bay-ui .bay-controls .bay-word,.bay-ui .bay-recent { display:none }
+}
+@media(max-height:360px) {
+  .bay-ui .bay-drawer.bay-agent-drawer:has(> .bay-scroll) {
+    top:12px; bottom:auto; max-height:calc(100% - 24px);
+  }
 }
 
 /* Keep the route intact. Only the subject yields space in the compact log. */
