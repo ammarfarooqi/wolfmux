@@ -272,6 +272,7 @@ class _Repo:
         self.told = set()  # (number, "opened" or "merged")
         self.places = []
         self.links = {}
+        self.untold = []  # Changes that no published round has told yet.
 
     def failed(self, state, now):
         self.state = state
@@ -302,7 +303,7 @@ class _Repo:
         self.links = links
 
     def take(self, facts, asked_at):
-        """Store the new facts. Returns (fact, what, GitHub's time or None) for each change to tell."""
+        """Store the new facts, and in `untold` (fact, what, GitHub's time or None) for each change to tell."""
         first, changes, kept = self.start is None, [], {}
         if first:
             self.start = asked_at
@@ -327,7 +328,7 @@ class _Repo:
             for what, at in (("opened", fact["created"]), ("merged", fact["merged"])):
                 if at is not None and at > self.start:
                     changes.append((fact, what, at))
-        return changes
+        self.untold = [*self.untold, *changes]
 
 
 def _changes(old, new):
@@ -379,12 +380,26 @@ class GitHub:
             return
         if settings[0] and self._settings[0]:
             self._generation, self._next_round = object(), float("-inf")
+            before, after = self._settings[1], settings[1]
+            self._forget({key for key in {*before, *after} if before.get(key) != after.get(key)})
             for repo in self._repos.values():
                 repo.fails, repo.wait_until = 0, float("-inf")
         else:
             self._clear()
         self._stop_call()
         self._settings = settings
+
+    def _forget(self, keys):
+        """What another login read about these repositories goes. A round still at work has the old _Repo."""
+        def stays(item):
+            return (item["repo"] or "").lower() not in keys
+
+        self._repos = {key: repo for key, repo in self._repos.items() if key not in keys}
+        self._rows = [row if stays(row) else {
+            **row, "capped": False, "checked_at": None,
+            "state": "not_checked" if row["state"] == "not_checked" else "not_known_yet"} for row in self._rows]
+        self._prs, self._trouble = [list(filter(stays, items)) for items in (self._prs, self._trouble)]
+        self._events = deque((entry for entry in self._events if stays(entry[1])), maxlen=EVENT_LIMIT)
 
     # The page's side: never waits for gh.
 
@@ -484,7 +499,6 @@ class GitHub:
                 if generation is not self._generation or not self._is_wanted():
                     return
             login = logins.get(repo.name.lower())
-            changes = []
             if self._now() < self._paused.get(login, float("-inf")):
                 repo.state = "limited"
             elif self._now() >= repo.wait_until:
@@ -496,9 +510,10 @@ class GitHub:
                     whole = "no_login"
                     repo.state = "no_access" if repo.checked else repo.state
                     continue
-                changes = self._ask(generation, gh, repo, login, tokens[login])
+                if not self._ask(generation, gh, repo, login, tokens[login]):
+                    return
                 repo.link(self._wall())
-            self._publish(generation, asked, skipped, rows, whole, repo, changes)
+            self._publish(generation, asked, skipped, rows, whole)
         self._publish(generation, asked, skipped, rows, whole)
 
     def _found(self, generation):
@@ -532,31 +547,36 @@ class GitHub:
                 for project, has_one in sorted(projects.items()) if not has_one]
         return order[:MAX_REPOS], order[MAX_REPOS:], rows
 
-    def _ask(self, generation, gh, repo, login, token):
-        """Read one repository. Returns its changes; a failure keeps the last facts and their age."""
-        asked_at = self._wall()
+    def _ask(self, generation, gh, repo, login, token) -> bool:
+        """Read one repository; a failure keeps the last facts and their age. False: the settings changed."""
+        asked_at, state = self._wall(), "ok"
         try:
             if not token:
                 raise _Unread("unreachable" if token is None else "no_access")
             owner, name = _split_repo(repo.name)
             result = self._call(generation, [gh, "api", "graphql", "--hostname", "github.com", "-f", "query=" + QUERY,
-                                 "-f", "owner=" + owner, "-f", "name=" + name], {"GH_TOKEN": token})
-            if generation is not self._generation:
-                return []  # Stopped by a change of the settings: that says nothing about GitHub.
+                                             "-f", "owner=" + owner, "-f", "name=" + name], {"GH_TOKEN": token})
             if result is None:
                 raise _Unread("unreachable")
             facts, capped, limit = read_answer(*result)
         except _Unread as unread:
-            repo.failed(unread.state, self._now())
-            if unread.state == "limited":  # The limit is the login's, not the repository's.
-                self._paused = {**self._paused, login: repo.wait_until}
-            return []
-        repo.state, repo.fails, repo.wait_until = "ok", 0, float("-inf")
-        repo.capped, repo.checked = capped, _iso(self._wall())
-        if limit["remaining"] < POINTS_KEPT:
-            pause = min(max(limit["reset"] - self._wall(), ROUND_SECONDS), MAX_PAUSE_SECONDS)
-            self._paused = {**self._paused, login: self._now() + pause}
-        return repo.take(facts, asked_at)
+            state = unread.state
+        with self._lock:  # One lock for the look at the settings and the storing: nothing comes between them.
+            self._follow_settings()
+            if generation is not self._generation:
+                return False  # An answer for the login of before, or a stopped call: it says nothing now.
+            if state != "ok":
+                repo.failed(state, self._now())
+                if state == "limited":  # The limit is the login's, not the repository's.
+                    self._paused = {**self._paused, login: repo.wait_until}
+                return True
+            repo.state, repo.fails, repo.wait_until = "ok", 0, float("-inf")
+            repo.capped, repo.checked = capped, _iso(self._wall())
+            if limit["remaining"] < POINTS_KEPT:
+                pause = min(max(limit["reset"] - self._wall(), ROUND_SECONDS), MAX_PAUSE_SECONDS)
+                self._paused = {**self._paused, login: self._now() + pause}
+            repo.take(facts, asked_at)
+            return True
 
     def _token(self, generation, gh, login):
         """The login's token, "" when gh has none, None when gh did not answer."""
@@ -584,6 +604,7 @@ class GitHub:
             return None
         with self._lock:
             self._process = process
+            self._follow_settings()
             if self._closed or generation is not self._generation:
                 self._stop_call()
         try:
@@ -614,7 +635,7 @@ class GitHub:
             except (ProcessLookupError, PermissionError):
                 pass
 
-    def _publish(self, generation, asked, skipped, rows, state, changed=None, changes=()):
+    def _publish(self, generation, asked, skipped, rows, state):
         """Make the page's lists new. Nothing that was handed out before is changed."""
         now = self._wall()
         shown_rows, prs = [], []
@@ -626,20 +647,23 @@ class GitHub:
             prs.extend(_shown(repo, fact, *repo.links[number])
                        for number, fact in sorted(repo.facts.items(), reverse=True) if number in repo.links)
         with self._lock:
+            self._follow_settings()
             if generation is not self._generation:
                 return
             self._state, self._rows, self._prs = state, [*shown_rows, *rows], prs
             self._trouble = [item for item in map(_alert, prs) if item is not None]
-            for fact, what, at in sorted(changes, key=lambda change: change[2] or now):
+            changes = [(repo, *change) for repo in asked for change in repo.untold]
+            for repo, fact, what, at in sorted(changes, key=lambda change: change[3] or now):
                 number = fact["number"]
-                if number not in changed.links or (at is not None and (number, what) in changed.told):
+                if number not in repo.links or (at is not None and (number, what) in repo.told):
                     continue
                 if at is not None:
-                    changed.told.add((number, what))
+                    repo.told.add((number, what))
                 self._sequence += 1
                 self._events.append((self._sequence, _line(
-                    _shown(changed, fact, *changed.links[number]), what, _iso(now if at is None else at),
-                    at is None)))
+                    _shown(repo, fact, *repo.links[number]), what, _iso(now if at is None else at), at is None)))
+            for repo in asked:
+                repo.untold = []
 
 
 def _shown(repo, fact, agent, team, project):

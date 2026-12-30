@@ -282,6 +282,130 @@ class SettingsWithoutASnapshotTests(Case):
         self.later()
         self.assertEqual([call["env"]["GH_TOKEN"] for call in self.calls("api")[before:]], [OTHER_TOKEN])
 
+    def during_the_call(self, setting):
+        """The settings change while gh reads a good new answer, and nobody else looks at them."""
+        real = self.hub._call
+
+        def call(generation, command, more):
+            result = real(generation, command, more)
+            if command[1] == "api":
+                self.on(setting)
+            return result
+
+        self.clock.passed += 61
+        self.hub.view()
+        with patch.object(self.hub, "_call", side_effect=call):
+            self.hub.step()
+
+    def test_an_answer_for_a_replaced_login_is_not_stored(self):
+        self.on(f"{SHOP}=one")
+        self.round()
+        repo = self.hub._repos[SHOP]
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1})), pull(2, self.oid)]))
+        self.during_the_call(f"{SHOP}=two")
+        self.assertEqual([fact["checks"]["state"] for fact in repo.facts.values()], ["none"])
+        self.assertEqual((self.hub._prs, self.hub._trouble, list(self.hub._events)), ([], [], []))
+
+    def test_a_first_answer_for_a_replaced_login_is_not_stored(self):
+        self.on(f"{SHOP}=one")
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        self.during_the_call(f"{SHOP}=two")
+        self.assertEqual((self.hub._repos, self.hub._prs, self.hub._trouble), ({}, [], []))
+
+    def test_a_login_replaced_while_the_answer_is_linked_publishes_nothing(self):
+        self.on(f"{SHOP}=one")
+        self.round()
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        real = github._Repo.link
+
+        def link(repo, now):
+            real(repo, now)
+            if len(self.calls("api")) == 2:
+                self.on(f"{SHOP}=two")
+
+        self.clock.passed += 61
+        self.hub.view()
+        with patch.object(github._Repo, "link", link):
+            self.hub.step()
+        self.assertEqual((self.hub._prs, self.hub._trouble, list(self.hub._events)), ([], [], []))
+
+    def test_a_replaced_login_takes_what_it_read_with_it_and_nothing_else(self):
+        self.on(f"{SHOP}=one")
+        other = self.clone("other", url="https://github.com/example-org/Other.git")
+        self.agent("bravo", other)
+        commits = {SHOP: self.oid, "example-org/Other": git(other, "rev-parse", "HEAD")}
+        for checks in (None, rollup({"FAILURE": 1})):
+            for name, oid in commits.items():
+                self.says(answer([pull(1, oid, checks)]), repo=name)
+            before = self.round()
+        self.assertEqual((len(before["prs"]), len(before["trouble"]), len(self.hub.events())), (2, 2, 2))
+        kept = lambda rows: [row for row in rows if row["repo"] == "example-org/Other"]
+        tip = self.hub.tip
+
+        self.on(f"{SHOP}=two")
+        shown = self.hub.view()
+        self.assertEqual([(repo["repo"], repo["state"], repo["checked_at"] is None) for repo in sorted(
+            shown["github"]["repos"], key=lambda repo: repo["repo"])],
+            [("example-org/Other", "ok", False), (SHOP, "not_known_yet", True)])
+        for part in ("prs", "trouble"):
+            self.assertEqual(shown[part], kept(before[part]))
+        self.assertEqual([event["repo"] for _, event in self.hub.events()], ["example-org/Other"])
+
+        self.says('{"errors":[{"type":"NOT_FOUND"}]}', code=1)
+        shown = self.round()
+        states = {repo["repo"]: (repo["state"], repo["checked_at"] is None) for repo in shown["github"]["repos"]}
+        self.assertEqual(states, {SHOP: ("no_access", True), "example-org/Other": ("ok", False)})
+        self.assertEqual(([row["repo"] for row in shown["prs"]], [row["repo"] for row in shown["trouble"]]),
+                         (["example-org/Other"], ["example-org/Other"]))
+        self.assertEqual((len(self.hub.events()), self.hub.tip), (1, tip))
+
+    def test_a_change_for_one_repository_loses_no_line_of_another(self):
+        self.round()
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        real = github._Repo.link
+
+        def link(repo, now):
+            real(repo, now)
+            if len(self.calls("api")) == 2:
+                self.on("example-org/other=two")
+
+        self.clock.passed += 61
+        self.hub.view()
+        with patch.object(github._Repo, "link", link):
+            self.hub.step()
+        self.assertEqual(self.lines(), [])
+        self.round()
+        self.round()
+        self.assertEqual(self.lines(), [(1, "checks_failed")])
+
+    def test_the_first_read_with_a_new_login_makes_no_lines(self):
+        self.on(f"{SHOP}=one")
+        self.round()
+        self.on(f"{SHOP}=two")
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1})), pull(2, self.oid)],
+                         [merged(3, self.oid, self.clock.wall() - 30)]))
+        shown = self.round()
+        self.assertEqual((len(shown["prs"]), len(shown["trouble"]), self.lines()), (3, 1, []))
+
+    def test_a_change_during_the_start_of_gh_stops_it_without_another_reader(self):
+        self.says(answer([pull(1, self.oid)]), sleep=30)
+        start = subprocess.Popen
+        for setting in ("off", f"on\nWOLFMUX_MAP_GITHUB_LOGINS={SHOP}=two"):
+            with self.subTest(setting):
+                self.on()
+                self.clock.passed += 61
+                self.hub.view()
+
+                def slow(command, **more):
+                    if command[1] == "api":
+                        self.config.write_text(f"WOLFMUX_MAP_GITHUB={setting}\n")
+                    return start(command, **more)
+
+                began = monotonic()
+                with patch("github.subprocess.Popen", side_effect=slow), patch("github.CALL_SECONDS", 5):
+                    self.hub.step()
+                self.assertLess(monotonic() - began, 4)
+
     def test_a_slow_start_of_gh_holds_up_no_snapshot_and_is_stopped_by_off(self):
         self.says(answer([pull(1, self.oid)]), sleep=30)
         started, go, start = Event(), Event(), subprocess.Popen
