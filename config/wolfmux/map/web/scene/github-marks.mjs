@@ -68,11 +68,20 @@ function markNode({ role, kind, number, reasons = [], problem, age }) {
   node.className = 'wm-map-github-mark';
   node.dataset.kind = kind;
   if (problem || age) node.dataset.stale = '';
-  const heading = document.createElement('strong');
-  const name = document.createElement('bdi');
-  name.textContent = role;
-  heading.append(icon(passed), name);
-  node.append(heading);
+  function form(name) {
+    const body = document.createElement('div');
+    body.className = 'wm-map-github-' + name;
+    body.setAttribute('aria-hidden', 'true');
+    const heading = document.createElement('strong');
+    const label = document.createElement('bdi');
+    label.textContent = role;
+    heading.append(icon(passed), label);
+    body.append(heading);
+    node.append(body);
+    return { body, heading };
+  }
+  const { body: full, heading } = form('full');
+  let compact;
   const details = [];
   if (passed) details.push('Checks passed');
   else {
@@ -80,17 +89,26 @@ function markNode({ role, kind, number, reasons = [], problem, age }) {
     reference.textContent = '#' + number;
     heading.append(reference);
     details.push(reference.textContent);
-    for (const text of [...reasons, problem, age].filter(Boolean)) {
+    const distinctReasons = [...new Set(reasons)];
+    if (distinctReasons.length) {
+      const short = form('compact');
+      compact = short.body;
+      const count = document.createElement('small');
+      count.textContent = `${distinctReasons.length} ${distinctReasons.length === 1 ? 'alert' : 'alerts'}`;
+      short.heading.append(count);
+      details.push(count.textContent);
+    }
+    for (const text of [...distinctReasons, problem, age].filter(Boolean)) {
       const line = document.createElement('span');
       line.textContent = text;
-      node.append(line);
+      full.append(line);
       details.push(text);
     }
   }
   node.title = [role, ...details].join(' · ');
   node.setAttribute('role', 'img');
   node.setAttribute('aria-label', node.title);
-  return node;
+  return { node, full, compact };
 }
 
 export function createGithubMarkNodes(append) {
@@ -110,10 +128,10 @@ export function createGithubMarkNodes(append) {
         const previous = nodes.get(mark.id);
         if (previous?.key === key) continue;
         remove(previous);
-        const node = markNode(mark);
-        append(node);
+        const parts = markNode(mark);
+        append(parts.node);
         const item = previous ?? {};
-        Object.assign(item, { node, key, kind: mark.kind, arrow: undefined, line: undefined, linePosition: undefined });
+        Object.assign(item, parts, { key, kind: mark.kind, arrow: undefined, line: undefined, linePosition: undefined });
         nodes.set(mark.id, item);
       }
       for (const [id, mark] of nodes) {

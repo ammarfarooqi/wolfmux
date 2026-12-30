@@ -164,7 +164,7 @@ test('updated mark text keeps its slot until the new width will no longer fit', 
   assert.deepEqual(sameWidth[0].rect, side, 'a new DOM node for the same agent keeps that free slot');
 
   const bigger = tip('Last checked 10 min ago');
-  bigger[0].node.offsetWidth = 150;
+  bigger[0].full.offsetWidth = 150;
   const wall = { left: side.right + 11, top: 0, right: 440, bottom: 250 };
   labels.draw([anchor], { marks: bigger, reserved: [wall] });
   assert.ok(bigger[0].rect);
@@ -175,6 +175,48 @@ test('updated mark text keeps its slot until the new width will no longer fit', 
   const returned = tip('Last checked 11 min ago');
   labels.draw([anchor], { marks: returned });
   assert.equal(returned[0].node.dataset.side, 'above', 'a removed mark leaves no previous slot');
+});
+
+test('a compact GitHub mark avoids crowded geometry and grows again when the space returns', (t) => {
+  const { labels } = setup(t, 200, 180);
+  const anchor = item(100, 90, 93, { left: 88, right: 112, top: 85, bottom: 125 });
+  anchor.skip = true;
+  const mark = { node: node(), full: node(92, 54), compact: node(58, 20), anchor, kind: 'alert' };
+  labels.draw([anchor], { marks: [mark] });
+  assert.equal(mark.node.dataset.form, 'full');
+  assert.equal(mark.node.dataset.side, 'above');
+
+  const control = { left: 0, top: 0, right: 200, bottom: 41 };
+  const neighbour = item(178, 77, 90, { left: 162, right: 194, top: 64, bottom: 108 });
+  neighbour.skip = true;
+  labels.draw([anchor, neighbour], { marks: [mark], reserved: [control] });
+  assert.equal(mark.node.dataset.form, 'compact');
+  assert.equal(mark.node.dataset.side, 'above');
+  assert.equal(mark.line.style.visibility, 'hidden');
+  assert.equal(mark.rect.right - mark.rect.left, 58);
+  for (const rect of [control, anchor.figureRect, neighbour.figureRect]) {
+    assert.ok(!overlaps(mark.rect, rect));
+  }
+
+  const compact = { ...mark.rect };
+  for (let frame = 0; frame < 16; frame += 1) {
+    const bottom = 40 + frame % 2 * 2;
+    labels.draw([anchor, neighbour], { marks: [mark], reserved: [{ ...control, bottom }] });
+    assert.equal(mark.node.dataset.form, 'compact');
+    assert.deepEqual(mark.rect, compact);
+  }
+
+  mark.node = node();
+  labels.draw([anchor, neighbour], { marks: [mark], reserved: [control] });
+  assert.equal(mark.node.dataset.form, 'compact');
+  assert.deepEqual(mark.rect, compact);
+
+  labels.draw([anchor, neighbour], { marks: [mark] });
+  assert.equal(mark.node.dataset.form, 'full');
+  assert.equal(mark.node.dataset.side, 'above');
+  labels.draw([anchor, neighbour], { marks: [mark], reserved: [{ ...control, bottom: 180 }] });
+  assert.equal(mark.rect, null);
+  assert.equal(mark.node.style.visibility, 'hidden');
 });
 
 test('a GitHub mark measures a node once and avoids the projected lighthouse', (t) => {
