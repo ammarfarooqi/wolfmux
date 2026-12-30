@@ -14,6 +14,56 @@ app='/Applications/Wolfmux Map.app'
 dmg="Wolfmux-Map-$version.dmg"
 mkdir -p "$assets" "$evidence"
 
+exec 3>&1
+deadline() {
+    local seconds="$1" code=0
+    shift
+    printf 'T948_COMMAND %s %s %s max=%ss\n' "$version" "$kind" "$1" "$seconds" >&3
+    /usr/bin/python3 -c 'import os
+import signal
+import subprocess
+import sys
+import time
+
+secs = int(sys.argv[1])
+end = int(os.environ.get("T948_EXPIRES", "0"))
+if end:
+    secs = max(0, min(secs, end - int(time.time())))
+if secs <= 0:
+    print("Global probe deadline reached.", file=sys.stderr)
+    sys.exit(124)
+
+child = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    status = child.wait(timeout=secs)
+except subprocess.TimeoutExpired:
+    print(f"Timed out after {secs}s: {sys.argv[2]}", file=sys.stderr, flush=True)
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        child.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait()
+    sys.exit(124)
+except KeyboardInterrupt:
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    raise
+sys.exit(status if status >= 0 else 128 - status)' "$seconds" "$@" || code=$?
+    if [ "$code" -eq 124 ]; then
+        printf 'T948_NOT_TESTED %s %s deadline: %s\n' "$version" "$kind" "$1" >&3
+    fi
+    return "$code"
+}
+
 
 emit_evidence() {
     local prefix="$1" source name size
@@ -47,6 +97,7 @@ emit_evidence() {
 }
 
 if [ "$kind" = all ]; then
+    export T948_EXPIRES="$(( $(date +%s) + 755 ))"
     for stage in 0:clean 1:download 2:gatekeeper 3:missing 4:install; do
         number="${stage%%:*}"
         phase="${stage#*:}"
@@ -65,7 +116,13 @@ fi
 status() {
     local output="$1" code=0
     shift
-    "$@" >"$output" 2>&1 || code=$?
+    local seconds=60
+    case "$1" in
+        */screencapture) seconds=20 ;;
+        */open) seconds=35 ;;
+        */screen) seconds=35 ;;
+    esac
+    deadline "$seconds" "$@" >"$output" 2>&1 || code=$?
     printf '\nexit %s\n' "$code" >>"$output"
     return "$code"
 }
@@ -80,7 +137,7 @@ screen() {
         fi
     fi
     status "$evidence/$label-processes.txt" /usr/bin/pgrep -x 'Wolfmux Map' || true
-    /usr/bin/log show --last 30s --style compact \
+    deadline 18 /usr/bin/log show --last 30s --style compact \
         --predicate 'process == "Wolfmux Map" OR ((process == "syspolicyd" OR process == "CoreServicesUIAgent") AND eventMessage CONTAINS[c] "Wolfmux")' \
         2>&1 | tail -n 150 >"$evidence/$label-unified.log" || true
 }
@@ -103,10 +160,10 @@ case "$kind" in
     clean)
         {
             for dependency in tmux jq; do
-                if brew list --versions "$dependency" >/dev/null 2>&1; then
+                if deadline 45 brew list --versions "$dependency" >/dev/null 2>&1; then
                     printf 'Removing runner-preinstalled Homebrew %s before first launch
 ' "$dependency"
-                    brew uninstall --ignore-dependencies "$dependency"
+                    deadline 60 brew uninstall --ignore-dependencies "$dependency"
                 fi
             done
         } >"$evidence/0-prepare.txt" 2>&1
@@ -192,67 +249,73 @@ SWIFT
         cd "$assets"
         url="https://github.com/ammarfarooqi/wolfmux/releases/download/v$version"
         for name in "$dmg" "$dmg.sha256"; do
-            curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            deadline 95 curl --fail --silent --show-error --location --retry 3 --max-time 120 \
                 --output "$name" "$url/$name"
         done
         printf 'Public unauthenticated download from %s\n' "$url" >"$evidence/1-download.log"
-        shasum -a 256 -c "$dmg.sha256" | tee -a "$evidence/1-download.log"
-        hdiutil verify -quiet "$dmg" >>"$evidence/1-download.log" 2>&1
+        deadline 45 shasum -a 256 -c "$dmg.sha256" | tee -a "$evidence/1-download.log"
+        deadline 60 hdiutil verify -quiet "$dmg" >>"$evidence/1-download.log" 2>&1
         mark="$(printf '0081;%x;Safari;' "$(date +%s)")"
-        xattr -w com.apple.quarantine "$mark" "$dmg"
+        deadline 30 xattr -w com.apple.quarantine "$mark" "$dmg"
         mkdir -p "$area/mount"
-        hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$area/mount" "$dmg"
-        trap 'hdiutil detach -quiet "$area/mount" || true' EXIT
+        deadline 60 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$area/mount" "$dmg"
+        trap 'deadline 45 hdiutil detach -quiet "$area/mount" || true' EXIT
         test ! -e "$app"
-        sudo ditto "$area/mount/Wolfmux Map.app" "$app"
+        deadline 55 sudo ditto "$area/mount/Wolfmux Map.app" "$app"
         printf 'Copied mounted app into /Applications\n' >>"$evidence/1-download.log"
-        if sudo xattr -p com.apple.quarantine "$app" >>"$evidence/1-download.log" 2>&1; then
+        if deadline 30 sudo xattr -p com.apple.quarantine "$app" >>"$evidence/1-download.log" 2>&1; then
             printf 'Copied app inherited quarantine from the marked DMG\n' >>"$evidence/1-download.log"
         else
-            sudo xattr -w com.apple.quarantine "$mark" "$app"
+            deadline 30 sudo xattr -w com.apple.quarantine "$mark" "$app"
             printf 'Copy lacked inherited quarantine; applied the synthetic Safari attribute to the app\n' >>"$evidence/1-download.log"
         fi
         ;;
     gatekeeper)
-        sudo xattr -p com.apple.quarantine "$app" >"$evidence/2-quarantine.txt"
+        deadline 30 sudo xattr -p com.apple.quarantine "$app" >"$evidence/2-quarantine.txt"
         status "$evidence/2-spctl.txt" /usr/sbin/spctl --assess -vv --type execute "$app" || true
         status "$evidence/2-codesign.txt" /usr/bin/codesign -dv --verbose=4 "$app" || true
         status "$evidence/2-signature-verify.txt" /usr/bin/codesign --verify --deep --strict "$app" || true
-        open_app 2-gatekeeper
+        open_app 2-gatekeeper &
+        launcher=$!
         sleep 5
         screen 2-gatekeeper
+        wait "$launcher" || true
         ;;
     missing)
         test ! -e "$HOME/bin/teamctl"
         test ! -e "$HOME/.config/wolfmux"
         test ! -e "$HOME/.wolfmux"
         stop_app
-        sudo xattr -dr com.apple.quarantine "$app"
-        if sudo xattr -p com.apple.quarantine "$app" >/dev/null 2>&1; then exit 1; fi
+        deadline 30 sudo xattr -dr com.apple.quarantine "$app"
+        if deadline 30 sudo xattr -p com.apple.quarantine "$app" >/dev/null 2>&1; then exit 1; fi
         printf 'Removed only the tested app quarantine to simulate approval. No Open Anyway click.\n' >"$evidence/3-approval.txt"
-        open_app 3-before-wolfmux
+        open_app 3-before-wolfmux &
+        launcher=$!
         sleep 6
         screen 3-before-wolfmux
+        wait "$launcher" || true
         stop_app
         ;;
     install)
         stop_app
         formula=ammarfarooqi/wolfmux/wolfmux
         printf 'Public Homebrew formula %s\n' "$formula" >"$evidence/4-method.txt"
-        brew install "$formula" 2>&1 | tee "$evidence/4-brew-install.txt"
-        setup="$(brew --prefix "$formula")/libexec/install.sh"
+        deadline 200 brew install "$formula" 2>&1 | tee "$evidence/4-brew-install.txt"
+        setup="$(deadline 40 brew --prefix "$formula")/libexec/install.sh"
         grep -F "bash $setup" "$evidence/4-brew-install.txt"
         test -f "$setup"
-        bash "$setup" </dev/null 2>&1 | tee "$evidence/4-home-setup.txt"
-        "$HOME/bin/teamctl" --version 2>&1 | tee "$evidence/4-teamctl-version.txt"
+        deadline 110 bash "$setup" </dev/null 2>&1 | tee "$evidence/4-home-setup.txt"
+        deadline 45 "$HOME/bin/teamctl" --version 2>&1 | tee "$evidence/4-teamctl-version.txt"
         if ! grep -Fx "teamctl $version" "$evidence/4-teamctl-version.txt"; then
             printf 'NOT TESTED: the public tap installed a different backend version from the DMG.\n' | tee "$evidence/4-matching-backend.txt"
             if [ "$version" = 1.30.1 ]; then exit 0; fi
             exit 1
         fi
-        open_app 4-after-wolfmux
+        open_app 4-after-wolfmux &
+        launcher=$!
         sleep 8
         screen 4-after-wolfmux
+        wait "$launcher" || true
         {
             /usr/bin/pgrep -lf "$HOME/.config/wolfmux/map/server.py" || true
             ls -l "$HOME/.wolfmux/map/app.serving" "$HOME/.wolfmux/map/server.lock" 2>&1 || true
@@ -301,7 +364,7 @@ with open(os.environ["MAP_TEST_LOG"], "w") as errors:
                 proc.terminate()
                 proc.wait(timeout=6)
 PYLOOP
-        MAP_TEST_LOG="$evidence/4-map-cli-stderr.txt" /usr/bin/python3 "$area/loopback.py" \
+        MAP_TEST_LOG="$evidence/4-map-cli-stderr.txt" deadline 60 /usr/bin/python3 "$area/loopback.py" \
             2>&1 | tee "$evidence/4-map-loopback.txt"
         ;;
     *) exit 2 ;;
