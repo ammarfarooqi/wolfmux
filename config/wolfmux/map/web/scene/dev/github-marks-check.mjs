@@ -74,6 +74,10 @@ const server = createServer(async (req, res) => {
       data = data.toString().replace(/renderer.render\((world|scene), camera.camera\);/,
         '$& window.githubMarkTestView = { position: camera.camera.position.toArray(), span: camera.viewSize() };');
     }
+    if (file.endsWith('/scene/labels.js')) {
+      data = data.toString().replace('const edge = camera.safeArea();',
+        '$& window.githubMarkTestWarnings = markObstacles.map(projectBounds).filter(Boolean);');
+    }
     const types = { '.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript' };
     res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'text/plain' });
     res.end(data);
@@ -163,7 +167,7 @@ async function checkInput(theme) {
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   await waitFor('window.githubMarkTestClicked === true');
   const span = await evaluate('window.githubMarkTestView.span');
-  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaY: -160 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -160 });
   await waitFor('Math.abs(window.githubMarkTestView.span - ' + span + ') > 0.1');
 
   await openSnapshot(theme, 1440, 'drag');
@@ -200,15 +204,17 @@ async function checkGeometry() {
       .filter(r=>r.width&&r.height);
     const names = [...document.querySelectorAll(".wm-map-label,.wm-map-themed-label")]
       .filter(n=>getComputedStyle(n).visibility==="visible").map(n=>n.getBoundingClientRect());
+    const warnings = window.githubMarkTestWarnings;
     const rects=tags.map(n=>n.getBoundingClientRect());
     const overlap=(a,b,gap)=>a.left<b.right+gap-0.01&&a.right>b.left-gap+0.01&&a.top<b.bottom+gap-0.01&&a.bottom>b.top-gap+0.01;
     const errors=[];
     for (const [index,r] of rects.entries()) {
       if (occupied.some(control=>overlap(r, control, 8))) errors.push("controls "+tags[index].textContent);
       if (names.some(name=>overlap(r, name, 8))) errors.push("names "+tags[index].textContent);
+      if (warnings.some(warning=>overlap(r, warning, 8))) errors.push("scene warning "+tags[index].textContent);
       if (rects.slice(index+1).some(mark=>overlap(r, mark, 8))) errors.push("marks "+tags[index].textContent);
     }
-    return {errors, marks:tags.map(n=>({text:n.textContent, label:n.getAttribute("aria-label"), top:n.getBoundingClientRect().top,
+    return {errors, warningCount:warnings.length, marks:tags.map(n=>({text:n.textContent, label:n.getAttribute("aria-label"), top:n.getBoundingClientRect().top,
       side:n.dataset.side, kind:n.dataset.kind}))};
   })()`);
 }
@@ -231,6 +237,7 @@ try {
       await delay(750);
       const layout = await checkGeometry();
       assert.deepEqual(layout.errors, []);
+      if (theme === 'islands') assert.equal(layout.warningCount, 1, 'the lighthouse must reach the label placer');
       assert.equal(await evaluate('document.querySelectorAll("'+selector+'[data-kind=alert]").length'), 2);
       assert.equal(await evaluate('document.querySelector("'+selector+'[data-kind=passed]").getAttribute("aria-label")'), 'tides · Checks passed');
       assert.ok(await evaluate('document.body.innerText.includes("Approvals and alerts (4)")'));
