@@ -44,31 +44,32 @@ await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(do
 """
 
 /// What a page can try without the person: none of it may reach the browser, even just after a press.
+/// Each says with reached() that all before its last step went well.
 private let scripts: [(String, String)] = [
-    ("link.click()", "const a = document.createElement('a'); a.href = href; document.body.append(a); a.click()"),
+    ("link.click()", "const a = document.createElement('a'); a.href = href; document.body.append(a); reached(); a.click()"),
     ("made-up click event", """
         const a = document.createElement('a'); a.href = href; document.body.append(a);
-        a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
+        reached(); a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
         """),
-    ("asking the app", "try { window.webkit.messageHandlers.linkPress.postMessage(href) } catch {} const a = document.createElement('a'); a.href = href; document.body.append(a); a.click()"),
-    ("location", "location.href = href"),
-    ("replace", "location.replace(href)"),
-    ("window.open", "window.open(href)"),
-    ("window.open in place", "window.open(href, '_self')"),
-    ("form", "const f = document.createElement('form'); f.action = href; document.body.append(f); f.submit()"),
-    ("refresh", "const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url=' + href; document.head.append(m)"),
-    ("frame", "const f = document.createElement('iframe'); f.src = href; document.body.append(f)"),
+    ("asking the app", "try { window.webkit.messageHandlers.linkPress.postMessage(href) } catch {} const a = document.createElement('a'); a.href = href; document.body.append(a); reached(); a.click()"),
+    ("location", "reached(); location.href = href"),
+    ("replace", "reached(); location.replace(href)"),
+    ("window.open", "reached(); window.open(href)"),
+    ("window.open in place", "reached(); window.open(href, '_self')"),
+    ("form", "const f = document.createElement('form'); f.action = href; document.body.append(f); reached(); f.submit()"),
+    ("refresh", "const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url=' + href; reached(); document.head.append(m)"),
+    ("frame", "const f = document.createElement('iframe'); f.src = href; reached(); document.body.append(f)"),
     ("link in a frame", """
         const f = document.createElement('iframe'); document.body.append(f);
-        const a = f.contentDocument.createElement('a'); a.href = href; f.contentDocument.body.append(a); a.click()
+        const a = f.contentDocument.createElement('a'); a.href = href; f.contentDocument.body.append(a); reached(); a.click()
         """),
     ("link in a frame for the whole window", """
         const f = document.createElement('iframe'); document.body.append(f);
-        const a = f.contentDocument.createElement('a'); a.href = href; a.target = '_top'; f.contentDocument.body.append(a); a.click()
+        const a = f.contentDocument.createElement('a'); a.href = href; a.target = '_top'; f.contentDocument.body.append(a); reached(); a.click()
         """),
     ("link for a frame", """
         const f = document.createElement('iframe'); f.name = 'inner'; document.body.append(f);
-        const a = document.createElement('a'); a.href = href; a.target = 'inner'; document.body.append(a); a.click()
+        const a = document.createElement('a'); a.href = href; a.target = 'inner'; document.body.append(a); reached(); a.click()
         """),
 ]
 
@@ -245,28 +246,37 @@ func checkLinks(resources: String) async throws -> Never {
     try await press(allowedLinks[1])
     expect([allowedLinks[1]], "Return on a link")
 
-    func run(_ script: String, _ what: String, isHeld: Bool) async throws {
+    func run(_ script: String, _ what: String, isHeld: Bool, to href: String, opens wanted: [String] = []) async throws {
+        let run = isHeld ? "\(what), with a press unused," : what
         try await freshPage()
         presence.isPressed = true
         if isHeld {
             try await click(allowedLinks[0], doing: sentElsewhere)
             expect([], "the press before \(what)")
         }
-        let href = isHeld && linkClicks.contains(what) ? other : allowedLinks[0]
-        // The page may be gone before it can answer.
-        _ = try? await map.webView.callAsyncJavaScript(script, arguments: ["href": href], contentWorld: .page)
+        // An error does not matter once the last step was reached. The page stays, as expect() shows, and so does the mark.
+        _ = try? await map.webView.callAsyncJavaScript(
+            "const reached = () => { window.madeUpReached = true; }; \(script)", arguments: ["href": href], contentWorld: .page)
         try await Task.sleep(for: .milliseconds(400))
-        expect([], isHeld ? "\(what), with a press unused," : what)
+        expect(wanted, run)
+        guard try await map.webView.evaluateJavaScript("window.madeUpReached === true") as? Bool == true else {
+            fail("\(run) stopped before its last step")
+        }
     }
+
+    // The unused press in the runs below is a live one: the same script opens its address with it, once.
+    try await run(scripts[0].1, scripts[0].0, isHeld: true, to: allowedLinks[0], opens: [allowedLinks[0]])
 
     // Each script without a press on a link, and then with a real one on the same address that is still unused.
     for isHeld in [false, true] {
-        for (what, script) in scripts { try await run(script, what, isHeld: isHeld) }
+        for (what, script) in scripts {
+            try await run(script, what, isHeld: isHeld, to: isHeld && linkClicks.contains(what) ? other : allowedLinks[0])
+        }
         try await Task.sleep(for: .seconds(2.1))  // What these left behind must not meet the next presses.
     }
     try await Task.sleep(for: .seconds(1))
     expect([], "something late")
-    print("scripts \(scripts.count * 2 + 10)")
+    print("scripts \(scripts.count * 2 + 11)")
     server.endAndWait()
     exit(0)
 }
