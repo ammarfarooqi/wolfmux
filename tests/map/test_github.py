@@ -326,6 +326,15 @@ class FactTests(Case):
         self.oid = self.commit(self.root / "shop", NOW)
         shown, trouble = self.shown(mergeable="UNKNOWN")
         self.assertEqual((shown["conflict"], trouble, self.lines()), ("unknown", [], []))
+        shown, trouble = self.shown(mergeable="CONFLICTING")
+        self.assertEqual((shown["conflict"], len(trouble), self.lines()), ("yes", 1, []))  # It never went away.
+
+    def test_a_conflict_that_begins_with_a_push_is_told_when_github_knows_it(self):
+        self.shown(mergeable="MERGEABLE")
+        self.oid = self.commit(self.root / "shop", NOW)
+        for mergeable in ("UNKNOWN", "UNKNOWN"):
+            self.shown(mergeable=mergeable)
+        self.assertEqual(self.lines(), [])
         self.shown(mergeable="CONFLICTING")
         self.assertEqual(self.lines(), [(1, "conflict")])
 
