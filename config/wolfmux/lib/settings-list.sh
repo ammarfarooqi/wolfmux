@@ -266,6 +266,14 @@ _settings_list_rows() {
   /bin/cat <(_settings_sections 1 4) <(_settings_sections 5 10)
 }
 
+# The desktop apps bring a Codex of their own, which wolfmux_resolve_codex starts too.
+_settings_tool() {
+  case "$1" in
+    codex) tool_path codex /Applications/ChatGPT.app/Contents/Resources/codex /Applications/Codex.app/Contents/Resources/codex ;;
+    *) tool_path "$1" ;;
+  esac >/dev/null
+}
+
 _settings_sections() {
   local section id where reader slice flags title help takes_effect arg provider
   local kind choices min max value source default command error saved
@@ -280,8 +288,8 @@ _settings_sections() {
       policy) _settings_policy ;;
       config) _settings_config ;;
       installed)
-        default='not installed' value='not installed'
-        if command -v "$id" >/dev/null 2>&1; then value=installed source=own; fi
+        default='not found' value='not found'
+        if _settings_tool "$id"; then value=installed source=own; fi
         ;;
       key)
         kind=key default=none

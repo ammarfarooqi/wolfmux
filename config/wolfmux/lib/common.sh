@@ -104,6 +104,39 @@ find_tool() {
   return 1
 }
 
+# tool_path <name> [more files...] — where a command line tool of the user's is, for a TEXT about it
+# ("installed", "not found"): an executable file in PATH, then in the folders its installers use,
+# then one of the given files. The server that the Mac app starts has a fixed PATH without the
+# folders of the user (on purpose: lib/checks.sh, CHECKS_PATH), so PATH alone would call a tool in
+# ~/.local/bin missing. It only looks: nothing is run, and PATH stays as it is. Do not use it to
+# choose what a proof runs (_wm_fixed below). Returns 1 when the tool is in none of these places,
+# which does not prove that it is nowhere.
+tool_path() {
+  local name="$1" rest="${PATH:-}:" folder file
+  shift
+  while [ -n "$rest" ]; do
+    folder="${rest%%:*}"
+    rest="${rest#*:}"
+    case "$folder" in /*) ;; *) continue ;; esac
+    if [ -f "$folder/$name" ] && [ -x "$folder/$name" ]; then
+      printf '%s\n' "$folder/$name"
+      return 0
+    fi
+  done
+  # A pattern that matches no file stays as it is, and is then no file.
+  for file in "$HOME/.local/bin/$name" "$HOME/bin/$name" "$HOME/.claude/local/$name" \
+    "$HOME/.npm-global/bin/$name" "$HOME/.npm-packages/bin/$name" "$HOME/.npm/bin/$name" \
+    "${NVM_DIR:-$HOME/.nvm}/versions/node"/*/bin/"$name" \
+    "$HOME/.volta/bin/$name" "$HOME/.bun/bin/$name" \
+    "/opt/homebrew/bin/$name" "/usr/local/bin/$name" "$@"; do
+    if [ -f "$file" ] && [ -x "$file" ]; then
+      printf '%s\n' "$file"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # --- the tools the proofs depend on (t58 #2) ------------------------------------------------
 # find_tool above follows the caller's PATH: right for running git or a fake tmux in a suite, wrong
 # for a proof, where `PATH=<dir with a fake tmux or awk>:$PATH teamctl accept ...` would answer the

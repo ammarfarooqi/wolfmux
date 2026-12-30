@@ -19,7 +19,7 @@
    "kind": "info",
    "value": "installed",
    "source": "own",
-   "default": "not installed",
+   "default": "not found",
    "takes_effect": "-",
    "command": null
   },
@@ -34,9 +34,9 @@
    "advanced": false,
    "shown_only": true,
    "kind": "info",
-   "value": "not installed",
+   "value": "not found",
    "source": "own",
-   "default": "not installed",
+   "default": "not found",
    "takes_effect": "-",
    "command": null
   },
