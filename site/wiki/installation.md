@@ -65,7 +65,7 @@ bd metrics off
 
 ## Wolfmux Map for Mac
 
-Install or update Wolfmux before the app. Use the same release for both when possible. If the app asks for a newer Wolfmux, update Wolfmux and reopen the app. If it says Wolfmux is too new, update the app and reopen it.
+Wolfmux Map needs macOS Sonoma (14) or later. Install or update Wolfmux before the app. Use the same release for both when possible. If the app asks for a newer Wolfmux, update Wolfmux and reopen the app. If it says Wolfmux is too new, update the app and reopen it.
 
 ### Homebrew
 
