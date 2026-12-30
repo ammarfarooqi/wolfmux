@@ -919,7 +919,7 @@ class Feed:
         # Joined here and not in _collect: a slow or failed dashboard must not keep old GitHub facts,
         # and turning it off must take them away at once.
         github = self._github.view()
-        recent = self._with_github_lines(recent)
+        recent = self._with_github_lines(recent, github["events"])
         served_at = _iso(time(), timespec="milliseconds")
         stale_seconds = max(0, int(_timestamp(served_at) - _timestamp(cache["at"])))
         return {**cache, "github": github["github"], "prs": github["prs"],
@@ -931,9 +931,9 @@ class Feed:
         return [(key, f'{record["_project"]}/{record["_team"]}', record["_project"], record["workdir"])
                 for key, record in self._agent_index.items()]
 
-    def _with_github_lines(self, recent):
+    def _with_github_lines(self, recent, lines):
         since = _iso(int(time()) - _RECENT_SECONDS)
-        lines = [event for _, event in self._github.events() if event["at"] >= since]
+        lines = [event for event in lines if event["at"] >= since]
         return sorted([*recent, *lines], key=lambda event: event["at"])[-_RECENT_LIMIT:] if lines else recent
 
     def close(self) -> None:
@@ -1389,9 +1389,11 @@ class Feed:
                                                 for tip in _STREAM_TIPS]
                 except (OSError, sqlite3.Error, StoreProblem):
                     continue
-            if self._github.is_on:
-                positions[_GITHUB_STREAM] = [_position(self._github.boot), _position(self._github.tip)]
-            return {"cursor": _encode(positions), "events": [], "received_at": received_at}
+            github = self._github.events()
+            if github.on:
+                positions[_GITHUB_STREAM] = [_position(self._github.boot), _position(github.tip)]
+            return {"cursor": _encode(positions), "events": [], "received_at": received_at,
+                    "github": {"events_id": github.events_id}}
 
         identities = self._addresses(dirs)
         streams = {}
@@ -1437,14 +1439,16 @@ class Feed:
         for (project, source), rows in streams.items():
             if consumed.get((project, source), 0) == len(rows):
                 positions[project][source] = _position(positions[project][source][1])
-        if self._github.is_on:
-            # A cursor of an earlier server, or from before it was on, has seen none of these lines.
-            boot, last = (stream[1] for stream in positions.get(_GITHUB_STREAM, [_position(), _position()]))
-            last = last if boot == self._github.boot else 0
-            for last, event in self._github.events(last)[:limit - len(events)]:
+        # A cursor of an earlier server, or from before it was on, has seen none of these lines.
+        boot, last = (stream[1] for stream in positions.get(_GITHUB_STREAM, [_position(), _position()]))
+        last = last if boot == self._github.boot else 0
+        github = self._github.events(last)
+        if github.on:
+            for last, event in github.entries[:limit - len(events)]:
                 events.append(event)
             positions[_GITHUB_STREAM] = [_position(self._github.boot), _position(last)]
-        return {"cursor": _encode(positions), "events": events, "received_at": received_at}
+        return {"cursor": _encode(positions), "events": events, "received_at": received_at,
+                "github": {"events_id": github.events_id}}
 
     def _event(self, project, source, row, identities):
         rowid = row["id"]

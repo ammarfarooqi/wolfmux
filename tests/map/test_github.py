@@ -184,7 +184,7 @@ class Case(unittest.TestCase):
         return hub.view()
 
     def lines(self, hub=None):
-        return [(event["number"], event["what"]) for _, event in (hub or self.hub).events()]
+        return [(event["number"], event["what"]) for _, event in (hub or self.hub).events().entries]
 
 
 class OffTests(Case):
@@ -197,7 +197,9 @@ class OffTests(Case):
                 self.config.write_text(text)
             with self.subTest(text), patch.dict(os.environ, {"WOLFMUX_MAP_GITHUB": "on"}):
                 self.assertEqual(self.round(), {
-                    "github": {"on": False, "state": "off", "checked_at": None, "repos": []}, "prs": [], "trouble": []})
+                    "github": {"on": False, "state": "off", "checked_at": None, "repos": [],
+                               "events_id": self.hub.events().events_id},
+                    "prs": [], "trouble": [], "events": []})
         self.assertEqual(self.calls(), [])
 
     def test_off_starts_no_thread(self):
@@ -258,12 +260,12 @@ class SettingsWithoutASnapshotTests(Case):
         self.round()
         self.assertEqual(self.lines(), [(1, "checks_failed")])
         self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
-        self.assertEqual(self.hub.events(), [])
+        self.assertEqual(self.hub.events().entries, [])
 
     def test_off_is_off_for_the_event_cursor(self):
         self.round()
         self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
-        self.assertFalse(self.hub.is_on)
+        self.assertFalse(self.hub.events().on)
 
     def test_off_between_the_two_calls_of_a_round(self):
         def token(*_):
@@ -338,9 +340,9 @@ class SettingsWithoutASnapshotTests(Case):
             for name, oid in commits.items():
                 self.says(answer([pull(1, oid, checks)]), repo=name)
             before = self.round()
-        self.assertEqual((len(before["prs"]), len(before["trouble"]), len(self.hub.events())), (2, 2, 2))
+        self.assertEqual((len(before["prs"]), len(before["trouble"]), len(self.hub.events().entries)), (2, 2, 2))
         kept = lambda rows: [row for row in rows if row["repo"] == "example-org/Other"]
-        tip = self.hub.tip
+        tip = self.hub.events().tip
 
         self.on(f"{SHOP}=two")
         shown = self.hub.view()
@@ -349,7 +351,7 @@ class SettingsWithoutASnapshotTests(Case):
             [("example-org/Other", "ok", False), (SHOP, "not_known_yet", True)])
         for part in ("prs", "trouble"):
             self.assertEqual(shown[part], kept(before[part]))
-        self.assertEqual([event["repo"] for _, event in self.hub.events()], ["example-org/Other"])
+        self.assertEqual([event["repo"] for _, event in self.hub.events().entries], ["example-org/Other"])
 
         self.says('{"errors":[{"type":"NOT_FOUND"}]}', code=1)
         shown = self.round()
@@ -357,7 +359,7 @@ class SettingsWithoutASnapshotTests(Case):
         self.assertEqual(states, {SHOP: ("no_access", True), "example-org/Other": ("ok", False)})
         self.assertEqual(([row["repo"] for row in shown["prs"]], [row["repo"] for row in shown["trouble"]]),
                          (["example-org/Other"], ["example-org/Other"]))
-        self.assertEqual((len(self.hub.events()), self.hub.tip), (1, tip))
+        self.assertEqual((len(self.hub.events().entries), self.hub.events().tip), (1, tip))
 
     def test_a_change_for_one_repository_loses_no_line_of_another(self):
         self.round()
@@ -625,7 +627,7 @@ class ActivityTests(Case):
         self.assertCountEqual(self.lines(), expected)
         self.round()
         self.assertCountEqual(self.lines(), expected)
-        events = {(event["number"], event["what"]): event for _, event in self.hub.events()}
+        events = {(event["number"], event["what"]): event for _, event in self.hub.events().entries}
         self.assertEqual((events[4, "opened"]["at"], events[4, "opened"]["seen"]), (created, False))
         self.assertEqual((events[2, "merged"]["at"], events[2, "merged"]["seen"]), (github._iso(NOW + 80), False))
         self.assertEqual((events[1, "conflict"]["at"], events[1, "conflict"]["seen"]), (github._iso(NOW + 120), True))
@@ -774,7 +776,8 @@ class WaitTests(Case):
         self.assertEqual(self.calls("api"), [])
         hub = GitHub(lambda: self.places, config=self.config, now=self.clock.now, wall=self.clock.wall, threaded=False)
         with patch("github._fixed_tool", return_value=None):
-            self.assertEqual(self.round(hub=hub)["github"], {"on": True, "state": "no_gh", "checked_at": None, "repos": []})
+            self.assertEqual(self.round(hub=hub)["github"], {
+                "on": True, "state": "no_gh", "checked_at": None, "repos": [], "events_id": hub.events().events_id})
 
 
 class LinkTests(Case):
@@ -880,7 +883,7 @@ class LoginTests(Case):
             view = self.round()
             self.says("{broken", code=1)
             failed = self.round()
-        texts = [json.dumps([view, failed, self.hub.events()]), output.getvalue(), repr(vars(self.hub)),
+        texts = [json.dumps([view, failed, self.hub.events().entries]), output.getvalue(), repr(vars(self.hub)),
                  *(json.dumps(call["args"]) for call in self.calls())]
         for path in self.root.rglob("*"):
             if path.is_file() and path.name not in ("logins", "calls"):
@@ -935,6 +938,57 @@ class LoginTests(Case):
         self.on(f"{SHOP}=two")
         self.round(1)
         self.assertEqual([call["env"]["GH_TOKEN"] for call in self.calls("api")], [TOKEN, OTHER_TOKEN])
+
+
+class EventsIdTests(Case):
+    """The page throws its GitHub lines away when this value changes."""
+
+    def setUp(self):
+        super().setUp()
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.oid = self.one_agent()
+        self.says(answer([pull(1, self.oid)]))
+        self.round()
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        self.assertEqual(len(self.round()["events"]), 1)
+        self.id = self.hub.events().events_id
+
+    def test_it_stays_while_the_events_stay(self):
+        self.assertIsInstance(self.id, str)
+        self.assertTrue(self.id)
+        shown = self.round()
+        self.assertEqual((shown["github"]["events_id"], self.hub.events().events_id), (self.id, self.id))
+
+    def test_off_and_on_again_are_new(self):
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+        off = self.hub.view()
+        self.assertEqual((off["github"]["on"], off["events"]), (False, []))
+        self.on()
+        on = self.hub.view()
+        self.assertEqual(len({self.id, off["github"]["events_id"], on["github"]["events_id"]}), 3)
+
+    def test_another_login_is_new_for_the_first_reader(self):
+        self.on(f"{SHOP}=two")
+        read = self.hub.events()
+        self.assertEqual(read.entries, [])
+        self.assertNotEqual(read.events_id, self.id)
+        self.assertEqual(self.hub.view()["github"]["events_id"], read.events_id)
+
+    def test_going_back_to_the_first_login_is_new_too(self):
+        self.on(f"{SHOP}=two")
+        second = self.hub.events().events_id
+        self.on()
+        self.assertEqual(len({self.id, second, self.hub.events().events_id}), 3)
+
+    def test_a_new_server_start_is_new(self):
+        self.assertNotEqual(self.round(hub=self.reader())["github"]["events_id"], self.id)
+
+    def test_another_origin_keeps_the_events_and_the_id(self):
+        git(self.root / "shop", "remote", "set-url", "origin", "https://github.com/example-org/site.git")
+        self.says(answer(), "example-org/site")
+        shown = self.round()
+        self.assertEqual([row["repo"] for row in shown["github"]["repos"]], ["example-org/site"])
+        self.assertEqual(([event["repo"] for event in shown["events"]], shown["github"]["events_id"]), ([SHOP], self.id))
 
 
 class HostileTests(Case):
@@ -1106,6 +1160,50 @@ class FeedTests(Case):
         self.assertEqual(self.feed.events(self.feed.events(None)["cursor"])["events"], [])
         self.assertEqual(self.calls(), [])
 
+    def test_both_answers_carry_the_id_of_their_events(self):
+        self.says(answer([pull(1, self.oid)]))
+        self.feed_round()
+        start = self.feed.events(None)
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        with patch("feed.time", return_value=NOW + 180):
+            shown = self.feed_round()
+            after = self.feed.events(start["cursor"])
+            self.assertEqual((len(shown["recent_events"]), len(after["events"])), (1, 1))
+            first = shown["github"]["events_id"]
+            self.assertEqual((start["github"], after["github"]), ({"events_id": first}, {"events_id": first}))
+            self.config.write_text("")
+            for cursor in (None, start["cursor"]):
+                with self.subTest(cursor=cursor):
+                    off = self.feed.events(cursor)
+                    self.assertEqual(off["events"], [])
+                    self.assertNotEqual(off["github"]["events_id"], first)
+                    self.assertEqual(off["github"], {"events_id": self.feed.snapshot()["github"]["events_id"]})
+
+    def test_a_login_changed_during_an_answer_never_mixes_old_lines_with_the_new_id(self):
+        self.says(answer([pull(1, self.oid)]))
+        self.feed_round()
+        cursor = self.feed.events(None)["cursor"]
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        hub = self.feed._github
+        for name, ask in (("view", self.feed.snapshot), ("events", lambda: self.feed.events(cursor))):
+            with self.subTest(name), patch("feed.time", return_value=NOW + 180):
+                self.on()
+                self.says(answer([pull(1, self.oid)]))
+                self.feed_round()
+                self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+                before = self.feed_round()["github"]["events_id"]
+                real = getattr(hub, name)
+
+                def read(*words):
+                    result = real(*words)
+                    self.on(f"{SHOP}=two")  # Right after the one look at the lines.
+                    return result
+
+                with patch.object(hub, name, side_effect=read):
+                    result = ask()
+                lines = result["recent_events"] if name == "view" else result["events"]
+                self.assertEqual((result["github"]["events_id"], bool(lines)), (before, True))
+
     def test_the_shared_example_has_the_real_shapes(self):
         example = json.loads((HERE / "github-snapshot.json").read_text())
         self.says(answer([pull(1, self.oid)], [merged(2, self.oid, NOW)]))
@@ -1122,7 +1220,10 @@ class FeedTests(Case):
         self.assertEqual(keys([on["prs"][0]["checks"]]), keys([real["trouble"] and real["prs"][-1]["checks"]]))
         self.config.write_text("")
         off = self.feed.snapshot()
-        self.assertEqual(example["off"], {"github": off["github"], "prs": off["prs"]})
+        self.assertEqual({**example["off"]["github"], "events_id": off["github"]["events_id"]}, off["github"])
+        self.assertEqual(example["off"]["prs"], off["prs"])
+        for name in ("on", "off", "no_gh", "no_login"):
+            self.assertIsInstance(example[name]["github"]["events_id"], str, name)
 
 
 if __name__ == "__main__":

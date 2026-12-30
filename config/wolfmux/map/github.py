@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
 import select
 import signal
 import stat
@@ -18,6 +19,7 @@ import subprocess
 import sys
 from threading import Event, Lock, Thread
 from time import monotonic, time
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from github_answer import _Unread, _iso, read_answer
@@ -346,6 +348,14 @@ def _changes(old, new):
 
 # --- the reader ------------------------------------------------------------------------------------
 
+class Lines(NamedTuple):
+    """The Activity lines at one moment. All of it is read under one lock, so the id fits the entries."""
+    on: bool
+    events_id: str
+    tip: int
+    entries: list  # [(sequence, event)]
+
+
 class GitHub:
     """`places` gives (agent id, team id, project, worktree path) of each recorded agent."""
 
@@ -361,6 +371,7 @@ class GitHub:
         self._settings = (False, {})
         self._wanted_at = float("-inf")
         self._sequence = 0
+        self._events = ()
         self._clear()
 
     def _clear(self):
@@ -370,7 +381,12 @@ class GitHub:
         self._next_round = float("-inf")
         self._state = "ok"
         self._rows, self._prs, self._trouble = [], [], []
-        self._events = deque(maxlen=EVENT_LIMIT)
+        self._drop_events(lambda event: False)
+
+    def _drop_events(self, stays):
+        """A page still shows what goes here. The new id tells it so, and says nothing else: it is random."""
+        self._events = deque((entry for entry in self._events if stays(entry[1])), maxlen=EVENT_LIMIT)
+        self._events_id = secrets.token_hex(8)
 
     def _follow_settings(self):
         """Read the settings file; what changed counts from here on. For a caller that holds the lock,
@@ -399,7 +415,7 @@ class GitHub:
             **row, "capped": False, "checked_at": None,
             "state": "not_checked" if row["state"] == "not_checked" else "not_known_yet"} for row in self._rows]
         self._prs, self._trouble = [list(filter(stays, items)) for items in (self._prs, self._trouble)]
-        self._events = deque((entry for entry in self._events if stays(entry[1])), maxlen=EVENT_LIMIT)
+        self._drop_events(stays)
 
     # The page's side: never waits for gh.
 
@@ -408,31 +424,24 @@ class GitHub:
         with self._lock:
             self._follow_settings()
             if not self._settings[0] or self._closed:
-                return {"github": {"on": False, "state": "off", "checked_at": None, "repos": []},
-                        "prs": [], "trouble": []}
+                return {"github": {"on": False, "state": "off", "checked_at": None, "repos": [],
+                                   "events_id": self._events_id},
+                        "prs": [], "trouble": [], "events": []}
             self._wanted_at = self._now()
             if self._threaded and self._thread is None:
                 self._thread = Thread(target=self._loop, daemon=True)
                 self._thread.start()
             checked = max((row["checked_at"] for row in self._rows if row["checked_at"]), default=None)
-            return {"github": {"on": True, "state": self._state, "checked_at": checked, "repos": self._rows},
-                    "prs": self._prs, "trouble": self._trouble}
+            return {"github": {"on": True, "state": self._state, "checked_at": checked, "repos": self._rows,
+                               "events_id": self._events_id},
+                    "prs": self._prs, "trouble": self._trouble, "events": [event for _, event in self._events]}
 
-    def events(self, after=0) -> list:
-        """[(sequence, event)] later than `after`; nothing while it is off."""
+    def events(self, after=0) -> Lines:
+        """The lines later than `after`; none while it is off."""
         with self._lock:
             self._follow_settings()
-            return [entry for entry in self._events if entry[0] > after]
-
-    @property
-    def is_on(self) -> bool:
-        with self._lock:
-            self._follow_settings()
-            return self._settings[0]
-
-    @property
-    def tip(self) -> int:
-        return self._sequence
+            return Lines(self._settings[0], self._events_id, self._sequence,
+                         [entry for entry in self._events if entry[0] > after])
 
     def close(self, timeout=1.5):
         with self._lock:

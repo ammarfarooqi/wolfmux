@@ -568,6 +568,10 @@ An agent cannot change them, and neither can the settings page in the browser. A
   request at all. A failed read keeps the last facts with their age; it never turns into "all good".
 - **Which login.** The one that is active in `gh`, and only that one. `WOLFMUX_MAP_GITHUB_LOGINS` names another login for
   single repositories. The map never switches the active login and never tries another one by itself.
+- **What goes away.** Turning it off, or naming another login for a repository, removes what was read before, also its lines
+  in **Activity**. For the page, `/api/snapshot` and `/api/events` both carry `github.events_id`: a random value that is new
+  each time the server drops such lines and at each start. When it changes, the page drops its GitHub lines too. A changed
+  `origin` keeps them: that is history.
 - **What it needs.** `gh`, logged in, and an `origin` on github.com. GitHub Enterprise and forks are not covered. At most 20
   repositories are asked, and in each the 50 open pull requests that changed last.
 - **Which agent.** A pull request belongs to the agent whose worktree had its newest commit; the branch name does not count.
