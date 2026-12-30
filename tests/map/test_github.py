@@ -40,6 +40,7 @@ logins = json.loads((root / "logins").read_text())
 if args[:2] == ["auth", "token"]:
     name = args[args.index("--user") + 1] if "--user" in args else logins["active"]
     token = logins["tokens"].get(name, "")
+    time.sleep(logins.get("sleep", 0))
     print("debug", token, file=sys.stderr)
     print(token)
     sys.exit(0 if token else 1)
@@ -121,8 +122,8 @@ class Case(unittest.TestCase):
         self.addCleanup(hub.close)
         return hub
 
-    def logins(self, tokens, active="one"):
-        (self.root / "logins").write_text(json.dumps({"active": active, "tokens": tokens}))
+    def logins(self, tokens, active="one", **more):
+        (self.root / "logins").write_text(json.dumps({"active": active, "tokens": tokens, **more}))
 
     def on(self, logins=None):
         self.config.write_text("WOLFMUX_MAP_GITHUB=on\n" + (f"WOLFMUX_MAP_GITHUB_LOGINS={logins}\n" if logins else ""))
@@ -328,6 +329,22 @@ class FactTests(Case):
         self.shown(mergeable="CONFLICTING")
         self.assertEqual(self.lines(), [(1, "conflict")])
 
+    def test_a_conflict_that_stays_over_a_push_is_told_once(self):
+        shop = self.clone()
+        self.agent("alpha", shop)
+        self.on()
+        first = git(shop, "rev-parse", "HEAD")
+        self.says(answer([pull(1, first)]))
+        self.round()
+        self.says(answer([pull(1, first, mergeable="CONFLICTING")]))
+        self.round()
+        self.commit(shop)
+        second = git(shop, "rev-parse", "HEAD")
+        for mergeable in ("UNKNOWN", "UNKNOWN", "CONFLICTING"):
+            self.says(answer([pull(1, second, mergeable=mergeable)]))
+            self.round()
+        self.assertEqual(self.lines(), [(1, "conflict")])
+
     def test_a_fork_is_not_shown(self):
         self.says(answer([pull(1, self.one_agent(), isCrossRepository=True)]))
         self.assertEqual(self.round()["prs"], [])
@@ -463,6 +480,37 @@ class WaitTests(Case):
         self.assertEqual(self.round(120)["github"]["repos"][0]["state"], "ok")  # Asked again after the reset.
         self.assertEqual(len(self.calls("api")), 2)
 
+    def test_a_limited_login_is_not_asked_for_its_other_repositories(self):
+        for name in ("one", "two"):
+            self.agent(name, self.clone(name, url=f"https://github.com/example-org/{name}.git"))
+            self.says('{"errors":[{"type":"RATE_LIMITED"}]}', repo=f"example-org/{name}", code=1)
+        self.on()
+        states = [repo["state"] for repo in self.round()["github"]["repos"]]
+        self.assertEqual((states, len(self.calls("api"))), (["limited", "limited"], 1))
+
+    def test_old_facts_never_look_current_after_a_logout_or_without_gh(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid)]))
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "ok")
+        with patch.object(self.hub, "_gh", None), patch("github._fixed_tool", return_value=None):
+            shown = self.round()["github"]
+            self.assertEqual((shown["state"], shown["repos"][0]["state"]), ("no_gh", "unreachable"))
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "ok")
+        self.logins({})
+        shown = self.round()["github"]
+        self.assertEqual((shown["state"], shown["repos"][0]["state"]), ("no_login", "no_access"))
+        with patch.object(self.hub, "_token", side_effect=lambda *_: self.assertEqual(self.hub._state, "no_login")):
+            self.round()
+
+    def test_a_round_that_breaks_does_not_leave_old_facts_as_current(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid)]))
+        self.round()
+        with patch.object(self.hub, "_found", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.round()
+        self.assertEqual(self.hub.view()["github"]["repos"][0]["state"], "unreachable")
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "ok")
+
     def test_what_a_failed_answer_means(self):
         self.one_agent()
         error = lambda kind, data=None: json.dumps({"data": data, "errors": [{"type": kind, "message": "No"}]})
@@ -514,6 +562,28 @@ class LinkTests(Case):
         self.places = self.places[1:]  # Nobody left who made it: the most recent entry.
         self.assertEqual([pr["agent"] for pr in self.round()["prs"]], [agents[2]])
 
+    def test_a_removed_worktree_is_not_the_repository_around_it(self):
+        shop = self.clone()
+        oid = git(shop, "rev-parse", "HEAD")
+        self.agent("alpha", shop / "worktrees" / "gone")
+        self.agent("bravo", shop)
+        self.on()
+        self.says(answer([pull(1, oid)]))
+        self.assertTrue(self.round()["prs"][0]["agent"].endswith("/bravo"))
+        self.places = self.places[:1]
+        self.assertEqual(self.round()["prs"], [])
+
+    def test_a_time_that_is_no_time_spoils_nothing(self):
+        shop = self.clone()
+        self.agent("alpha", shop)
+        self.on()
+        log = shop / ".git/logs/refs/remotes/origin/topic"
+        log.parent.mkdir(parents=True)
+        log.write_text(f"{'0' * 40} {'a' * 40} A <a@example.org> {'9' * 400} +0000\tupdate by push\n")
+        self.says(answer([pull(1, "a" * 40, headRefName="topic")]))
+        shown = self.round()
+        self.assertEqual((shown["github"]["repos"][0]["state"], shown["prs"]), ("ok", []))
+
     def test_which_history_lines_make_a_commit(self):
         for message, made in (
             ("commit: x", True), ("commit (amend): x", True), ("commit (merge): x", True), ("cherry-pick: x", True),
@@ -521,6 +591,7 @@ class LinkTests(Case):
             ("pull: Fast-forward", False), ("rebase (pick): x", True), ("rebase -i (squash): x", True),
             ("rebase (start): checkout main", False), ("rebase (finish): returning to refs/heads/x", False),
             ("rebase finished: refs/heads/x onto y", False), ("cherry-pick: fast-forward", False),
+            ("cherry-pick: fix the fast-forward check", True), ("rebase (pick): allow Fast-forward merges", True),
             ("checkout: moving from a to b", False), ("reset: moving to x", False), ("clone: from x", False),
         ):
             with self.subTest(message):
@@ -601,6 +672,23 @@ class LoginTests(Case):
         states = {row["repo"]: row["state"] for row in self.round()["github"]["repos"]}
         self.assertEqual(states, {SHOP: "ok", "example-org/site": "no_access"})
 
+    def test_a_new_login_during_the_question_for_the_old_one_is_used_at_once(self):
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN}, sleep=30)
+        oid = self.one_agent()
+        self.on(f"{SHOP}=one")
+        self.says(answer([pull(1, oid)]))
+        self.hub.view()
+        thread = Thread(target=self.hub.step)
+        thread.start()
+        while not self.calls("auth"):
+            sleep(0.01)
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.on(f"{SHOP}=two")
+        self.hub.view()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(self.round(0)["github"]["repos"][0]["state"], "ok")
+
     def test_a_new_login_is_used_at_once(self):
         self.logins({"one": TOKEN, "two": OTHER_TOKEN})
         self.one_agent()
@@ -667,6 +755,18 @@ class HostileTests(Case):
             with self.subTest(change):
                 self.says(answer([{**pull(1, oid), **change}]))
                 self.assertEqual(self.round(1000)["github"]["repos"][0]["state"], "unreachable")
+
+    def test_a_folder_in_place_of_a_file_leaves_no_open_handle(self):
+        before = len(os.listdir("/dev/fd"))
+        for _ in range(20):
+            self.assertIsNone(github._read_file(self.root, 100))
+        self.assertEqual(len(os.listdir("/dev/fd")), before)
+
+    def test_the_settings_file_may_be_a_link(self):
+        self.on()
+        link = self.root / "link"
+        link.symlink_to(self.config)
+        self.assertEqual(github.read_settings(link), (True, {}))
 
     def test_links_and_pipes_are_not_read(self):
         os.mkfifo(self.root / "pipe")

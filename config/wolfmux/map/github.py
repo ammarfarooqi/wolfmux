@@ -37,6 +37,7 @@ OUTPUT_LIMIT = 4 * 1024 * 1024
 LOG_LIMIT = 8 * 1024 * 1024
 PUSH_LOG_LIMIT = 256 * 1024
 MAX_PUSH_LOGS = 20_000
+MAX_TIME_DIGITS = 12
 TITLE_LIMIT = 200
 EVENT_LIMIT = 500
 SETTING, LOGINS_SETTING = "WOLFMUX_MAP_GITHUB", "WOLFMUX_MAP_GITHUB_LOGINS"
@@ -74,7 +75,7 @@ _NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 _TOKEN = re.compile(r"[A-Za-z0-9_.-]{10,1000}")
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _CREATED = re.compile(rb"commit\b|(?:cherry-pick|revert|am|merge|pull|rebase)\b"
-                      rb"(?! finished)(?!.*\((?:start|finish|abort)\))(?!.*[Ff]ast-forward)")
+                      rb"(?! finished)(?!.*\((?:start|finish|abort)\))(?!.*: [Ff]ast-forward$)")
 _FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
 _QUIET = {"NEUTRAL", "SKIPPED", "STALE"}
 _CONFLICT = {"CONFLICTING": "yes", "MERGEABLE": "no", "UNKNOWN": "unknown"}
@@ -99,7 +100,8 @@ def read_settings(path) -> tuple[bool, dict]:
     Never from the environment: it is a copy from when the Map started, and an agent can set one.
     """
     found = {}
-    for line in (_read_file(path, 1024 * 1024) or b"").decode("utf-8", "replace").split("\n"):
+    # The shell reader follows a link too: this file is the person's own, and may live elsewhere.
+    for line in (_read_file(os.path.realpath(path), 1024 * 1024) or b"").decode("utf-8", "replace").split("\n"):
         key, equals, value = line.partition("=")
         key = "".join(key.split())
         if equals and not line.startswith("#") and key in (SETTING, LOGINS_SETTING):
@@ -157,20 +159,22 @@ def _read_file(path, limit) -> bytes | None:
     except (OSError, ValueError):
         return None
     try:
-        with os.fdopen(handle, "rb") as file:
-            info = os.fstat(file.fileno())
-            if not stat.S_ISREG(info.st_mode):
-                return None
+        info = os.fstat(handle)
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        with os.fdopen(handle, "rb", closefd=False) as file:
             file.seek(max(0, info.st_size - limit))
             return file.read(limit)
     except OSError:
         return None
+    finally:
+        os.close(handle)
 
 
 def _git_folders(workdir) -> tuple[Path, Path] | None:
     """(the worktree's own git folder, the clone's shared one)."""
-    if not isinstance(workdir, str) or not os.path.isabs(workdir):
-        return None
+    if not isinstance(workdir, str) or not os.path.isabs(workdir) or not os.path.isdir(workdir):
+        return None  # A removed worktree: the repository around its old place is not the agent's.
     start = Path(workdir)
     for folder in (start, *start.parents):
         dot = folder / ".git"
@@ -209,9 +213,11 @@ def _log_lines(data):
         head, _, message = line.partition(b"\t")
         words = head.split(b" ")
         try:
-            yield words[1].decode("ascii"), int(words[-2]), message
+            oid, at = words[1].decode("ascii"), words[-2]
         except (IndexError, ValueError):
             continue
+        if at.isdigit() and len(at) <= MAX_TIME_DIGITS:
+            yield oid, int(at), message
 
 
 class _Place:
@@ -425,7 +431,8 @@ class _Repo:
                     if same and before["conflict"] in ("yes", "no"):
                         fact = {**fact, "conflict": before["conflict"]}
                     else:
-                        fact = {**fact, "quiet": before is None or (same and before["quiet"])}
+                        # What was in conflict, or never known, tells nothing new when it is known again.
+                        fact = {**fact, "quiet": before is None or before["quiet"] or before["conflict"] == "yes"}
                 if before is not None and before["state"] == "open":
                     changes.extend((fact, what, None) for what in _changes(before, fact))
             kept[number] = fact
@@ -552,23 +559,30 @@ class GitHub:
             generation, logins = self._generation, self._settings[1]
         try:
             self._round(generation, logins)
+        except Exception:
+            self._not_current(generation)
+            raise
         finally:
             with self._lock:
                 if generation is self._generation:
                     self._next_round = self._now() + ROUND_SECONDS
 
+    def _not_current(self, generation, whole=None):
+        """No round came through: the last facts stay, but no repository may still say "ok"."""
+        with self._lock:
+            if generation is self._generation:
+                self._state = whole or self._state
+                self._rows = [{**row, "state": "unreachable"} if row["state"] == "ok" else row for row in self._rows]
+
     def _round(self, generation, logins):
         gh = self._gh or _fixed_tool("gh")
         if gh is None:
-            with self._lock:
-                if generation is self._generation:
-                    self._state = "no_gh"
-            return
+            return self._not_current(generation, "no_gh")
         asked, skipped, rows = self._found(generation)
         tokens = {}
         for repo in (*asked, *skipped):
             repo.link(self._wall())
-        self._publish(generation, asked, skipped, rows, "ok")
+        self._publish(generation, asked, skipped, rows, self._state)
         whole = "ok"
         for repo in asked:
             with self._lock:
@@ -581,8 +595,11 @@ class GitHub:
             elif self._now() >= repo.wait_until:
                 if login not in tokens:
                     tokens[login] = self._token(gh, login)
+                if generation is not self._generation:
+                    return  # Stopped by a change of the settings: that says nothing about the login.
                 if tokens[login] == "" and login is None:
                     whole = "no_login"
+                    repo.state = "no_access" if repo.checked else repo.state
                     continue
                 changes = self._ask(generation, gh, repo, login, tokens[login])
                 repo.link(self._wall())
@@ -636,6 +653,8 @@ class GitHub:
             facts, capped, limit = read_answer(*result)
         except _Unread as unread:
             repo.failed(unread.state, self._now())
+            if unread.state == "limited":  # The limit is the login's, not the repository's.
+                self._paused = {**self._paused, login: repo.wait_until}
             return []
         repo.state, repo.fails, repo.wait_until = "ok", 0, float("-inf")
         repo.capped, repo.checked = capped, _iso(self._wall())
