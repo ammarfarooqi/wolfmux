@@ -3,7 +3,7 @@ draft: false
 ---
 # Release notes
 
-## vNEXT · DATE
+## v1.30.1 · December 30, 2026
 
 - **The Map.** See projects, teams and agents in a live 3D view on your Mac. Run `teamctl map` or open Wolfmux Map. **What needs me** shows the questions and alerts that wait for you. Draft answers to confirm in your terminal, chat with agents and open their terminals. The Map reports project folders it cannot read.
 - **Wolfmux Map for Mac.** Install or update Wolfmux first, then install the app. The app tells you which component to update when the installed versions are incompatible. The typing switch controls typing into terminals in the Mac app. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac). The app is not notarized by Apple; see [the first time you open it](/wiki/installation/#first-open-on-macos).
@@ -14,7 +14,7 @@ draft: false
 
 **Known issue.** A click on a button in the Map panel can be lost if the Map updates at that moment. Click again. The next release fixes this.
 
-[Release vNEXT on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/vNEXT)
+[Release v1.30.1 on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.30.1)
 
 ## v1.29.7 · December 18, 2026
 
