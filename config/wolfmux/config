@@ -286,3 +286,24 @@
 #WOLFMUX_CLOCK_HANDOFF_ESCALATE=40
 # A question with no default: reminds whoever was asked.
 #WOLFMUX_CLOCK_HUMAN_REMIND=30
+
+# --- small numbers and switches (teamctl config list shows every setting and its range) ---
+# Long command output goes to a log and the agent sees a shortened form. off: nothing is shortened.
+#WOLFMUX_OFFLOAD=on
+# An output longer than this many characters is shortened; a log keeps at most this many bytes.
+#WOLFMUX_OFFLOAD_MIN=4000
+#WOLFMUX_OFFLOAD_LOG_MAX=52428800
+# The earlier conversations of a rotated lead (teamctl history): how many are kept, and for how many
+# days. A lower number deletes the older ones at the next rotation.
+#WOLFMUX_HISTORY_KEEP=30
+#WOLFMUX_HISTORY_DAYS=30
+# teamctl restore waits before each start until the one-minute load is at most this, and at least
+# this percent of the memory is free.
+#WOLFMUX_RESTORE_MAX_LOAD=20
+#WOLFMUX_RESTORE_MIN_FREE=25
+# Seconds the wolf popup stays (WOLFMUX_SPLASH=off removes it).
+#WOLFMUX_SPLASH_SECONDS=3
+# A pane counts as in use by you for this many seconds after your last key there.
+#WOLFMUX_WATCH_QUIET=120
+# Seconds between two banners about a stuck agent (WOLFMUX_INBOX_STALL_NOTIFY).
+#WOLFMUX_INBOX_STALL_NOTIFY_DEBOUNCE=120

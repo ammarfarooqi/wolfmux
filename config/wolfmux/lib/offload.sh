@@ -20,6 +20,13 @@
 # Rule, as for every hook: nothing here may fail or delay an agent. When the log cannot be
 # written the output goes through unchanged.
 
+# The hooks and offload-show.sh load this file alone, without lib/provider-env.sh, so the three
+# settings are read here then; teamctl has read the whole file already.
+if [ -z "${WOLFMUX_CONFIG_KEYS:-}" ] && [ -r "${BASH_SOURCE[0]%/*}/config-read.sh" ]; then
+  # shellcheck source=/dev/null
+  . "${BASH_SOURCE[0]%/*}/config-read.sh"
+  wolfmux_config_read "${WOLFMUX_HOME:-$HOME/.config/wolfmux}/config" "WOLFMUX_OFFLOAD WOLFMUX_OFFLOAD_MIN WOLFMUX_OFFLOAD_LOG_MAX"
+fi
 WOLFMUX_OFFLOAD="${WOLFMUX_OFFLOAD:-on}"
 WOLFMUX_OFFLOAD_MIN="${WOLFMUX_OFFLOAD_MIN:-4000}"
 WOLFMUX_OFFLOAD_LOG_MAX="${WOLFMUX_OFFLOAD_LOG_MAX:-52428800}" # bytes one log may keep (50 MB)

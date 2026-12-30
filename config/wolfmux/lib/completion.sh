@@ -163,6 +163,7 @@ complete_first_word() {
   complete_emit "$prefix" policy "show or set what the team may do (permissions, spawning, isolation)"
   complete_emit "$prefix" memory "team memory: status, enable <team>, disable, adopt <team>, path, check"
   complete_emit "$prefix" layout "how the panes are arranged (lead-left, lead-top, tiled)"
+  complete_emit "$prefix" config "read and change the settings of this machine"
   complete_emit "$prefix" approvals "workers' permission requests waiting for the lead"
   complete_emit "$prefix" approve "<id>: allow a worker's permission request"
   complete_emit "$prefix" deny "<id>: refuse it, with a reason the worker reads"
@@ -529,6 +530,16 @@ cmd_complete() {
               fi
               ;;
           esac
+          ;;
+        config)
+          local word
+          if [ "$position" -eq 0 ]; then
+            for word in list get set unset; do complete_emit "$cur" "$word"; done
+          elif [ "$position" -eq 1 ] && [ "${pos[0]}" != list ]; then
+            for word in $WOLFMUX_CONFIG_KEYS; do complete_emit "$cur" "$word"; done
+          elif [ "$position" -eq 2 ] && [ "${pos[0]}" = set ] && config_known "${pos[1]}" && config_spec "${pos[1]}" && [ "$CFG_KIND" = words ]; then
+            for word in ${CFG_RULE//|/ }; do complete_emit "$cur" "$word"; done
+          fi
           ;;
         layout)
           if [ "$position" -eq 0 ]; then

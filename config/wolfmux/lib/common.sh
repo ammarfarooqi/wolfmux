@@ -2,7 +2,7 @@
 # common.sh — output helpers, validation, tool lookup, model table, project resolution.
 # Compatible with macOS /bin/bash 3.2 (no associative arrays, no mapfile, no ${var,,}).
 
-WOLFMUX_VERSION="1.30.1"
+WOLFMUX_VERSION="1.31.0"
 WOLFMUX_HOME="${WOLFMUX_HOME:-$HOME/.config/wolfmux}"
 WOLFMUX_DATA="${WOLFMUX_DATA:-$HOME/.wolfmux}"
 # The folders a worker may write outside its own worktree: lib/guard.sh lets an Edit or Write land
@@ -235,9 +235,18 @@ _role_arg_team_check() {
   die_usage "'$ROLE_ARG_WORD' is a role of team '$ROLE_ARG_TEAM', but this command works on team '$TEAM'. To act on that team: teamctl --team $ROLE_ARG_TEAM ${TEAMCTL_COMMAND:-<command>} $ROLE_ARG ...  (the bare role '$ROLE_ARG' means the role of the team you are in)"
 }
 
+# human_name_is <name> — 0 when this is the name of the human: "human", WOLFMUX_HUMAN as it counts now, or
+# the one saved in the config file, whatever the case. The store takes mail from that name for the human's.
+human_name_is() {
+  local saved=""
+  if declare -F config_stored >/dev/null; then saved="$(config_stored WOLFMUX_HUMAN)" || saved=""; fi
+  printf '%s\n' human "${WOLFMUX_HUMAN:-human}" "$saved" | /usr/bin/grep -qixF -e "$1"
+}
+
 require_new_role_arg() {
   [ -n "${1:-}" ] || die_usage "missing <role>"
   valid_role "$1" || die_usage "invalid role '$1' (use lowercase letters, digits and '-', max 32 chars)"
+  ! human_name_is "$1" || die_usage "'$1' is the name of the human (WOLFMUX_HUMAN), so no agent may have it; choose another role name"
 }
 
 # A ticket key ends up in a branch name (teamctl spawn --ticket AFD-1844), so it is kept

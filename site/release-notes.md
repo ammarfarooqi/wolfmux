@@ -3,6 +3,16 @@ draft: false
 ---
 # Release notes
 
+## v1.31.0 · December 30, 2026
+
+### Settings
+
+The Mac app has a Settings window for choosing a project and team, and changing policies, provider options, models and context size. Confirm a protected change with one Touch ID touch. If a sensor is unavailable, the window shows a command to run in your terminal.
+
+### Map
+
+The Map toolbar, **Activity**, and **Approvals and alerts** buttons now stay in place while the Map updates, so a click is no longer lost.
+
 ## v1.30.1 · December 30, 2026
 
 - **The Map.** See projects, teams and agents in a live 3D view on your Mac. Run `teamctl map` or open Wolfmux Map. **What needs me** shows the questions and alerts that wait for you. Draft answers to confirm in your terminal, chat with agents and open their terminals. The Map reports project folders it cannot read.

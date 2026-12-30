@@ -105,61 +105,6 @@ final class TypingSwitch: ObservableObject {
     }
 }
 
-struct SettingsView: View {
-    @ObservedObject var typing: TypingSwitch
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: Binding(get: { typing.isOn }, set: { wanted in Task { await typing.set(wanted) } })) {
-                    Text("Let me type into agents")
-                    Text("Asks once for Touch ID or your Mac password. Then you can type on any agent's screen in this app, until you turn it off.")
-                }
-                .toggleStyle(.switch)
-                .disabled(typing.isBusy)
-                if let since = typing.since {
-                    LabeledContent("On since", value: since.formatted(date: .abbreviated, time: .shortened))
-                }
-                if let problem = typing.problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Agents")
-            } footer: {
-                Text("This does not protect against other programs that run under your account.")
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// The app's settings: one window, made when it is first asked for. A new setting is a new
-/// section in `SettingsView`.
-@MainActor
-final class SettingsWindow {
-    let window: NSWindow
-    private let typing: TypingSwitch
-
-    init(typing: TypingSwitch) {
-        self.typing = typing
-        let content = NSHostingController(rootView: SettingsView(typing: typing))
-        content.sizingOptions = .preferredContentSize  // The window grows with the line about a problem.
-        window = NSWindow(contentViewController: content)
-        window.styleMask = [.titled, .closable]
-        window.title = "Settings"
-        window.isReleasedWhenClosed = false
-        window.center()
-    }
-
-    func show() {
-        Task { await typing.refresh() }
-        window.makeKeyAndOrderFront(nil)
-    }
-}
-
 /// "Typing on" in the title bar of the map, for as long as the switch is on. A click opens the settings.
 @MainActor
 final class TypingSign {

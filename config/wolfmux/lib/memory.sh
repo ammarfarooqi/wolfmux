@@ -191,9 +191,26 @@ memory_upgrade_tool() {
 }
 
 memory_enable() {
-  local team="$1" skel="$WOLFMUX_HOME/memory-skeleton" dir previous teams id founder upgraded=""
   require_operator "memory enable" "a private memory folder for one team's lead of this project (policy team-memory)" \
     "nothing to set: teamctl memory status says whether it is on. If your team needs it, tell the human"
+  memory_enable_check "$1"
+  _memory_locked memory_enable_apply "$1"
+}
+
+# _memory_locked <function> [<argument>...] — runs a change under the settings lock and ends with its code. Its own
+# process does not hold descriptor 9, so nothing that the change starts can keep the lock.
+_memory_locked() {
+  local rc=0
+  settings_lock || exit 75
+  ("$@") 9>&- || rc=$?
+  settings_unlock
+  [ "$rc" -eq 0 ] || exit "$rc"
+}
+
+# memory_enable_check <team> — dies unless this team's lead can be given the memory. Changes nothing. The terminal
+# and the touch (lib/settings-proof.sh) both ask it.
+memory_enable_check() {
+  local team="$1" skel="$WOLFMUX_HOME/memory-skeleton" teams founder
   valid_team_name "$team" || die_usage "$(team_name_error "$team")"
   teams="$(team_list | tr '\n' ' ')" # in a variable: no pipe for a grep -q to close under pipefail
   case " $teams " in
@@ -206,12 +223,19 @@ memory_enable() {
   if [ -n "$founder" ] && [ "$founder" != "operator" ]; then
     die "team $team was founded by $founder, not by you, and a team memory is only ever handed to the lead of a team you founded: its lead would never get it, at any restart. Make the team yours first: teamctl memory adopt $team   then again: teamctl memory enable $team   (nothing was changed)"
   fi
+  [ -d "$(memory_dir_for "$team")" ] || [ -x "$skel/bin/mem" ] ||
+    die "the memory skeleton is not installed ($(short_path "$skel")/bin/mem is missing). Run install.sh from the Wolfmux repository, then again: teamctl memory enable $team"
+}
+
+# memory_enable_apply <team> — the change itself: the folder, the record, the policy. The caller has proven the
+# person, asked memory_enable_check and holds the settings lock. It dies when a step fails, before the policy moves.
+memory_enable_apply() {
+  local team="$1" skel="$WOLFMUX_HOME/memory-skeleton" dir previous id upgraded=""
   dir="$(memory_dir_for "$team")"
   if [ -d "$dir" ]; then
     say "folder:      $(short_path "$dir")   (kept as it is: an existing folder is never overwritten)"
     upgraded="$(memory_upgrade_tool "$skel" "$dir")" || die "could not put the new tool into $(short_path "$dir"); the policy was not changed."
   else
-    [ -x "$skel/bin/mem" ] || die "the memory skeleton is not installed ($(short_path "$skel")/bin/mem is missing). Run install.sh from the Wolfmux repository, then again: teamctl memory enable $team"
     memory_copy_skeleton "$skel" "$dir" || die "could not create $(short_path "$dir"); the policy was not changed."
     say "folder:      $(short_path "$dir")   (new, from $(short_path "$skel"); only you can read it: mode 700)"
   fi
@@ -229,7 +253,7 @@ memory_enable() {
   fi
   previous="$(policy_get team-memory)"
   memory_log enable "$team" "$previous"
-  project_policy_put policy_team_memory "$team"
+  project_policy_put policy_team_memory "$team" || die "the policy was not changed."
   say "policy:      team-memory = $team   (for the whole project; was $previous)"
   if [ "$previous" != "off" ] && [ "$previous" != "$team" ]; then
     say "             team $previous has no memory from its lead's next restart; its folder is kept: $(short_path "$(memory_dir_for "$previous")")"
@@ -250,11 +274,7 @@ memory_disable() {
     say "team-memory is already off for this project."
     return 0
   fi
-  memory_log disable off "$previous"
-  project_policy_put policy_team_memory off
-  say "policy:      team-memory = off   (for the whole project; was $previous)"
-  say "folder:      kept, nothing deleted: $(short_path "$(memory_dir_for "$previous")")"
-  say "             it reaches the lead of $previous at its next restart. Delete the folder: teamctl destroy --team $previous --purge --memory"
+  _memory_locked memory_disable_apply
   # The lead turned its own memory off: you are told, as you are of a founder's acts (founder_announce).
   if ! caller_is_you; then
     by="$(caller_identity)"
@@ -464,6 +484,19 @@ memory_adopt() {
   say "founder:     team $team is yours now (was $founder): $founder no longer acts on it as its founder."
   say "next:        teamctl memory enable $team   gives its lead team memory, at its next restart"
   (WOLFMUX_TEAM="$team" notify_deliver "$WOLFMUX_LEAD_MARK you adopted team '$team', which $founder founded: it is yours now." >/dev/null 2>&1) || true
+}
+
+# memory_disable_apply — the change itself: the record, then the policy. The folder stays. The caller has proven
+# who asks, and holds the settings lock.
+memory_disable_apply() {
+  local previous
+  previous="$(policy_get team-memory)"
+  memory_log disable off "$previous"
+  project_policy_put policy_team_memory off || die "the policy was not changed."
+  say "policy:      team-memory = off   (for the whole project; was $previous)"
+  [ "$previous" != off ] || return 0
+  say "folder:      kept, nothing deleted: $(short_path "$(memory_dir_for "$previous")")"
+  say "             it reaches the lead of $previous at its next restart. Delete the folder: teamctl destroy --team $previous --purge --memory"
 }
 
 # memory_policy_set <value> — `teamctl policy team-memory <team>|off`, the same as enable and disable

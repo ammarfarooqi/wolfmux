@@ -118,6 +118,9 @@ struct ServerCommand {
     let needs: [String]
     /// The signed app whose own files run. Its signature is checked right before the start.
     var signedApp: URL?
+    /// For the commands the app runs itself, see TouchCommands. Not there for made-up agents.
+    var teamctl: String?
+    var dataFolder: String?
     /// Where the last lines of the server's errors go when it stops. Without it they are dropped.
     var errorFolder: String?
     /// What to say when another server holds the lock (exit code 3).
@@ -219,6 +222,8 @@ struct ServerCommand {
             environment: realEnvironment(home: home).merging(["WOLFMUX_HOME": library]) { _, new in new },
             needs: [server, teamctl],
             signedApp: app,
+            teamctl: teamctl,
+            dataFolder: home + "/.wolfmux",
             errorFolder: home + "/.wolfmux/map-trial",
             alreadyRunning: "Wolfmux Map is already open. Look for its other window.",
             noAnswer: "The map did not start in time. Quit Wolfmux Map and open it again. If that does not help, build Wolfmux Map again."
@@ -236,7 +241,9 @@ struct ServerCommand {
             python: python,
             arguments: pythonOptions + [server, "--inherited-socket", "--app-interface", "\(interface)", "--", home + "/.wolfmux", teamctl],
             environment: realEnvironment(home: home),
-            needs: [server, teamctl]
+            needs: [server, teamctl],
+            teamctl: teamctl,
+            dataFolder: home + "/.wolfmux"
         )
     }
 

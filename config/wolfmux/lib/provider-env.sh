@@ -33,7 +33,7 @@ WOLFMUX_GLM_GUARD_TOKEN="wolfmux-glm-worker-no-anthropic-credential"
 # hatch, and the three approval/stall knobs. The timing knobs beside them
 # (WOLFMUX_NUDGE_DEBOUNCE, _RETRY, _HUMAN_IDLE, _DEFER_MAX, _APPROVAL_DEFER_MAX,
 # WOLFMUX_INBOX_STOP_COOLDOWN, _HANDOVER_MAX, _MAX, _TEXT_MAX, _LOCK_*,
-# _STALL_NOTIFY_DEBOUNCE) stay OFF the list on purpose: they are documented as mechanism,
+# and the like) stay OFF the list on purpose: they are documented as mechanism,
 # not preference, each one is already settable per invocation for a measurement, and a
 # wrong persistent value would weaken a guard for every team on the machine at once.
 # v1.17.0 adds WOLFMUX_AUTO_PRUNE, the default of the auto-prune policy: a preference about
@@ -58,6 +58,8 @@ WOLFMUX_GLM_GUARD_TOKEN="wolfmux-glm-worker-no-anthropic-credential"
 # v1.25.0: the defaults of the lead-context and context-exclude policies (lib/policy.sh), each with its knob.
 # Also v1.25.0: WOLFMUX_CONTEXT_ROOM, the room to work in that a worker's compact window is made with, and
 # WOLFMUX_STALL_AFTER, how long an agent idle after an API error waits before its lead is told (ADR-0038).
+# t901: eleven names that only the environment could set until now, for `teamctl config`
+# (lib/config-cmd.sh, which must know every name here: tests/config-set.sh).
 WOLFMUX_CONFIG_KEYS="WOLFMUX_GLM_AUTH_MODE WOLFMUX_GLM_CONTEXT WOLFMUX_FABLE_MODEL WOLFMUX_ASTRA_MODEL
 WOLFMUX_OPUS_MODEL WOLFMUX_SONNET_MODEL WOLFMUX_HAIKU_MODEL WOLFMUX_MODEL_POLICY WOLFMUX_LEAD_MODEL
 WOLFMUX_LEAD_PERMISSIONS WOLFMUX_WORKER_PERMISSIONS WOLFMUX_WORKER_SPAWN WOLFMUX_WORKER_ISOLATION WOLFMUX_LEAD_TEAMS WOLFMUX_ORPHAN_STEWARD WOLFMUX_APPROVAL_TIMEOUT WOLFMUX_BRANCH_TEMPLATE
@@ -67,7 +69,9 @@ WOLFMUX_NUDGE_TYPE WOLFMUX_NUDGE_LEAD_IDLE WOLFMUX_NUDGE_COLLISION_CHECK WOLFMUX
 WOLFMUX_INBOX_APPROVAL_TYPE WOLFMUX_INBOX_APPROVAL_GRACE WOLFMUX_INBOX_STALL_NOTIFY WOLFMUX_HUMAN
 WOLFMUX_CONTEXT_WARN WOLFMUX_CONTEXT_ROTATE WOLFMUX_WORKER_CONTEXT WOLFMUX_WORKER_COMPACT_WINDOW
 WOLFMUX_LEAD_CONTEXT WOLFMUX_CONTEXT_EXCLUDE WOLFMUX_CONTEXT_ROOM WOLFMUX_STALL_AFTER
-WOLFMUX_CLOCK_REVIEW_REMIND WOLFMUX_CLOCK_REVIEW_ESCALATE WOLFMUX_CLOCK_BLOCKED_REMIND WOLFMUX_CLOCK_BLOCKED_ESCALATE WOLFMUX_CLOCK_QUIET_REMIND WOLFMUX_CLOCK_QUIET_ESCALATE WOLFMUX_CLOCK_HANDOFF_REMIND WOLFMUX_CLOCK_HANDOFF_ESCALATE WOLFMUX_CLOCK_HUMAN_REMIND"
+WOLFMUX_CLOCK_REVIEW_REMIND WOLFMUX_CLOCK_REVIEW_ESCALATE WOLFMUX_CLOCK_BLOCKED_REMIND WOLFMUX_CLOCK_BLOCKED_ESCALATE WOLFMUX_CLOCK_QUIET_REMIND WOLFMUX_CLOCK_QUIET_ESCALATE WOLFMUX_CLOCK_HANDOFF_REMIND WOLFMUX_CLOCK_HANDOFF_ESCALATE WOLFMUX_CLOCK_HUMAN_REMIND
+WOLFMUX_OFFLOAD WOLFMUX_OFFLOAD_MIN WOLFMUX_OFFLOAD_LOG_MAX WOLFMUX_HISTORY_KEEP WOLFMUX_HISTORY_DAYS
+WOLFMUX_RESTORE_MAX_LOAD WOLFMUX_RESTORE_MIN_FREE WOLFMUX_SPLASH_SECONDS WOLFMUX_WATCH_QUIET WOLFMUX_INBOX_STALL_NOTIFY_DEBOUNCE"
 
 # Credential, endpoint, provider and model overrides understood by Claude Code.
 # Any of these, inherited by accident, can move traffic off the Claude subscription.
@@ -156,6 +160,8 @@ WOLFMUX_CLAUDE_SUBCOMMANDS="agents attach auth auto-mode doctor gateway import i
 # The provider table. Last of the variable section on purpose: the loop below reads it.
 # shellcheck source=providers.sh
 . "$(dirname "${BASH_SOURCE[0]}")/providers.sh"
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/config-read.sh"
 
 # One setting per provider, added to the allow list above rather than written out, so a
 # new row in lib/providers.sh cannot be forgotten here. WOLFMUX_METERED is global: it is
@@ -220,25 +226,16 @@ wolfmux_scrub_claude_env() {
   fi
 }
 
-# wolfmux_load_config — take allow-listed KEY=value settings from the config file.
-# The file is parsed, never sourced, and an already-set environment variable wins.
+# wolfmux_load_config — take allow-listed KEY=value settings from the config file and export them.
+# The file is parsed, never sourced, and an already-set environment variable wins (lib/config-read.sh
+# says what does not count as one).
 wolfmux_load_config() {
-  local file="${WOLFMUX_HOME:-$HOME/.config/wolfmux}/config" line key value allowed
-  [ -r "$file" ] || return 0
-  while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in "" | \#*) continue ;; esac
-    case "$line" in *=*) ;; *) continue ;; esac
-    key="${line%%=*}"
-    value="${line#*=}"
-    key="${key//[[:space:]]/}"
-    value="${value#"${value%%[![:space:]]*}"}"
-    value="${value%"${value##*[![:space:]]}"}"
-    for allowed in $WOLFMUX_CONFIG_KEYS; do
-      if [ "$key" = "$allowed" ] && [ -z "${!key+x}" ]; then
-        export "$key=$value"
-      fi
-    done
-  done <"$file"
+  local key
+  wolfmux_config_read "${WOLFMUX_HOME:-$HOME/.config/wolfmux}/config" "$WOLFMUX_CONFIG_KEYS"
+  while IFS='=' read -r key _; do
+    if [ -n "$key" ]; then export "${key?}"; fi
+  done <<<"$WOLFMUX_CONFIG_READ"
+  export WOLFMUX_CONFIG_LOADED="$WOLFMUX_CONFIG_READ"
 }
 
 wolfmux_scrub_codex_env() {

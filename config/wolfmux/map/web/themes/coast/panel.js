@@ -30,6 +30,11 @@ function node(tag, className, text) {
 }
 
 const div = (className, text) => node('div', className, text);
+function labelButton(element, label) {
+  element.title = label;
+  element.setAttribute('aria-label', label);
+}
+
 const count = (number, noun) => number + ' ' + noun + (number === 1 ? '' : 's');
 const known = (value) => value ?? UNKNOWN;
 const isAnswerWait = (step) => step.kind === 'waiting' && /^Waiting for an answer\b/.test(step.text);
@@ -175,15 +180,23 @@ export function createPanel(host, {
   function button(key, className, label, activate, ...parts) {
     const element = node('button', className);
     element.type = 'button';
-    if (label) {
-      element.title = label;
-      element.setAttribute('aria-label', label);
-    }
+    if (label) labelButton(element, label);
     element.append(...parts);
     element.addEventListener('click', activate);
     focusKeys.set(element, key);
     return element;
   }
+
+  const needPill = commands?.questions ? null : node('span', 'pill');
+  const need = commands?.questions?.entry ?? button('urgent', 'card', null, visitNeed,
+    icon('alert'), node('span', 'word', 'What needs me'), needPill);
+  const mailPill = node('span', 'pill');
+  const mail = button('mail', 'card', null, () => open('mail'), icon('mail'), mailPill);
+  controls.append(button('find', 'card', 'Find teams and agents', () => open('find'), icon('search')), need, mail);
+  const alertsButton = button('alerts', 'alerts-entry', null, () => open('urgent'));
+  const activityText = document.createTextNode('Activity');
+  const activity = button('history', 'card', 'Activity', () => open('history'), icon('history'), activityText);
+  foot.append(activity);
 
   function row(key, title, sub, activate, state = '', signal = '') {
     const body = div('copy');
@@ -989,30 +1002,32 @@ export function createPanel(host, {
     brand.classList.add('bay-card');
     brandSlot.replaceChildren(brand);
 
-    const number = workCount(snapshot);
     const unread = mailCount();
-    const knownUrgency = number > 0 || attentionKnown();
-    const jump = commands?.questions?.entry ?? button('urgent', 'card', 'What needs me ' + (knownUrgency ? number : 'not known yet'),
-      visitNeed, icon('alert'), node('span', 'word', 'What needs me'), node('span', 'pill', knownUrgency ? number : '—'));
-    if (!commands?.questions && number) jump.classList.add('bay-urgent');
+    if (needPill) {
+      const number = workCount(snapshot);
+      const knownUrgency = number > 0 || attentionKnown();
+      labelButton(need, 'What needs me ' + (knownUrgency ? number : 'not known yet'));
+      needPill.textContent = knownUrgency ? number : '—';
+      need.classList.toggle('bay-urgent', number > 0);
+    }
     const alerts = commands?.questions ? alertCount(snapshot) : 0;
-    const alertLabel = 'Approvals and alerts (' + alerts + ')';
-    alertsSlot.replaceChildren(...(alerts ? [button('alerts', 'alerts-entry', alertLabel,
-      () => open('urgent'), alertLabel)] : []));
+    if (alerts) {
+      const alertLabel = 'Approvals and alerts (' + alerts + ')';
+      labelButton(alertsButton, alertLabel);
+      if (alertsButton.textContent !== alertLabel) alertsButton.textContent = alertLabel;
+      if (!alertsButton.parentElement) alertsSlot.append(alertsButton);
+    } else alertsButton.remove();
     const messages = Number.isFinite(unread) ? count(unread, 'message') + ' for you' : 'Messages for you ' + UNKNOWN;
-    controls.replaceChildren(
-      button('find', 'card', 'Find teams and agents', () => open('find'), icon('search')),
-      jump,
-      button('mail', 'card', messages, () => open('mail'), icon('mail'), node('span', 'pill', unread ?? '—')),
-    );
-    foot.replaceChildren(button('history', 'card', overflow ? 'Activity, ' + overflow + ' without couriers' : 'Activity',
-      () => open('history'), icon('history'), overflow ? 'Activity +' + overflow : 'Activity'));
+    labelButton(mail, messages);
+    mailPill.textContent = unread ?? '—';
+    labelButton(activity, overflow ? 'Activity, ' + overflow + ' without couriers' : 'Activity');
+    activityText.data = overflow ? 'Activity +' + overflow : 'Activity';
     if (zoomLevel === 'machine') {
       const latest = events.slice(0, stripSize);
       strip.replaceChildren(...(latest.length ? latest.map((event) => eventLine(event, 'strip')) :
         [node('span', 'event-title', 'No recent activity')]));
-      foot.append(strip);
-    }
+      if (!strip.parentElement) foot.append(strip);
+    } else strip.remove();
     displayDrawer();
 
     restoreFocus(preferredFocus ?? before, position);

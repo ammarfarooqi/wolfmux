@@ -307,3 +307,5 @@ def _unused("""))
         assert subprocess.run([same, other, store]).returncode == expected, expected
     print("  pass  the build stops when its store format is not the installed one")
 PY
+bash "$REPO/tests/map-app-touch.sh" --built
+bash "$REPO/tests/map-app-settings.sh" --built

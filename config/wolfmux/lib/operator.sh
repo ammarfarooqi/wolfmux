@@ -241,6 +241,29 @@ _operator_is_human_walk() {
   return 1
 }
 
+# operator_under_agent — 0 when this command runs in an agent's pane or below an agent CLI, or when that
+# cannot be told. OPERATOR_WHY says which. For a caller that proves the person in another way (a touch):
+# the Mac app has no terminal among its parents, and that alone is no reason here.
+operator_under_agent() {
+  local table rc=0
+  table="$(_op_ps_table)" || table=""
+  if [ -z "$table" ]; then
+    OPERATOR_WHY="the process table could not be read"
+    return 0
+  fi
+  OP_PANES="$(_op_pane_pids)"
+  OP_PANE_TTYS="$(_op_pane_ttys)"
+  OP_SSH_LOOP=0
+  printf '%s\n' "$table" | _op_walk "$$" || rc=$?
+  case "$rc" in
+    0 | 4) return 1 ;;
+    1) OPERATOR_WHY="it runs inside a Wolfmux pane (an agent's pane)" ;;
+    2) OPERATOR_WHY="it runs under an agent CLI (claude or codex)" ;;
+    *) OPERATOR_WHY="its parent processes do not look like those of the Mac app" ;;
+  esac
+  return 0
+}
+
 # --- the human as a READER (t83 review #2) -------------------------------------------------------
 #
 # operator_is_human asks for a login anchor (a Terminal window, an ssh login), because what it

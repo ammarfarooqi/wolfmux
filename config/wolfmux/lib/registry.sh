@@ -15,7 +15,7 @@
 _reg_write_atomic() {
   local path="$1" tmp
   tmp="$path.tmp.$$"
-  /bin/cat >"$tmp"
+  /bin/cat >"$tmp" || return 1
   /bin/mv -f "$tmp" "$path"
 }
 
@@ -105,16 +105,68 @@ meta_get() {
   "$JQ_BIN" -r --arg f "$1" '.[$f] // empty' "$STATE_DIR/meta.json"
 }
 
-# meta_put <field> <value> [...]
-meta_put() {
+# --- the settings lock ----------------------------------------------------------
+# One lock for every change to a team's meta.json and a project's policy.json: both are read, changed
+# and written again, so two writers at once would lose a change. The kernel holds it (flock on
+# descriptor 9) and frees it when its holder ends, so there is no stale lock to judge and nobody takes
+# it from a holder that is only slow. Both variables are set here, never read from the environment.
+SETTINGS_LOCK_DEPTH=0
+SETTINGS_LOCK_WAIT=10
+
+# settings_lock — 0 when this process has the lock (again); 75 and one sentence when it does not
+settings_lock() {
+  if [ "$SETTINGS_LOCK_DEPTH" -gt 0 ]; then
+    SETTINGS_LOCK_DEPTH=$((SETTINGS_LOCK_DEPTH + 1))
+    return 0
+  fi
+  if /bin/mkdir -p "$WOLFMUX_DATA" 2>/dev/null && { exec 9>>"$WOLFMUX_DATA/settings.lock"; } 2>/dev/null; then
+    # flock belongs to the open file, not to perl: the lock stays with descriptor 9 of this shell
+    if /usr/bin/env -i /usr/bin/perl -e '
+      open(my $lock, ">>&=", 9) or exit 1;
+      my $end = time + shift;
+      until (flock($lock, 6)) { exit 1 if time >= $end; select(undef, undef, undef, 0.05) }
+    ' "$SETTINGS_LOCK_WAIT" 2>/dev/null; then
+      SETTINGS_LOCK_DEPTH=1
+      return 0
+    fi
+    exec 9>&-
+  fi
+  printf 'teamctl: another change to the settings is being written, so nothing was changed. Try again.\n' >&2
+  return 75
+}
+
+settings_unlock() {
+  [ "$SETTINGS_LOCK_DEPTH" -gt 0 ] || return 0
+  SETTINGS_LOCK_DEPTH=$((SETTINGS_LOCK_DEPTH - 1))
+  [ "$SETTINGS_LOCK_DEPTH" -gt 0 ] || exec 9>&-
+}
+
+# settings_json_put <file> <field> <value> [...] — under the settings lock. 75: no lock; 1: the file
+# is not JSON or cannot be written, and it is left as it was.
+settings_json_put() {
+  local file="$1" record rc=0
+  shift
+  settings_lock || return 75
+  record="$(_settings_json_with "$file" "$@")" && [ -n "$record" ] &&
+    printf '%s\n' "$record" | _reg_write_atomic "$file" || rc=1
+  settings_unlock
+  [ "$rc" -eq 0 ] || printf 'teamctl: %s could not be changed; it was left as it was.\n' "$file" >&2
+  return "$rc"
+}
+
+_settings_json_with() { # <file> <field> <value> [...] — the file's record with these fields set
   local record="{}"
-  [ -f "$STATE_DIR/meta.json" ] && record="$(/bin/cat "$STATE_DIR/meta.json")"
+  if [ -f "$1" ]; then record="$(/bin/cat "$1")" || return 1; fi
+  shift
   while [ "$#" -ge 2 ]; do
-    record="$(printf '%s' "$record" | "$JQ_BIN" --arg f "$1" --arg v "$2" '.[$f] = $v')"
+    record="$(printf '%s' "$record" | "$JQ_BIN" --arg f "$1" --arg v "$2" '.[$f] = $v')" || return 1
     shift 2
   done
-  printf '%s\n' "$record" | "$JQ_BIN" . | _reg_write_atomic "$STATE_DIR/meta.json"
+  printf '%s\n' "$record"
 }
+
+# meta_put <field> <value> [...]
+meta_put() { settings_json_put "$STATE_DIR/meta.json" "$@"; }
 
 # event_log <type> <role> [detail]: one small O_APPEND write per event. by: the agent's role, or
 # EVENT_BY when an agent acts on a team that is not its own (a founder: its Beads identity, so that

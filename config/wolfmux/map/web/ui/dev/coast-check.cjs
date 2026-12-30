@@ -217,6 +217,78 @@ async function refresh(page) {
   });
 }
 
+async function checkControlIdentity(browser) {
+  const page = await browser.newPage();
+  try {
+    await mockApi(page, snapshot);
+    await page.route(origin + '/control-identity', (route) => route.fulfill({
+      contentType: 'text/html', body: '<!doctype html><body></body>',
+    }));
+    await page.goto(origin + '/control-identity');
+    const trace = await page.evaluate(async (sample) => {
+      const { createPanel } = await import('/assets/themes/coast/panel.js');
+      const panel = createPanel(document.body, {
+        requestCommands: async () => ({ waiting: null, recent: [] }),
+        submitCommands: async () => ({}),
+        requestAsks: async () => ({ asks: [], unread: [], more: false }),
+      });
+      try {
+        const controls = document.querySelector('.bay-controls');
+        const toolbarButtons = () => [...controls.children];
+        const activityButtons = () => [...document.querySelectorAll('.bay-footer:not(.bay-zoom) > button')];
+        const alertButtons = () => [...document.querySelectorAll('.bay-alerts-slot > button')];
+        const label = (button) => button ? [button.getAttribute('aria-label'), button.textContent] : null;
+        const empty = { ...sample, trouble: [] };
+        const later = { ...sample, at: new Date(Date.parse(sample.at) + 1_000).toISOString() };
+        const oneAlert = { ...later, trouble: sample.trouble.filter(({ kind }) => kind === 'approval') };
+
+        function acrossRenders(readButtons, next, key) {
+          const before = readButtons();
+          const focused = before[0];
+          focused?.focus();
+          const state = () => {
+            const after = readButtons();
+            return { same: before.length > 0 && before.length === after.length && before.every((node, i) => node === after[i]),
+              focused: document.activeElement === focused };
+          };
+          panel.setSnapshot(next);
+          const snapshot = state();
+          panel.addEvents([{ key, kind: 'message', at: next.at, subject: 'Harbor update' }]);
+          return { snapshot, events: state() };
+        }
+
+        panel.setSnapshot(empty);
+        const find = toolbarButtons()[0];
+        const count = toolbarButtons().length;
+        const alertLabels = [label(alertButtons()[0])];
+        const toolbar = acrossRenders(toolbarButtons, sample, 'toolbar-update');
+        alertLabels.push(label(alertButtons()[0]));
+        const activity = acrossRenders(activityButtons, later, 'activity-update');
+        panel.setOverflow(2);
+        const activityLabel = label(activityButtons()[0]);
+        const alerts = acrossRenders(alertButtons, oneAlert, 'alerts-update');
+        alertLabels.push(label(alertButtons()[0]));
+        alertButtons()[0]?.focus();
+        panel.setSnapshot(empty);
+        alertLabels.push(label(alertButtons()[0]));
+        return { count, toolbar, activity, alerts, activityLabel, alertLabels, focusAfterClear: document.activeElement === find };
+      } finally {
+        panel.dispose();
+      }
+    }, snapshot);
+    const retained = { snapshot: { same: true, focused: true }, events: { same: true, focused: true } };
+    assert.deepEqual(trace, {
+      count: 3, toolbar: retained, activity: retained, alerts: retained,
+      activityLabel: ['Activity, 2 without couriers', 'Activity +2'],
+      alertLabels: [null, ['Approvals and alerts (2)', 'Approvals and alerts (2)'],
+        ['Approvals and alerts (1)', 'Approvals and alerts (1)'], null],
+      focusAfterClear: true,
+    }, 'Coast control identity, focus, and labels\n' + JSON.stringify(trace, null, 2));
+  } finally {
+    await page.close();
+  }
+}
+
 async function picture(page, filename) {
   await page.screenshot({ path: join(output, filename + '.png') });
 }
@@ -1213,6 +1285,11 @@ async function main() {
   const errors = [];
   try {
     const agentHeaderOnly = process.env.COAST_AGENT_HEADER_ONLY;
+    if (process.env.COAST_CONTROLS_ONLY) {
+      await checkControlIdentity(browser);
+      console.log('Coast controls retain identity and focus across a snapshot and event batch.');
+      return;
+    }
     if (agentHeaderOnly || !process.env.COAST_CAPTURE_ONLY && !process.env.COAST_COMMANDS_ONLY &&
         !process.env.COAST_WAITING_ONLY && !process.env.COAST_RULES_ONLY) {
       const failures = [];
@@ -1242,6 +1319,7 @@ async function main() {
       await page.close();
       console.log('Coast Rules passed at 390px and 1440px, including authenticated loading and isolated Escape.');
     } else if (!process.env.COAST_CAPTURE_ONLY && !process.env.COAST_COMMANDS_ONLY) {
+      await checkControlIdentity(browser);
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
       monitor(page, errors);
       page.setDefaultTimeout(20000);

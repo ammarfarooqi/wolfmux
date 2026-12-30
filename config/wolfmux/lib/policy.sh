@@ -322,10 +322,8 @@ project_policy_get() { # <field>
 }
 
 project_policy_put() { # <field> <value>
-  local record="{}"
   /bin/mkdir -p "$PROJECT_STATE"
-  [ -f "$(project_policy_file)" ] && record="$(/bin/cat "$(project_policy_file)")"
-  printf '%s' "$record" | "$JQ_BIN" --arg f "$1" --arg v "$2" '.[$f] = $v' | _reg_write_atomic "$(project_policy_file)"
+  settings_json_put "$(project_policy_file)" "$1" "$2"
 }
 
 # policy_get <key> — never fails; an invalid stored or configured value falls back
@@ -422,48 +420,87 @@ policy_effective() {
   fi
 }
 
-policy_set() { # <key> <value>
+# policy_value_check <key> <value> — dies unless the value has the form its key takes
+policy_value_check() {
   local why
-  if [ "$1" = "branch-template" ]; then
-    # "default" is how you go back to the built-in shape; it is stored as no template at all.
-    if [ "$2" = "default" ]; then
-      meta_put policy_branch_template ""
-      return 0
-    fi
-    why="$(branch_template_error "$2")"
-    [ -z "$why" ] || die_usage "branch-template '$2': $why"
-    meta_put policy_branch_template "$2"
-    return 0
+  case "$1:$2" in branch-template:default | context-exclude:none | check-path:none | lead-model:default) return 0 ;; esac
+  case "$1" in
+    branch-template)
+      why="$(branch_template_error "$2")"
+      [ -z "$why" ] || die_usage "branch-template '$2': $why"
+      ;;
+    context-exclude)
+      context_exclude_valid "$2" || die_usage "context-exclude must be $(policy_choices context-exclude)"
+      ;;
+    check-path)
+      why="$(check_path_error "$2")"
+      [ -z "$why" ] || die_usage "check-path '$2': $why"
+      ;;
+    *) policy_valid "$1" "$2" || die_usage "$1 must be one of: $(policy_choices "$1")" ;;
+  esac
+}
+
+# policy_rules <key> <value> — dies unless every rule of teamctl policy allows this value here and now.
+# It asks nobody who they are and writes nothing: the terminal and the touch (lib/settings-proof.sh)
+# both go through it. Needs a loaded project, and for a team's key a loaded team.
+policy_rules() {
+  case "$1" in
+    orphan-steward) _policy_steward_value_check "$2" ;;
+    mail-front)
+      policy_valid "$1" "$2" || die_usage "mail-front must be $(policy_choices "$1")"
+      [ "$2" = "off" ] || reg_exists "$2" || die_usage "mail-front: '$2' is not a role of team '$TEAM' (roles: $(reg_list | tr '\n' ' '))"
+      ;;
+    team-memory)
+      policy_valid "$1" "$2" || die_usage "team-memory must be $(policy_choices "$1")"
+      [ "$2" = "off" ] || memory_enable_check "$2"
+      ;;
+    lead-model)
+      [ "$2" = "default" ] || policy_valid "$1" "$2" || die_usage "lead-model must be $(policy_choices "$1") (known: $WOLFMUX_MODEL_KEYS)"
+      ;;
+  esac
+  # releases 2 and 4: these need the native store
+  case "$1:$2" in
+    task-contract:warn | task-contract:require | review-gate:on | stop-gate:workers | stop-gate:all)
+      [ "$(store_kind)" = native ] ||
+        die "teamctl policy $1 $2 needs the native store, and this project is on Beads. Move it first: teamctl store native" 78 ;;
+  esac
+  if [ "$1" = "stop-gate" ] && declare -F stopgate_policy_check >/dev/null; then stopgate_policy_check "$2"; fi
+  policy_value_check "$1" "$2"
+  if declare -F authority_policy_rule >/dev/null; then authority_policy_rule "$1" "$2"; fi
+}
+
+# policy_stored_form <key> <value> — what the file holds for it. The words that lead back to the built-in
+# value are stored as nothing at all; a check-path with every run of / squeezed to one (t106 round 2).
+policy_stored_form() {
+  case "$1:$2" in
+    branch-template:default | context-exclude:none | check-path:none | lead-model:default) ;;
+    check-path:*) _check_path_squeeze "$2" ;;
+    *) printf '%s\n' "$2" ;;
+  esac
+}
+
+# policy_stored <key> — the value in the file, not the one in effect; empty when none is set
+policy_stored() {
+  if policy_is_project_key "$1"; then
+    project_policy_get "policy_${1//-/_}" 2>/dev/null || true
+  else
+    meta_get "policy_${1//-/_}" 2>/dev/null || true
   fi
-  # context-exclude none: back to leaving nothing out. Stored as no list at all, as branch-template is.
-  if [ "$1" = "context-exclude" ]; then
-    if [ "$2" = "none" ]; then
-      meta_put policy_context_exclude ""
-      return 0
-    fi
-    context_exclude_valid "$2" || die_usage "context-exclude must be $(policy_choices context-exclude)
-a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXCLUDE_MAX of them"
-    meta_put policy_context_exclude "$2"
-    return 0
+}
+
+# policy_put <key> <value> — the write alone. The caller has proven the person or the lead, and the rules.
+policy_put() {
+  local value
+  value="$(policy_stored_form "$1" "$2")"
+  if policy_is_project_key "$1"; then
+    project_policy_put "policy_${1//-/_}" "$value"
+  else
+    meta_put "policy_${1//-/_}" "$value"
   fi
-  # check-path none: back to the fixed PATH alone. Stored as nothing at all, in the project's policy.json.
-  if [ "$1" = "check-path" ]; then
-    if [ "$2" = "none" ]; then
-      project_policy_put policy_check_path ""
-      return 0
-    fi
-    why="$(check_path_error "$2")"
-    [ -z "$why" ] || die_usage "check-path '$2': $why"
-    # stored with every run of / squeezed to one (t106 round 2: //tmp is /tmp)
-    project_policy_put policy_check_path "$(_check_path_squeeze "$2")"
-    return 0
-  fi
-  # lead-model default: back to the config file's value, or opus. Stored as nothing at all, as branch-template is.
-  if [ "$1" = "lead-model" ] && [ "$2" = "default" ]; then
-    project_policy_put policy_lead_model ""
-    return 0
-  fi
-  policy_valid "$1" "$2" || die_usage "$1 must be one of: $(policy_choices "$1")"
+}
+
+policy_set() { # <key> <value>
+  policy_value_check "$1" "$2"
   if [ "$1" = "model-routing" ]; then
     require_operator "policy model-routing" "the model ladders of every team in this project" \
       "teamctl policy model-guard tunes mismatch handling for your own team"
@@ -475,11 +512,7 @@ a glob may hold letters, digits and . _ / * ? ~ @ + - only, at most $CONTEXT_EXC
   elif [ "$1" = autonomy ] || [ "$1" = clocks ]; then
     die "teamctl policy $1 is unavailable" 78
   fi
-  if policy_is_project_key "$1"; then
-    project_policy_put "policy_${1//-/_}" "$2"
-    return 0
-  fi
-  meta_put "policy_${1//-/_}" "$2"
+  policy_put "$1" "$2"
 }
 
 # effective_permissions <kind> <family> — the mode an agent is launched with.
@@ -648,12 +681,23 @@ caller_no_role_is_human() {
   operator_is_human >/dev/null 2>&1
 }
 
+# _policy_touch_guards <command> — 0 when a key for one touch is set up and the app changes this by touch:
+# then "no role" alone is not the human for it, whatever the policies say (t900)
+_policy_touch_guards() {
+  case "$1" in policy | model) ;; *) return 1 ;; esac
+  type settings_touch_enrolled >/dev/null 2>&1 && settings_touch_enrolled
+}
+
 # _policy_no_role_refuse <command> — dies (77) when the caller has no agent role and fails
 # caller_no_role_proven; says nothing otherwise
 _policy_no_role_refuse() {
   caller_resolve
   [ -z "$CALLER_ROLE" ] || return 0
-  caller_no_role_proven && return 0
+  if _policy_touch_guards "$1"; then
+    operator_is_human >/dev/null 2>&1 && return 0
+  else
+    caller_no_role_proven && return 0
+  fi
   _policy_no_role_die "$1"
 }
 
@@ -704,6 +748,10 @@ caller_is_you() {
 _policy_operator_checks() {
   case "$1" in "cto "* | "policy autonomy" | "policy model-routing" | "classified model "*) return 0 ;;
     "memory "* | "destroy --purge --memory") return 0 ;; esac
+  # Touch enrollment requires terminal proof for policy writes. Memory already requires it above.
+  case "$1" in "policy "*)
+    if type settings_touch_enrolled >/dev/null 2>&1 && settings_touch_enrolled; then return 0; fi ;;
+  esac
   type cto_exists >/dev/null 2>&1 && cto_exists
 }
 
@@ -1865,8 +1913,7 @@ cmd_policy() {
     require_operator "policy mail-front" "this team's lead (which teammate receives the mail other teams send it)" \
       "nothing to set: if another teammate should receive the mail other teams send, tell the human"
     _policy_operator_confirm "policy mail-front"
-    policy_valid "$key" "$value" || die_usage "mail-front must be $(policy_choices "$key")"
-    [ "$value" = "off" ] || reg_exists "$value" || die_usage "mail-front: '$value' is not a role of team '$TEAM' (roles: $(reg_list | tr '\n' ' '))"
+    policy_rules "$key" "$value"
     policy_set "$key" "$value"
     event_log policy "" "$key=$value"
     if [ "$value" = "off" ]; then
@@ -1907,13 +1954,9 @@ cmd_policy() {
     require_operator "policy lead-model" "every team of this project (the model each new lead starts on)" \
       "teamctl model lead <model> changes your own team's lead, at its next restart (or --now)"
     # t80 #10: checked before the confirm word, and again after it
-    if [ "$value" != "default" ]; then
-      policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"
-    fi
+    policy_rules "$key" "$value"
     _policy_operator_confirm "policy lead-model"
-    if [ "$value" != "default" ]; then
-      policy_valid "$key" "$value" || die_usage "lead-model must be $(policy_choices "$key") (known: $WOLFMUX_MODEL_KEYS)"
-    fi
+    policy_rules "$key" "$value"
     policy_set "$key" "$value"
     event_log policy "" "$key=$value"
     say "policy: lead-model = $(policy_get lead-model)   (for the whole project: what a new lead starts on; a running lead keeps its own: teamctl model lead <model>)"
@@ -1926,14 +1969,7 @@ cmd_policy() {
     return 0
   fi
   require_manager policy
-  # releases 2 and 4: these need the native store
-  if [ "$(store_kind)" != native ]; then
-    case "$key:$value" in
-      task-contract:warn | task-contract:require | review-gate:on | stop-gate:workers | stop-gate:all)
-        die "teamctl policy $key $value needs the native store, and this project is on Beads. Move it first: teamctl store native" 78 ;;
-    esac
-  fi
-  if [ "$key" = "stop-gate" ] && declare -F stopgate_policy_check >/dev/null; then stopgate_policy_check "$value"; fi
+  [ "$key" = autonomy ] || policy_rules "$key" "$value" # autonomy: who asks comes first (policy_set)
   ensure_state_dirs
   local cp_old=""
   [ "$key" != "check-path" ] || cp_old="$(policy_get check-path)"
@@ -1951,7 +1987,13 @@ cmd_policy() {
   else
     say "policy: $key = $value"
   fi
-  case "$key" in
+  policy_when "$key"
+  policy_tell_lead "$key" "$value"
+}
+
+# policy_when <key> — says from when a changed value counts
+policy_when() {
+  case "$1" in
     worker-spawn) ;;
     lead-rotation | context-budget) say "read at the lead's next turn end" ;;
     task-contract | review-gate) say "read at the next command" ;;
@@ -1962,8 +2004,12 @@ cmd_policy() {
     check-path) say "read at the next teamctl done or verify" ;;
     *) say "applies to agents started or restarted from now on (teamctl restart <role>)" ;;
   esac
+}
+
+# policy_tell_lead <key> <value> — a running lead hears of a change it did not make itself
+policy_tell_lead() {
   SESSION="$(session_name_for_project)"
   if tm_session_exists "$SESSION" && [ "$(caller_role)" != "$WOLFMUX_LEAD_ROLE" ]; then
-    notify_lead policy "$key" "$value" || true
+    notify_lead policy "$1" "$2" || true
   fi
 }

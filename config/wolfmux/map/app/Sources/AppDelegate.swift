@@ -9,7 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var server: MapServerProcess?
     private(set) var map: MapWindow?
     private var typing: TypingSwitch?
-    private var settings: SettingsWindow?
+    private(set) var settings: SettingsWindow?
+    private var touch: TouchSheet?
+    private var touchSetup: TouchSetup?
 
     /// `show` and `refuse` are made up in the checks only, which put nothing on the screen.
     init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((String) -> Void)? = nil) {
@@ -28,11 +30,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.server = server
             self.map = map
             showTyping(of: server.channel, on: map)
+            showTouch(on: map)
             map.load()
             show(map)
         } catch {
             refuse((error as? ServerCommand.Refusal)?.text ?? ServerCommand.needsTools)
         }
+    }
+
+    /// A change that is on its way comes to its end first. A question that still waits is taken back.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let store = settings?.store, store.working != nil else { return .terminateNow }
+        store.close()
+        Task {
+            await store.settled()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -63,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showTyping(of channel: Channel, on map: MapWindow) {
         let typing = TypingSwitch(right: ServerTyping(channel: channel))
         self.typing = typing
-        let sign = TypingSign(typing: typing) { [weak self] in self?.showSettings(nil) }
+        let sign = TypingSign(typing: typing) { [weak self] in self?.openSettings(at: .safety) }
         map.window.addTitlebarAccessoryViewController(sign.accessory)
         TypingAsk.listen(on: map, typing: typing)
         map.loader.onTypingChange = { Task { await typing.refresh() } }
@@ -73,11 +87,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await typing.refresh() }
     }
 
-    @objc private func showSettings(_ sender: Any?) {
+    private func showTouch(on map: MapWindow) {
+        guard let commands = TouchCommands(server: command) else { return }
+        touch = TouchSheet(commands: commands)
+        touchSetup = TouchSetup(commands: commands)
+        map.loader.onPrepared = { [weak self] in self?.touch?.open(over: self?.map?.window, quietly: true) }
+    }
+
+    @objc private func openAnswers(_ sender: Any?) {
+        touch?.open(over: map?.window, quietly: false)
+    }
+
+    @objc private func setUpTouch(_ sender: Any?) {
+        touchSetup?.run()
+    }
+
+    @objc private func showSettings(_ sender: Any?) { openSettings() }
+
+    private func openSettings(at section: SettingsSection? = nil) {
         guard let typing else { return }
-        let settings = self.settings ?? SettingsWindow(typing: typing)
+        let settings = self.settings ?? makeSettings(typing)
         self.settings = settings
-        settings.show()
+        settings.show(section)
+    }
+
+    private func makeSettings(_ typing: TypingSwitch) -> SettingsWindow {
+        guard let teamctl = SettingsTeamctl(command: command) else {
+            return SettingsWindow(typing: typing, source: NoSettings(), writer: LockedSettings())
+        }
+        let source = TeamctlSettings(teamctl: teamctl)
+        return SettingsWindow(typing: typing, source: source, writer: TouchSettings(teamctl: teamctl, source: source))
     }
 
     @objc private func showAbout(_ sender: Any?) {
@@ -99,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         app.addItem(.separator())
         app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        app.addItem(withTitle: "Set Up Touch ID…", action: #selector(setUpTouch(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Wolfmux Map", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(.separator())
@@ -109,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let view = NSMenu(title: "View")
+        view.addItem(withTitle: "Answers to Confirm…", action: #selector(openAnswers(_:)), keyEquivalent: "")
         view.addItem(withTitle: "Reload", action: #selector(reloadMap(_:)), keyEquivalent: "r")
         view.addItem(.separator())
         let fullScreen = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")

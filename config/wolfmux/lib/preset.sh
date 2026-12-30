@@ -30,8 +30,15 @@ cmd_policy_preset() {
 # preset_apply <delivery|classic> — no identity check: the caller has made its own. Needs a loaded
 # team. All or nothing: every value is checked first, then all are written at once.
 preset_apply() {
-  local name="${1:-}" key delivery value plan="" why rc
-  local -a puts=()
+  preset_check "${1:-}"
+  preset_write "$1"
+}
+
+# preset_check <delivery|classic> — dies unless every rule of teamctl policy allows every value here.
+# Writes nothing. PRESET_PLAN is then one line "<key> <value>" for each key, the value "" for the default.
+preset_check() {
+  local name="${1:-}" key delivery value why rc
+  PRESET_PLAN=""
   case "$name" in
     delivery | classic) ;;
     *) die_usage "usage: teamctl policy preset <delivery|classic>" ;;
@@ -43,34 +50,43 @@ preset_apply() {
     value=""
     if [ "$name" = "delivery" ]; then
       value="$delivery"
-      policy_valid "$key" "$value" || die "policy preset delivery: '$key $value' is not accepted here. Nothing was changed."
-    fi
-    # what `teamctl policy <key> <value>` would refuse is refused here, before anything is written
-    if declare -F authority_policy_check >/dev/null 2>&1; then
+      # what `teamctl policy <key> <value>` would refuse is refused here, before anything is written
       rc=0
-      why="$( (authority_policy_check "$key" "$value") 2>&1)" || rc=$?
+      why="$( (policy_rules "$key" "$value") 2>&1 </dev/null)" || rc=$?
+      [ "$rc" -ne 64 ] || rc=1 # the value is wrong, not the caller's command line
       [ "$rc" -eq 0 ] || die "policy preset $name: '$key $value' is refused: ${why:-no reason given} Nothing was changed." "$rc"
     fi
-    plan="$plan$key $value
+    PRESET_PLAN="$PRESET_PLAN$key $value
 "
+  done <<EOF
+$PRESET_TABLE
+EOF
+}
+
+# preset_write <delivery|classic> [<how>] — writes what preset_check worked out; <how> goes into the event
+preset_write() {
+  local name="$1" how="${2:-}" key value
+  local -a puts=()
+  while read -r key value; do
+    [ -n "$key" ] || continue
     puts[${#puts[@]}]="policy_${key//-/_}"
     puts[${#puts[@]}]="$value"
   done <<EOF
-$PRESET_TABLE
+$PRESET_PLAN
 EOF
   # one write: all keys or none
   meta_put "${puts[@]}" || die "policy preset $name: meta.json could not be written (first key: ${puts[0]}). Nothing was changed."
   # fd 3: nothing called in the loop may eat the list from stdin
   while read -r key value <&3; do
     [ -n "$key" ] || continue
-    event_log policy "" "$key=$value"
+    event_log policy "" "$key=$value$how"
     if [ -n "$value" ]; then
       say "policy: $key = $value"
     else
       say "policy: $key = $(policy_get "$key" 2>/dev/null || true) (the default)"
     fi
   done 3<<EOF
-$plan
+$PRESET_PLAN
 EOF
   say "reader-model applies to agents started or restarted from now on (teamctl restart <role>)"
   SESSION="$(session_name_for_project)"
