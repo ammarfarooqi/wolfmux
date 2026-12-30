@@ -291,7 +291,12 @@ async function pollSnapshot(signal) {
   const serialized = JSON.stringify({ ...snapshot, served_at: undefined, stale_seconds: undefined });
   if (serialized === lastSnapshotData) return;
   displayMode?.setMachineStatus(snapshot.machine_status);
-  scene.setSnapshot(snapshot);
+  // GitHub rows and events belong to the panels until a scene design is approved.
+  scene.setSnapshot({
+    ...snapshot,
+    trouble: snapshot.trouble?.filter(({ kind }) => kind !== 'github_pr'),
+    recent_events: snapshot.recent_events?.filter(({ kind }) => kind !== 'github_pr'),
+  });
   panel.setSnapshot(snapshot);
   lastSnapshotData = serialized;
 }
@@ -322,8 +327,9 @@ async function pollEvents(signal, session) {
   }
   if (earlier.length) panel.addEvents(earlier, { highlight: false });
   if (!live.length) return;
-  const accepted = scene.playEvents(live) ?? live;
-  panel.addEvents(accepted);
+  const sceneEvents = live.filter(({ kind }) => kind !== 'github_pr');
+  const accepted = sceneEvents.length ? scene.playEvents(sceneEvents) ?? sceneEvents : [];
+  panel.addEvents([...accepted, ...live.filter(({ kind }) => kind === 'github_pr')]);
 }
 
 function repeat(session, poll, interval) {

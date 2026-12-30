@@ -404,6 +404,29 @@
 .wm-task-title { font-weight: 550; overflow-wrap: anywhere; }
 .wm-task-meta { margin-top: 2px; color: var(--wm-muted); }
 
+.map-github-section {
+  border-top: 1px solid var(--wm-border, var(--line));
+  padding: 10px 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-github-section :is(h3, h4, h5) { margin: 0 0 5px; font-size: 13px; }
+.map-github-project { margin-top: 12px; }
+.map-github-list { margin: 0; padding: 0; list-style: none; }
+.map-github-list li + li { border-top: 1px solid var(--wm-border, var(--line)); margin-top: 5px; padding-top: 5px; }
+.map-github-row { min-width: 0; overflow-wrap: anywhere; }
+.map-github-title { margin: 0; font-size: 13px; font-weight: 550; }
+.map-github-meta { margin: 3px 0; font-size: 12px; color: var(--wm-muted, var(--muted, inherit)); }
+.map-github-meta:not([hidden]) { display: block; }
+.map-github-link {
+  display: inline-block;
+  padding-block: 3px;
+  color: var(--wm-accent, var(--mint, inherit));
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .wm-controls {
   grid-area: controls;
   position: relative;

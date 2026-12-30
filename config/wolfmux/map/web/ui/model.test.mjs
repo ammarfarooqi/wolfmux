@@ -9,6 +9,7 @@ import {
   snapshotAge, sortTasks, stateLabel, timeSince,
 } from './model.mjs';
 import { alertCount, drawerAlerts, workCount } from './commands.mjs';
+import { agentPullRequests, githubAgeText, pullRequestFacts } from './github.mjs';
 
 const githubFixture = JSON.parse(readFileSync(new URL('../../../../../tests/map/github-snapshot.json', import.meta.url)));
 
@@ -212,12 +213,30 @@ test('GitHub Activity identifies each PR and distinguishes seen time from GitHub
   const lines = githubFixture.on.recent_events.map((event) => describeEvent(event, () => 'alpha'));
   assert.match(lines[0], /opened.*example-org\/shop #106/i);
   assert.doesNotMatch(lines[0], /\bseen\b/);
-  for (const [index, label] of ['Review asked', 'Checks passed', 'Checks failed', 'Conflict', 'Changes requested'].entries()) {
+  for (const [index, label] of ['Review asked', 'Checks passed', 'Checks failed', 'Merge conflict', 'Changes requested'].entries()) {
     assert.ok(lines[index + 1].startsWith(label));
     assert.match(lines[index + 1], /\bseen\b/);
   }
   assert.match(lines.at(-1), /merged.*#109/i);
   assert.doesNotMatch(lines.at(-1), /\bseen\b/);
+});
+
+test('GitHub facts cover drafts, merged requests, check states, and the stale threshold', () => {
+  const { on, off, no_gh, no_login } = githubFixture;
+  const facts = new Map(on.prs.map((pr) => [pr.number, pullRequestFacts(pr)]));
+  assert.deepEqual(facts.get(101), ['Open', 'Checks failed (2 failed, 1 running, 5 passed)', 'Merge conflict']);
+  assert.deepEqual(facts.get(102), ['Draft', 'Checks passed (6 passed)', 'Changes requested']);
+  assert.ok(facts.get(103).includes('Review asked (2)'));
+  assert.match(facts.get(104)[1], /^Checks waiting/);
+  assert.match(facts.get(105)[1], /^Checks cancelled/);
+  assert.ok(facts.get(106).includes('Approved'));
+  assert.deepEqual(facts.get(107), ['Open', 'No checks', 'Merge conflict not known yet']);
+  assert.deepEqual(facts.get(109), ['Merged']);
+  assert.deepEqual(agentPullRequests(on, 'shop-1a2b3c/web/alpha').map(({ number }) => number), [101, 103, 105, 106, 107, 109]);
+  for (const snapshot of [off, no_gh, no_login]) assert.deepEqual(agentPullRequests(snapshot, 'shop-1a2b3c/web/alpha'), []);
+  assert.equal(githubAgeText(on.prs[0].checked_at, Date.parse('2026-01-15T10:03:00Z')), '');
+  assert.equal(githubAgeText(on.prs[0].checked_at, Date.parse('2026-01-15T10:03:01Z')), 'Last checked 3 min ago');
+  assert.equal(githubAgeText(on.prs.at(-1).checked_at, Date.parse('2026-01-15T10:00:00Z')), 'Last checked 8 min ago');
 });
 
 test('non-string state values display as unknown', () => {
