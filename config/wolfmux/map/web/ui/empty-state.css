@@ -1,0 +1,87 @@
+.wm-map-empty-center {
+  position: absolute;
+  inset: min(112px, 19%) 16px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.bay-ui > .wm-map-empty-center { inset-block: min(72px, 15%); }
+
+.wm-map-empty {
+  --empty-surface: var(--wm-surface);
+  --empty-foreground: var(--wm-foreground);
+  --empty-muted: var(--wm-muted);
+  --empty-border: var(--wm-border);
+  --empty-accent: var(--wm-accent-ink);
+  --empty-command: var(--wm-background);
+  --empty-shadow: var(--wm-shadow);
+  box-sizing: border-box;
+  inline-size: min(100%, 486px);
+  max-block-size: 100%;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--empty-border);
+  border-radius: 22px;
+  color: var(--empty-foreground);
+  background: var(--empty-surface);
+  box-shadow: 0 6px 24px var(--empty-shadow);
+  font-size: 15px;
+  line-height: 1.35;
+  pointer-events: auto;
+}
+
+.bay-ui .wm-map-empty {
+  --empty-surface: var(--glass);
+  --empty-foreground: var(--paper);
+  --empty-muted: var(--muted);
+  --empty-border: var(--line);
+  --empty-accent: var(--mint);
+  --empty-command: color-mix(in srgb, var(--ink) 75%, black);
+  --empty-shadow: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.wm-map-empty[hidden] { display: none; }
+
+.wm-map-empty h2 {
+  margin: 0 0 8px;
+  font-size: 23px;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+
+.wm-map-empty p {
+  margin: 0;
+  color: var(--empty-muted);
+}
+
+.wm-map-empty .wm-map-empty-terminal {
+  margin: 22px 0 8px;
+  color: var(--empty-foreground);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.wm-map-empty code {
+  display: block;
+  padding: 14px;
+  border: 1px solid var(--empty-border);
+  border-radius: 11px;
+  color: var(--empty-accent);
+  background: var(--empty-command);
+  font: 650 14px/1.55 var(--wm-mono, ui-monospace, monospace);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.wm-map-empty code span { white-space: nowrap; }
+
+.wm-map-empty .wm-map-empty-prerequisites {
+  margin-top: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .wm-map-empty { padding: 20px; }
+}
