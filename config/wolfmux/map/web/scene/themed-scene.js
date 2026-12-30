@@ -798,6 +798,7 @@ export function createThemedScene(host, {
   }, options);
   window.addEventListener('focus', invalidate, options);
   window.addEventListener('blur', invalidate, options);
+  canvas.addEventListener('webglcontextrestored', invalidate, options);
   motion.addEventListener('change', () => {
     syncAnimalAvailability();
     playback.setReduced(motion.matches, performance.now());
@@ -827,7 +828,7 @@ export function createThemedScene(host, {
     replayMark.remove();
   }
 
-  return { setSnapshot, setGithubMarks, playEvents, setReplayAllowed, select, focusTeam, flyTo, locateEvent, zoom, dispose,
+  return { canvas, setSnapshot, setGithubMarks, playEvents, setReplayAllowed, select, focusTeam, flyTo, locateEvent, zoom, dispose,
     setRenderMode: theme.loadCast ? setRenderMode : undefined,
     visibleSignals: () => (world?.signals ?? []).filter((signal) => signal.visible()),
     react,

@@ -13,6 +13,7 @@ const substitutes = {
   './themes/placeholder.js': 'export const palette = {};',
   './ui/index.js': 'export const createPanel = (_host, options) => { globalThis.mapTest.options = options; return globalThis.mapTest.panel; };',
   './ui/coming.mjs': 'export const createComingView = () => ({ start() {}, pause() {} });',
+  './ui/empty-state.mjs': `export { createMapStatus } from ${JSON.stringify(new URL('./ui/empty-state.mjs', import.meta.url).href)};`,
   './ui/terminal-access.mjs': 'export const createTerminalAccess = () => ({ start() {}, pause() {}, pageExit() {} });',
 };
 // Run the real entry point and its timers with observable rendering boundaries.
@@ -22,7 +23,7 @@ const at = (offset) => new Date(START + offset).toISOString();
 const event = (key, offset) => ({ key, at: at(offset) });
 let instance = 0;
 
-async function harness(t, snapshot = { at: at(0) }) {
+async function harness(t, snapshot = { at: at(0), projects: [] }) {
   const log = [];
   const couriers = [];
   const githubMarks = [];
@@ -31,15 +32,19 @@ async function harness(t, snapshot = { at: at(0) }) {
   const panels = [];
   const pending = [];
   const notices = [];
+  const sceneHost = { classList: { toggle() {} } };
+  const panelRoot = { prepend() {} };
   const window = Object.assign(new EventTarget(), { location: { hash: '', search: '?theme=placeholder' } });
   const document = Object.assign(new EventTarget(), {
     hidden: false,
-    querySelector: () => ({}),
-    createElement: () => ({ setAttribute() {} }),
+    querySelector: (selector) => selector === '#scene' ? sceneHost : { querySelector: () => panelRoot },
+    createElement: () => ({ setAttribute() {}, append() {} }),
     body: { append: (element) => notices.push(element.textContent) },
     documentElement: { style: { setProperty() {} } },
   });
+  panelRoot.ownerDocument = document;
   const scene = {
+    canvas: new EventTarget(),
     setSnapshot(value) { scenes.push(value); },
     setGithubMarks(value) { githubMarks.push(value); },
     playEvents(events) { couriers.push(...events); },
@@ -135,7 +140,7 @@ test('GitHub alerts and events reach the panel without triggering scene activity
   const github = { ...event('pull-request', 1_000), kind: 'github_pr' };
   const message = { ...event('message', 1_000), kind: 'message' };
   const trouble = [{ kind: 'github_pr' }, { kind: 'approval' }];
-  const snapshot = { at: at(0), trouble, recent_events: [github, message] };
+  const snapshot = { at: at(0), projects: [], trouble, recent_events: [github, message] };
   const map = await harness(t, snapshot);
   await map.reply('/api/events', { cursor: 'initial', received_at: at(0), events: [github, message] });
 

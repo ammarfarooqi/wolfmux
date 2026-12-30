@@ -4,6 +4,7 @@ import * as islands from './themes/islands.js';
 import * as placeholder from './themes/placeholder.js';
 import { createPanel as createDefaultPanel } from './ui/index.js';
 import { createComingView } from './ui/coming.mjs';
+import { createMapStatus } from './ui/empty-state.mjs';
 import { createTerminalAccess } from './ui/terminal-access.mjs';
 
 const keyName = 'wolfmux-map-key';
@@ -120,6 +121,19 @@ const panel = createPanel(panelHost, {
   submitCommands: (payload, signal) => commandRequest(signal, payload),
   requestAsks: (signal) => request('/api/asks', signal, { denyOnForbidden: false }),
 });
+const mapStatus = createMapStatus(panelHost.querySelector(':scope > :is(.wm-ui, .bay-ui)'));
+
+function setSceneUnavailable(unavailable) {
+  sceneHost.classList.toggle('wm-scene-unavailable', unavailable);
+  mapStatus.setSceneUnavailable(unavailable);
+}
+
+if (scene.canvas) {
+  scene.canvas.addEventListener('webglcontextlost', () => setSceneUnavailable(true));
+  scene.canvas.addEventListener('webglcontextrestored', () => setSceneUnavailable(false));
+} else {
+  setSceneUnavailable(true);
+}
 
 let cursor = null;
 let polling = null;
@@ -302,6 +316,7 @@ async function pollSnapshot(signal) {
     recent_events: snapshot.recent_events?.filter(({ kind }) => kind !== 'github_pr'),
   });
   panel.setSnapshot(snapshot);
+  mapStatus.setSnapshot(snapshot);
   githubSnapshot = snapshot.github?.on ? snapshot : undefined;
   updateGithubMarks();
   lastSnapshotData = serialized;
@@ -348,6 +363,11 @@ async function pollEvents(signal, session) {
   panel.addEvents([...accepted, ...live.filter(({ kind }) => kind === 'github_pr')], { githubEventsId });
 }
 
+function setConnection(events, snapshot) {
+  panel.setConnection(events, lastSnapshotAt, snapshot);
+  mapStatus.setConnection(events, snapshot);
+}
+
 function repeat(session, poll, interval) {
   const lifetime = session.controller.signal;
   const run = async () => {
@@ -372,9 +392,8 @@ function repeat(session, poll, interval) {
       scene.setEventConnection?.(false);
     }
     session.health.set(poll, status);
-    panel.setConnection(
+    setConnection(
       session.health.get(pollEvents) ?? 'pending',
-      lastSnapshotAt,
       session.health.get(pollSnapshot) ?? 'pending',
     );
     syncReplayAvailability();
@@ -415,7 +434,7 @@ function denyAccess() {
   if (denied) return;
   denied = true;
   stopPolling();
-  panel.setConnection('lost', lastSnapshotAt, 'lost');
+  setConnection('lost', 'lost');
   const notice = document.createElement('p');
   notice.className = 'wm-map-auth-error';
   notice.setAttribute('role', 'alert');
@@ -444,7 +463,7 @@ function syncVisibility() {
       health: new Map(),
       eventCutoff: null,
     };
-    panel.setConnection('pending', lastSnapshotAt, 'pending');
+    setConnection('pending', 'pending');
     coming.start();
     terminalAccess.start();
     panel.setQuestionsActive?.(true);
