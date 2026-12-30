@@ -31,6 +31,7 @@
 .bay-ui .bay-header { max-width:calc(100% - 432px) }
 .bay-brand-slot { display:flex }
 .bay-ui .bay-render-mode { position:relative; flex:none }
+.bay-render-mode > details { position:relative }
 .bay-render-note {
   position:absolute; z-index:1; top:calc(100% + 3px); left:0;
   width:max-content; max-width:min(230px,calc(100vw - 12px));
@@ -54,8 +55,15 @@
 @media(max-width:899px) {
   .bay-ui .bay-header { gap:6px }
   .bay-ui .bay-header .bay-rules-trigger { padding:0 9px }
+  .bay-ui .bay-render-mode { position:static }
   .bay-render-mode summary { padding:0 6px }
-  .bay-render-note { left:auto; right:0 }
+  .bay-render-note { top:calc(100% + var(--bay-note-gap,6px)); max-width:min(230px,calc(100vw - 24px)) }
+  /* Leave room for the 44px alerts button and the gap below it. */
+  .bay-header:has(.bay-alerts-entry:not([hidden])) .bay-render-note { margin-block-start:50px }
+}
+@media(max-width:359px) {
+  /* Match the alert slot below the second row of controls. */
+  .bay-ui:has(.bay-controls .map-questions-entry) .bay-render-note { --bay-note-gap:58px }
 }
 .bay-ui .bay-brand { padding:9px 16px 9px 12px; gap:12px; min-height:53px }
 .bay-brand strong { display:block; letter-spacing:-.45px; font-size:17px }

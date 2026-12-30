@@ -231,14 +231,18 @@ async function checkDisplayNote() {
           console.log(name, 'no display mode notice in this theme');
           continue;
         }
-        await evaluate('window.displayModeProof.setOverviewDetail("priority")');
+        // Keep the status in place while the fixture's small scene finishes loading.
+        await evaluate(`(() => {
+          window.displayModeProof.setOverviewDetail('priority');
+          window.displayModeProof.setOverviewDetail = () => {};
+        })()`);
         const boxes = await evaluate(`(() => {
           const note = document.querySelector('.bay-render-note');
           const box = (node) => node.getBoundingClientRect().toJSON();
           const selectors = '.bay-header :is(button,summary), .bay-controls button,' +
             '.wm-controls :is(button,summary), .wm-overview h1';
           const controls = [...document.querySelectorAll(selectors)].filter((node) =>
-            node.getClientRects().length && getComputedStyle(node).visibility === 'visible');
+            node.getClientRects().length && node.checkVisibility({ visibilityProperty: true }));
           return { text: note.textContent, note: box(note), height: innerHeight,
             controls: controls.map((node) => ({ label: node.ariaLabel || node.innerText, ...box(node) })) };
         })()`);
