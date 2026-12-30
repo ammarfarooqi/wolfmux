@@ -4,7 +4,7 @@ import * as islands from './themes/islands.js';
 import * as placeholder from './themes/placeholder.js';
 import { createPanel as createDefaultPanel } from './ui/index.js';
 import { createComingView } from './ui/coming.mjs';
-import { createEmptyState } from './ui/empty-state.mjs';
+import { createMapStatus } from './ui/empty-state.mjs';
 import { createTerminalAccess } from './ui/terminal-access.mjs';
 
 const keyName = 'wolfmux-map-key';
@@ -121,7 +121,19 @@ const panel = createPanel(panelHost, {
   submitCommands: (payload, signal) => commandRequest(signal, payload),
   requestAsks: (signal) => request('/api/asks', signal, { denyOnForbidden: false }),
 });
-const emptyState = createEmptyState(panelHost.querySelector(':scope > :is(.wm-ui, .bay-ui)'));
+const mapStatus = createMapStatus(panelHost.querySelector(':scope > :is(.wm-ui, .bay-ui)'));
+
+function setSceneUnavailable(unavailable) {
+  sceneHost.classList.toggle('wm-scene-unavailable', unavailable);
+  mapStatus.setSceneUnavailable(unavailable);
+}
+
+if (scene.canvas) {
+  scene.canvas.addEventListener('webglcontextlost', () => setSceneUnavailable(true));
+  scene.canvas.addEventListener('webglcontextrestored', () => setSceneUnavailable(false));
+} else {
+  setSceneUnavailable(true);
+}
 
 let cursor = null;
 let polling = null;
@@ -304,7 +316,7 @@ async function pollSnapshot(signal) {
     recent_events: snapshot.recent_events?.filter(({ kind }) => kind !== 'github_pr'),
   });
   panel.setSnapshot(snapshot);
-  emptyState.setSnapshot(snapshot);
+  mapStatus.setSnapshot(snapshot);
   githubSnapshot = snapshot.github?.on ? snapshot : undefined;
   updateGithubMarks();
   lastSnapshotData = serialized;
@@ -352,7 +364,7 @@ async function pollEvents(signal, session) {
 
 function setConnection(events, snapshot) {
   panel.setConnection(events, lastSnapshotAt, snapshot);
-  emptyState.setConnection(events, snapshot);
+  mapStatus.setConnection(events, snapshot);
 }
 
 function repeat(session, poll, interval) {

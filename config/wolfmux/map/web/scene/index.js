@@ -28,12 +28,8 @@ function displayText(name, problems, theme) {
   return `${[...markers].join(' ')} ${name}`;
 }
 
-function unavailable(host) {
-  const notice = document.createElement('p');
-  notice.className = 'wm-map-unavailable';
-  notice.textContent = 'The 3D map requires WebGL 2. Team details are available in the panel.';
-  host.append(notice);
-  return { setSnapshot() {}, playEvents() {}, select() {}, focusTeam() {}, flyTo() {}, zoom() {}, dispose: () => notice.remove() };
+function unavailable() {
+  return { setSnapshot() {}, playEvents() {}, select() {}, focusTeam() {}, flyTo() {}, zoom() {}, dispose() {} };
 }
 
 export function createScene(canvasHost, config) {
@@ -42,7 +38,7 @@ export function createScene(canvasHost, config) {
     try {
       return createThemedScene(canvasHost, config);
     } catch {
-      return unavailable(canvasHost);
+      return unavailable();
     }
   }
   const islands = Boolean(theme.layoutHints);
@@ -50,7 +46,7 @@ export function createScene(canvasHost, config) {
   try {
     renderer = new WebGLRenderer({ antialias: true, alpha: islands });
   } catch {
-    return unavailable(canvasHost);
+    return unavailable();
   }
 
   const world = new Scene();
@@ -527,6 +523,7 @@ export function createScene(canvasHost, config) {
   canvas.addEventListener('pointerdown', () => { fitOnResize = false; }, options);
   canvas.addEventListener('wheel', () => { fitOnResize = false; }, { ...options, passive: true });
   canvas.addEventListener('keydown', () => { fitOnResize = false; }, options);
+  canvas.addEventListener('webglcontextrestored', invalidate, options);
   if (islands) {
     canvas.addEventListener('pointermove', hover, options);
     canvas.addEventListener('pointerleave', () => {
@@ -554,7 +551,7 @@ export function createScene(canvasHost, config) {
     canvas.remove();
   }
 
-  return { setSnapshot, setGithubMarks, playEvents, select, focusTeam, flyTo, zoom: camera.zoomBy, dispose,
+  return { canvas, setSnapshot, setGithubMarks, playEvents, select, focusTeam, flyTo, zoom: camera.zoomBy, dispose,
     react: (figure) => tryReaction(() => reactions.react(figure)) ?? false,
   };
 }

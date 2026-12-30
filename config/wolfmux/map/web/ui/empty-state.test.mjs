@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createEmptyState } from './empty-state.mjs';
+import { createMapStatus } from './empty-state.mjs';
 
 const noTeams = { projects: [], problems: [] };
 
@@ -17,10 +18,11 @@ function fixture() {
   }
   const host = element('div');
   host.ownerDocument = { createElement: element };
-  const state = createEmptyState(host);
+  const state = createMapStatus(host);
   const [announcement] = host.children;
-  const [card] = announcement.children;
-  return { state, announcement, card };
+  const [surface] = announcement.children;
+  const [notice, card] = surface.children;
+  return { state, announcement, surface, notice, card };
 }
 
 test('a healthy zero-team snapshot shows a named card with the first-team command', () => {
@@ -73,11 +75,36 @@ test('stopped teams count even when the scene has no visible teams', () => {
 });
 
 test('the first team hides the card without rebuilding the panel', () => {
-  const { state, announcement, card } = fixture();
+  const { state, surface, card } = fixture();
   state.setConnection('live', 'live');
   state.setSnapshot({ projects: [{ teams: [] }], problems: [] });
   assert.equal(card.hidden, false);
   state.setSnapshot({ projects: [{ teams: [] }, { teams: [{ state: 'running' }] }], problems: [] });
   assert.equal(card.hidden, true);
-  assert.equal(announcement.children[0], card);
+  assert.equal(surface.children[1], card);
+});
+
+test('the scene notice can appear independently of first-team instructions', () => {
+  const { state, surface, notice, card } = fixture();
+  assert.equal(surface.hidden, true);
+  state.setSceneUnavailable(true);
+  assert.equal(surface.hidden, false);
+  assert.equal(notice.hidden, false);
+  assert.equal(card.hidden, true);
+
+  state.setSnapshot(noTeams);
+  state.setConnection('live', 'live');
+  assert.equal(notice.hidden, false);
+  assert.equal(card.hidden, false);
+
+  state.setSceneUnavailable(false);
+  assert.equal(notice.hidden, true);
+  assert.equal(card.hidden, false);
+});
+
+test('the real Map page loads the card stylesheet', async () => {
+  const page = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const links = page.match(/<link\s+[^>]*>/g) ?? [];
+  assert.ok(links.some((link) => link.includes('rel="stylesheet"')
+    && link.includes('href="/assets/ui/empty-state.css"')));
 });

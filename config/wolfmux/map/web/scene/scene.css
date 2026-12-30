@@ -119,12 +119,6 @@ html, body {
   border-color: var(--map-ui-danger);
 }
 
-.wm-map-unavailable {
-  margin: 1rem;
-  color: var(--map-ui-foreground);
-  background: var(--map-ui-background);
-}
-
 .wm-map-leader {
   position: absolute;
   top: 0;

@@ -1,7 +1,16 @@
+#scene.wm-scene-unavailable {
+  background-color: var(--map-ui-background, var(--bay-ink));
+  background-image: none !important;
+}
+
+#scene.wm-scene-unavailable > *,
+#scene.wm-scene-unavailable + #panel .bay-zoom { display: none; }
+
 .wm-map-empty-center {
   position: absolute;
   inset: min(112px, 19%) 16px;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   pointer-events: none;
 }
@@ -14,7 +23,7 @@
   inset: 0 8px;
 }
 
-.wm-map-empty {
+.wm-map-status {
   --empty-surface: var(--wm-surface);
   --empty-foreground: var(--wm-foreground);
   --empty-muted: var(--wm-muted);
@@ -37,7 +46,7 @@
   pointer-events: auto;
 }
 
-.bay-ui .wm-map-empty {
+.bay-ui .wm-map-status {
   --empty-surface: var(--glass);
   --empty-foreground: var(--paper);
   --empty-muted: var(--muted);
@@ -47,16 +56,18 @@
   --empty-shadow: color-mix(in srgb, var(--ink) 30%, transparent);
 }
 
-.wm-map-empty[hidden] { display: none; }
+.wm-map-status[hidden], .wm-map-status > [hidden] { display: none; }
 
-.wm-map-empty h2 {
+.wm-map-status:focus-visible { outline: 2px solid var(--empty-accent); }
+
+.wm-map-status h2 {
   margin: 0 0 8px;
   font-size: 23px;
   line-height: 1.2;
   letter-spacing: -.025em;
 }
 
-.wm-map-empty p {
+.wm-map-status p {
   margin: 0;
   color: var(--empty-muted);
 }
@@ -88,13 +99,34 @@
   overflow-wrap: anywhere;
 }
 
+.wm-map-scene-notice:not([hidden]) + .wm-map-empty:not([hidden]) {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--empty-border);
+}
+
 @media (max-width: 760px) {
   .wm-ui > .wm-map-empty-center { grid-row: 3 / 4; }
 
-  /* Keep the mobile map key out of the way until there are teams to explain. */
-  .wm-ui:has(.wm-map-empty:not([hidden])) > .wm-legend { display: none; }
+  /* Keep the mobile map key out of the way while there is no scene to explain. */
+  .wm-ui:has(.wm-map-status:not([hidden])) > .wm-legend { display: none; }
 }
 
 @media (max-width: 520px) {
-  .wm-map-empty { padding: 20px; }
+  .wm-map-status { padding: 20px; }
+
+  .wm-map-status:has(.wm-map-scene-notice:not([hidden])) { padding: 16px; }
+  .wm-map-scene-notice h2 { font-size: 19px; }
+  .wm-map-scene-notice p { font-size: 14px; }
+  .wm-map-scene-notice:not([hidden]) + .wm-map-empty:not([hidden]) {
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  .wm-map-scene-notice:not([hidden]) + .wm-map-empty .wm-map-empty-terminal { margin-top: 14px; }
+}
+
+@media (max-width: 360px) {
+  .bay-ui > .wm-map-empty-center:has(.wm-map-scene-notice:not([hidden])) {
+    inset-block: 116px 62px;
+  }
 }

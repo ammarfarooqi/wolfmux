@@ -11,6 +11,7 @@ import * as playback from './playback.js';
 import * as animalMoves from './animal-moves.js';
 import * as figureReactions from './figure-reactions.js';
 import { fullBudget, lightBudget } from './frame-budget.mjs';
+import { createMapStatus } from '../ui/empty-state.mjs';
 
 const { createContext, SourceTextModule, SyntheticModule } = vm;
 
@@ -37,22 +38,41 @@ const interfaceUrl = 'http://127.0.0.1/assets/themes/coast/interface.css';
 
 async function startPage(search, {
   missingModule, missingStylesheet = false, accessKey = null, fetch, onCreatePanel, onNotice,
+  canvas = new EventTarget(), onPanelSnapshot, onStatus,
 } = {}) {
   const chosen = { imports: [], sheets: [] };
+  const sceneClasses = new Set();
+  const sceneHost = { classList: {
+    toggle(name, enabled) {
+      if (enabled) sceneClasses.add(name);
+      else sceneClasses.delete(name);
+    },
+  } };
+  const panelRoot = {
+    ownerDocument: { createElement: () => ({
+      children: [],
+      append(...children) { this.children.push(...children); },
+      setAttribute() {},
+    }) },
+    prepend(status) { onStatus?.(status.children[0], sceneClasses); },
+  };
   function createPanel(panel, options) {
     chosen.panel = panel;
     onCreatePanel?.(options);
-    return { setConnection() {} };
+    return { setConnection() {}, setSnapshot: onPanelSnapshot };
   }
   const context = createContext({
     URL,
     URLSearchParams,
+    AbortController,
+    setTimeout: () => 0,
+    clearTimeout() {},
     fetch,
     sessionStorage: { getItem: () => accessKey },
     window: { location: { search, hash: '' }, addEventListener() {} },
     document: {
-      hidden: true,
-      querySelector: (selector) => ({ selector }),
+      hidden: !onPanelSnapshot,
+      querySelector: (selector) => selector === '#scene' ? sceneHost : { querySelector: () => panelRoot },
       addEventListener() {},
       documentElement: { style: { setProperty() {} } },
       createElement(tag) {
@@ -73,12 +93,13 @@ async function startPage(search, {
   });
   const exports = new Map([
     ['./ui/terminal-access.mjs', { createTerminalAccess: () => ({ start() {}, pause() {}, pageExit() {} }) }],
-    ['./scene/index.js', { createScene(_host, { theme }) { chosen.theme = theme.name; return {}; } }],
+    ['./scene/index.js', { createScene(_host, { theme }) { chosen.theme = theme.name; return { canvas, setSnapshot() {} }; } }],
     ['./scene/github-marks.mjs', { sceneGithubMarks: () => [] }],
     ['./themes/islands.js', { name: 'islands', palette: {} }],
     ['./themes/placeholder.js', { name: 'placeholder', palette: {} }],
     ['./themes/archipelago.js', { name: 'archipelago', palette: {}, createWorld() {} }],
     ['./ui/coming.mjs', { createComingView: () => ({ element: {}, start() {}, pause() {} }) }],
+    ['./ui/empty-state.mjs', { createMapStatus }],
     ['./ui/index.js', { createPanel: (_host, options) => createPanel('default', options) }],
     ['./themes/coast/panel.js', { createPanel: (_host, options) => createPanel('coast', options) }],
   ]);
@@ -131,6 +152,58 @@ test('unavailable Coast stylesheet starts Islands without keeping the failed lin
     theme: 'islands', panel: 'default', imports: archipelagoImports, sheets: [],
   });
 });
+
+async function startLivePage(theme, canvas, teams) {
+  const snapshot = { at: '2030-01-01T00:00:00Z', problems: [], projects: [{ teams }] };
+  let status;
+  let received;
+  await startPage(`?theme=${theme}`, {
+    canvas,
+    onStatus(surface, sceneClasses) {
+      const [notice, firstTeam] = surface.children;
+      status = { notice, firstTeam, sceneClasses };
+    },
+    onPanelSnapshot(value) { received = value; },
+    fetch: async (path) => ({
+      ok: true,
+      headers: new Headers(),
+      json: async () => path === '/api/snapshot' ? snapshot : { cursor: 'first', events: [] },
+    }),
+  });
+  await new Promise(setImmediate);
+  assert.equal(received, snapshot, 'the ordinary panel received the snapshot');
+  return status;
+}
+
+for (const theme of ['archipelago', 'islands']) {
+  test(`${theme} without WebGL keeps team data and shows a readable scene notice`, async () => {
+    const { notice, firstTeam, sceneClasses } = await startLivePage(theme, null, [{ state: 'running' }]);
+    assert.equal(notice.hidden, false);
+    assert.equal(firstTeam.hidden, true);
+    assert.ok(sceneClasses.has('wm-scene-unavailable'));
+  });
+
+  test(`${theme} keeps first-team instructions without WebGL`, async () => {
+    const { notice, firstTeam } = await startLivePage(theme, null, []);
+    assert.equal(notice.hidden, false);
+    assert.equal(firstTeam.hidden, false);
+  });
+
+  test(`${theme} shows a scene notice only between context loss and recovery`, async () => {
+    const canvas = new EventTarget();
+    const { notice, sceneClasses } = await startLivePage(theme, canvas, [{ state: 'running' }]);
+    assert.equal(notice.hidden, true);
+    assert.equal(sceneClasses.has('wm-scene-unavailable'), false);
+
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+    assert.equal(notice.hidden, false);
+    assert.ok(sceneClasses.has('wm-scene-unavailable'));
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    assert.equal(notice.hidden, true);
+    assert.equal(sceneClasses.has('wm-scene-unavailable'), false);
+  });
+}
 
 async function agentRequest(fetch) {
   let callback;

@@ -1,12 +1,24 @@
-export function createEmptyState(host) {
+export function createMapStatus(host) {
   const doc = host.ownerDocument;
   const announcement = doc.createElement('div');
   announcement.className = 'wm-map-empty-center';
   announcement.setAttribute('aria-live', 'polite');
 
+  const surface = doc.createElement('div');
+  surface.className = 'wm-map-status';
+
+  const notice = doc.createElement('section');
+  notice.className = 'wm-map-scene-notice';
+  notice.setAttribute('aria-labelledby', 'wm-map-scene-notice-title');
+  const noticeHeading = doc.createElement('h2');
+  noticeHeading.id = 'wm-map-scene-notice-title';
+  noticeHeading.textContent = '3D map unavailable';
+  const guidance = doc.createElement('p');
+  guidance.textContent = 'Directory and Activity still work. Try opening the Map in a browser with WebGL 2.';
+  notice.append(noticeHeading, guidance);
+
   const card = doc.createElement('section');
   card.className = 'wm-map-empty';
-  card.hidden = true;
   card.setAttribute('aria-labelledby', 'wm-map-empty-title');
 
   const heading = doc.createElement('h2');
@@ -27,17 +39,28 @@ export function createEmptyState(host) {
   prerequisites.className = 'wm-map-empty-prerequisites';
   prerequisites.textContent = 'Replace ~/code/your-project with a Git repository that has at least one commit. Sign in to Claude Code before starting.';
   card.append(heading, description, terminal, command, prerequisites);
-  announcement.append(card);
-  host.prepend(announcement);
+  surface.append(notice, card);
+  announcement.append(surface);
 
   let empty = false;
   let live = false;
+  let unavailable = false;
 
   function update() {
     card.hidden = !(empty && live);
+    notice.hidden = !unavailable;
+    surface.hidden = card.hidden && notice.hidden;
+    surface.tabIndex = !card.hidden && !notice.hidden ? 0 : -1;
   }
 
+  update();
+  host.prepend(announcement);
+
   return {
+    setSceneUnavailable(value) {
+      unavailable = value;
+      update();
+    },
     setSnapshot(snapshot) {
       // The feed can return an empty list before reading live state or when the read fails.
       empty = !snapshot.problems?.length && snapshot.projects.every(({ teams }) => teams.length === 0);
