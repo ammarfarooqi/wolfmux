@@ -51,6 +51,15 @@ that no heading has.
 
 ## Prepare a release
 
+Once the release version and date are set, fill them into the release notes in
+one command from the repository root. Pass the tag and the date in ISO format.
+
+    node site/deploy/finalize-release-notes.mjs vMAJOR.MINOR.PATCH YYYY-MM-DD
+
+Commit the updated notes. Both publish paths check the built site before
+publishing and reject the placeholders or a **DRAFT** marker. Use
+`<!-- DRAFT reason -->` for copy that still needs to be cleared for release.
+
 Set the release features in `features.mjs`. Turning off the Map also removes
 the screen and question flow. Typing requires the live screen. Settings only
 appears with the Mac app and replaces its screenshot.

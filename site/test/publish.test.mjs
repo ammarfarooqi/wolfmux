@@ -39,6 +39,7 @@ function fixture(t, { existing = true, localHelper = true } = {}) {
   fs.mkdirSync(deploy, { recursive: true });
   fs.mkdirSync(bin);
   fs.copyFileSync(path.join(siteDir, 'deploy/publish.sh'), path.join(deploy, 'publish.sh'));
+  fs.copyFileSync(path.join(siteDir, 'deploy/check-publish-content.mjs'), path.join(deploy, 'check-publish-content.mjs'));
   fs.writeFileSync(path.join(deploy, 'build-release.sh'), `set -euo pipefail
 mkdir -p "$PUBLISH_TEST_SOURCE/site/dist"
 printf 'test site\\n' > "$PUBLISH_TEST_SOURCE/site/dist/index.html"
@@ -51,10 +52,11 @@ if [ -n "$PUBLISH_TEST_ADVANCE" ]; then
 fi
 `);
   // Isolate the already-tested build checks from the network.
-  const check = 'check-publish-content.mjs';
-  const checkPath = path.join(siteDir, 'deploy', check);
-  if (fs.existsSync(checkPath)) fs.copyFileSync(checkPath, path.join(deploy, check));
-  fs.writeFileSync(path.join(bin, 'node'), '#!/bin/sh\ncase "$1" in\n  */check-publish-content.mjs) exec "$PUBLISH_TEST_NODE" "$@" ;;\nesac\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh
+case "$1" in
+  */check-publish-content.mjs) exec "$PUBLISH_TEST_NODE" "$@" ;;
+esac
+`, { mode: 0o755 });
   // The bare remote needs no credentials. Ask Git which helper it would use for HTTPS.
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
 set -eu

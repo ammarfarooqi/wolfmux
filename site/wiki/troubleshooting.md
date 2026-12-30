@@ -8,6 +8,14 @@ This page lists symptoms of common Wolfmux problems with the cause and the fix f
 
 ## Install and setup
 
+### macOS blocks Wolfmux Map
+
+The app is signed ad hoc, without a paid Apple Developer ID certificate. If macOS blocks it when you first open it or after an update, follow the [first-open steps](/wiki/installation/#first-open-on-macos).
+
+### Wolfmux Map asks for a compatible Wolfmux
+
+Install or update Wolfmux, then reopen the app. If the app says Wolfmux is too new, update Wolfmux Map and reopen it. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac).
+
 ### teamctl: command not found
 
 **Cause:** the `~/bin` PATH block is not loaded in this terminal yet.

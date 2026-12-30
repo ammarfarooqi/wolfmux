@@ -57,6 +57,10 @@ No. Beads is optional. A new project stores tasks, messages and memory in a nati
 
 Run the install line again: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash`. It installs the newest release. With Homebrew, run `brew upgrade ammarfarooqi/wolfmux/wolfmux`, then the `install.sh` line that `brew` prints. After either one, run `teamctl doctor`. Update Claude Code with `claude update`. Codex comes from the ChatGPT desktop app, so update that app. Some changes reach an agent only when it starts, so after an update run `teamctl restart <role> --continue`. See [Installation](/wiki/installation/).
 
+### How do I install or update Wolfmux Map?
+
+Install or update Wolfmux first, then the app. Use Homebrew or download the disk image from the Wolfmux release. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac).
+
 ### Where do worktrees live?
 
 Outside your project, under `~/.wolfmux/worktrees/<project>/`, so nothing is nested in your repository. A teammate's branch and worktree are made by `teamctl spawn`. The lead does not get a worktree: it works in your own checkout. See [Teams, workspaces and git worktrees](/wiki/teams-and-worktrees/).

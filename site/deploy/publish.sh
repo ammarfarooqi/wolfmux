@@ -43,6 +43,7 @@ fi
 EXPECTED_SHA="${REMOTE_HEAD%%$'\t'*}"
 
 bash "$SITE_DIR/deploy/build-release.sh"
+node "$SITE_DIR/deploy/check-publish-content.mjs"
 
 cd "$SITE_DIR/dist"
 trap 'rm -rf -- "$SITE_DIR/dist/.git"' EXIT

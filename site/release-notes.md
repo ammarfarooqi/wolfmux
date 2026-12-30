@@ -3,9 +3,15 @@ draft: false
 ---
 # Release notes
 
-## Unreleased
+## vNEXT · DATE
 
-- **Astra design routing.** Owner-granted Astra design workers can start from multi-model ladders and take additional design assignments while the grant is active. Revocation applies across model changes, and staffing reports when local Codex sign-in needs attention.
+- **The Map.** See projects, teams and agents in a live 3D view on your Mac. Run `teamctl map` or open Wolfmux Map. See questions and alerts, draft answers to confirm in your terminal, chat with agents and open their terminals. The Map reports project folders it cannot read.
+- **Wolfmux Map for Mac.** Install or update Wolfmux first, then install the app. The app tells you which component to update when the installed versions are incompatible. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac).
+- **Task model routing.** Project owners can set the model order for each task class. Owners can opt in to Astra for design tasks when it is available locally.
+- **Idle Claude leads.** An idle Claude lead can wake for new team notices when nobody is using its pane. The `lead-wake` policy controls this behavior.
+- **Shared dependencies.** The worktree guard blocks dependency commands that would write to a linked `node_modules` outside the worktree.
+
+[Release vNEXT on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/vNEXT)
 
 ## v1.29.7 · December 18, 2026
 
