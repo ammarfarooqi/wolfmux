@@ -4,7 +4,8 @@
 }
 
 #scene.wm-scene-unavailable > *,
-#scene.wm-scene-unavailable + #panel .bay-zoom { display: none; }
+#scene.wm-scene-unavailable + #panel .bay-zoom,
+#scene.wm-scene-unavailable + #panel .wm-legend .wm-section-header p { display: none; }
 
 .wm-map-empty-center {
   position: absolute;

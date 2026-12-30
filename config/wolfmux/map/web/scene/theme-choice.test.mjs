@@ -272,10 +272,11 @@ test('rules uses the authenticated GET and passes the request signal through', a
   assert.equal(await requestRules(signal), response);
 });
 
-test('the scene sends updated step tools while activity stays working', async () => {
+function rendererFixture() {
   const element = () => Object.assign(new EventTarget(), { setAttribute() {}, remove() {} });
+  const canvas = element();
   class Renderer {
-    domElement = element();
+    domElement = canvas;
     shadowMap = {};
     setPixelRatio() {}
     setSize() {}
@@ -294,8 +295,45 @@ test('the scene sends updated step tools while activity stays working', async ()
     window: Object.assign(new EventTarget(), { devicePixelRatio: 1 }),
     clearTimeout,
   });
+  return { canvas, context, threeModule: { ...three, WebGLRenderer: Renderer } };
+}
+
+test('the Islands scene exposes the actual canvas it mounts', async () => {
+  const { canvas, context, threeModule } = rendererFixture();
   const modules = new Map([
-    ['../vendor/three.module.min.js', { ...three, WebGLRenderer: Renderer }],
+    ['../vendor/three.module.min.js', threeModule],
+    ['./activity.js', activity],
+    ['./batches.js', { createBatches() {}, disposeObject() {} }],
+    ['./camera.js', { createCamera: () => ({ resize() {}, dispose() {} }) }],
+    ['./couriers.js', { createCouriers() {} }],
+    ['./labels.js', { createLabels: () => ({ dispose() {} }) }],
+    ['./island-events.js', { createIslandEvents: () => ({ dispose() {} }) }],
+    ['./island-layout.js', { createIslandLayout() {} }],
+    ['./island-world.js', { createIslandWorld() {} }],
+    ['./layout.js', { createLayout() {} }],
+    ['./overlay.js', { observeOverlay: () => ({ measure() {}, dispose() {} }), overlayObstacle() {} }],
+    ['./github-marks.mjs', { createGithubMarkNodes() {} }],
+    ['./themed-scene.js', { createThemedScene() {} }],
+    ['./figure-reactions.js', figureReactions],
+  ]);
+  const module = new SourceTextModule(await readFile(new URL('./index.js', import.meta.url), 'utf8'), { context });
+  await module.link((specifier) => syntheticModule(context, specifier, modules.get(specifier)));
+  await module.evaluate();
+  const mounted = [];
+  const host = { append: (element) => mounted.push(element), clientWidth: 800, clientHeight: 600 };
+  const scene = module.namespace.createScene(host, { theme: { layoutHints: {} } });
+  try {
+    assert.deepEqual(mounted, [canvas]);
+    assert.equal(scene.canvas, canvas);
+  } finally {
+    scene.dispose();
+  }
+});
+
+test('the themed scene exposes its canvas and updates step tools while activity stays working', async () => {
+  const { canvas, context, threeModule } = rendererFixture();
+  const modules = new Map([
+    ['../vendor/three.module.min.js', threeModule],
     ['./activity.js', activity],
     ['./playback.js', playback],
     ['./animal-moves.js', animalMoves],
@@ -324,7 +362,8 @@ test('the scene sends updated step tools while activity stays working', async ()
     setSnapshot() {},
     dispose() {},
   };
-  const host = { append() {}, clientWidth: 800, clientHeight: 600 };
+  const mounted = [];
+  const host = { append: (...elements) => mounted.push(...elements), clientWidth: 800, clientHeight: 600 };
   const scene = module.namespace.createThemedScene(host, { theme: { createWorld: () => world } });
   const agent = {
     id: 'fixture/team/builder',
@@ -339,6 +378,8 @@ test('the scene sends updated step tools while activity stays working', async ()
   });
 
   try {
+    assert.equal(mounted[0], canvas);
+    assert.equal(scene.canvas, canvas);
     scene.setSnapshot(snapshot(10, { kind: 'editing' }));
     scene.setSnapshot(snapshot(20, { kind: 'testing' }));
     scene.setSnapshot(snapshot(30, null));

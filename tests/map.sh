@@ -4,6 +4,18 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+web_tests=()
+while IFS= read -r -d '' path; do
+  web_tests+=("$path")
+done < <(find "$REPO/config/wolfmux/map/web" -type f -name '*.test.mjs' -print0)
+if command -v node >/dev/null 2>&1; then
+  node --experimental-vm-modules --test "${web_tests[@]}"
+else
+  for path in "${web_tests[@]}"; do
+    printf '  skip  %s needs Node.js\n' "${path#"$REPO/"}"
+  done
+fi
+
 python3 -B - "$REPO" <<'PY'
 from contextlib import contextmanager, redirect_stderr
 import hashlib
