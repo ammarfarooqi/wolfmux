@@ -77,18 +77,21 @@ test('GitHub marks leave eight pixels around controls and existing names and use
   const anchored = item(188, 72, 93, { left: 174, right: 202, top: 72, bottom: 103 });
   anchored.skip = true;
   const team = { node: node(), position: { x: 188, y: 180 }, priority: 84 };
-  const control = { left: 60, top: 0, right: 310, bottom: 65 };
+  const control = { left: 0, top: 0, right: 440, bottom: 65 };
+  const sides = [{ left: 0, top: 0, right: 125, bottom: 250 }, { left: 251, top: 0, right: 440, bottom: 250 }];
   const marker = { node: node(92, 33), anchor: anchored, kind: 'alert', island: {
     min: { x: 140, y: 68, z: 0 }, max: { x: 240, y: 148, z: 0 },
   } };
-  labels.draw([anchored, team], { marks: [marker], fallbackReserved: () => [control] });
+  labels.draw([anchored, team], { marks: [marker], reserved: sides, fallbackReserved: () => [control] });
   assert.ok(marker.rect);
   assert.equal(marker.node.dataset.side, 'below');
   assert.ok(marker.rect.top >= anchored.figureRect.bottom + 8);
   assert.ok(!overlaps(marker.rect, team.rect));
-  marker.island = { ...marker.island, max: { ...marker.island.max, y: 100 } };
-  labels.draw([anchored, team], { marks: [marker], fallbackReserved: () => [control] });
-  assert.equal(marker.rect, null, 'omit the mark if a below slot would put it outside its island');
+  marker.island = { ...marker.island, max: { ...marker.island.max, y: 105 } };
+  const neighbour = { min: { x: 115, y: 180, z: 0 }, max: { x: 265, y: 225, z: 0 } };
+  labels.draw([anchored, team], { marks: [marker], markIslands: [marker.island, neighbour], reserved: sides,
+    fallbackReserved: () => [control] });
+  assert.equal(marker.rect, null, 'omit the mark if the only slot is between islands');
   labels.draw([anchored, team], { marks: [marker], reserved: [{ left: 0, top: 0, right: 440, bottom: 250 }] });
   assert.equal(marker.rect, null);
   assert.equal(marker.node.style.visibility, 'hidden');
@@ -106,6 +109,19 @@ test('an alert wins the last GitHub marker slot over a passed check', (t) => {
   labels.draw([anchored], { marks: [passed, alert], reserved });
   assert.equal(passed.rect, null);
   assert.ok(alert.rect);
+});
+
+test('an alert can slide along the top of its figure to clear a fixed control', (t) => {
+  const { labels } = setup(t);
+  const anchor = item(174, 142, 93, { left: 164, right: 184, top: 142, bottom: 171 });
+  anchor.skip = true;
+  const mark = { node: node(114, 43), anchor, kind: 'alert' };
+  const control = { left: 0, top: 0, right: 248, bottom: 133 };
+  labels.draw([anchor], { marks: [mark], reserved: [control] });
+  assert.ok(mark.rect);
+  assert.equal(mark.node.dataset.side, 'above');
+  assert.ok(mark.rect.left >= control.right + 8);
+  assert.ok(mark.line.style.visibility === 'visible');
 });
 
 test('a free remembered side stays chosen through small obstacle moves', t => {

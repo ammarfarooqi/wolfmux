@@ -76,6 +76,14 @@ export function createScene(canvasHost, config) {
   const markNodes = createGithubMarkNodes(labels.appendMark);
   const islandBounds = new WeakMap();
   let githubMarks = [];
+
+  function boundsForIsland(room) {
+    if (!islandBounds.has(room)) islandBounds.set(room, {
+      min: { x: room.x - room.width / 2, y: 0, z: room.z - room.depth / 2 },
+      max: { x: room.x + room.width / 2, y: 0, z: room.z + room.depth / 2 },
+    });
+    return islandBounds.get(room);
+  }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const couriers = islands
     ? createIslandEvents(world, labels, theme, reducedMotion, onInspectEvent, onOverflow)
@@ -171,15 +179,10 @@ export function createScene(canvasHost, config) {
     const marks = markNodes(githubMarks, (id) => {
       const member = agents.get(id);
       if (!member || !islandView?.actors.has(id)) return null;
-      const { room } = member.seat;
-      if (!islandBounds.has(room)) islandBounds.set(room, {
-        min: { x: room.x - room.width / 2, y: 0, z: room.z - room.depth / 2 },
-        max: { x: room.x + room.width / 2, y: 0, z: room.z + room.depth / 2 },
-      });
-      return { anchor: member.label, island: islandBounds.get(room) };
+      return { anchor: member.label, island: boundsForIsland(member.seat.room) };
     });
     labels.draw([...staticLabels, ...(islandView?.boardLabels ?? []), ...eventLabels], {
-      marks, fallbackReserved: markControls,
+      marks, markIslands: marks.length ? map.rooms.map(boundsForIsland) : [], fallbackReserved: markControls,
     });
     const restoreReaction = reactions.moving()
       ? tryReaction(() => reactions.prepare(now, camera.camera), reactions.clear)

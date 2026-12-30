@@ -69,8 +69,8 @@ html, body {
 .wm-map-github-mark::after { position: absolute; content: ''; border: 6px solid transparent; }
 .wm-map-github-mark[data-side="above"]::after { top: 100%; left: calc(var(--mark-arrow, 50%) - 6px); border-top-color: var(--mark-fill); }
 .wm-map-github-mark[data-side="below"]::after { bottom: 100%; left: calc(var(--mark-arrow, 50%) - 6px); border-bottom-color: var(--mark-fill); }
-.wm-map-github-mark[data-side="right"]::after { right: 100%; top: calc(50% - 6px); border-right-color: var(--mark-fill); }
-.wm-map-github-mark[data-side="left"]::after { left: 100%; top: calc(50% - 6px); border-left-color: var(--mark-fill); }
+.wm-map-github-mark[data-side="right"]::after { right: 100%; top: calc(var(--mark-arrow, 50%) - 6px); border-right-color: var(--mark-fill); }
+.wm-map-github-mark[data-side="left"]::after { left: 100%; top: calc(var(--mark-arrow, 50%) - 6px); border-left-color: var(--mark-fill); }
 
 .wm-map-label {
   position: absolute;

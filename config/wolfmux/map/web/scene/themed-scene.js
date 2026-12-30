@@ -458,7 +458,8 @@ export function createThemedScene(host, {
       return { anchor: signs.get(id), island: world.team(member.team)?.bounds };
     });
     labels.draw(items, {
-      tags, marks, reserved: strip ? [strip] : [], obstacles: tags.length || marks.length ? tagObstacles() : [],
+      tags, marks, markIslands: marks.length ? [...teams.keys()].map((id) => world.team(id)?.bounds).filter(Boolean) : [],
+      reserved: strip ? [strip] : [], obstacles: tags.length || marks.length ? tagObstacles() : [],
       fallbackReserved: controlObstacles,
     });
     const reacting = reactions.moving();

@@ -2,7 +2,12 @@ import { Box3, Matrix4, Vector3 } from '../vendor/three.module.min.js';
 
 const padding = 4;
 const bucketSize = 40;
-const markOffsets = [0, 8, 16, 24, 32, 40, 48, 56];
+const markReach = 132;
+const markOffsets = [];
+for (let outward = 0; outward <= 120; outward += 12) {
+  for (let along = -192; along <= 192; along += 12) markOffsets.push({ outward, along });
+}
+markOffsets.sort((a, b) => a.outward ** 2 + (a.along * .7) ** 2 - b.outward ** 2 - (b.along * .7) ** 2);
 const nameSlots = [
   ['full', 'above'], ['short', 'above'], ['short', 'right'], ['short', 'left'],
   ['short', 'upperRight'], ['short', 'upperLeft'], ['short', 'below'],
@@ -71,42 +76,53 @@ function overlaps(a, b) {
 function* markLocations(body, width, height) {
   const x = (body.left + body.right) / 2;
   const y = (body.top + body.bottom) / 2;
-  const lean = Math.min(52, Math.max(0, width / 2 - 8));
   const gap = 10.5;
-  for (const distance of markOffsets) {
-    for (const shift of [0, -lean, lean]) {
-      yield ['above', x - width / 2 + shift, body.top - height - gap - distance, x, body.top];
-    }
+  for (const { outward, along } of markOffsets) {
+    if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > markReach) continue;
+    yield ['above', x - width / 2 + along, body.top - height - gap - outward, x, body.top];
   }
-  for (const distance of markOffsets) {
-    yield ['right', body.right + gap + distance, y - height / 2, body.right, y];
-    yield ['left', body.left - width - gap - distance, y - height / 2, body.left, y];
+  for (const { outward, along } of markOffsets) {
+    if (Math.hypot(outward, Math.max(0, Math.abs(along) - height / 2 + 8)) > markReach) continue;
+    yield ['right', body.right + gap + outward, y - height / 2 + along, body.right, y];
+    yield ['left', body.left - width - gap - outward, y - height / 2 + along, body.left, y];
   }
-  for (const distance of markOffsets) {
-    for (const shift of [0, -lean, lean]) {
-      yield ['below', x - width / 2 + shift, body.bottom + gap + distance, x, body.bottom];
-    }
+  for (const { outward, along } of markOffsets) {
+    if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > markReach) continue;
+    yield ['below', x - width / 2 + along, body.bottom + gap + outward, x, body.bottom];
   }
 }
 
-function nearIsland(side, rect, island) {
-  if (!island) return true;
-  const x = (rect.left + rect.right) / 2;
-  if (x < island.left || x > island.right) return false;
-  if (side === 'above') return rect.bottom >= island.top - 40;
-  let bottom = -Infinity;
-  for (const outline of island.outlines) {
-    for (let i = 0; i < outline.length; i += 1) {
-      const from = outline[i];
-      const to = outline[(i + 1) % outline.length];
-      if (x < Math.min(from.x, to.x) || x > Math.max(from.x, to.x)) continue;
-      const y = from.x === to.x ? Math.max(from.y, to.y) : from.y + (to.y - from.y) * (x - from.x) / (to.x - from.x);
-      bottom = Math.max(bottom, y);
-    }
+function facingGaps(island, neighbours) {
+  if (!island) return [];
+  const { x, y } = island.center;
+  const gaps = [];
+  for (const other of neighbours) {
+    if (other === island) continue;
+    const dx = other.center.x - x;
+    const dy = other.center.y - y;
+    const distance = Math.hypot(dx, dy);
+    if (!distance || distance > 3 * markReach) continue;
+    const ux = dx / distance;
+    const uy = dy / distance;
+    const shore = Math.max(...island.points.map((point) => (point.x - x) * ux + (point.y - y) * uy));
+    const halfWidth = Math.min(
+      Math.max(...island.points.map((point) => Math.abs((point.y - y) * ux - (point.x - x) * uy))),
+      Math.max(...other.points.map((point) => Math.abs((point.y - other.center.y) * ux - (point.x - other.center.x) * uy))),
+    );
+    gaps.push({ x, y, ux, uy, shore, halfWidth });
   }
-  if (side === 'below') return rect.top <= bottom + 8;
+  return gaps;
+}
+
+function fitsIslandGaps(rect, gaps) {
+  const x = (rect.left + rect.right) / 2;
   const y = (rect.top + rect.bottom) / 2;
-  return y >= island.top - 18 && y <= bottom + 8;
+  return gaps.every((gap) => {
+    const dx = x - gap.x;
+    const dy = y - gap.y;
+    return dx * gap.ux + dy * gap.uy <= gap.shore ||
+      Math.abs(dy * gap.ux - dx * gap.uy) >= gap.halfWidth;
+  });
 }
 
 export function createLabels(host, camera, { createLabel, interactive = false } = {}) {
@@ -374,7 +390,7 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     return item;
   }
 
-  function draw(items, { tags = [], marks = [], reserved = [], obstacles = [], fallbackReserved } = {}) {
+  function draw(items, { tags = [], marks = [], markIslands = [], reserved = [], obstacles = [], fallbackReserved } = {}) {
     updateProjection();
     const occupied = new Map();
     const occupiedRects = [];
@@ -715,10 +731,9 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
             const angle = index * Math.PI / 6;
             return camera.screen(new Vector3(x + Math.cos(angle) * radiusX, y, z + Math.sin(angle) * radiusZ));
           }));
-        const projected = outlines.flat();
         islandBounds.set(island, {
-          left: Math.min(...projected.map(({ x }) => x)), right: Math.max(...projected.map(({ x }) => x)),
-          top: Math.min(...projected.map(({ y }) => y)), outlines,
+          center: camera.screen(new Vector3(x, (island.min.y + island.max.y) / 2, z)),
+          points: outlines.flat(),
         });
       }
       return islandBounds.get(island);
@@ -726,21 +741,26 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
 
     // Scene marks keep their agent's silhouette as the anchor. Place them only
     // after the existing names, warnings and event tags have claimed space.
+    const islands = markIslands.map(projectIsland);
+    const gapCache = new Map();
     const orderedMarks = [...marks.filter(({ kind }) => kind === 'alert'), ...marks.filter(({ kind }) => kind !== 'alert')];
     for (const mark of orderedMarks) {
       mark.rect = null;
       const body = markBodies.get(mark.anchor);
       if (body) {
         const { offsetWidth: w, offsetHeight: h } = mark.node;
-        const island = projectIsland(mark.island);
+        if (!gapCache.has(mark.island)) gapCache.set(mark.island, facingGaps(projectIsland(mark.island), islands));
+        const gaps = gapCache.get(mark.island);
         for (const [side, rawLeft, rawTop, fromX, fromY] of markLocations(body, w, h)) {
           const left = Math.round(rawLeft);
           const top = Math.round(rawTop);
           const rect = { left, top, right: left + w, bottom: top + h };
-          if (!nearIsland(side, rect, island) || !fits(rect, Infinity, 5)) continue;
+          if (!fitsIslandGaps(rect, gaps) || !fits(rect, Infinity, 5)) continue;
           show(mark, mark.node, rect);
           if (mark.node.dataset.side !== side) mark.node.dataset.side = side;
-          const arrow = Math.round(fromX - left) + 'px';
+          const lateral = side === 'left' || side === 'right';
+          const rawArrow = lateral ? fromY - top : fromX - left;
+          const arrow = Math.round(Math.max(8, Math.min((lateral ? h : w) - 8, rawArrow))) + 'px';
           if (mark.arrow !== arrow) {
             mark.arrow = arrow;
             mark.node.style.setProperty('--mark-arrow', arrow);
