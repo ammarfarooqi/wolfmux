@@ -86,6 +86,9 @@ test('GitHub marks leave eight pixels around controls and existing names and use
   assert.equal(marker.node.dataset.side, 'below');
   assert.ok(marker.rect.top >= anchored.figureRect.bottom + 8);
   assert.ok(!overlaps(marker.rect, team.rect));
+  marker.island = { ...marker.island, max: { ...marker.island.max, y: 100 } };
+  labels.draw([anchored, team], { marks: [marker], fallbackReserved: () => [control] });
+  assert.equal(marker.rect, null, 'omit the mark if a below slot would put it outside its island');
   labels.draw([anchored, team], { marks: [marker], reserved: [{ left: 0, top: 0, right: 440, bottom: 250 }] });
   assert.equal(marker.rect, null);
   assert.equal(marker.node.style.visibility, 'hidden');

@@ -94,9 +94,19 @@ function nearIsland(side, rect, island) {
   const x = (rect.left + rect.right) / 2;
   if (x < island.left || x > island.right) return false;
   if (side === 'above') return rect.bottom >= island.top - 40;
-  if (side === 'below') return rect.top <= island.bottom + 8;
+  let bottom = -Infinity;
+  for (const outline of island.outlines) {
+    for (let i = 0; i < outline.length; i += 1) {
+      const from = outline[i];
+      const to = outline[(i + 1) % outline.length];
+      if (x < Math.min(from.x, to.x) || x > Math.max(from.x, to.x)) continue;
+      const y = from.x === to.x ? Math.max(from.y, to.y) : from.y + (to.y - from.y) * (x - from.x) / (to.x - from.x);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (side === 'below') return rect.top <= bottom + 8;
   const y = (rect.top + rect.bottom) / 2;
-  return y >= island.top - 18 && y <= island.bottom + 8;
+  return y >= island.top - 18 && y <= bottom + 8;
 }
 
 export function createLabels(host, camera, { createLabel, interactive = false } = {}) {
@@ -696,15 +706,19 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     function projectIsland(island) {
       if (!island) return null;
       if (!islandBounds.has(island)) {
-        const projected = [];
-        for (const x of [island.min.x, island.max.x]) {
-          for (const y of [island.min.y, island.max.y]) {
-            for (const z of [island.min.z, island.max.z]) projected.push(camera.screen(new Vector3(x, y, z)));
-          }
-        }
+        const x = (island.min.x + island.max.x) / 2;
+        const z = (island.min.z + island.max.z) / 2;
+        const radiusX = (island.max.x - island.min.x) / 2;
+        const radiusZ = (island.max.z - island.min.z) / 2;
+        const outlines = [...new Set([island.min.y, island.max.y])].map((y) =>
+          Array.from({ length: 12 }, (_, index) => {
+            const angle = index * Math.PI / 6;
+            return camera.screen(new Vector3(x + Math.cos(angle) * radiusX, y, z + Math.sin(angle) * radiusZ));
+          }));
+        const projected = outlines.flat();
         islandBounds.set(island, {
           left: Math.min(...projected.map(({ x }) => x)), right: Math.max(...projected.map(({ x }) => x)),
-          top: Math.min(...projected.map(({ y }) => y)), bottom: Math.max(...projected.map(({ y }) => y)),
+          top: Math.min(...projected.map(({ y }) => y)), outlines,
         });
       }
       return islandBounds.get(island);
