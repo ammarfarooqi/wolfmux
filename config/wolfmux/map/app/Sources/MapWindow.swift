@@ -1,12 +1,15 @@
 import AppKit
 import WebKit
 
-/// One window with the map page in it. It can show that page only.
+/// One window with the map page in it. It can show that page only; a pull request the person
+/// clicks opens in the browser.
 final class MapWindow: NSObject, WKNavigationDelegate {
     static let size = NSSize(width: 1440, height: 900)
     let window: NSWindow
     let webView: WKWebView
     let loader: PageLoader
+    /// How a pull request reaches the browser. Made up in the checks only.
+    var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private static let maxCrashes = 3
     private static let crashWindow: TimeInterval = 60
     private var crashes: [Date] = []
@@ -107,7 +110,11 @@ final class MapWindow: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(PageLoader.isOwnPage(action.request.url) && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
+        if PageLoader.isOwnPage(action.request.url) && action.targetFrame?.isMainFrame == true { return decisionHandler(.allow) }
+        decisionHandler(.cancel)
+        // The press is asked for last: only a link that would open uses it up.
+        guard PullRequestLink.isFollowed(action), let url = action.request.url, loader.presence?.takePress() == true else { return }
+        openInBrowser(url)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

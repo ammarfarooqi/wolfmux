@@ -16,6 +16,7 @@ import WebKit
 //   map-check --titlebar <folder>   pictures of the title bar sign
 //   map-check --settings <settings.json> <folder> <resources> [logic|pictures|page]
 //                                   the settings window against made-up rows, with pictures of its states
+//   map-check --links <resources>   which links leave the map: real clicks and scripts, no browser opened
 //   map-check --switch <home> <step>...
 //                                   as the main program of a signed copy of the app: the switch, step by step
 //   map-check --touch <home> <key.pem> <picture.png>    one list through the sheet, with a software key
@@ -55,9 +56,10 @@ if arguments.count >= 4, arguments[1] == "--switch" {
 }
 let onlyTitleBar = arguments.count == 3 && arguments[1] == "--titlebar"
 let onlySettings = (5...6).contains(arguments.count) && arguments[1] == "--settings"
+let onlyLinks = arguments.count == 3 && arguments[1] == "--links"
 let onlyPicture = arguments.count == 5 && arguments[1] == "--picture"
 let seconds = arguments.count == 5 ? Double(arguments[3]) ?? 0 : 0
-guard onlyTitleBar || onlySettings || arguments.count == 5, onlyTitleBar || onlySettings || onlyPicture || Double(arguments[3]) != nil else {
+guard onlyTitleBar || onlySettings || onlyLinks || arguments.count == 5, onlyTitleBar || onlySettings || onlyLinks || onlyPicture || Double(arguments[3]) != nil else {
     FileHandle.standardError.write(Data("usage: map-check <resources> <frames.js> <seconds> <picture.png>\n".utf8))
     exit(64)
 }
@@ -188,6 +190,7 @@ func savePicture(of map: MapWindow) async throws {
 @MainActor
 func run() async throws {
     if onlyTitleBar { try await savePictures(to: arguments[2]) }
+    if onlyLinks { try await checkLinks(resources: arguments[2]) }
     if onlySettings { try await SettingsWindowChecks.run() }
     let command = onlyPicture
         ? ServerCommand.trial(app: URL(fileURLWithPath: arguments[2]), home: arguments[3])

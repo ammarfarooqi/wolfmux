@@ -52,6 +52,12 @@ given_up = subprocess.run([check, "--given-up"], capture_output=True, text=True,
 assert given_up.stdout == "left open 0\n", given_up
 print("  pass  requests the page gives up before they start leave no descriptor open")
 
+links = subprocess.run([check, "--links", source / "app/build/Wolfmux Map.app/Contents/Resources"],
+                       capture_output=True, text=True, timeout=240)
+assert links.returncode == 0, (links.stdout, links.stderr)
+assert links.stdout.splitlines() == ["opened 3", "refused 49", "scripts 10"], links.stdout
+print("  pass  a click opens a pull request in the browser, 49 other addresses and 10 ways without a click do not")
+
 # A short path: the name of a socket has at most 103 characters.
 with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     home = Path(root).resolve() / "home"
