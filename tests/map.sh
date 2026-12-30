@@ -519,7 +519,7 @@ sys.exit(server.main())
     # The real feed with a dashboard that hangs: its whole process group must end.
     real = root / "real"
     real.mkdir()
-    for name in ("server.py", "runtime.py", "feed.py", "github.py", "live.py", "send.py", "rules.py", "asks.py", "commands.py", "chat.py", "request_card.py",
+    for name in ("server.py", "runtime.py", "feed.py", "github.py", "github_answer.py", "live.py", "send.py", "rules.py", "asks.py", "commands.py", "chat.py", "request_card.py",
                  *(path.name for path in (source / "map").glob("term*.py"))):
         shutil.copy(source / "map" / name, real)
     hanging = root / "hanging-teamctl"

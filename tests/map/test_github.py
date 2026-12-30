@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import feed as feed_module
 import github
+import github_answer
 from github import GitHub
 
 HERE = Path(__file__).resolve().parent
@@ -318,6 +319,12 @@ class ReadOnlyTests(Case):
         self.assertEqual(len(re.findall(r"\[gh\b", text)), 2)
         self.assertEqual(len(re.findall(r"subprocess\.(?:Popen|run|call|check)", text)), 1)
         self.assertNotIn("shell=True", text)
+        # The file that checks the answers starts nothing and opens nothing.
+        reading = Path(github_answer.__file__).read_text()
+        self.assertEqual(re.findall(r"^(?:from|import) (\w+)", reading, re.M),
+                         ["__future__", "datetime", "json", "re", "unicodedata"])
+        self.assertNotIn("mutation", reading.lower())
+        self.assertNotIn("open(", reading)
 
     def test_arguments_and_environment_are_only_the_listed_ones(self):
         self.says(answer([pull(1, self.one_agent())]))
@@ -360,9 +367,9 @@ class FactTests(Case):
             ({"NEUTRAL": 1, "SKIPPED": 1, "STALE": 1}, {}, None, "none"), ({}, {}, None, "none"),
         ):
             with self.subTest(runs=runs, statuses=statuses):
-                self.assertEqual(github.checks_of(rollup(runs, statuses, total))["state"], state)
-        self.assertEqual(github.checks_of(None), {"state": "none", "failed": 0, "running": 0, "passed": 0})
-        self.assertEqual(github.checks_of(rollup({"FAILURE": 2, "QUEUED": 1, "SUCCESS": 3}, {"ERROR": 1})),
+                self.assertEqual(github_answer.checks_of(rollup(runs, statuses, total))["state"], state)
+        self.assertEqual(github_answer.checks_of(None), {"state": "none", "failed": 0, "running": 0, "passed": 0})
+        self.assertEqual(github_answer.checks_of(rollup({"FAILURE": 2, "QUEUED": 1, "SUCCESS": 3}, {"ERROR": 1})),
                          {"state": "failed", "failed": 3, "running": 1, "passed": 3})
 
     def test_only_failed_checks_changes_and_conflict_alert(self):
@@ -841,9 +848,9 @@ class HostileTests(Case):
         self.assertEqual((view["github"]["repos"][0]["state"], view["prs"]), ("ok", []))
 
     def test_a_title_is_one_plain_line(self):
-        self.assertEqual(github.clean_title("<b>a</b>\n\r b\u202e\u2066c\u200b\x1b[1m\u2028d", 1), "<b>a</b> bc [1m d")
-        self.assertEqual(len(github.clean_title("x" * 5000, 1)), 200)
-        self.assertEqual(github.clean_title("\u202e\n", 12), "Pull request #12")
+        self.assertEqual(github_answer.clean_title("<b>a</b>\n\r b\u202e\u2066c\u200b\x1b[1m\u2028d", 1), "<b>a</b> bc [1m d")
+        self.assertEqual(len(github_answer.clean_title("x" * 5000, 1)), 200)
+        self.assertEqual(github_answer.clean_title("\u202e\n", 12), "Pull request #12")
 
     def test_an_answer_that_is_too_long_or_late(self):
         self.one_agent()
