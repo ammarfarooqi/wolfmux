@@ -434,7 +434,7 @@
 .map-github-statuses [data-tone="alert"], .map-github-event-heading[data-tone="alert"],
 .map-github-reasons, .map-github-pr-icon { color: var(--wm-danger, var(--danger)); }
 .map-github-reasons { margin: 4px 0; font-size: 13px; }
-.map-github-pr-icon {
+.map-github-title .map-github-pr-icon {
   display: inline-block;
   vertical-align: -.2em;
   margin-inline-end: 4px;

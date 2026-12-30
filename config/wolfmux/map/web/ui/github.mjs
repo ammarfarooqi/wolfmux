@@ -261,7 +261,7 @@ export function githubDirectory(snapshot, search = '') {
       if (repo.capped) status.append(node('p', 'map-github-meta', '50 most recently updated open pull requests checked'));
       if (featureProblem || RETAINED_STATES.has(repo.state)) {
         for (const pr of localPRs.filter((entry) => entry.repo === repo.repo)) {
-          status.append(directoryPullRequest(pr, github, true, !agents.has(pr.agent)));
+          status.append(directoryPullRequest(pr, github, true, !agents.has(pr.agent), featureProblem ? undefined : repo.checked_at));
           retained.add(pr);
         }
       }
@@ -289,12 +289,14 @@ export function githubDirectory(snapshot, search = '') {
   return section;
 }
 
-function directoryPullRequest(pr, github, retained = false, unlinked = false) {
+function directoryPullRequest(pr, github, retained = false, unlinked = false, displayedAt) {
   const row = pullRequestRow(pr, pr.title);
   const facts = pullRequestFacts(pr);
   if (retained) facts.unshift('Last known');
   if (unlinked) facts.push('no agent linked');
-  row.append(node('p', 'map-github-meta', facts.join(' · ')), ageLine(githubReadStatus(github, pr).checkedAt));
+  row.append(node('p', 'map-github-meta', facts.join(' · ')));
+  const { checkedAt } = githubReadStatus(github, pr);
+  if (!displayedAt || checkedAt !== displayedAt) row.append(ageLine(checkedAt));
   appendPullRequestLink(row, pr);
   return row;
 }

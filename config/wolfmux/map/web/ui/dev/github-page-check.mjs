@@ -22,7 +22,8 @@ const project = (id, name, group, suffix, roles, hub = false) => ({
     counts: { open: roles.length, in_progress: roles.length },
     agents: roles.map((role) => ({
       id: id + '/' + suffix + '/' + role, role, kind: role === 'lead' ? 'lead' : 'worker',
-      model: 'gpt', state: 'running', tasks: [], branch: 'work', wrote_at: sampled, context_percent: 42,
+      model: 'gpt', state: 'running', branch: 'work', wrote_at: sampled, context_percent: 42,
+      tasks: [{ id: 't1', title: 'Update the harbor chart', status: 'in_progress', class: 'code' }],
     })),
   }],
 });
@@ -36,7 +37,7 @@ const snapshots = Object.fromEntries(['on', 'off', 'no_gh', 'no_login'].map((key
   return [key, {
     at: sampled, projects, problems: [], blocked: [], recent_events: [], ...state,
     trouble: [...state.trouble ?? [], { kind: 'approval', agent: agentId, text: 'Approve the shop preview', since: sampled }],
-    github: { ...state.github, events_id: 'login-one' },
+    github: { ...state.github, events_id: key === 'on' ? 'login-one' : key },
   }];
 }));
 snapshots.access = { ...snapshots.on, prs: [], recent_events: [], trouble: snapshots.off.trouble,
@@ -221,6 +222,7 @@ async function capturePage(theme, width) {
   await screenshot(theme + '-' + width + '-card');
   await evaluate(visible(alerts) + '[0].click()');
   await waitFor(visible('.map-commands-task') + '.length===4');
+  await waitFor('!document.body.innerText.includes("Reading prepared lists")');
   await screenshot(theme + '-' + width + '-alerts');
   if (!isIsland) {
     await evaluate(visible('button[aria-label="Activity"]') + '[0].click()');
