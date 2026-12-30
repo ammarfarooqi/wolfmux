@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Capabilities | Wolfmux</title>
+<meta name="description" content="Orchestrate AI engineering teams with isolated worktrees, model choice, review gates and live state. Recover work across sessions.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/capabilities/">
+<meta name="theme-color" content="#ffbc98">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Capabilities | Wolfmux">
+<meta property="og:description" content="Orchestrate AI engineering teams with isolated worktrees, model choice, review gates and live state. Recover work across sessions.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/capabilities/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Wolfmux — The operating system for AI engineering teams.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Capabilities | Wolfmux">
+<meta name="twitter:description" content="Orchestrate AI engineering teams with isolated worktrees, model choice, review gates and live state. Recover work across sessions.">
+<meta name="twitter:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta name="twitter:image:alt" content="Wolfmux — The operating system for AI engineering teams.">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/wolfmux/assets/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="apple-touch-icon" href="/wolfmux/assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=f8cb8b5671">
+<script src="/wolfmux/assets/site.js?v=f8cb8b5671" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Wolfmux","item":"https://ammarfarooqi.github.io/wolfmux/"},{"@type":"ListItem","position":2,"name":"Capabilities","item":"https://ammarfarooqi.github.io/wolfmux/capabilities/"}]}</script>
+</head>
+<body class="page-index">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="masthead">
+  <a class="brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <svg viewBox="0 0 127 81" aria-hidden="true"><path d="M41 43L67 19L69 3L87 16L102 1L104 29L126 38L118 51L100 54L91 72L82 62L57 79L61 62L26 67L44 54H12L24 43Z" fill="currentColor"/>
+<path d="M83 36L98 40L90 44Z" fill="#ffdd59"/>
+<path d="M51 26H14L20 19H59ZM36 39H1L7 32H44ZM118 39L123 41L117 46Z" fill="currentColor"/></svg>Wolfmux</a>
+  <nav aria-label="Main">
+    <a href="/wolfmux/#product">Product</a>
+    <a href="/wolfmux/capabilities/">Capabilities</a>
+    <a href="/wolfmux/#teamwork">Teamwork</a>
+    <a href="/wolfmux/docs/">Docs <span aria-hidden="true">↗</span></a>
+  </nav>
+  <div class="repository">
+    <a href="https://github.com/ammarfarooqi/wolfmux/releases" class="statusline__version">v1.31.0</a>
+    <a href="https://github.com/ammarfarooqi/wolfmux">GitHub <span aria-hidden="true">↗</span></a>
+  </div>
+</header>
+<main id="main" class="capability-catalog">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/wolfmux/">Wolfmux</a></li><li aria-current="page">Capabilities</li></ol></nav>
+  <header class="doc__header">
+    <h1>Capabilities</h1>
+    <p class="doc__lede">Orchestrate AI engineering teams with isolated worktrees, model choice, review gates and live state. Recover work across sessions.</p>
+  </header>
+  <nav class="capability-jump" aria-label="Capability groups">
+    <ul role="list"><li><a href="#run-a-team">Team orchestration</a></li><li><a href="#mix-models">Multi-model teams</a></li><li><a href="#check-the-work">Review gates</a></li><li><a href="#keep-it-safe">Isolation and guard rails</a></li><li><a href="#save-tokens">Context and token control</a></li><li><a href="#see-everything">Live state</a></li><li><a href="#recover">Recovery</a></li><li><a href="#one-team-over-all-projects">Cross-project coordination</a></li><li><a href="#set-up">Installation</a></li></ul>
+  </nav>
+  <div class="capability-groups"><section id="run-a-team" class="capability-group" aria-labelledby="run-a-team-title">
+    <div class="capability-group__heading">
+      <h2 id="run-a-team-title">Team orchestration</h2>
+      <p>Coordinate delivery through a lead, parallel workers and a shared task store.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="one-lead-many-workers">
+    <h3><a href="/wolfmux/wiki/quick-start/">One lead, many workers</a></h3>
+    <p>The lead plans, delegates and reviews. Workers build in parallel, so one request moves on several fronts.</p>
+  </li><li id="a-branch-for-every-worker">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">A branch for every worker</a></h3>
+    <p>Every worker gets its own Git branch and worktree, a separate checkout of your repository. Parallel changes stay apart until the lead combines them.</p>
+  </li><li id="several-teams-per-project">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Several teams per project</a></h3>
+    <p>Each team has its own session, lead and workers, so several teams can work in one project.</p>
+  </li><li id="tasks-and-ownership">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Tasks and ownership</a></h3>
+    <p>Every task has an owner, from assignment to done or blocked.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="messages-and-mail">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Messages and mail</a></h3>
+    <p>Send messages to teammates and read task and message updates in one place.</p>
+  </li><li id="start-a-team">
+    <h3><a href="/wolfmux/wiki/quick-start/">Start a team</a></h3>
+    <p>One command opens a team in your project: <code><span class="command-word">teamctl</span> <span class="command-word">start</span></code>. The lead uses Opus by default.</p>
+  </li><li id="spawn-a-teammate">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Spawn a teammate</a></h3>
+    <p>Add a worker with the role and model you choose. It starts in its own terminal pane.</p>
+  </li><li id="a-pane-for-each-agent">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">A pane for each agent</a></h3>
+    <p>Watch every agent work in its own terminal. Place the lead on the left or top, or tile the panes.</p>
+  </li><li id="cross-team-messages">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Cross-team messages</a></h3>
+    <p>Work can cross team lines. Address any agent as <code><span class="command-word">team.role</span></code>.</p>
+  </li><li id="found-a-team-with-a-handover">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Found a team with a handover</a></h3>
+    <p>A lead can start another team for separate work. The new lead begins with a handover message.</p>
+  </li><li id="branch-name-templates">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Branch name templates</a></h3>
+    <p>Worker branches stay identifiable, for example by ticket key.</p>
+  </li><li id="workers-in-another-repository">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Workers in another repository</a></h3>
+    <p>One team can change more than one codebase. <code><span class="command-word">teamctl</span> <span class="command-word">spawn</span> <span class="command-word">--repo</span></code> creates the worktree in the other repository.</p>
+  </li><li id="hand-over-a-built-worktree">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Hand over a built worktree</a></h3>
+    <p>Skip the second install and build. The lead can give a stopped worker’s clean worktree to a fresh one: <code><span class="command-word">teamctl</span> <span class="command-word">spawn</span> <span class="command-word">--from-worktree</span></code>.</p>
+  </li><li id="review-diffs-and-cherry-pick">
+    <h3><a href="/wolfmux/wiki/quick-start/">Review diffs and cherry-pick</a></h3>
+    <p>The lead reads each change with <code><span class="command-word">teamctl</span> <span class="command-word">diff</span></code>, then can cherry-pick only the commits it approves.</p>
+  </li><li id="native-store-or-beads">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Native store or Beads</a></h3>
+    <p>Tasks and mail need no extra service: SQLite is built in. Beads is an optional backend.</p>
+  </li><li id="shared-notes-and-checkpoints">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Shared notes and checkpoints</a></h3>
+    <p>The next session starts with what the last one learned, through shared notes and agent checkpoints.</p>
+  </li><li id="decision-records">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Decision records</a></h3>
+    <p>Look up what was decided, and when. <code><span class="command-word">teamctl</span> <span class="command-word">decide</span></code> records dated decisions of up to 300 characters.</p>
+  </li><li id="team-ledger">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Team ledger</a></h3>
+    <p>Pick up where the team stands: open tasks, recent completions and decisions in one view.</p>
+  </li><li id="claude-wake-up-and-codex-notices">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Claude wake-up and Codex notices</a></h3>
+    <p>You need not relay messages. A notice can wake an idle Claude lead, and is typed into a Codex agent’s terminal.</p>
+  </li><li id="private-team-memory">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Private team memory</a></h3>
+    <p>The lead can keep context between sessions in an optional private folder.</p>
+  </li><li id="per-team-policy-switches">
+    <h3><a href="/wolfmux/wiki/commands/">Per-team policy switches</a></h3>
+    <p>Tune each team to its work. Clocks, rotation and other policies can be set per team.</p>
+  </li></ul>
+      
+    </div>
+  </section><section id="mix-models" class="capability-group" aria-labelledby="mix-models-title">
+    <div class="capability-group__heading">
+      <h2 id="mix-models-title">Multi-model teams</h2>
+      <p>Choose a model for each agent, using subscriptions or opt-in metered providers.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="mix-models-in-one-team">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Mix models in one team</a></h3>
+    <p>Choose the model for each agent. Claude, GPT and GLM can work side by side, on the plans you already pay for.</p>
+  </li><li id="any-listed-model-can-lead-or-work">
+    <h3><a href="/wolfmux/wiki/faq/">Any listed model can lead or work</a></h3>
+    <p>Put the model you trust in charge. A Claude lead can direct a GPT worker, or the other way round.</p>
+  </li><li id="claude-family">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Claude family</a></h3>
+    <p>Put Fable, Opus, Sonnet or Haiku on the team with the Claude plan you have. They run in Claude Code.</p>
+  </li><li id="gpt-astra-and-sol-through-codex">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">GPT Astra and Sol through Codex</a></h3>
+    <p>Add GPT Astra or Sol to the team with a ChatGPT plan. They run in Codex CLI.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="glm-53-and-flash">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">GLM 5.3 and Flash</a></h3>
+    <p>Give work to GLM 5.3 or the lighter GLM 5.3 Flash on a Z.ai coding plan.</p>
+  </li><li id="kimi-for-coding">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Kimi for Coding</a></h3>
+    <p>Bring Kimi for Coding into the team with a Kimi membership key.</p>
+  </li><li id="minimax">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">MiniMax</a></h3>
+    <p>Add MiniMax M3 with a MiniMax Coding Plan key.</p>
+  </li><li id="qwen">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Qwen</a></h3>
+    <p>Add Qwen 3.7 Plus with an Alibaba coding plan key.</p>
+  </li><li id="pay-per-use-providers">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Pay-per-use providers</a></h3>
+    <p>Reach Kimi K3, DeepSeek V4, OpenRouter and BytePlus GLM 5.4, billed per use. They stay off until you set <code><span class="command-word">WOLFMUX_METERED=on</span></code>.</p>
+  </li><li id="other-models-by-id">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Other models by ID</a></h3>
+    <p>Use another model from your subscription by its ID: <code><span class="command-word">claude:&lt;id&gt;</span></code> or <code><span class="command-word">codex:&lt;id&gt;</span></code>.</p>
+  </li><li id="claude-aliases-pins-and-model-list">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Claude aliases, pins and model list</a></h3>
+    <p>Stay on current Claude models through aliases. Pin one with <code><span class="command-word">WOLFMUX_OPUS_MODEL</span></code>, or check them with <code><span class="command-word">teamctl</span> <span class="command-word">models</span> <span class="command-word">--refresh</span></code>.</p>
+  </li><li id="change-a-running-agents-model">
+    <h3><a href="/wolfmux/wiki/quick-start/">Change a running agent’s model</a></h3>
+    <p>Choose which model the agent will use on its next restart.</p>
+  </li><li id="cheapest-first-model-guidance">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Cheapest-first model guidance</a></h3>
+    <p>Save the costly models for hard problems. Wolfmux recommends Haiku for mechanical work, Sonnet for implementation and Opus for harder code.</p>
+  </li><li id="metered-models-for-mechanical-work">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Metered models for mechanical work</a></h3>
+    <p>Wolfmux recommends metered models only for mechanical work, away from security, money and customer data.</p>
+  </li></ul>
+      
+    </div>
+  </section><section id="check-the-work" class="capability-group" aria-labelledby="check-the-work-title">
+    <div class="capability-group__heading">
+      <h2 id="check-the-work-title">Review gates</h2>
+      <p>Define completion and verify changes through an optional review gate.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="checks-before-work-is-accepted">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Checks before work is accepted</a></h3>
+    <p>With the review gate on, tasks with checks need clean-copy verification or a recorded override. Enable it with <code><span class="command-word">teamctl</span> <span class="command-word">policy</span> <span class="command-word">preset</span> <span class="command-word">delivery</span></code>.</p>
+  </li><li id="task-contracts">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Task contracts</a></h3>
+    <p>Agree on “done” before work starts. A contract states the outcome and its checks; policy can make it optional, warned about or required.</p>
+  </li><li id="verify-on-a-clean-copy">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Verify on a clean copy</a></h3>
+    <p>Confirm the result yourself. <code><span class="command-word">teamctl</span> <span class="command-word">verify</span></code> reruns a task’s checks on a clean copy of the reported commit.</p>
+  </li><li id="accept-override-or-reopen">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Accept, override or reopen</a></h3>
+    <p>The reviewer can accept work, record an override reason or reopen it within a configurable limit of 1–20 rounds.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="reminders-and-escalations">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Reminders and escalations</a></h3>
+    <p>Stalled work surfaces. Clocks can flag reviews, blocked tasks, quiet agents, handoffs and unanswered requests.</p>
+  </li><li id="stop-gate">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Stop gate</a></h3>
+    <p>A Claude worker that tries to end early is reminded of its open task.</p>
+  </li><li id="authority-tiers-and-autonomy">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Authority tiers and autonomy</a></h3>
+    <p>Set who decides what through three tiers: <code><span class="command-word">act</span></code>, <code><span class="command-word">propose</span></code> and <code><span class="command-word">human</span></code>. Only the owner can change autonomy policy.</p>
+  </li><li id="requests-with-a-default">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Requests with a default</a></h3>
+    <p>Work continues while a question is open. <code><span class="command-word">teamctl</span> <span class="command-word">ask</span></code> takes a default answer and a time limit: <code><span class="command-word">--default</span></code> and <code><span class="command-word">--within</span></code>.</p>
+  </li><li id="check-instruction-files">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Check instruction files</a></h3>
+    <p>Find problems in your project’s instruction files before agents read them. <code><span class="command-word">teamctl</span> <span class="command-word">doctor</span> <span class="command-word">--prompts</span></code> reports and changes nothing.</p>
+  </li></ul>
+      
+    </div>
+  </section><section id="keep-it-safe" class="capability-group" aria-labelledby="keep-it-safe-title">
+    <div class="capability-group__heading">
+      <h2 id="keep-it-safe-title">Isolation and guard rails</h2>
+      <p>Protect your work and accounts with Keychain storage, permissions and worktree guards.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="your-keys-stay-in-the-keychain">
+    <h3><a href="/wolfmux/wiki/security-and-billing/">Your keys stay in the Keychain</a></h3>
+    <p>Each provider key has its own entry in the macOS Keychain.</p>
+  </li><li id="subscription-only-launchers">
+    <h3><a href="/wolfmux/wiki/security-and-billing/">Subscription-only launchers</a></h3>
+    <p>Inherited API keys cannot redirect a subscription agent. The launcher removes them before the agent starts.</p>
+  </li><li id="metered-use-is-opt-in">
+    <h3><a href="/wolfmux/wiki/security-and-billing/">Metered use is opt-in</a></h3>
+    <p>Pay-per-use providers stay blocked until you enable <code><span class="command-word">WOLFMUX_METERED</span></code>.</p>
+  </li><li id="worktree-guard-and-isolation-switch">
+    <h3><a href="/wolfmux/wiki/security-and-billing/">Worktree guard and isolation switch</a></h3>
+    <p>A guard stops Claude Code worker calls that reach outside their worktree or push to main. Policy can turn it off.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="worker-permission-requests">
+    <h3><a href="/wolfmux/wiki/architecture/">Worker permission requests</a></h3>
+    <p>Review what a worker asks to do, then approve or deny it.</p>
+  </li><li id="key-delivery-modes">
+    <h3><a href="/wolfmux/wiki/models-and-providers/">Key delivery modes</a></h3>
+    <p>A helper reads each key from the Keychain only when it is needed. Passing it through the environment is the last resort.</p>
+  </li><li id="provider-login-guard">
+    <h3><a href="/wolfmux/wiki/security-and-billing/">Provider login guard</a></h3>
+    <p>Provider workers cannot fall back to your personal Claude login. A placeholder token prevents it.</p>
+  </li><li id="doctor-and-key-probe">
+    <h3><a href="/wolfmux/wiki/security-and-billing/">Doctor and key probe</a></h3>
+    <p>Doctor checks logins, keys, settings and launchers without printing secrets. <code><span class="command-word">teamctl</span> <span class="command-word">doctor</span> <span class="command-word">--probe</span></code> tests keys.</p>
+  </li><li id="worker-permission-modes">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Worker permission modes</a></h3>
+    <p>Choose how much workers may do unasked. Set <code><span class="command-word">skip</span></code>, <code><span class="command-word">lead</span></code> or <code><span class="command-word">ask</span></code> for each project.</p>
+  </li><li id="lead-only-controls">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Lead-only controls</a></h3>
+    <p>Workers stay in their role. Manager commands are reserved for the lead and the owner.</p>
+  </li><li id="owner-confirmation-and-allowed-terminals">
+    <h3><a href="/wolfmux/wiki/cto-team/">Owner confirmation and allowed terminals</a></h3>
+    <p>Owner-only commands require an allowed terminal and a random-word confirmation.</p>
+  </li><li id="sandboxed-task-checks">
+    <h3><a href="/wolfmux/wiki/security-and-billing/">Sandboxed task checks</a></h3>
+    <p>Task checks cannot write to Wolfmux state: they run in the macOS sandbox. If <code><span class="command-word">sandbox-exec</span></code> is missing, they run without it.</p>
+  </li><li id="protection-for-unsaved-work">
+    <h3><a href="/wolfmux/wiki/disk-cleanup/">Protection for unsaved work</a></h3>
+    <p>Stopping or destroying a team keeps unsaved work. <code><span class="command-word">remove</span></code> refuses and lists uncommitted or unmerged changes.</p>
+  </li><li id="purge-confirmation">
+    <h3><a href="/wolfmux/wiki/disk-cleanup/">Purge confirmation</a></h3>
+    <p><code><span class="command-word">teamctl</span> <span class="command-word">destroy</span> <span class="command-word">--purge</span></code> shows what it will remove and asks first.</p>
+  </li></ul>
+      <p class="capability-note">Worktree guards catch mistakes. They are not a security sandbox.</p>
+    </div>
+  </section><section id="save-tokens" class="capability-group" aria-labelledby="save-tokens-title">
+    <div class="capability-group__heading">
+      <h2 id="save-tokens-title">Context and token control</h2>
+      <p>Keep conversations focused and token use in view.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="reading-helpers-on-luna-or-haiku">
+    <h3><a href="/wolfmux/wiki/saving-tokens/">Reading helpers on Luna or Haiku</a></h3>
+    <p>Keep large files out of costly conversations. Codex helpers read with GPT-6 Luna; Claude agents can use Haiku.</p>
+  </li><li id="fresh-worker-conversation-per-task">
+    <h3><a href="/wolfmux/wiki/saving-tokens/">Fresh worker conversation per task</a></h3>
+    <p>Each task can start with a clear context. A fresh conversation receives a handover.</p>
+  </li><li id="worker-rotation-and-context-warnings">
+    <h3><a href="/wolfmux/wiki/saving-tokens/">Worker rotation and context warnings</a></h3>
+    <p>Long work outlasts one conversation. With rotation on, a worker is warned at 60% of its context and handed over at 80%.</p>
+  </li><li id="token-budget-per-task">
+    <h3><a href="/wolfmux/wiki/saving-tokens/">Token budget per task</a></h3>
+    <p>Notice expensive tasks early. The worker and lead are told once when a task passes its token budget; nothing is stopped.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="lead-rotation">
+    <h3><a href="/wolfmux/wiki/saving-tokens/">Lead rotation</a></h3>
+    <p>A Claude lead can start a fresh conversation at turn end after passing its token budget.</p>
+  </li><li id="trimmed-worker-and-lead-context">
+    <h3><a href="/wolfmux/wiki/saving-tokens/">Trimmed worker and lead context</a></h3>
+    <p>Start agents with less overhead. Workers can use <code><span class="command-word">trim</span></code>, <code><span class="command-word">lean</span></code> or <code><span class="command-word">full</span></code> context; leads can use <code><span class="command-word">trim</span></code>.</p>
+  </li><li id="long-output-goes-to-a-log">
+    <h3><a href="/wolfmux/wiki/saving-tokens/">Long output goes to a log</a></h3>
+    <p>Test and build logs stay out of the conversation. Agents get the first and last lines and a path to the full log.</p>
+  </li></ul>
+      
+    </div>
+  </section><section id="see-everything" class="capability-group" aria-labelledby="see-everything-title">
+    <div class="capability-group__heading">
+      <h2 id="see-everything-title">Live state</h2>
+      <p>See team activity, delivery metrics and agent state.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="team-dashboard">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Team dashboard</a></h3>
+    <p>See the teams running across your Mac in one read-only dashboard.</p>
+  </li><li id="team-status">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Team status</a></h3>
+    <p>Know where each agent stands: model, state, branch, commits ahead and context usage.</p>
+  </li><li id="capture-output-and-focus-a-pane">
+    <h3><a href="/wolfmux/wiki/commands/">Capture output and focus a pane</a></h3>
+    <p>Check on an agent without leaving your terminal. <code><span class="command-word">teamctl</span> <span class="command-word">capture</span></code> prints its recent output; <code><span class="command-word">teamctl</span> <span class="command-word">focus</span></code> takes you to its pane.</p>
+  </li><li id="desktop-notifications-and-scope">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Desktop notifications and scope</a></h3>
+    <p>Click a desktop notification to return to the agent that finished. Choose all agents, leads only or none.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="delivery-metrics">
+    <h3><a href="/wolfmux/wiki/delivery-loop/">Delivery metrics</a></h3>
+    <p>Measure how work lands. <code><span class="command-word">teamctl</span> <span class="command-word">metrics</span></code> shows closed and accepted tasks, reopen rates and token use.</p>
+  </li><li id="team-list-with-disk-use">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Team list with disk use</a></h3>
+    <p>List teams with their state, leads, workers, disk use, and founder.</p>
+  </li><li id="status-bar-and-unread-mail">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Status bar and unread mail</a></h3>
+    <p>Unread mail shows in the status bar while you work. <code><span class="command-word">teamctl</span> <span class="command-word">bar</span> <span class="command-word">--explain</span></code> tells you what each field means.</p>
+  </li><li id="stuck-agent-notices">
+    <h3><a href="/wolfmux/wiki/mail-tasks-and-memory/">Stuck-agent notices</a></h3>
+    <p>Learn when notices are waiting for an agent. One alert gives their number, at most every two minutes per role.</p>
+  </li><li id="api-errors-and-usage-limits">
+    <h3><a href="/wolfmux/wiki/faq/">API errors and usage limits</a></h3>
+    <p>When an API error or usage limit stops a Claude worker, the lead gets a notice.</p>
+  </li></ul>
+      
+    </div>
+  </section><section id="recover" class="capability-group" aria-labelledby="recover-title">
+    <div class="capability-group__heading">
+      <h2 id="recover-title">Recovery</h2>
+      <p>Restore teams and preserve work across interruptions.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="back-after-a-restart">
+    <h3><a href="/wolfmux/wiki/restore-after-reboot/">Back after a restart</a></h3>
+    <p>After a reboot, Wolfmux restores the running leads one at a time. Leads it cannot resume are listed with a command. Workers stay parked.</p>
+  </li><li id="continue-or-resume-a-conversation">
+    <h3><a href="/wolfmux/wiki/restore-after-reboot/">Continue or resume a conversation</a></h3>
+    <p>Restart an agent without losing the thread. <code><span class="command-word">--continue</span></code> picks up the last conversation; <code><span class="command-word">--resume</span></code> selects one.</p>
+  </li><li id="orphaned-team-recovery">
+    <h3><a href="/wolfmux/wiki/teams-and-worktrees/">Orphaned team recovery</a></h3>
+    <p>A team whose lead has stopped stays visible. A steward team you name can restart the lead of a team you founded.</p>
+  </li><li id="reclaim-with-safety-checks">
+    <h3><a href="/wolfmux/wiki/disk-cleanup/">Reclaim with safety checks</a></h3>
+    <p>A finished, parked workspace can be reclaimed only after eight safety checks pass.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="restore-flags">
+    <h3><a href="/wolfmux/wiki/restore-after-reboot/">Restore flags</a></h3>
+    <p>See the restore plan first with <code><span class="command-word">--dry-run</span></code>. <code><span class="command-word">--yes</span></code> skips the question; <code><span class="command-word">--no-tabs</span></code> opens no iTerm2 tabs.</p>
+  </li><li id="running-team-snapshot">
+    <h3><a href="/wolfmux/wiki/restore-after-reboot/">Running-team snapshot</a></h3>
+    <p>After a crash, Wolfmux knows which teams were running. The status bar saves the list every minute while you are attached.</p>
+  </li><li id="restore-after-a-usage-limit">
+    <h3><a href="/wolfmux/wiki/restore-after-reboot/">Restore after a usage limit</a></h3>
+    <p>If a restored lead hits a limit, Wolfmux reports it or restarts it on a named model.</p>
+  </li><li id="prune-and-automatic-cleanup">
+    <h3><a href="/wolfmux/wiki/disk-cleanup/">Prune and automatic cleanup</a></h3>
+    <p>Recover disk space with a preview first: <code><span class="command-word">teamctl</span> <span class="command-word">prune</span></code>. Optional cleanup prunes build output and reclaims finished workspaces on stop.</p>
+  </li><li id="finish-a-team">
+    <h3><a href="/wolfmux/wiki/disk-cleanup/">Finish a team</a></h3>
+    <p>Close out a finished team in one command. <code><span class="command-word">teamctl</span> <span class="command-word">finish</span></code> ends it and reclaims its finished workspaces.</p>
+  </li><li id="keep-a-workspace">
+    <h3><a href="/wolfmux/wiki/disk-cleanup/">Keep a workspace</a></h3>
+    <p>Hold on to a workspace you still need. <code><span class="command-word">teamctl</span> <span class="command-word">keep</span></code> protects it from automatic pruning and reclaiming.</p>
+  </li><li id="destroy-clean-worktrees">
+    <h3><a href="/wolfmux/wiki/disk-cleanup/">Destroy clean worktrees</a></h3>
+    <p><code><span class="command-word">teamctl</span> <span class="command-word">destroy</span> <span class="command-word">--worktrees</span></code> removes clean worktrees and fully merged team-created branches.</p>
+  </li></ul>
+      
+    </div>
+  </section><section id="one-team-over-all-projects" class="capability-group" aria-labelledby="one-team-over-all-projects-title">
+    <div class="capability-group__heading">
+      <h2 id="one-team-over-all-projects-title">Cross-project coordination</h2>
+      <p>Coordinate granted projects through one CTO team.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="one-cto-team-and-its-agents">
+    <h3><a href="/wolfmux/wiki/cto-team/">One CTO team and its agents</a></h3>
+    <p>One machine-wide CTO team coordinates across projects, with a lead, communications agent and checker.</p>
+  </li><li id="request-grant-and-revoke-projects">
+    <h3><a href="/wolfmux/wiki/cto-team/">Request, grant and revoke projects</a></h3>
+    <p>You control which projects the CTO team can reach. It requests access; you grant or revoke it.</p>
+  </li><li id="cross-project-messages">
+    <h3><a href="/wolfmux/wiki/cto-team/">Cross-project messages</a></h3>
+    <p>Coordinate work between repositories. Address agents in granted projects as <code><span class="command-word">project:team.role</span></code>.</p>
+  </li><li id="one-voice-to-you-and-cto-digest">
+    <h3><a href="/wolfmux/wiki/cto-team/">One voice to you and CTO digest</a></h3>
+    <p>One agent speaks for all your projects. While the CTO lead runs, project agents go through it, and it can send you a digest.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="cto-ledger-projects-pages-and-tidy">
+    <h3><a href="/wolfmux/wiki/cto-team/">CTO ledger, projects, pages and tidy</a></h3>
+    <p>See every granted project and its teams in one ledger. Each project has its own page, and old notes are tidied.</p>
+  </li><li id="cto-memory-and-daily-archive">
+    <h3><a href="/wolfmux/wiki/cto-team/">CTO memory and daily archive</a></h3>
+    <p>A card, ledger, project pages and archive preserve CTO history. Daily tidy moves older entries to the archive.</p>
+  </li></ul>
+      
+    </div>
+  </section><section id="set-up" class="capability-group" aria-labelledby="set-up-title">
+    <div class="capability-group__heading">
+      <h2 id="set-up-title">Installation</h2>
+      <p>One command installs Wolfmux; Homebrew takes two. Claude Code shortcuts and shell completion are included; zsh needs <code><span class="command-word">compinit</span></code> loaded.</p>
+    </div>
+    <div>
+      <ul class="capability-rows capability-highlights" role="list"><li id="install-in-one-line-with-homebrew-or-from-git">
+    <h3><a href="/wolfmux/wiki/installation/">Install in one line, with Homebrew or from Git</a></h3>
+    <p>Choose how to install: the <code><span class="command-word">get.sh</span></code> line, Homebrew or a Git clone.</p>
+  </li><li id="mac-notification-helper">
+    <h3><a href="/wolfmux/wiki/installation/">Mac notification helper</a></h3>
+    <p>Hear from teams outside your current view. The installer builds a Mac notification helper.</p>
+  </li></ul>
+      <ul class="capability-rows capability-details" role="list"><li id="installer-backups">
+    <h3><a href="/wolfmux/wiki/installation/">Installer backups</a></h3>
+    <p>Run the installer again at any time. It backs up files before changing them.</p>
+  </li><li id="claude-code-slash-commands">
+    <h3><a href="/wolfmux/wiki/installation/">Claude Code slash commands</a></h3>
+    <p>Manage your team from inside Claude Code with the installed <code><span class="command-word">/team-*</span></code> shortcuts.</p>
+  </li><li id="tab-completion">
+    <h3><a href="/wolfmux/wiki/installation/">Tab completion</a></h3>
+    <p>Press Tab to complete <code><span class="command-word">teamctl</span></code> commands, options, roles and models.</p>
+  </li></ul>
+      <p class="capability-note">Wolfmux requires macOS, <code><span class="command-word">tmux</span></code>, Git, <code><span class="command-word">jq</span></code>, and SQLite 3.38 or newer.</p>
+    </div>
+  </section></div>
+</main>
+<footer class="site-footer">
+  <a class="brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <svg viewBox="0 0 127 81" aria-hidden="true"><path d="M41 43L67 19L69 3L87 16L102 1L104 29L126 38L118 51L100 54L91 72L82 62L57 79L61 62L26 67L44 54H12L24 43Z" fill="currentColor"/>
+<path d="M83 36L98 40L90 44Z" fill="#ffdd59"/>
+<path d="M51 26H14L20 19H59ZM36 39H1L7 32H44ZM118 39L123 41L117 46Z" fill="currentColor"/></svg>Wolfmux</a>
+  <nav aria-label="Footer">
+    <a href="/wolfmux/capabilities/">Capabilities</a>
+    <a href="/wolfmux/wiki/">Wiki</a>
+    <a href="/wolfmux/docs/">Docs <span aria-hidden="true">↗</span></a>
+    <a href="https://github.com/ammarfarooqi/wolfmux">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</footer>
+</body>
+</html>

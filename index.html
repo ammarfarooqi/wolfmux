@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Wolfmux: the operating system for AI engineering teams</title>
+<meta name="description" content="Wolfmux orchestrates Claude, Codex and other coding agents as one engineering team. A lead plans and reviews; workers build in parallel, each in an isolated Git worktree.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ammarfarooqi.github.io/wolfmux/">
+<meta name="theme-color" content="#ffbc98">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Wolfmux">
+<meta property="og:title" content="Wolfmux: the operating system for AI engineering teams">
+<meta property="og:description" content="Wolfmux orchestrates Claude, Codex and other coding agents as one engineering team. A lead plans and reviews; workers build in parallel, each in an isolated Git worktree.">
+<meta property="og:url" content="https://ammarfarooqi.github.io/wolfmux/">
+<meta property="og:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Wolfmux — The operating system for AI engineering teams.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Wolfmux: the operating system for AI engineering teams">
+<meta name="twitter:description" content="Wolfmux orchestrates Claude, Codex and other coding agents as one engineering team. A lead plans and reviews; workers build in parallel, each in an isolated Git worktree.">
+<meta name="twitter:image" content="https://ammarfarooqi.github.io/wolfmux/assets/img/og.png">
+<meta name="twitter:image:alt" content="Wolfmux — The operating system for AI engineering teams.">
+<link rel="icon" href="/wolfmux/assets/img/wolf.svg" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="/wolfmux/sitemap.xml">
+<link rel="preload" href="/wolfmux/assets/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/wolfmux/assets/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="apple-touch-icon" href="/wolfmux/assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="/wolfmux/assets/site.css?v=f8cb8b5671">
+<script src="/wolfmux/assets/site.js?v=f8cb8b5671" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","name":"Wolfmux","description":"Wolfmux orchestrates Claude, Codex and other coding agents as one engineering team. A lead plans and reviews; workers build in parallel, each in an isolated Git worktree.","url":"https://ammarfarooqi.github.io/wolfmux/","applicationCategory":"DeveloperApplication","operatingSystem":"macOS","softwareVersion":"1.31.0","sameAs":"https://github.com/ammarfarooqi/wolfmux","downloadUrl":"https://github.com/ammarfarooqi/wolfmux","image":"https://ammarfarooqi.github.io/wolfmux/assets/img/og.png","author":{"@type":"Person","name":"Ammar Farooqi","url":"https://github.com/ammarfarooqi"},"softwareRequirements":"macOS, tmux, git, jq, sqlite3 3.38 or newer, and Claude Code signed in","license":"https://github.com/ammarfarooqi/wolfmux/blob/main/LICENSE"},{"@type":"SoftwareSourceCode","name":"Wolfmux source code","codeRepository":"https://github.com/ammarfarooqi/wolfmux","programmingLanguage":"Shell","license":"https://github.com/ammarfarooqi/wolfmux/blob/main/LICENSE","author":{"@type":"Person","name":"Ammar Farooqi","url":"https://github.com/ammarfarooqi"}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Wolfmux","url":"https://ammarfarooqi.github.io/wolfmux/","description":"Wolfmux orchestrates Claude, Codex and other coding agents as one engineering team. A lead plans and reviews; workers build in parallel, each in an isolated Git worktree.","author":{"@type":"Person","name":"Ammar Farooqi","url":"https://github.com/ammarfarooqi"}}</script>
+</head>
+<body class="page-home">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="masthead">
+  <a class="brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <svg viewBox="0 0 127 81" aria-hidden="true"><path d="M41 43L67 19L69 3L87 16L102 1L104 29L126 38L118 51L100 54L91 72L82 62L57 79L61 62L26 67L44 54H12L24 43Z" fill="currentColor"/>
+<path d="M83 36L98 40L90 44Z" fill="#ffdd59"/>
+<path d="M51 26H14L20 19H59ZM36 39H1L7 32H44ZM118 39L123 41L117 46Z" fill="currentColor"/></svg>Wolfmux</a>
+  <nav aria-label="Main">
+    <a href="/wolfmux/#product">Product</a>
+    <a href="/wolfmux/capabilities/">Capabilities</a>
+    <a href="/wolfmux/#teamwork">Teamwork</a>
+    <a href="/wolfmux/docs/">Docs <span aria-hidden="true">↗</span></a>
+  </nav>
+  <div class="repository">
+    <a href="https://github.com/ammarfarooqi/wolfmux/releases" class="statusline__version">v1.31.0</a>
+    <a href="https://github.com/ammarfarooqi/wolfmux">GitHub <span aria-hidden="true">↗</span></a>
+  </div>
+</header>
+<main id="main" class="home">
+  <div class="lead">
+    <p class="label">Wolfmux for macOS</p>
+    <div class="headline">
+      <h1>The operating <br class="narrow">system <br class="wide">for <br class="narrow">AI engineering teams.</h1>
+      <svg class="speed" viewBox="0 0 154 154" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path fill="#ffda51" d="M153 77L141.01250394579353 88.28713154835047L148.41663917972903 102.99353089275083L133.29165124598853 109.5L135.21937767704233 125.85185833617697L118.78119462962505 126.79288880273357L115 142.81793068761732L99.23130931616848 138.08002035108404L90.19726150268671 151.84538922892781L77 142L63.8027384973133 151.84538922892781L54.76869068383155 138.08002035108404L39.000000000000014 142.81793068761735L35.218805370374945 126.79288880273357L18.780622322957683 125.851858336177L20.708348754011496 109.50000000000003L5.583360820270968 102.99353089275084L12.987496054206474 88.28713154835047L1 77.00000000000001L12.987496054206474 65.71286845164954L5.583360820270954 51.00646910724918L20.70834875401149 44.49999999999999L18.780622322957647 28.14814166382304L35.21880537037494 27.207111197266435L38.999999999999964 11.18206931238268L54.768690683831544 15.919979648915955L63.80273849731329 2.1546107710721856L76.99999999999999 12L90.19726150268667 2.1546107710721856L99.23130931616848 15.919979648915962L114.99999999999994 11.182069312382637L118.78119462962505 27.20711119726642L135.2193776770423 28.14814166382299L133.29165124598853 44.50000000000002L148.41663917972903 51.00646910724919L141.01250394579353 65.71286845164953Z"/><g transform="translate(18 45) scale(.88)"><path d="M41 43L67 19L69 3L87 16L102 1L104 29L126 38L118 51L100 54L91 72L82 62L57 79L61 62L26 67L44 54H12L24 43Z" fill="currentColor"/>
+<path d="M83 36L98 40L90 44Z" fill="#ffdd59"/>
+<path d="M51 26H14L20 19H59ZM36 39H1L7 32H44ZM118 39L123 41L117 46Z" fill="currentColor"/></g></svg>
+    </div>
+    <div class="pitch">
+      <div>
+        <p>Orchestrate Claude, Codex and more as one engineering team. A&nbsp;lead plans, delegates and reviews. Specialists build in parallel, each in an isolated Git worktree. You direct the work from a live map.</p>
+        <p class="get-app"><a href="/wolfmux/download/">Download Wolfmux Map for Mac</a></p>
+      </div>
+      <div class="actions"><a class="btn" href="/wolfmux/wiki/installation/">Get started <span aria-hidden="true">↗</span></a><a href="#product">See how <span aria-hidden="true">↓</span></a></div>
+    </div>
+  </div>
+  <figure class="stage"><svg class="ribbons" viewBox="0 0 1440 650" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#f74722" stroke-width="25">
+    <line x1="-100vw" x2="-7" y1="105" y2="105"/>
+    <path d="M-8 105H56 Q158 105 158 207V415
+      Q158 505 265 505H1160
+      Q1280 505 1280 390V228
+      Q1280 85 1416 85H1455"/>
+    <line transform="translate(1454 0)" x2="100vw" y1="85" y2="85"/>
+  </g><g fill="none" stroke="#ffda51" stroke-width="25">
+    <line x1="-100vw" x2="-7" y1="129" y2="129"/>
+    <path d="M-8 129H56 Q134 129 134 207V415
+      Q134 529 265 529H1160
+      Q1304 529 1304 390V228
+      Q1304 109 1416 109H1455"/>
+    <line transform="translate(1454 0)" x2="100vw" y1="109" y2="109"/>
+  </g><g fill="none" stroke="#b69cff" stroke-width="25">
+    <line x1="-100vw" x2="-7" y1="153" y2="153"/>
+    <path d="M-8 153H56 Q110 153 110 207V415
+      Q110 553 265 553H1160
+      Q1328 553 1328 390V228
+      Q1328 133 1416 133H1455"/>
+    <line transform="translate(1454 0)" x2="100vw" y1="133" y2="133"/>
+  </g><g fill="none" stroke="#15322c" stroke-width="25">
+    <line x1="-100vw" x2="-7" y1="177" y2="177"/>
+    <path d="M-8 177H56 Q86 177 86 207V415
+      Q86 577 265 577H1160
+      Q1352 577 1352 390V228
+      Q1352 157 1416 157H1455"/>
+    <line transform="translate(1454 0)" x2="100vw" y1="157" y2="157"/>
+  </g></svg>
+    <div class="frame" data-slot="agent"><div class="shot  portrait">
+    <picture>
+      <source media="(max-width: 36rem)" type="image/avif" srcset="/wolfmux/assets/screenshots/agent-phone.avif 1x, /wolfmux/assets/screenshots/agent-phone@2x.avif 2x" width="390" height="844"><source media="(max-width: 36rem)" type="image/webp" srcset="/wolfmux/assets/screenshots/agent-phone.webp 1x, /wolfmux/assets/screenshots/agent-phone@2x.webp 2x" width="390" height="844">
+      <source type="image/avif" srcset="/wolfmux/assets/screenshots/agent.avif 1x, /wolfmux/assets/screenshots/agent@2x.avif 2x" width="1008" height="630">
+      <img src="/wolfmux/assets/screenshots/agent.webp" srcset="/wolfmux/assets/screenshots/agent.webp 1x, /wolfmux/assets/screenshots/agent@2x.webp 2x" width="1008" height="630"
+        alt="Pip’s terminal shows the gift-wrap checkout tests beside the Studio island." loading="eager" fetchpriority="high" decoding="async">
+    </picture>
+    <a class="desktop" href="/wolfmux/assets/screenshots/agent@2x.webp" aria-label="Open full size — Pip’s terminal shows the gift-wrap checkout tests beside the Studio island."></a><a class="phone" href="/wolfmux/assets/screenshots/agent-phone@2x.webp" aria-label="Open full size — Pip’s terminal shows the gift-wrap checkout tests beside the Studio island."></a>
+  </div></div>
+    <figcaption><span>Studio &nbsp; / &nbsp; Pip</span>Checking the gift wrap tests</figcaption>
+  </figure>
+  <section class="map" id="product">
+    <p class="label">The Map</p>
+    <div class="line"><h2>Every team, live on one map.</h2><svg class="down" viewBox="0 0 60 60" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M30 3V54M6 30L30 54L54 30" fill="none" stroke="currentColor" stroke-width="7"/></svg></div>
+    <div class="split">
+      <div class="frame" data-slot="overview"><div class="shot  portrait">
+    <picture>
+      <source media="(max-width: 36rem)" type="image/avif" srcset="/wolfmux/assets/screenshots/overview-phone.avif 1x, /wolfmux/assets/screenshots/overview-phone@2x.avif 2x" width="390" height="844"><source media="(max-width: 36rem)" type="image/webp" srcset="/wolfmux/assets/screenshots/overview-phone.webp 1x, /wolfmux/assets/screenshots/overview-phone@2x.webp 2x" width="390" height="844">
+      <source type="image/avif" srcset="/wolfmux/assets/screenshots/overview.avif 1x, /wolfmux/assets/screenshots/overview@2x.avif 2x" width="728" height="455">
+      <img src="/wolfmux/assets/screenshots/overview.webp" srcset="/wolfmux/assets/screenshots/overview.webp 1x, /wolfmux/assets/screenshots/overview@2x.webp 2x" width="728" height="455"
+        alt="The Studio, Dispatch and Stockroom teams on separate islands on the map." loading="lazy" decoding="async">
+    </picture>
+    <a class="desktop" href="/wolfmux/assets/screenshots/overview@2x.webp" aria-label="Open full size — The Studio, Dispatch and Stockroom teams on separate islands on the map."></a><a class="phone" href="/wolfmux/assets/screenshots/overview-phone@2x.webp" aria-label="Open full size — The Studio, Dispatch and Stockroom teams on separate islands on the map."></a>
+  </div></div>
+      <ol class="steps">
+    <li data-step="map-teams"><div><h3>See the work</h3><p>Each island is a team. Follow tasks and messages as they move between agents.</p></div></li>
+    <li data-step="map-live-screen"><div><h3>Open a live session</h3><p>Open an agent to read its live terminal. Unlock it to type directly into the session.</p></div></li>
+    <li data-step="map-decision"><div><h3>Make the decision</h3><p>When an agent needs your decision, choose an answer on the Map and confirm it in your terminal.</p></div></li>
+  </ol>
+    </div>
+  </section>
+  <section id="capabilities" class="home-capabilities" aria-labelledby="home-capabilities-title">
+    <div class="home-capabilities__heading">
+      <h2 id="home-capabilities-title">Capabilities</h2>
+      <a href="/wolfmux/capabilities/">All capabilities <span aria-hidden="true">→</span></a>
+    </div>
+    <ul class="capability-cards" role="list"><li>
+      <h3><a href="/wolfmux/capabilities/#one-lead-many-workers">One lead, many workers</a></h3>
+      <p>The lead plans, delegates and reviews. Workers build in parallel, so one request moves on several fronts.</p>
+    </li><li>
+      <h3><a href="/wolfmux/capabilities/#a-branch-for-every-worker">A branch for every worker</a></h3>
+      <p>Every worker gets its own Git branch and worktree, a separate checkout of your repository. Parallel changes stay apart until the lead combines them.</p>
+    </li><li>
+      <h3><a href="/wolfmux/capabilities/#mix-models-in-one-team">Mix models in one team</a></h3>
+      <p>Choose the model for each agent. Claude, GPT and GLM can work side by side, on the plans you already pay for.</p>
+    </li><li>
+      <h3><a href="/wolfmux/capabilities/#checks-before-work-is-accepted">Checks before work is accepted</a></h3>
+      <p>With the review gate on, tasks with checks need clean-copy verification or a recorded override.</p>
+    </li><li>
+      <h3><a href="/wolfmux/capabilities/#your-keys-stay-in-the-keychain">Your keys stay in the Keychain</a></h3>
+      <p>Each provider key has its own entry in the macOS Keychain.</p>
+    </li><li>
+      <h3><a href="/wolfmux/capabilities/#back-after-a-restart">Back after a restart</a></h3>
+      <p>After a reboot, Wolfmux restores the running leads one at a time. Leads it cannot resume are listed with a command. Workers stay parked.</p>
+    </li></ul>
+  </section>
+  <section class="mac split" id="mac">
+    <div>
+      <p class="label">Wolfmux for Mac</p>
+      <h2>A dedicated window for your agents.</h2>
+      <p>Keep the Map open beside your editor. Agents run locally on your Mac, each worker in its own Git worktree.</p>
+      
+    </div>
+    <div class="frame" data-slot="mac-app"><div class="shot  ">
+    <picture>
+      
+      <source type="image/avif" srcset="/wolfmux/assets/screenshots/mac-app.avif 1x, /wolfmux/assets/screenshots/mac-app@2x.avif 2x" width="728" height="455">
+      <img src="/wolfmux/assets/screenshots/mac-app.webp" srcset="/wolfmux/assets/screenshots/mac-app.webp 1x, /wolfmux/assets/screenshots/mac-app@2x.webp 2x" width="728" height="455"
+        alt="The team map in a Wolfmux window on macOS." loading="lazy" decoding="async">
+    </picture>
+    <a class="" href="/wolfmux/assets/screenshots/mac-app@2x.webp" aria-label="Open full size — The team map in a Wolfmux window on macOS."></a>
+  </div></div>
+  </section>
+  <section class="work split" id="teamwork">
+    <div><p class="label">Orchestration</p>
+      <h2>From one request to reviewed code.</h2><svg class="loop" viewBox="0 0 490 280" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<g stroke="currentColor" stroke-width="16" fill="none"><path d="M0 65H340a74 74 0 1 1 0 148H120"/><path d="M162 167L116 213L162 259"/></g>
+<g fill="#ffda51" stroke="currentColor" stroke-width="8"><circle class="stop" cx="120" cy="65" r="42"/><circle class="stop" cx="302" cy="65" r="42" fill="#f6f3e9"/><circle class="stop" cx="302" cy="213" r="42" fill="#b69cff"/></g>
+<g fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"><path d="M100 55L120 46L140 55V76L120 86L100 76ZM100 55L120 64L140 55M120 64V86"/><path d="M280 49H324V80H280ZM280 49L302 67L324 49"/><path d="M283 213L297 227L321 199"/></g></svg></div>
+    <ol class="steps">
+    <li data-step="teamwork-delegation"><div><h3>The lead plans and delegates</h3><p>Ask for gift wrap at checkout. The lead breaks the request into tasks: one worker takes the form, another the tests.</p></div></li>
+    <li data-step="teamwork-coordination"><div><h3>Workers build in parallel</h3><p>Each works on its own branch. When Pip needs box sizes, the question goes through its lead to the Stockroom team.</p></div></li>
+    <li data-step="teamwork-review"><div><h3>The lead reviews before it merges</h3><p>Pip reports its test results. The lead reviews both changes, requests revisions or combines them.</p></div></li>
+  </ol>
+  </section>
+  <section class="launch split" id="quick-start">
+    <div><h2>Start your first team.</h2>
+      <p>Install Wolfmux, run <code><span class="command-word">teamctl</span> <span class="command-word">start</span></code> in your project and describe the goal. The lead takes it from there.</p></div>
+    <div class="actions"><a class="btn" href="/wolfmux/wiki/installation/">Get started <span aria-hidden="true">↗</span></a><a href="/wolfmux/release-notes/">Release notes <span aria-hidden="true">↗</span></a></div>
+  </section>
+</main>
+<footer class="site-footer">
+  <a class="brand" href="/wolfmux/" aria-label="Wolfmux home">
+    <svg viewBox="0 0 127 81" aria-hidden="true"><path d="M41 43L67 19L69 3L87 16L102 1L104 29L126 38L118 51L100 54L91 72L82 62L57 79L61 62L26 67L44 54H12L24 43Z" fill="currentColor"/>
+<path d="M83 36L98 40L90 44Z" fill="#ffdd59"/>
+<path d="M51 26H14L20 19H59ZM36 39H1L7 32H44ZM118 39L123 41L117 46Z" fill="currentColor"/></svg>Wolfmux</a>
+  <nav aria-label="Footer">
+    <a href="/wolfmux/capabilities/">Capabilities</a>
+    <a href="/wolfmux/wiki/">Wiki</a>
+    <a href="/wolfmux/docs/">Docs <span aria-hidden="true">↗</span></a>
+    <a href="https://github.com/ammarfarooqi/wolfmux">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</footer>
+</body>
+</html>
