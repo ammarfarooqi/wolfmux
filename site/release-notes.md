@@ -15,7 +15,7 @@ The Map toolbar, **Activity**, and **Approvals and alerts** buttons now stay in 
 
 ### Known in this version
 
-Some steps in the Mac app still take you to a terminal: setting up Touch ID, using the confirm word instead of touch, and changing locked settings when the app offers a command to copy. On a Mac without a Touch ID sensor, a protected change needs a terminal. After a failed touch, the app offers the terminal as another way. Work to bring these steps into the app is planned for 1.32.0.
+Some steps in the Mac app still take you to a terminal: setting up Touch ID, using the confirm word instead of touch, and changing locked settings when the app offers a command to copy. On a Mac without a Touch ID sensor, a protected change needs a terminal. After a failed touch, the app offers the terminal as another way. Work to bring these steps into the app is planned for a later version.
 
 [Release v1.31.0 on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.31.0)
 
