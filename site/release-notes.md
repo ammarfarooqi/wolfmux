@@ -6,7 +6,7 @@ draft: false
 ## vNEXT · DATE
 
 - **The Map.** See projects, teams and agents in a live 3D view on your Mac. Run `teamctl map` or open Wolfmux Map. **What needs me** shows the questions and alerts that wait for you. Draft answers to confirm in your terminal, chat with agents and open their terminals. The Map reports project folders it cannot read.
-- **Wolfmux Map for Mac.** Install or update Wolfmux first, then install the app. The app tells you which component to update when the installed versions are incompatible. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac). The app is not notarized by Apple; see [the first time you open it](/wiki/installation/#first-open-on-macos).
+- **Wolfmux Map for Mac.** Install or update Wolfmux first, then install the app. The app tells you which component to update when the installed versions are incompatible. The typing switch controls typing into terminals in the Mac app. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac). The app is not notarized by Apple; see [the first time you open it](/wiki/installation/#first-open-on-macos).
 - **Task model routing.** Project owners can set the model order for each task class. Owners can opt in to Astra for design tasks when it is available locally.
 - **Idle Claude leads.** An idle Claude lead can wake for new team notices when nobody is using its pane. The `lead-wake` policy controls this behavior.
 - **Shared dependencies.** The worktree guard blocks dependency commands that would write to a linked `node_modules` outside the worktree.
