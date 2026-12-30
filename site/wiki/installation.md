@@ -63,6 +63,52 @@ bd metrics off
 
 `bd metrics off` turns off the anonymous command names Beads sends by default.
 
+## Wolfmux Map for Mac
+
+Wolfmux Map needs macOS Sonoma (14) or later. Install or update Wolfmux before the app. Use the same release for both when possible. If the app asks for a newer Wolfmux, update Wolfmux and reopen the app. If it says Wolfmux is too new, update the app and reopen it.
+
+### Homebrew
+
+For a fresh install, first run:
+
+```bash
+brew install ammarfarooqi/wolfmux/wolfmux
+```
+
+Run the `install.sh` command Homebrew prints, then install the app:
+
+```bash
+brew install --cask ammarfarooqi/wolfmux/wolfmux-map
+```
+
+To update, first upgrade Wolfmux:
+
+```bash
+brew upgrade ammarfarooqi/wolfmux/wolfmux
+```
+
+Run the `install.sh` command Homebrew prints, then update the app:
+
+```bash
+brew upgrade --cask ammarfarooqi/wolfmux/wolfmux-map
+```
+
+### Disk image
+
+1. Install or update Wolfmux using the Homebrew steps above for Wolfmux itself.
+2. Download the Wolfmux Map disk image (`.dmg`) from the [download page](/download/).
+3. Open the disk image and drag **Wolfmux Map** into **Applications**. For an update, quit the app first and choose **Replace** when prompted. Eject the disk image and open Wolfmux Map from Applications.
+
+### First open on macOS
+
+The app is not notarized by Apple, so macOS warns you and may refuse to open it. If you trust the download:
+
+1. Try to open Wolfmux Map once, then close the warning.
+2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**.
+3. Click **Open Anyway** next to Wolfmux Map, then confirm with your password or Touch ID.
+
+macOS may ask again after an update. See [Apple's instructions](https://support.apple.com/en-us/102445). You can also use the Map without the app: run `teamctl map`.
+
 ## Verify with teamctl doctor
 
 Open a new terminal so the `PATH` change takes effect, then run:
@@ -132,6 +178,7 @@ For where each provider issues its key, see [Models and providers](/wiki/models-
 |------|-----|
 | Wolfmux | Run the install line again: `curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh \| bash` |
 | Wolfmux from Homebrew | `brew upgrade ammarfarooqi/wolfmux/wolfmux`, then run the `install.sh` line that `brew` prints. |
+| Wolfmux Map | Update Wolfmux first, then [update the app using Homebrew or a fresh disk image](#wolfmux-map-for-mac). |
 | Claude Code | `claude update` |
 | Codex | Update the ChatGPT desktop app. |
 | Beads (optional backend only) | `bd export --all > backup.jsonl`, replace `~/.local/bin/bd` with a verified release, then follow the Beads upgrade guide. |

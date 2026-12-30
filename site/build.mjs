@@ -60,6 +60,15 @@ function readVersion() {
   return version;
 }
 
+/** The Mac app's published disk image: its version and checksum, changed when a release is published. */
+function readMapDownload() {
+  const { version, sha256 } = JSON.parse(fs.readFileSync(path.join(SITE_DIR, 'map-download.json'), 'utf8'));
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || !/^[0-9a-f]{64}$/.test(sha256 ?? '')) {
+    throw new Error('site/map-download.json needs a version and a SHA-256 checksum');
+  }
+  return { version, sha256 };
+}
+
 /** The last commit date of a file, or null outside git or for an uncommitted file. */
 function lastModified(repoPath, sourceRef) {
   try {
@@ -119,7 +128,7 @@ function loadReferenceSources(sourceRef) {
 }
 
 function crumbsFor(page) {
-  if (page.kind === 'notes') return [HOME_CRUMB, page];
+  if (page.kind === 'notes' || page.kind === 'download') return [HOME_CRUMB, page];
   if (page.kind === 'wiki') return [HOME_CRUMB, { title: 'Wiki', url: '/wiki/' }, page];
   const trail = [HOME_CRUMB, { title: 'Reference', url: '/docs/' }];
   if (page.isAdr) trail.push({ title: 'Decisions', url: '/docs/adr/' });
@@ -267,6 +276,17 @@ function main() {
   notes.body = renderIndexBody({
     site: SITE, title: notes.title, html: notes.html, groups: [], crumbs: notes.crumbs,
   });
+  const mapDownload = readMapDownload();
+  const downloadSource = parseFrontMatter(fs.readFileSync(path.join(SITE_DIR, 'download.md'), 'utf8'));
+  const download = buildPage({
+    kind: 'download', url: '/download/', source: 'site/download.md',
+    title: downloadSource.data.title,
+    description: downloadSource.data.description,
+    body: downloadSource.body.replaceAll('@VERSION@', mapDownload.version).replaceAll('@SHA256@', mapDownload.sha256),
+  }, routes);
+  download.body = renderIndexBody({
+    site: SITE, title: download.title, html: download.html, groups: [], crumbs: download.crumbs,
+  });
   const releaseUrl = draft ? SITE.repoUrl + '/releases' : SITE.base + notes.url;
   const home = {
     kind: 'home',
@@ -311,7 +331,7 @@ function main() {
   };
 
   const docPages = [...wiki, ...docs, ...adrs].map((page) => ({ ...page, body: renderDocBody({ site: SITE, page, nav }) }));
-  const pages = [home, capabilitiesPage(SITE), wikiIndex, docsIndex, ...docPages, notes, notFound];
+  const pages = [home, capabilitiesPage(SITE), wikiIndex, docsIndex, ...docPages, notes, download, notFound];
   const indexable = pages.filter((page) => !page.noindex);
   for (const page of pages) {
     const html = renderShell({ site: SITE, page, version, assetVersion, body: page.body });
@@ -321,8 +341,10 @@ function main() {
   writeDist('sitemap.xml', sitemapXml(SITE, indexable));
   writeDist('robots.txt', robotsTxt(SITE));
   writeDist('.nojekyll', '');
+  // The Mac app reads this file when you choose Check for Updates.
+  writeDist('download/version.txt', `${mapDownload.version}\n`);
 
-  const { broken, staleAnchors } = checkLinks([...docPages, notes]);
+  const { broken, staleAnchors } = checkLinks([...docPages, notes, download]);
   for (const line of staleAnchors) console.warn(`anchor not found  ${line}`);
   if (broken.length > 0) {
     for (const line of broken) console.error(`broken link  ${line}`);

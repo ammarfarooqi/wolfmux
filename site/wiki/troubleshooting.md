@@ -8,6 +8,18 @@ This page lists symptoms of common Wolfmux problems with the cause and the fix f
 
 ## Install and setup
 
+### macOS blocks Wolfmux Map
+
+The app is not notarized by Apple. If macOS blocks it when you first open it or after an update, follow the [first-open steps](/wiki/installation/#first-open-on-macos).
+
+### A click in the Map panel does nothing
+
+In 1.30.1, a click on a button in the Map panel can be lost if the Map updates at that moment. Click again. The next release fixes this.
+
+### Wolfmux Map asks for a compatible Wolfmux
+
+Install or update Wolfmux, then reopen the app. If the app says Wolfmux is too new, update Wolfmux Map and reopen it. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac).
+
 ### teamctl: command not found
 
 **Cause:** the `~/bin` PATH block is not loaded in this terminal yet.

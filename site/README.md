@@ -33,6 +33,10 @@ version from the repository root and commit the resulting file.
 node site/deploy/sync-released-version.mjs
 ```
 
+When the release has a new Wolfmux Map disk image, also set its version and
+SHA-256 in `site/map-download.json`. The build makes `/download/` and
+`/download/version.txt` from it; the app reads that file for **Check for Updates**.
+
 Both publish paths run this script with `--check`. The check reads GitHub's
 latest published stable release and fails if GitHub cannot supply it or the
 recorded version differs. Normal builds and tests run offline.
@@ -50,6 +54,15 @@ The build fails when a link inside the site leads nowhere, and warns about an an
 that no heading has.
 
 ## Prepare a release
+
+Once the release version and date are set, fill them into the release notes in
+one command from the repository root. Pass the tag and the date in ISO format.
+
+    node site/deploy/finalize-release-notes.mjs vMAJOR.MINOR.PATCH YYYY-MM-DD
+
+Commit the updated notes. Both publish paths check the built site before
+publishing and reject the placeholders or a **DRAFT** marker. Use
+`<!-- DRAFT reason -->` for copy that still needs to be cleared for release.
 
 Set the release features in `features.mjs`. Turning off the Map also removes
 the screen and question flow. Typing requires the live screen. Settings only

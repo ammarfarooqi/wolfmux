@@ -39,15 +39,24 @@ function fixture(t, { existing = true, localHelper = true } = {}) {
   fs.mkdirSync(deploy, { recursive: true });
   fs.mkdirSync(bin);
   fs.copyFileSync(path.join(siteDir, 'deploy/publish.sh'), path.join(deploy, 'publish.sh'));
+  fs.copyFileSync(path.join(siteDir, 'deploy/check-publish-content.mjs'), path.join(deploy, 'check-publish-content.mjs'));
   fs.writeFileSync(path.join(deploy, 'build-release.sh'), `set -euo pipefail
 mkdir -p "$PUBLISH_TEST_SOURCE/site/dist"
 printf 'test site\\n' > "$PUBLISH_TEST_SOURCE/site/dist/index.html"
+if [ -n "$PUBLISH_TEST_DRAFT" ]; then
+  mkdir -p "$PUBLISH_TEST_SOURCE/site/dist/release-notes"
+  printf '%s\\n' "$PUBLISH_TEST_DRAFT" > "$PUBLISH_TEST_SOURCE/site/dist/release-notes/index.html"
+fi
 if [ -n "$PUBLISH_TEST_ADVANCE" ]; then
   "$PUBLISH_TEST_GIT" --git-dir "$PUBLISH_TEST_REMOTE" update-ref ${pagesRef} "$PUBLISH_TEST_ADVANCE"
 fi
 `);
   // Isolate the already-tested build checks from the network.
-  fs.writeFileSync(path.join(bin, 'node'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh
+case "$1" in
+  */check-publish-content.mjs) exec "$PUBLISH_TEST_NODE" "$@" ;;
+esac
+`, { mode: 0o755 });
   // The bare remote needs no credentials. Ask Git which helper it would use for HTTPS.
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
 set -eu
@@ -76,20 +85,40 @@ exec "$PUBLISH_TEST_GIT" "$@"
   source('push', '-q', 'origin', 'HEAD:refs/heads/competing-update');
   const concurrent = source('rev-parse', 'HEAD');
 
-  const run = ({ advance = false } = {}) => spawnSync('bash', ['-x', 'site/deploy/publish.sh'], {
+  const run = ({ advance = false, draft = '' } = {}) => spawnSync('bash', ['-x', 'site/deploy/publish.sh'], {
     cwd: repo,
     encoding: 'utf8',
     env: {
       ...env,
       PATH: `${bin}${path.delimiter}${env.PATH}`,
       PUBLISH_TEST_GIT: gitPath,
+      PUBLISH_TEST_NODE: process.execPath,
       PUBLISH_TEST_SOURCE: repo,
       PUBLISH_TEST_REMOTE: remote,
       PUBLISH_TEST_AUTH_LOG: authLog,
       PUBLISH_TEST_ADVANCE: advance ? concurrent : '',
+      PUBLISH_TEST_DRAFT: draft,
     },
   });
   return { bare, concurrent, distGit, authLog, run };
+}
+
+for (const [marker, draft] of [
+  ['vNEXT', '<a href="https://example.invalid/releases/tag/vNEXT">Release</a>'],
+  ['DATE', '<h2>Next release · DATE</h2>'],
+  ['DRAFT', '<!-- DRAFT until merged -->'],
+]) {
+  test('publish refuses built content containing ' + marker, (t) => {
+    const { bare, distGit, authLog, run } = fixture(t);
+    const before = bare('rev-parse', pagesRef);
+    const result = run({ draft });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /release-notes\/index\.html/);
+    assert.ok(result.stderr.includes(marker), result.stderr);
+    assert.doesNotMatch(fs.readFileSync(authLog, 'utf8'), /^push /m);
+    assert.equal(bare('rev-parse', pagesRef), before);
+    assert.ok(!fs.existsSync(distGit));
+  });
 }
 
 test('publish uses the checkout credential helper and the no-reply identity', (t) => {

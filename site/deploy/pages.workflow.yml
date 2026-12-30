@@ -50,6 +50,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - run: npm run build
         working-directory: site
+      - run: node deploy/check-publish-content.mjs
+        working-directory: site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

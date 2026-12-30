@@ -3,25 +3,18 @@ draft: false
 ---
 # Release notes
 
-## Unreleased
-
 ## v1.30.1 · December 30, 2026
 
-### Map
+- **The Map.** See projects, teams and agents in a live 3D view on your Mac. Run `teamctl map` or open Wolfmux Map. **What needs me** shows the questions and alerts that wait for you. Draft answers to confirm in your terminal, chat with agents and open their terminals. The Map reports project folders it cannot read.
+- **Wolfmux Map for Mac.** Install or update Wolfmux first, then install the app. The app tells you which component to update when the installed versions are incompatible. The typing switch controls typing into terminals in the Mac app. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac). The app is not notarized by Apple; see [the first time you open it](/wiki/installation/#first-open-on-macos).
+- **Task model routing.** Project owners can set the model order for each task class. Owners can opt in to Astra for design tasks when it is available locally.
+- **Idle Claude leads.** An idle Claude lead can wake for new team notices when nobody is using its pane. The `lead-wake` policy controls this behavior.
+- **Shared dependencies.** The worktree guard blocks dependency commands that would write to a linked `node_modules` outside the worktree.
+- **Owner commands.** With a CTO team on this Mac, or a delivery policy, start and restore teams from Terminal, iTerm2, Ghostty or Alacritty, outside tmux. The owner-only team memory commands always need this. Anywhere else, they stop and tell you how to continue.
 
-The Map is a live 3D view of your projects, teams and agents on your own Mac. Open it with `teamctl map` or the Mac app. It runs locally, and **What needs me** shows the questions and alerts that wait for you. Draft answers in the Map, then confirm in your terminal to send them. Chat with agents and open terminals from the Map. The typing switch controls typing into terminals in the Mac app. The Map also reports project folders it cannot read.
+**Known issue.** A click on a button in the Map panel can be lost if the Map updates at that moment. Click again. The next release fixes this.
 
-### Mac app
-
-Open the Map in the Wolfmux Mac app. It needs Wolfmux installed. If Wolfmux is too old, the app asks you to update it; if Wolfmux is too new, it asks you to update Wolfmux Map. Install Wolfmux first, then the app; see the installation steps.
-
-### Teams and tasks
-
-Task model routing adds policy controls for model choice. An idle lead can wake when team notices arrive, subject to the lead-wake policy. After the owner enables it, design work can be given to Astra when it is available locally. A guard protects linked `node_modules` directories from writes.
-
-### Proof of the human
-
-When a caller has no team role, starting a team asks for proof that the caller is a person. If proof is unavailable, the command explains how to continue from a terminal.
+[Release v1.30.1 on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.30.1)
 
 ## v1.29.7 · December 18, 2026
 

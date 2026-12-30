@@ -8,6 +8,8 @@ This page walks through one real session with `teamctl`, from starting a team to
 
 ## Before you start
 
+To use the Mac app, [install Wolfmux first, then Wolfmux Map](/wiki/installation/#wolfmux-map-for-mac).
+
 You need a git repository with at least one commit. Wolfmux gives each worker its own branch and git worktree, and a worktree needs a commit to branch from.
 
 ```bash
