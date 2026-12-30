@@ -22,6 +22,7 @@ from types import MappingProxyType
 
 from asks import (FIRST_VERSION, MAX_SHOWN, MAX_SHOWN_CHARS, asker_problem, digest, human_name, locked_out,
                   request_rows, stores)
+from github import GitHub
 from live import pane_record
 from request_card import FIELDS as CARD_FIELDS
 from request_card import utc_timestamp
@@ -706,6 +707,10 @@ def _read_events(db, source, arguments, limit, *, recent=False):
     ), args).fetchall()
 
 
+# In a cursor: the server's start and the last line given. No project folder has this name.
+_GITHUB_STREAM = "@github"
+
+
 def _position(index=0):
     return [index, index, "", 0]
 
@@ -726,6 +731,7 @@ class Feed:
         self._thread = None
         projects, records = self._recorded_state()
         self._agent_index = MappingProxyType(records)
+        self._github = GitHub(self._github_places)
         self._cache = {
             "at": _iso(time()), "projects": projects, "trouble": [], "blocked": [],
             "problems": [{"project": None, "what": "Live state is still being read."}, *self._folder_problems()],
@@ -910,9 +916,25 @@ class Feed:
                 self._recent_events = self._read_recent_events()
                 self._recent_refreshed = monotonic()
             recent = self._recent_events
+        # Joined here and not in _collect: a slow or failed dashboard must not keep old GitHub facts,
+        # and turning it off must take them away at once.
+        github = self._github.view()
+        recent = self._with_github_lines(recent)
         served_at = _iso(time(), timespec="milliseconds")
         stale_seconds = max(0, int(_timestamp(served_at) - _timestamp(cache["at"])))
-        return {**cache, "served_at": served_at, "stale_seconds": stale_seconds, "recent_events": recent}
+        return {**cache, "github": github["github"], "prs": github["prs"],
+                "trouble": [*cache["trouble"], *github["trouble"]],
+                "served_at": served_at, "stale_seconds": stale_seconds, "recent_events": recent}
+
+    def _github_places(self):
+        """Who worked where, for github.py. The paths stay in the server."""
+        return [(key, f'{record["_project"]}/{record["_team"]}', record["_project"], record["workdir"])
+                for key, record in self._agent_index.items()]
+
+    def _with_github_lines(self, recent):
+        since = _iso(int(time()) - _RECENT_SECONDS)
+        lines = [event for _, event in self._github.events() if event["at"] >= since]
+        return sorted([*recent, *lines], key=lambda event: event["at"])[-_RECENT_LIMIT:] if lines else recent
 
     def close(self) -> None:
         """Stop a running dashboard and refuse new ones. Safe to call more than once."""
@@ -921,6 +943,7 @@ class Feed:
             if self._process is not None:
                 self._kill_group(self._process)
             thread = self._thread
+        self._github.close(CLOSE_TIMEOUT)
         if thread is not None:
             thread.join(CLOSE_TIMEOUT)
 
@@ -1366,6 +1389,8 @@ class Feed:
                                                 for tip in _STREAM_TIPS]
                 except (OSError, sqlite3.Error, StoreProblem):
                     continue
+            if self._github.is_on:
+                positions[_GITHUB_STREAM] = [_position(self._github.boot), _position(self._github.tip)]
             return {"cursor": _encode(positions), "events": [], "received_at": received_at}
 
         identities = self._addresses(dirs)
@@ -1412,6 +1437,13 @@ class Feed:
         for (project, source), rows in streams.items():
             if consumed.get((project, source), 0) == len(rows):
                 positions[project][source] = _position(positions[project][source][1])
+        if self._github.is_on:
+            # A cursor of an earlier server, or from before it was on, has seen none of these lines.
+            boot, last = (stream[1] for stream in positions.get(_GITHUB_STREAM, [_position(), _position()]))
+            last = last if boot == self._github.boot else 0
+            for last, event in self._github.events(last)[:limit - len(events)]:
+                events.append(event)
+            positions[_GITHUB_STREAM] = [_position(self._github.boot), _position(last)]
         return {"cursor": _encode(positions), "events": events, "received_at": received_at}
 
     def _event(self, project, source, row, identities):

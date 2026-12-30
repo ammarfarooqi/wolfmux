@@ -139,6 +139,8 @@ settings_catalog() {
 7|WOLFMUX_SPLASH|owner|config|2||Wolf splash picture|Show the wolf when a team opens.|Next command|
 7|map-scene|app|app-text|2||Map scene|Choose the world the Map shows.|Decided with the build: this setting does not exist yet|
 7|map-detail|app|app-detail|2||Map detail|Choose automatic, light or full detail.|At once|
+7|WOLFMUX_MAP_GITHUB|owner|config|2||GitHub in the Map|Asks GitHub about once a minute, with the login already on this Mac.|At once|
+7|WOLFMUX_MAP_GITHUB_LOGINS|owner|config|2|advanced|GitHub logins|A repository not named here uses the active login.|At once|
 7|appearance|app|app-info|1|shown|Light or dark|Follows macOS appearance.|-|
 8|disk-min-gb|team|policy|2||Minimum free disk space|Set the free space needed to start an agent.|New agents|
 8|WOLFMUX_DISK_MIN_GB|owner|config|2||Default minimum free disk space|Set the free space needed to start an agent.|New agents|

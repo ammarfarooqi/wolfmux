@@ -65,6 +65,8 @@ WOLFMUX_CONTEXT_EXCLUDE|Instruction files that agents skip, for all teams|*|Agen
 WOLFMUX_BRANCH_TEMPLATE|Names of new branches, for all teams|*|New branches get other names.
 WOLFMUX_HUMAN_PANE_TYPING|Notices in a screen that you use, for all teams|idle|Wolfmux can type a notice into a screen that you are using.
 WOLFMUX_LEAD_WAKE|An idle lead may wake itself, for all teams|on unwatched|An idle lead can start a turn by itself, which uses your plan.
+WOLFMUX_MAP_GITHUB|The Map asks GitHub about pull requests|on|The Map asks GitHub about once a minute, with the login already on this Mac.
+WOLFMUX_MAP_GITHUB_LOGINS|The GitHub login for a repository|*|The Map reads the repositories in this list with the logins you name there.
 WOLFMUX_OFFLOAD|Long command output goes to a log, for all teams|*|How much of a long output agents see changes.
 WOLFMUX_METERED|Providers that bill for each use|on|Agents can use providers that cost money for each use.
 WOLFMUX_LAYOUT|How the panes of a team are arranged, for all teams|*|The panes of a team are arranged in another way.

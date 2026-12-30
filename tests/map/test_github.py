@@ -1,0 +1,791 @@
+#!/usr/bin/env python3
+"""GitHub facts and alerts in the Map: real small git repositories, and a gh that only pretends."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from time import monotonic, sleep
+import unittest
+from unittest.mock import patch
+
+import feed as feed_module
+import github
+from github import GitHub
+
+HERE = Path(__file__).resolve().parent
+SOURCE = Path(github.__file__)
+SHOP = "example-org/shop"
+NOW = 1_770_000_000
+DAY = 86400
+TOKEN = "gho_MARKEDTOKEN0123456789"
+OTHER_TOKEN = "gho_OTHERTOKEN9876543210"
+# Python itself adds these to its environment on a Mac.
+PYTHON_OWN = {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}
+
+FAKE_GH = """#!{python} -I
+import json, os, sys, time
+from pathlib import Path
+root = Path({root!r})
+args = sys.argv[1:]
+with open(root / "calls", "a") as log:
+    log.write(json.dumps({{"args": args, "env": dict(os.environ)}}) + "\\n")
+logins = json.loads((root / "logins").read_text())
+if args[:2] == ["auth", "token"]:
+    name = args[args.index("--user") + 1] if "--user" in args else logins["active"]
+    token = logins["tokens"].get(name, "")
+    print("debug", token, file=sys.stderr)
+    print(token)
+    sys.exit(0 if token else 1)
+print("sent", os.environ.get("GH_TOKEN"), file=sys.stderr)
+fields = dict(value.split("=", 1) for value in args if "=" in value)
+answer = json.loads((root / "answers" / (fields["owner"] + "+" + fields["name"])).read_text())
+time.sleep(answer.get("sleep", 0))
+sys.stdout.write(answer["out"] * answer.get("times", 1))
+sys.exit(answer["code"])
+"""
+
+
+def git(folder, *words, at=NOW, **env):
+    ident = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+             for what, value in (("NAME", "Test"), ("EMAIL", "test@example.invalid"), ("DATE", f"{at} +0000"))}
+    return subprocess.run(
+        ["git", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", *words], cwd=folder,
+        env={"PATH": os.environ["PATH"], "HOME": str(folder), "GIT_CONFIG_GLOBAL": "/dev/null",
+             "GIT_CONFIG_NOSYSTEM": "1", **ident, **env},
+        check=True, capture_output=True, text=True).stdout.strip()
+
+
+def rollup(runs=(), statuses=(), total=None):
+    rows = [[{"state": state, "count": count} for state, count in dict(part).items()] for part in (runs, statuses)]
+    return {"contexts": {"totalCount": sum(row["count"] for part in rows for row in part) if total is None else total,
+                         "checkRunCountsByState": rows[0] or None, "statusContextCountsByState": rows[1] or None}}
+
+
+def pull(number, oid, checks=None, reviews=(), requests=0, **more):
+    return {"number": number, "title": f"Change {number}", "isDraft": False, "headRefName": f"team/{number}",
+            "headRefOid": oid, "isCrossRepository": False, "reviewDecision": None, "mergeable": "MERGEABLE",
+            "createdAt": github._iso(NOW - DAY), "reviewRequests": {"totalCount": requests},
+            "latestOpinionatedReviews": {"nodes": [{"state": state} for state in reviews]},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": checks}}]}, **more}
+
+
+def merged(number, oid, at, **more):
+    return {**{key: value for key, value in pull(number, oid).items() if key in (
+        "number", "title", "isDraft", "headRefName", "headRefOid", "isCrossRepository", "createdAt")},
+        "mergedAt": github._iso(at), **more}
+
+
+def answer(nodes=(), done=(), total=None, remaining=4000, reset=NOW + 1800):
+    return json.dumps({"data": {
+        "rateLimit": {"remaining": remaining, "resetAt": github._iso(reset)},
+        "repository": {"open": {"totalCount": len(nodes) if total is None else total, "nodes": list(nodes)},
+                       "merged": {"nodes": list(done)}}}})
+
+
+class Clock:
+    def __init__(self):
+        self.passed = 0.0
+
+    def now(self):
+        return 1000.0 + self.passed
+
+    def wall(self):
+        return NOW + self.passed
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        (self.root / "answers").mkdir()
+        self.gh = self.root / "gh"
+        self.gh.write_text(FAKE_GH.format(python=sys.executable, root=str(self.root)))
+        self.gh.chmod(0o755)
+        self.logins({"one": TOKEN})
+        self.config = self.root / "config"
+        self.clock = Clock()
+        self.places = []
+        self.hub = self.reader()
+
+    def reader(self, **more):
+        hub = GitHub(lambda: self.places, config=self.config, gh=str(self.gh), now=self.clock.now,
+                     wall=self.clock.wall, **{"threaded": False, **more})
+        self.addCleanup(hub.close)
+        return hub
+
+    def logins(self, tokens, active="one"):
+        (self.root / "logins").write_text(json.dumps({"active": active, "tokens": tokens}))
+
+    def on(self, logins=None):
+        self.config.write_text("WOLFMUX_MAP_GITHUB=on\n" + (f"WOLFMUX_MAP_GITHUB_LOGINS={logins}\n" if logins else ""))
+
+    def says(self, out, repo=SHOP, code=0, **more):
+        (self.root / "answers" / repo.replace("/", "+")).write_text(json.dumps({"out": out, "code": code, **more}))
+
+    def calls(self, what=None):
+        path = self.root / "calls"
+        calls = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [call for call in calls if what is None or call["args"][0] == what]
+
+    def clone(self, name="shop", url=f"https://github.com/{SHOP}.git", commit=True):
+        folder = self.root / name
+        folder.mkdir()
+        git(folder, "init", "-q")
+        if url:
+            git(folder, "remote", "add", "origin", url)
+        if commit:
+            git(folder, "commit", "-q", "--allow-empty", "-m", "first", at=NOW - 30 * DAY)
+        return folder
+
+    def worktree(self, clone, name):
+        folder = self.root / f"tree-{name}"
+        git(clone, "worktree", "add", "-q", "-b", f"ai/{name}", str(folder), at=NOW - 20 * DAY)
+        return folder
+
+    def commit(self, folder, at=NOW - DAY, message="work"):
+        git(folder, "commit", "-q", "--allow-empty", "-m", f"{message} {folder.name} {at}", at=at)
+        return git(folder, "rev-parse", "HEAD")
+
+    def pushed(self, clone, branch, at):
+        """What `git push` leaves behind, through git itself."""
+        bare = self.root / "bare.git"
+        if not bare.exists():
+            git(self.root, "init", "-q", "--bare", str(bare))
+        address = git(clone, "config", "remote.origin.url")
+        git(clone, "config", "remote.origin.url", str(bare))
+        git(clone, "push", "-q", "origin", f"HEAD:refs/heads/{branch}", at=at)
+        git(clone, "config", "remote.origin.url", address)
+
+    def agent(self, role, folder, project="demo-1", team="web"):
+        self.places.append((f"{project}/{team}/{role}", f"{project}/{team}", project, str(folder)))
+        return self.places[-1][0]
+
+    def one_agent(self):
+        folder = self.clone()
+        self.agent("alpha", folder)
+        self.on()
+        return self.commit(folder)
+
+    def round(self, seconds=60, hub=None):
+        self.clock.passed += seconds
+        hub = hub or self.hub
+        hub.view()
+        hub.step()
+        return hub.view()
+
+    def lines(self, hub=None):
+        return [(event["number"], event["what"]) for _, event in (hub or self.hub).events()]
+
+
+class OffTests(Case):
+    def test_off_never_starts_gh_and_shows_nothing(self):
+        self.agent("alpha", self.clone())
+        for text in (None, "", "WOLFMUX_MAP_GITHUB=off\n", "#WOLFMUX_MAP_GITHUB=on\n", "WOLFMUX_MAP_GITHUB=yes\n",
+                     "WOLFMUX_MAP_GITHUB=off\nWOLFMUX_MAP_GITHUB=on\n",
+                     "WOLFMUX_MAP_GITHUB=on\nWOLFMUX_MAP_GITHUB_LOGINS=broken\n"):
+            if text is not None:
+                self.config.write_text(text)
+            with self.subTest(text), patch.dict(os.environ, {"WOLFMUX_MAP_GITHUB": "on"}):
+                self.assertEqual(self.round(), {
+                    "github": {"on": False, "state": "off", "checked_at": None, "repos": []}, "prs": [], "trouble": []})
+        self.assertEqual(self.calls(), [])
+
+    def test_off_starts_no_thread(self):
+        hub = self.reader(threaded=True)
+        hub.view()
+        self.assertIsNone(hub._thread)
+
+    def test_turning_it_off_clears_everything_at_once(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid)]))
+        self.round()
+        self.says(answer([pull(1, oid, rollup({"FAILURE": 1}))]))
+        self.assertEqual(len(self.round()["trouble"]), 1)
+        self.assertEqual(self.lines(), [(1, "checks_failed")])
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+        shown = self.hub.view()
+        self.assertEqual((shown["github"]["state"], shown["prs"], shown["trouble"], self.lines()), ("off", [], [], []))
+
+    def test_turning_it_off_stops_a_running_call(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid)]), sleep=30)
+        self.hub.view()
+        thread = Thread(target=self.hub.step)
+        thread.start()
+        while not self.calls("api"):
+            sleep(0.01)
+        self.config.write_text("")
+        self.hub.view()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(self.hub.view()["prs"], [])
+
+
+class ReadOnlyTests(Case):
+    def test_the_source_can_only_read(self):
+        text = SOURCE.read_text()
+        self.assertNotIn("mutation", text.lower())
+        self.assertEqual(len(re.findall(r"^QUERY = \"\"\"\nquery\(", text, re.M)), 1)
+        self.assertEqual(text.count('"query=" + QUERY'), 1)
+        self.assertEqual(len(re.findall(r"\bQUERY\b", text)), 2)
+        self.assertEqual(re.findall(r"\[gh, [^\]]*?\"(\w+)\", \"(\w+)\"", text), [("api", "graphql"), ("auth", "token")])
+        self.assertEqual(len(re.findall(r"\[gh\b", text)), 2)
+        self.assertEqual(len(re.findall(r"subprocess\.(?:Popen|run|call|check)", text)), 1)
+        self.assertNotIn("shell=True", text)
+
+    def test_arguments_and_environment_are_only_the_listed_ones(self):
+        self.says(answer([pull(1, self.one_agent())]))
+        noise = {"GH_DEBUG": "api", "DEBUG": "1", "GH_HOST": "other.invalid", "GH_CONFIG_DIR": "/nowhere",
+                 "HTTPS_PROXY": "http://proxy.invalid", "GITHUB_TOKEN": "x", "GH_TOKEN": "y", "HOME": str(self.root)}
+        with patch.dict(os.environ, noise):
+            self.round()
+        token, api = self.calls()
+        self.assertEqual(token["args"], ["auth", "token", "--hostname", "github.com"])
+        self.assertEqual(api["args"], ["api", "graphql", "--hostname", "github.com", "-f", "query=" + github.QUERY,
+                                       "-f", "owner=example-org", "-f", "name=shop"])
+        names = {"HOME", "PATH", "GH_PROMPT_DISABLED", "NO_COLOR", "GH_NO_UPDATE_NOTIFIER",
+                 "GH_NO_EXTENSION_UPDATE_NOTIFIER"}
+        self.assertEqual(set(token["env"]) - PYTHON_OWN, names)
+        self.assertEqual(set(api["env"]) - PYTHON_OWN, names | {"GH_TOKEN"})
+        self.assertEqual((api["env"]["GH_TOKEN"], api["env"]["HOME"], api["env"]["PATH"]),
+                         (TOKEN, str(self.root), github.TOOL_PATH))
+
+
+class FactTests(Case):
+    def shown(self, **more):
+        oid = getattr(self, "oid", None) or self.one_agent()
+        self.oid = oid
+        self.says(answer([pull(1, oid, **more)]))
+        view = self.round()
+        return view["prs"][0], view["trouble"]
+
+    def test_every_state_of_the_checks(self):
+        for runs, statuses, total, state in (
+            ({"FAILURE": 1, "IN_PROGRESS": 1, "SUCCESS": 1}, {}, None, "failed"),
+            ({"TIMED_OUT": 1}, {}, None, "failed"), ({"STARTUP_FAILURE": 1}, {}, None, "failed"),
+            ({}, {"ERROR": 1}, None, "failed"), ({}, {"FAILURE": 1}, None, "failed"),
+            ({"QUEUED": 1, "ACTION_REQUIRED": 1, "SUCCESS": 1}, {}, None, "running"),
+            ({"SUCCESS": 2}, {"PENDING": 1}, None, "running"), ({"SUCCESS": 1}, {"EXPECTED": 1}, None, "running"),
+            ({"SUCCESS": 1, "A_NEW_WORD": 1}, {}, None, "running"), ({"SUCCESS": 1}, {}, 2, "running"),
+            ({"ACTION_REQUIRED": 1, "CANCELLED": 1, "SUCCESS": 1}, {}, None, "waiting"),
+            ({"CANCELLED": 1, "SUCCESS": 9}, {}, None, "cancelled"),
+            ({"SUCCESS": 1, "NEUTRAL": 1, "SKIPPED": 1, "STALE": 1}, {}, None, "passed"),
+            ({}, {"SUCCESS": 1}, None, "passed"),
+            ({"NEUTRAL": 1, "SKIPPED": 1, "STALE": 1}, {}, None, "none"), ({}, {}, None, "none"),
+        ):
+            with self.subTest(runs=runs, statuses=statuses):
+                self.assertEqual(github.checks_of(rollup(runs, statuses, total))["state"], state)
+        self.assertEqual(github.checks_of(None), {"state": "none", "failed": 0, "running": 0, "passed": 0})
+        self.assertEqual(github.checks_of(rollup({"FAILURE": 2, "QUEUED": 1, "SUCCESS": 3}, {"ERROR": 1})),
+                         {"state": "failed", "failed": 3, "running": 1, "passed": 3})
+
+    def test_only_failed_checks_changes_and_conflict_alert(self):
+        for more, field, value, reasons in (
+            ({"checks": rollup({"FAILURE": 1})}, None, None, ["checks"]),
+            ({"checks": rollup({"CANCELLED": 1})}, None, None, None),
+            ({"checks": rollup({"SUCCESS": 1})}, None, None, None),
+            ({"reviewDecision": "CHANGES_REQUESTED"}, "review", "changes", ["changes"]),
+            ({"reviewDecision": "APPROVED", "reviews": ["CHANGES_REQUESTED"]}, "review", "approved", None),
+            ({"reviews": ["APPROVED", "CHANGES_REQUESTED"]}, "review", "changes", ["changes"]),
+            ({"reviews": ["DISMISSED"]}, "review", "none", None),
+            ({"reviews": ["APPROVED"]}, "review", "approved", None),
+            ({"requests": 2}, "review", "requested", None),
+            ({"reviewDecision": "REVIEW_REQUIRED"}, "review", "none", None),
+            ({"mergeable": "CONFLICTING"}, "conflict", "yes", ["conflict"]),
+            ({"mergeable": "MERGEABLE"}, "conflict", "no", None),
+        ):
+            with self.subTest(more):
+                shown, trouble = self.shown(**more)
+                if field:
+                    self.assertEqual(shown[field], value)
+                self.assertEqual([item["reasons"] for item in trouble], [reasons] if reasons else [])
+
+    def test_two_reasons_are_one_alert_and_a_draft_counts(self):
+        shown, trouble = self.shown(checks=rollup({"FAILURE": 1}), mergeable="CONFLICTING", isDraft=True,
+                                    reviewDecision="CHANGES_REQUESTED")
+        self.assertEqual(len(trouble), 1)
+        self.assertEqual(trouble[0]["reasons"], ["checks", "changes", "conflict"])
+        self.assertTrue(trouble[0]["draft"] and shown["draft"])
+        self.assertEqual(self.shown()[1], [])  # Gone when GitHub no longer reports a reason.
+
+    def test_unknown_conflict_keeps_the_value_of_the_same_commit_only(self):
+        self.assertEqual(self.shown(mergeable="UNKNOWN")[0]["conflict"], "unknown")
+        self.assertEqual(self.shown(mergeable="CONFLICTING")[0]["conflict"], "yes")
+        self.assertEqual(self.lines(), [])  # It was so at the start as far as the Map can tell.
+        shown, trouble = self.shown(mergeable="UNKNOWN")
+        self.assertEqual((shown["conflict"], len(trouble)), ("yes", 1))
+        self.oid = self.commit(self.root / "shop", NOW)
+        shown, trouble = self.shown(mergeable="UNKNOWN")
+        self.assertEqual((shown["conflict"], trouble, self.lines()), ("unknown", [], []))
+        self.shown(mergeable="CONFLICTING")
+        self.assertEqual(self.lines(), [(1, "conflict")])
+
+    def test_a_fork_is_not_shown(self):
+        self.says(answer([pull(1, self.one_agent(), isCrossRepository=True)]))
+        self.assertEqual(self.round()["prs"], [])
+
+    def test_more_than_fifty_open_is_said(self):
+        oid = self.one_agent()
+        self.says(answer([pull(number, oid) for number in range(1, 51)], total=51))
+        self.assertTrue(self.round()["github"]["repos"][0]["capped"])
+        self.says(answer([pull(number, oid) for number in range(1, 51)], total=50))
+        self.assertFalse(self.round()["github"]["repos"][0]["capped"])
+
+    def test_merged_is_a_fact_without_checks(self):
+        self.says(answer(done=[merged(7, self.one_agent(), NOW - 5)]))
+        view = self.round()
+        self.assertEqual({key: view["prs"][0][key] for key in ("state", "checks", "review", "conflict")},
+                         {"state": "merged", "checks": None, "review": None, "conflict": None})
+        self.assertEqual(view["trouble"], [])
+
+    def test_the_twenty_first_repository_is_listed_and_not_asked(self):
+        self.on()
+        for number in range(21):
+            folder = self.clone(f"r{number}", f"https://github.com/example-org/r{number}", commit=False)
+            log = folder / ".git" / "logs" / "HEAD"
+            log.parent.mkdir(exist_ok=True)
+            log.write_text("")
+            os.utime(log, (NOW - number, NOW - number))
+            self.agent(f"a{number}", folder)
+            self.says(answer(), f"example-org/r{number}")
+        rows = {row["repo"]: row["state"] for row in self.round()["github"]["repos"]}
+        self.assertEqual(rows.pop("example-org/r20"), "not_checked")
+        self.assertEqual(set(rows.values()), {"ok"})
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(len(self.calls("api")), 20)
+        self.assertEqual(len(self.calls("auth")), 1)
+
+    def test_projects_without_github(self):
+        self.on()
+        self.agent("a", self.clone("plain", None), "none-1")
+        self.agent("b", self.clone("other", "https://gitlab.example/example-org/shop"), "other-1")
+        self.agent("c", self.root / "gone", "gone-1")
+        rows = self.round()["github"]["repos"]
+        self.assertEqual([(row["repo"], row["project"], row["state"]) for row in rows],
+                         [(None, "gone-1", "no_github"), (None, "none-1", "no_github"), (None, "other-1", "no_github")])
+        self.assertEqual(self.calls("api"), [])
+
+
+class ActivityTests(Case):
+    def test_each_change_makes_one_line_and_the_first_read_makes_none(self):
+        oid = self.one_agent()
+        bad = {"mergeable": "CONFLICTING", "reviewDecision": "CHANGES_REQUESTED"}
+        self.says(answer([pull(1, oid, rollup({"SUCCESS": 1})), pull(2, oid, rollup({"FAILURE": 1}), **bad)],
+                         [merged(3, oid, NOW - 60)]))
+        self.round()
+        self.assertEqual(self.lines(), [])
+        created = github._iso(NOW + 70)
+        self.says(answer([pull(1, oid, rollup({"FAILURE": 1}), requests=1, **bad),
+                          pull(4, oid, rollup({"QUEUED": 1}), createdAt=created)], [merged(2, oid, NOW + 80)]))
+        self.round()
+        expected = [(4, "opened"), (2, "merged"), (1, "checks_failed"), (1, "review_asked"),
+                    (1, "changes_requested"), (1, "conflict")]
+        self.assertCountEqual(self.lines(), expected)
+        self.round()
+        self.assertCountEqual(self.lines(), expected)
+        events = {(event["number"], event["what"]): event for _, event in self.hub.events()}
+        self.assertEqual((events[4, "opened"]["at"], events[4, "opened"]["seen"]), (created, False))
+        self.assertEqual((events[2, "merged"]["at"], events[2, "merged"]["seen"]), (github._iso(NOW + 80), False))
+        self.assertEqual((events[1, "conflict"]["at"], events[1, "conflict"]["seen"]), (github._iso(NOW + 120), True))
+        self.assertEqual(len({event["key"] for event in events.values()}), len(expected))
+        self.says(answer([pull(1, oid, rollup({"SUCCESS": 1}), requests=1)]))
+        self.round()
+        self.assertEqual(self.lines()[len(expected):], [(1, "checks_passed")])
+
+    def test_a_restart_replays_nothing(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid, rollup({"FAILURE": 1}))], [merged(2, oid, NOW + 10)]))
+        self.round()
+        again = self.reader()
+        self.assertEqual(len(self.round(hub=again)["trouble"]), 1)
+        self.round(hub=again)
+        self.assertEqual(self.lines(again), [])
+
+    def test_a_pull_request_that_comes_back_into_the_answer_is_not_new(self):
+        oid = self.one_agent()
+        self.says(answer())
+        self.round()
+        node = pull(5, oid, rollup({"FAILURE": 1}), createdAt=github._iso(NOW + 100))
+        for nodes in ([node], [], [node]):
+            self.says(answer(nodes))
+            self.round()
+        self.assertEqual(self.lines(), [(5, "opened"), (5, "checks_failed")])
+
+
+class WaitTests(Case):
+    def test_failures_wait_longer_and_one_success_resets(self):
+        oid = self.one_agent()
+        self.says("", code=1)
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "unreachable")
+        for wait in (60, 120, 240, 480, 900, 900):
+            before = len(self.calls("api"))
+            self.round(wait - 1)
+            self.assertEqual(len(self.calls("api")), before, wait)
+            for _ in range(61):  # The rounds are a minute apart: the next one after the wait asks.
+                self.round(1)
+                if len(self.calls("api")) > before:
+                    break
+            self.assertEqual(len(self.calls("api")), before + 1, wait)
+        self.says(answer([pull(1, oid)]))
+        self.round(961)
+        self.assertEqual(self.hub.view()["github"]["repos"][0]["state"], "ok")
+        self.says("", code=1)
+        self.round()
+        before = len(self.calls("api"))
+        self.round(61)
+        self.assertEqual(len(self.calls("api")), before + 1)
+
+    def test_a_failure_keeps_the_last_facts_with_their_age(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid, rollup({"FAILURE": 1}))]))
+        good = self.round()
+        self.says("", code=1)
+        bad = self.round()
+        self.assertEqual((bad["prs"], bad["trouble"]), (good["prs"], good["trouble"]))
+        self.assertEqual(bad["github"]["checked_at"], good["github"]["checked_at"])
+        self.assertEqual(bad["github"]["repos"][0]["checked_at"], github._iso(NOW + 60))
+
+    def test_few_points_left_pause_until_the_reset(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid)], remaining=499, reset=NOW + 60 + 600))
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "ok")
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "limited")
+        self.round(480)
+        self.assertEqual(len(self.calls("api")), 1)
+        self.assertEqual(self.round(120)["github"]["repos"][0]["state"], "ok")  # Asked again after the reset.
+        self.assertEqual(len(self.calls("api")), 2)
+
+    def test_what_a_failed_answer_means(self):
+        self.one_agent()
+        error = lambda kind, data=None: json.dumps({"data": data, "errors": [{"type": kind, "message": "No"}]})
+        for out, code, state in (
+            (error("NOT_FOUND", {"repository": None}), 1, "no_access"), (error("FORBIDDEN"), 1, "no_access"),
+            (error("RATE_LIMITED"), 1, "limited"), (error("SOMETHING"), 1, "unreachable"),
+            ('{"message":"You have exceeded a secondary rate limit","status":"403"}', 1, "limited"),
+            ('{"message":"Bad credentials","status":"401"}', 1, "no_access"),
+            ('{"data":{"repository":null,"rateLimit":{}}}', 0, "no_access"),
+            ("{broken", 0, "unreachable"), ("[]", 0, "unreachable"), ("null", 0, "unreachable"),
+            ('{"data":{}}', 0, "unreachable"), ("[" * 100000, 0, "unreachable"), ("<html>", 1, "unreachable"),
+            (json.dumps({**json.loads(answer()), "errors": [{"type": "FORBIDDEN"}]}), 1, "no_access"),
+        ):
+            with self.subTest(out[:60]):
+                self.says(out, code=code)
+                self.assertEqual(self.round(1000)["github"]["repos"][0]["state"], state)
+
+    def test_no_gh_and_no_login(self):
+        self.one_agent()
+        self.logins({})
+        shown = self.round()
+        self.assertEqual((shown["github"]["state"], shown["github"]["repos"][0]["state"]), ("no_login", "not_known_yet"))
+        self.assertEqual(self.calls("api"), [])
+        hub = GitHub(lambda: self.places, config=self.config, now=self.clock.now, wall=self.clock.wall, threaded=False)
+        with patch("github._fixed_tool", return_value=None):
+            self.assertEqual(self.round(hub=hub)["github"], {"on": True, "state": "no_gh", "checked_at": None, "repos": []})
+
+
+class LinkTests(Case):
+    def test_the_commit_links_and_the_branch_name_does_not(self):
+        shop = self.clone()
+        alpha, bravo = self.worktree(shop, "alpha"), self.worktree(shop, "bravo")
+        one, _ = self.agent("alpha", alpha), self.agent("bravo", bravo)
+        self.on()
+        oid = self.commit(alpha)
+        self.says(answer([pull(1, oid, headRefName="team/other-name"), pull(2, "b" * 40, headRefName="ai/bravo")]))
+        self.assertEqual([(pr["number"], pr["agent"]) for pr in self.round()["prs"]], [(1, one)])
+
+    def test_the_agent_that_made_the_commit_wins_over_one_that_took_it_later(self):
+        shop = self.clone()
+        alpha, bravo, charlie = (self.worktree(shop, name) for name in ("alpha", "bravo", "charlie"))
+        agents = [self.agent(name, tree) for name, tree in (("zulu", alpha), ("bravo", bravo), ("charlie", charlie))]
+        self.on()
+        oid = self.commit(alpha, NOW - 5 * DAY)
+        git(bravo, "merge", "-q", "--ff-only", oid, at=NOW - 2 * DAY)
+        git(charlie, "reset", "-q", "--hard", oid, at=NOW - DAY)
+        self.says(answer([pull(1, oid)]))
+        self.assertEqual([pr["agent"] for pr in self.round()["prs"]], [agents[0]])
+        self.places = self.places[1:]  # Nobody left who made it: the most recent entry.
+        self.assertEqual([pr["agent"] for pr in self.round()["prs"]], [agents[2]])
+
+    def test_which_history_lines_make_a_commit(self):
+        for message, made in (
+            ("commit: x", True), ("commit (amend): x", True), ("commit (merge): x", True), ("cherry-pick: x", True),
+            ("merge topic: Merge made by the 'ort' strategy.", True), ("merge topic: Fast-forward", False),
+            ("pull: Fast-forward", False), ("rebase (pick): x", True), ("rebase -i (squash): x", True),
+            ("rebase (start): checkout main", False), ("rebase (finish): returning to refs/heads/x", False),
+            ("rebase finished: refs/heads/x onto y", False), ("cherry-pick: fast-forward", False),
+            ("checkout: moving from a to b", False), ("reset: moving to x", False), ("clone: from x", False),
+        ):
+            with self.subTest(message):
+                self.assertEqual(github._CREATED.match(message.encode()) is not None, made)
+
+    def test_a_push_from_this_clone_links_to_the_project_for_seven_days(self):
+        shop = self.clone()
+        self.agent("alpha", shop)
+        self.on()
+        self.pushed(shop, "team/recent", NOW - 6 * DAY)
+        self.pushed(shop, "team/old", NOW - 8 * DAY)
+        self.says(answer([pull(1, "a" * 40, rollup({"FAILURE": 1}), headRefName="team/recent"),
+                          pull(2, "b" * 40, headRefName="team/old"), pull(3, "c" * 40, headRefName="somebody/else")]))
+        view = self.round()
+        self.assertEqual([(pr["number"], pr["agent"], pr["team"], pr["project"]) for pr in view["prs"]],
+                         [(1, None, None, "demo-1")])
+        self.assertEqual((view["trouble"][0]["agent"], view["trouble"][0]["project"]), (None, "demo-1"))
+        self.assertEqual(self.round(DAY + 60)["prs"], [])
+
+    def test_a_fetch_is_not_a_push(self):
+        shop = self.clone()
+        self.agent("alpha", shop)
+        self.on()
+        self.pushed(shop, "team/x", NOW - DAY)
+        log = shop / ".git/logs/refs/remotes/origin/team/x"
+        log.write_text(log.read_text().replace("update by push", "fetch origin: fast-forward"))
+        self.says(answer([pull(1, "a" * 40, headRefName="team/x")]))
+        self.assertEqual(self.round()["prs"], [])
+
+    def test_two_projects_on_one_repository_ask_once(self):
+        shop = self.clone()
+        self.agent("alpha", shop, "one-1")
+        self.agent("bravo", self.worktree(shop, "bravo"), "two-2")
+        self.on()
+        self.says(answer([pull(1, self.commit(shop))]))
+        view = self.round()
+        self.assertCountEqual([row["project"] for row in view["github"]["repos"]], ["one-1", "two-2"])
+        self.assertEqual([pr["project"] for pr in view["prs"]], ["one-1"])
+        self.assertEqual(len(self.calls("api")), 1)
+
+
+class LoginTests(Case):
+    def test_the_token_is_found_nowhere(self):
+        self.says(answer([pull(1, self.one_agent(), rollup({"FAILURE": 1}))]))
+        before = (self.root / "logins").read_bytes()
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            view = self.round()
+            self.says("{broken", code=1)
+            failed = self.round()
+        texts = [json.dumps([view, failed, self.hub.events()]), output.getvalue(), repr(vars(self.hub)),
+                 *(json.dumps(call["args"]) for call in self.calls())]
+        for path in self.root.rglob("*"):
+            if path.is_file() and path.name not in ("logins", "calls"):
+                texts.append(path.read_bytes().decode("utf-8", "replace"))
+        self.assertFalse([text[:80] for text in texts if "MARKEDTOKEN" in text])
+        self.assertEqual((self.root / "logins").read_bytes(), before)
+
+    def test_another_login_is_never_tried_by_itself(self):
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.one_agent()
+        self.says('{"data":{"repository":null},"errors":[{"type":"NOT_FOUND"}]}', code=1)
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "no_access")
+        self.assertNotIn("--user", json.dumps([call["args"] for call in self.calls()]))
+        self.assertNotIn(OTHER_TOKEN, json.dumps(self.calls()))
+
+    def test_a_picked_login_reads_only_its_repository_and_does_not_fall_back(self):
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.one_agent()
+        self.agent("bravo", self.clone("site", "git@github.com:example-org/site.git"))
+        self.on("Example-Org/Site=two")
+        self.says(answer())
+        self.says(answer(), "example-org/site")
+        self.round()
+        used = {call["args"][-1]: call["env"]["GH_TOKEN"] for call in self.calls("api")}
+        self.assertEqual(used, {"name=shop": TOKEN, "name=site": OTHER_TOKEN})
+        self.logins({"one": TOKEN})
+        states = {row["repo"]: row["state"] for row in self.round()["github"]["repos"]}
+        self.assertEqual(states, {SHOP: "ok", "example-org/site": "no_access"})
+
+    def test_a_new_login_is_used_at_once(self):
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.one_agent()
+        self.says("", code=1)
+        self.round()
+        self.on(f"{SHOP}=two")
+        self.round(1)
+        self.assertEqual([call["env"]["GH_TOKEN"] for call in self.calls("api")], [TOKEN, OTHER_TOKEN])
+
+
+class HostileTests(Case):
+    def test_only_exact_github_addresses_count(self):
+        for url in (f"https://github.com/{SHOP}", f"https://github.com/{SHOP}.git", f"https://github.com/{SHOP}/",
+                    f"https://user:secret@github.com/{SHOP}.git", f"git@github.com:{SHOP}.git",
+                    f"ssh://git@github.com/{SHOP}.git", f"https://GitHub.com/{SHOP}"):
+            self.assertEqual(github.repo_of(url), SHOP, url)
+        for url in (None, "", f"https://github.com.evil.example/{SHOP}", f"https://evil.example/github.com/{SHOP}",
+                    f"https://github.com@evil.example/{SHOP}", f"https://github.com:8443/{SHOP}",
+                    f"git@github.com-work:{SHOP}", "https://github.com/a/..", "https://github.com/a/.",
+                    "https://github.com/-a/b", "https://github.com/a/b/c", "https://github.com/a",
+                    "https://github.com/a/b?x=1", "https://github.com/a/b#x", "https://github.com/a/b%2f..",
+                    "https://github.com/a b/c", "https://github.com/a/b\nc", "file:///github.com/a/b", "/github.com/a/b",
+                    "ext::sh -c id", f"https://www.github.com/{SHOP}", "https://github.com/ä/b",
+                    f"https://github.com/{'a' * 40}/b", "https://[bad/a/b"):
+            self.assertIsNone(github.repo_of(url), url)
+
+    def test_the_password_in_an_address_is_shown_nowhere(self):
+        self.agent("alpha", self.clone(url=f"https://user:SECRETWORD@github.com/{SHOP}.git"))
+        self.on()
+        self.says(answer())
+        self.assertNotIn("SECRETWORD", json.dumps([self.round(), self.calls()]) + repr(vars(self.hub)))
+
+    def test_a_branch_name_never_becomes_a_path(self):
+        shop = self.clone()
+        self.agent("alpha", shop)
+        self.on()
+        self.pushed(shop, "team/x", NOW - DAY)
+        outside = shop / ".git/logs/refs/remotes/evil"
+        outside.write_bytes((shop / ".git/logs/refs/remotes/origin/team/x").read_bytes())
+        names = ("../evil", "--upload-pack=x", "-x", "/etc/passwd", "team/../team/x", "", "\0", "team/x\n")
+        self.says(answer([pull(number, "a" * 40, headRefName=name) for number, name in enumerate(names, 1)]))
+        view = self.round()
+        self.assertEqual((view["github"]["repos"][0]["state"], view["prs"]), ("ok", []))
+
+    def test_a_title_is_one_plain_line(self):
+        self.assertEqual(github.clean_title("<b>a</b>\n\r b\u202e\u2066c\u200b\x1b[1m\u2028d", 1), "<b>a</b> bc [1m d")
+        self.assertEqual(len(github.clean_title("x" * 5000, 1)), 200)
+        self.assertEqual(github.clean_title("\u202e\n", 12), "Pull request #12")
+
+    def test_an_answer_that_is_too_long_or_late(self):
+        self.one_agent()
+        self.says("x" * 1024 * 1024, times=6)
+        self.assertEqual(self.round()["github"]["repos"][0]["state"], "unreachable")
+        self.says(answer(), sleep=30)
+        started = monotonic()
+        with patch("github.CALL_SECONDS", 0.6):
+            self.assertEqual(self.round(1000)["github"]["repos"][0]["state"], "unreachable")
+        self.assertLess(monotonic() - started, 5)
+
+    def test_bad_facts_are_no_facts(self):
+        oid = self.one_agent()
+        for change in ({"number": True}, {"number": "1/../../x"}, {"number": -1}, {"title": None}, {"headRefOid": "x"},
+                       {"headRefName": 3}, {"createdAt": "yesterday"}, {"commits": None}, {"reviewRequests": None}):
+            with self.subTest(change):
+                self.says(answer([{**pull(1, oid), **change}]))
+                self.assertEqual(self.round(1000)["github"]["repos"][0]["state"], "unreachable")
+
+    def test_links_and_pipes_are_not_read(self):
+        os.mkfifo(self.root / "pipe")
+        (self.root / "link").symlink_to(self.gh)
+        for name in ("pipe", "link", "answers", "missing"):
+            self.assertIsNone(github._read_file(self.root / name, 100))
+
+
+class HiddenTests(Case):
+    def test_a_hidden_page_asks_nothing(self):
+        self.says(answer([pull(1, self.one_agent())]))
+        self.round()
+        before = len(self.calls())
+        self.clock.passed += 31
+        for _ in range(180):
+            self.clock.passed += 1
+            self.hub.step()
+        self.assertEqual(len(self.calls()), before)
+        self.round(0)
+        self.assertGreater(len(self.calls()), before)
+
+    def test_a_hidden_page_ends_the_thread(self):
+        self.says(answer([pull(1, self.one_agent())]))
+        hub = self.reader(threaded=True)
+        hub.view()
+        thread = hub._thread
+        self.clock.passed += 31
+        hub._wake.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+
+    def test_a_hanging_gh_does_not_slow_the_snapshot(self):
+        self.says(answer([pull(1, self.one_agent())]), sleep=30)
+        hub = self.reader(threaded=True)
+        hub.view()
+        while not self.calls("api"):
+            sleep(0.01)
+        started = monotonic()
+        for _ in range(50):
+            hub.view()
+        self.assertLess(monotonic() - started, 0.5)
+        started = monotonic()
+        hub.close()
+        self.assertLess(monotonic() - started, 1.5)
+
+
+class FeedTests(Case):
+    """The join: /api/snapshot and /api/events carry the facts, and nothing private."""
+
+    def setUp(self):
+        super().setUp()
+        oid = self.one_agent()
+        self.oid = oid
+        agents = self.root / "data/state/demo-1/teams/web/agents"
+        agents.mkdir(parents=True)
+        (agents / "alpha.json").write_text(json.dumps({"role": "alpha", "kind": "worker", "workdir": str(self.root / "shop")}))
+        teamctl = self.root / "teamctl"
+        teamctl.write_text("#!/bin/sh\nexit 1\n")
+        teamctl.chmod(0o755)
+        self.enter(patch.dict(os.environ, {"WOLFMUX_HOME": str(self.root)}))
+        self.enter(patch("github._fixed_tool", return_value=str(self.gh)))
+        self.feed = feed_module.Feed(str(self.root / "data"), str(teamctl))
+        self.addCleanup(self.feed.close)
+        self.feed._github._threaded = False
+        self.feed._github._now, self.feed._github._wall = self.clock.now, self.clock.wall
+
+    def enter(self, manager):
+        manager.__enter__()
+        self.addCleanup(manager.__exit__, None, None, None)
+
+    def feed_round(self, seconds=60):
+        self.clock.passed += seconds
+        self.feed.snapshot()
+        self.feed._github.step()
+        return self.feed.snapshot()
+
+    def test_snapshot_and_events(self):
+        self.says(answer([pull(1, self.oid)]))
+        shown = self.feed_round()
+        self.assertEqual((shown["prs"][0]["agent"], shown["trouble"]), ("demo-1/web/alpha", []))
+        cursor = self.feed.events(None)["cursor"]
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}), mergeable="CONFLICTING")]))
+        with patch("feed.time", return_value=NOW + 180):
+            shown = self.feed_round()
+        self.assertEqual([item["reasons"] for item in shown["trouble"]], [["checks", "conflict"]])
+        self.assertEqual([event["what"] for event in shown["recent_events"]], ["checks_failed", "conflict"])
+        first = self.feed.events(cursor, limit=1)
+        second = self.feed.events(first["cursor"])
+        self.assertEqual([event["what"] for event in first["events"] + second["events"]], ["checks_failed", "conflict"])
+        self.assertEqual(self.feed.events(second["cursor"])["events"], [])
+        text = json.dumps([shown, first, second])
+        for private in (str(self.root), self.oid, TOKEN, "example.invalid", "team/1"):
+            self.assertNotIn(private, text)
+
+    def test_off_leaves_the_snapshot_without_github(self):
+        self.config.write_text("")
+        shown = self.feed_round()
+        self.assertEqual((shown["github"]["on"], shown["prs"]), (False, []))
+        self.assertEqual(self.feed.events(self.feed.events(None)["cursor"])["events"], [])
+        self.assertEqual(self.calls(), [])
+
+    def test_the_shared_example_has_the_real_shapes(self):
+        example = json.loads((HERE / "github-snapshot.json").read_text())
+        self.says(answer([pull(1, self.oid)], [merged(2, self.oid, NOW)]))
+        self.feed_round()
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))], [merged(2, self.oid, NOW)]))
+        with patch("feed.time", return_value=NOW + 180):
+            real = self.feed_round()
+        keys = lambda rows: {tuple(sorted(row)) for row in rows}
+        on = example["on"]
+        for name in ("prs", "trouble", "recent_events"):
+            self.assertEqual(keys(on[name]), keys(real[name]), name)
+        self.assertEqual(keys(on["github"]["repos"]), keys(real["github"]["repos"]))
+        self.assertEqual(keys([on["github"]]), keys([real["github"]]))
+        self.assertEqual(keys([on["prs"][0]["checks"]]), keys([real["trouble"] and real["prs"][-1]["checks"]]))
+        self.config.write_text("")
+        off = self.feed.snapshot()
+        self.assertEqual(example["off"], {"github": off["github"], "prs": off["prs"]})
+
+
+if __name__ == "__main__":
+    unittest.main()
