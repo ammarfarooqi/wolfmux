@@ -9,7 +9,7 @@ draft: false
 
 ### Map
 
-The Map is a live 3D view of your projects, teams and agents on your own Mac. Open it with `teamctl map` or the Mac app. It runs locally and shows questions and alerts alongside the work under way. Draft answers in the Map, then confirm in your terminal to send them. Chat with agents and open terminals from the Map. The typing switch controls typing into terminals in the Mac app. The Map also reports project folders it cannot read.
+The Map is a live 3D view of your projects, teams and agents on your own Mac. Open it with `teamctl map` or the Mac app. It runs locally, and **What needs me** shows the questions and alerts that wait for you. Draft answers in the Map, then confirm in your terminal to send them. Chat with agents and open terminals from the Map. The typing switch controls typing into terminals in the Mac app. The Map also reports project folders it cannot read.
 
 ### Mac app
 

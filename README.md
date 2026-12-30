@@ -1143,6 +1143,7 @@ The global default is `WOLFMUX_RESTORE_ON_LIMIT` in the config file. No login it
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | symptoms and fixes |
 | [docs/demo-script.md](docs/demo-script.md) | the demo script: what to show and say, step by step |
 | [docs/wording.md](docs/wording.md) | the tagline, GitHub description and opening, kept in one place |
+| [docs/map-beast-petting.md](docs/map-beast-petting.md) | design note: how the Map's beasts move when you pet them |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | known limits and what a V2 could be |
 | [docs/adr/](docs/adr/README.md) | the architecture decisions, each with alternatives and consequences |
 | [config/wolfmux/TEAM_PROTOCOL.md](config/wolfmux/TEAM_PROTOCOL.md) | the rules every agent receives at launch |
