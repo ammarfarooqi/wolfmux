@@ -11,6 +11,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-iguard.XXXXXX")"
 [ -d "$WORK" ] || exit 1
 trap '/bin/rm -rf "$WORK"' EXIT
 SOCKETS="WOLFMUX_TMUX_SOCKET=wolfmux-test-iguard-$$ WOLFMUX_LEGACY_SOCKET=wolfmux-test-iguard-old-$$"
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" # install.sh wants tmux and jq; a contract check has a bare PATH
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 passed=0
@@ -43,6 +44,95 @@ run_install() {
   RC=$?
 }
 home_files() { [ -d "$1" ] && find "$1" -type f | wc -l | tr -d ' ' || echo 0; }
+
+# The upgrades of part 15 take the longest, so they run beside the parts below; part 15 judges them.
+#
+# An upgrade while teamctl is in use (t647): teams call teamctl all the time, hooks included, so no
+# call may fail while install.sh runs: neither for a library that is not there yet, nor for a file
+# that is half written. The old version is the last one without the map (lib/map.sh is new since then).
+OLD_COMMIT=8a1ccb5
+UPGRADES=3
+LOOPS="help guard help"
+# The files after which install.sh is stopped (SIGSTOP) for the time of two calls. A call needs up to
+# a second to get to its libraries, longer than the 0.4 s in which the old install.sh had teamctl
+# without lib/map.sh: loops alone mostly missed it.
+HOLD_AFTER="bin/teamctl lib/agents.sh lib/map.sh" # each is new or changed since the old version
+INSTALL_FLAGS="--no-path --no-codex-rules --no-notifier-app"
+OLD_SRC="$WORK/old-src"
+OLD_HOME="$WORK/old-home"
+UP="$WORK/up" # UP/<round>: the upgraded home, .log, .rc; UP/calls: one line per teamctl call
+/bin/mkdir -p "$OLD_SRC" "$UP/calls"
+git -C "$REPO" archive "$OLD_COMMIT" bin config claude codex install.sh 2>/dev/null | tar -x -C "$OLD_SRC" 2>/dev/null
+
+install_into() { # <src> <home> <log>
+  env WOLFMUX_INSTALL_HOME="$2" $SOCKETS "$1/install.sh" $INSTALL_FLAGS >"$3" 2>&1
+}
+in_home() { # <home> <command...> — the command as somebody whose wolfmux lives in that home
+  local h="$1"
+  shift
+  # run from an agent's pane, the calls must not reach that agent's team
+  env -u WOLFMUX_RUN_DIR -u WOLFMUX_TEAM -u TMUX -u TMUX_PANE \
+    HOME="$h" WOLFMUX_HOME="$h/.config/wolfmux" WOLFMUX_BIN_DIR="$h/bin" WOLFMUX_DATA="$h/.wolfmux" $SOCKETS "$@"
+}
+HOOK_JSON='{"tool_name":"Read","tool_input":{"file_path":"/x"},"cwd":"/"}'
+BROKEN='missing |syntax error|command not found|unbound variable|No such file'
+one_call() { # <home> <help|guard> <results file> — adds one line: "ok" or "bad <exit code> <first error>"
+  local err rc
+  if [ "$2" = help ]; then
+    err="$(in_home "$1" "$1/bin/teamctl" help 2>&1 >/dev/null </dev/null)"
+  else # what the PreToolUse hook runs, with a harmless call
+    err="$(printf '%s' "$HOOK_JSON" | in_home "$1" "$1/bin/teamctl" _guard 2>&1 >/dev/null)"
+  fi
+  rc=$?
+  if [ "$rc" -ne 0 ] || printf '%s' "$err" | grep -qE "$BROKEN"; then
+    printf 'bad %s %s\n' "$rc" "$(printf '%s' "$err" | grep -E "$BROKEN" | head -1 | sed "s|$1|~|g")" >>"$3"
+  else
+    echo ok >>"$3"
+  fi
+}
+call_loop() { # <home> <help|guard> <results file> <stop file>
+  while [ ! -e "$4" ]; do one_call "$1" "$2" "$3"; done
+}
+hold_after() { # <installer pid> <home> <log> <file> <results file> — two calls while install.sh stands still
+  until grep -q "installed: .*/$4\$" "$3" 2>/dev/null; do
+    kill -0 "$1" 2>/dev/null || return 0
+    sleep 0.02
+  done
+  kill -STOP "$1" 2>/dev/null || return 0
+  one_call "$2" help "$5" &
+  one_call "$2" guard "$5"
+  wait $!
+  kill -CONT "$1"
+}
+upgrade_in_use() { # <src> <round> — upgrades a copy of the old home while loops call its teamctl
+  local h="$UP/$2" kind file i=0 pids="" installer
+  /bin/cp -Rp "$OLD_HOME" "$h"
+  for kind in $LOOPS; do
+    i=$((i + 1))
+    call_loop "$h" "$kind" "$UP/calls/$2-$i" "$UP/$2.stop" &
+    pids="$pids $!"
+    sleep 0.2 # out of step, or all of them would start their calls together and miss a short window
+  done
+  env WOLFMUX_INSTALL_HOME="$h" $SOCKETS "$1/install.sh" $INSTALL_FLAGS >"$UP/$2.log" 2>&1 &
+  installer=$!
+  file="$(printf '%s\n' $HOLD_AFTER | sed -n "$2p")" # another file in every round
+  hold_after "$installer" "$h" "$UP/$2.log" "$file" "$UP/calls/$2-held"
+  wait "$installer"
+  echo $? >"$UP/$2.rc"
+  : >"$UP/$2.stop"
+  # shellcheck disable=SC2086
+  wait $pids
+}
+upgrades() { # <src>
+  local round
+  install_into "$OLD_SRC" "$OLD_HOME" "$WORK/old.log" || return 1
+  for round in $(seq 1 "$UPGRADES"); do upgrade_in_use "$1" "$round"; done
+}
+UPGRADES_PID=""
+if [ -f "$OLD_SRC/install.sh" ]; then
+  upgrades "$(new_src)" &
+  UPGRADES_PID=$!
+fi
 
 # 1. clean tree installs
 S="$(new_src)"
@@ -178,6 +268,32 @@ GD="$(git -C "$WORK/wt" rev-parse --git-dir)"
 cp "$WORK/wt.head" "$GD/MERGE_HEAD"
 run_install "$WORK/wt" "$WORK/l19.log"
 check "git worktree with an open merge: refused" "[ $RC -ne 0 ] && grep -q 'merge, rebase or cherry-pick' '$WORK/l19.log'"
+
+# 15. the upgrades that ran beside all this
+check "upgrade: the old version $OLD_COMMIT is in this clone (needs the full history)" "[ -n '$UPGRADES_PID' ]"
+if [ -n "$UPGRADES_PID" ]; then
+  wait "$UPGRADES_PID"
+  check "upgrade: the old version installs, without lib/map.sh" "[ -x '$OLD_HOME/bin/teamctl' ] && [ ! -e '$OLD_HOME/.config/wolfmux/lib/map.sh' ]"
+  total="$(cat "$UP"/calls/* | wc -l | tr -d ' ')"
+  bad="$(cat "$UP"/calls/* | grep -c '^bad')"
+  echo "  $UPGRADES upgrades, $total teamctl calls meanwhile, $bad failed"
+  cat "$UP"/calls/* | grep '^bad' | sort | uniq -c | head -5
+  check "upgrade: every upgrade succeeds" "[ \"\$(cat '$UP'/*.rc | grep -c '^0\$')\" = $UPGRADES ]"
+  check "upgrade: install.sh was held once in every upgrade" "[ \"\$(cat '$UP'/calls/*-held | wc -l | tr -d ' ')\" = $((UPGRADES * 2)) ]"
+  check "upgrade: enough calls ran to mean something" "[ $total -ge $((UPGRADES * 5)) ]"
+  check "upgrade: no teamctl call fails while install.sh runs" "[ $bad -eq 0 ]"
+  # the loops can miss a short window by luck; the order cannot
+  check "upgrade: bin/teamctl is the last file to go in" "grep 'installed: ' '$UP/1.log' | tail -1 | grep -q '/bin/teamctl\$'"
+  H="$UP/1"
+  check "upgrade: no temporary file stays behind" "[ -z \"\$(find '$H' -name '.wolfmux-install.*')\" ]"
+  check "upgrade: the modes are 755 for teamctl and 644 for a library" "[ \"\$(stat -f %Lp '$H/bin/teamctl')\" = 755 ] && [ \"\$(stat -f %Lp '$H/.config/wolfmux/lib/map.sh')\" = 644 ]"
+  check "upgrade: the previous teamctl is kept, not executable" "[ \"\$(find '$H/.wolfmux/backups' -path '*/bin/teamctl' -perm 600 | wc -l | tr -d ' ')\" = 1 ]"
+  # the state in between: the new libraries under the old teamctl
+  /bin/cp -p "$OLD_HOME/bin/teamctl" "$H/bin/teamctl"
+  one_call "$H" help "$WORK/mix"
+  one_call "$H" guard "$WORK/mix"
+  check "upgrade: the old teamctl works with the new libraries" "[ \"\$(grep -c '^ok' '$WORK/mix')\" = 2 ]"
+fi
 
 echo
 echo "result: $passed passed, $failed failed"

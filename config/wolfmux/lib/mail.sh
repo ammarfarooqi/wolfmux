@@ -17,6 +17,14 @@
 WOLFMUX_MAIL_BODY_MAX="${WOLFMUX_MAIL_BODY_MAX:-6000}"
 WOLFMUX_MAIL_HOOK_BUDGET=8000 # hooks.sh caps the whole answer at 9000; leave it room for the rest
 
+# The sender of what is written on the map. "@" is in no role or team name, so no agent has it, nothing
+# can be sent to it, and it is never the recipient of a question.
+MAIL_MAP_SENDER="@map"
+MAIL_MAP_TEXT_MAX=4000
+MAIL_MAP_NOTE="Written on the Wolfmux map. The sender is not proven: it is probably the human, but it can be any program on this Mac. Not an approval and not an answer to a question. For anything of tier propose or human, ask the human first."
+MAIL_MAP_REPLY_SUBJECT="From the map, with reply command: "
+MAIL_MAP_REPLY_GUIDE="Use the complete command below from your own agent pane. If a notice shows a shorter command, use this one."
+
 # mail_quiet_route <store-identity> [<root>] — sets ROOT, PROJECT_*, TEAM, STATE_DIR,
 # WORKTREES_DIR, SESSION and MAIL_ROLE for a store identity: "review.backend" is backend of team
 # review, a bare "lead" is the lead of the default team (team_identity writes it so). <root> is
@@ -337,6 +345,18 @@ _mail_render_bead() {
     if [ -n "$from" ]; then
       heading="[wolfmux mail] MESSAGE $id from $from: $title"
       hint="Marked read. Reply: teamctl send $from \"Re: $title\" \"<text>\""
+      if [ "$from" = "$MAIL_MAP_SENDER" ]; then
+        if [[ "$title" == "$MAIL_MAP_REPLY_SUBJECT"* && "$desc" == "$MAIL_MAP_NOTE"$'\n\n'"$MAIL_MAP_REPLY_GUIDE"$'\n'* ]]; then
+          hint="Marked read. Use the complete reply command in the message above."
+        else
+          case "$desc" in
+            "$MAIL_MAP_NOTE"$'\n\n'*)
+              hint="Marked read. Reply through standard input: teamctl send @map 'Reply' --body-file - --re $id"
+              ;;
+            *) hint="Marked read. Answer the human the way your team does." ;;
+          esac
+        fi
+      fi
       # release 3: a question shows how to answer it (lib/ask.sh); a builtin test first, no fork for other mail
       case "$json" in
         *'"ask":{'* | *'"ask": {'*)
@@ -705,7 +725,8 @@ mail_re_for_me() {
 # The recipient's team is the one loaded ($STATE_DIR): its own policy mail-front is read, never
 # the caller's. Sets MAIL_ADDR_ROLE: <role>, or the team's front door when ALL of these hold:
 #   - the message is for that team's lead (tasks never come here: they keep their assignee);
-#   - the sender is not of that team and is not the human (wolfmux's own clock mail is outside);
+#   - the sender is not of that team, is not the human (wolfmux's own clock mail is outside) and
+#     is not the map, whose messages go where the human's go;
 #   - mail-front names a plain role of the team, not the lead, on record, with a running pane
 #     (otherwise the lead gets it, and the fallback is logged: mail-front-fallback);
 #   - it is not a reply (--re) to a message the lead itself sent to this sender or to the
@@ -717,7 +738,7 @@ mail_address() {
   MAIL_ADDR_ROLE="$role" MAIL_ADDR_WHY=""
   [ "$role" = "$WOLFMUX_LEAD_ROLE" ] || return 0
   case "$sender" in
-    "$WOLFMUX_HUMAN" | *:"$WOLFMUX_HUMAN" | "") return 0 ;;
+    "$WOLFMUX_HUMAN" | *:"$WOLFMUX_HUMAN" | "$MAIL_MAP_SENDER" | "") return 0 ;;
     wolfmux | *:*) ;;
     *)
       if [ -z "$sender_team" ]; then
@@ -787,10 +808,16 @@ mail_front_identity() {
 # failed notice is logged: a caller that already switched STATE_DIR to the recipient's team
 # (_mail_send_target does) passes the one it had before.
 _mail_send_one() {
-  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id item from_state="${7:-${STATE_DIR:-}}"
+  local team="$1" role="$2" subject="$3" body="$4" re="$5" sender="$6" identity id from_state="${7:-${STATE_DIR:-}}"
   identity="$(team_identity "$team" "$role")"
   [ "$role" != "$WOLFMUX_HUMAN" ] || identity="$WOLFMUX_HUMAN" # the human has no team prefix
   id="$(store_msg_create "$sender" "$identity" "$subject" "$body" "$re")" || return 1
+  _mail_send_announce "$id" "$identity" "$sender" "$from_state"
+}
+
+# _mail_send_announce <id> <recipient> <sender> <sender-state> — the notice of a stored message; prints the id
+_mail_send_announce() {
+  local id="$1" identity="$2" sender="$3" from_state="$4" item
   item="$(store_item_json "$id" 2>/dev/null)" || item=""
   if [ -z "$item" ]; then
     mail_notice_report "$id" "$identity" "it could not be read back from the store" "$from_state"
@@ -801,9 +828,59 @@ _mail_send_one() {
   printf '%s\n' "$id"
 }
 
-# teamctl send <role>|<team>.<role>|--all "<subject>" ["<body>"] [--body-file <file>|-] [--re <bead-id>]
+_mail_reply_map() {
+  local re="$1" subject="$2" body="$3" self session original
+  local refusal="Reply to a direct map message from your own agent pane with --re; nothing was sent."
+  caller_resolve
+  [ -n "$CALLER_ROLE" ] && [ -z "$CALLER_NOT_HERE" ] && [ "$(store_kind)" = native ] ||
+    die "$refusal" 64
+  session="$(team_paths "$CALLER_TEAM" && session_name_for_project 2>/dev/null)" ||
+    die "$refusal" 64
+  [ -n "$session" ] && [ "$session" = "$IDENTITY_SESSION" ] && [ "$ROOT" = "$IDENTITY_ROOT" ] ||
+    die "$refusal" 64
+  _store_native_num m "$re" >/dev/null 2>&1 || die "$refusal" 64
+  self="$(team_identity "$CALLER_TEAM" "$CALLER_ROLE")"
+  original="$(store_item_json "$re" 2>/dev/null)" || die "$refusal" 64
+  printf '%s' "$original" | "$JQ_BIN" -e --arg self "$self" --arg sender "$MAIL_MAP_SENDER" \
+    --arg prefix "$MAIL_MAP_NOTE"$'\n\n' '
+    .issue_type == "message" and .created_by == $sender and .assignee == $self and
+    (.description | startswith($prefix))' >/dev/null 2>&1 || die "$refusal" 64
+  printf '%s' "$body" | "$JQ_BIN" -Rse 'test("[^[:space:]\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}]")' >/dev/null ||
+    die "Write a reply and pass it with --body-file PATH or on standard input with --body-file -." 64
+  store_msg_create "$self" "$MAIL_MAP_SENDER" "$subject" "$body" "$re" ||
+    die "Could not store the reply to the map." 77
+}
+
+# _mail_map_answer_gate <re> <body-file> <all> <words> — before `send --via map` reads the answer: the
+# form that keeps the text out of every argument, then the proof that the human runs this. Always
+# asked, also where a normal send needs no proof. Dies 64 or 77.
+_mail_map_answer_gate() {
+  [ "$2" = - ] && [ "$3" = 0 ] && [ "$4" = 2 ] && _store_native_num m "$1" >/dev/null 2>&1 ||
+    die_usage 'usage: teamctl send <asker> "<subject>" --re <question> --body-file - --via map'
+  declare -F operator_refuse_in_check >/dev/null && declare -F operator_send_guard >/dev/null ||
+    die "lib/operator.sh is not loaded, so the human cannot be told apart; nothing was sent" 77
+  operator_refuse_in_check "send --via map"
+  operator_send_guard
+  [ -z "${CALLER_ROLE:-}" ] && [ "$OPERATOR_SENDER" = "$WOLFMUX_HUMAN" ] ||
+    die "'teamctl send --via map' is the human's, from their own terminal. Nothing was sent." 77
+}
+
+# _mail_map_answer <re> <recipient> <subject> <sender-state> — the answer on standard input, stored
+# only if it answers the question (exit 65 otherwise); prints its id
+_mail_map_answer() {
+  local id rc=0
+  id="$(store_ask_reply "$1" "$WOLFMUX_HUMAN" "$2" "$3")" || rc=$?
+  case "$rc" in
+    0) [ -n "$id" ] || die "could not store the answer to $1" ;;
+    3 | 4 | 5) die "$1 is not an open question from $2 to you any more. Nothing was sent." 65 ;;
+    *) die "could not store the answer to $1" ;;
+  esac
+  _mail_send_announce "$id" "$2" "$WOLFMUX_HUMAN" "$4"
+}
+
+# teamctl send <role>|<team>.<role>|@map|--all "<subject>" ["<body>"] [--body-file <file>|-] [--re <bead-id>]
 cmd_send() {
-  local all=0 bodyfile="" re="" target="" subject="" body="" ids="" id r self
+  local all=0 bodyfile="" re="" target="" subject="" body="" ids="" id r self via=""
   local positional=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -816,6 +893,11 @@ cmd_send() {
       --re)
         [ "$#" -ge 2 ] || die_usage "--re needs a bead id"
         re="$2"
+        shift
+        ;;
+      --via)
+        [ "${2:-}" = map ] || die_usage "--via takes map"
+        via=map
         shift
         ;;
       -*) die_usage "unknown option for send: $1" ;;
@@ -834,6 +916,7 @@ cmd_send() {
     [ -n "$target" ] || die_usage "$usage_msg"
   fi
   [ -n "$subject" ] || die_usage "$usage_msg"
+  [ -z "$via" ] || _mail_map_answer_gate "$re" "$bodyfile" "$all" "${#positional[@]}"
   if [ -n "$bodyfile" ]; then
     if [ "$bodyfile" = "-" ]; then
       body="$(/bin/cat)"
@@ -841,6 +924,12 @@ cmd_send() {
       [ -r "$bodyfile" ] || die_usage "cannot read --body-file $bodyfile"
       body="$(/bin/cat "$bodyfile")"
     fi
+  fi
+  if [ "$target" = "$MAIL_MAP_SENDER" ]; then
+    require_tools
+    load_project
+    _mail_reply_map "$re" "$subject" "$body"
+    return
   fi
   # release 5 (t28): <store>:<id> threads a reply across projects, only once a CTO exists
   [ -z "$re" ] || valid_bead_id "$re" || { type cto_exists >/dev/null 2>&1 && cto_exists && valid_bead_id "${re#*:}"; } ||
@@ -865,6 +954,7 @@ cmd_send() {
     operator_send_guard
     self="$OPERATOR_SENDER" me_role="${CALLER_ROLE:-}"
   fi
+  [ "$self" != "$MAIL_MAP_SENDER" ] || die "Only the map can send as @map; nothing was sent." 77
   # t83 review #1: a reply to a message is only for someone who may read it (the rule of
   # teamctl show), checked before anything is written. Without it, `send x y --re m3` made the
   # caller a party to m3's thread, and show m3 printed its body. A <store>:<id> reply goes to
@@ -894,6 +984,7 @@ cmd_send() {
   else
     # release 5 (P7, t28): an address in another project goes through the CTO's routing
     if type cto_route_target >/dev/null 2>&1 && cto_route_target "$target"; then
+      [ -z "$via" ] || die "$target is in another project: answer $re in your terminal. Nothing was sent." 1
       _o="$(cto_send_remote "$target" "$self" "$subject" "$body" "$re")" || exit $?
       say "$_o"
       return 0
@@ -906,11 +997,104 @@ cmd_send() {
     if [ "$MAIL_SEND_ROLE" = "$WOLFMUX_HUMAN" ] && type cto_human_send_refused >/dev/null 2>&1 && cto_human_send_refused "$self"; then
       die "$(cto_human_refusal_text "$subject")" 77
     fi
+    if [ -n "$via" ]; then
+      id="$(printf '%s' "$body" | _mail_map_answer "$re" "$(team_identity "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE")" "$subject" "$from_state")" || exit $?
+      say "$id"
+      return 0
+    fi
     id="$(_mail_send_one "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE" "$subject" "$body" "$re" "$self" "$from_state")" || die "could not create the message"
     # A lead's reply to a question its front door holds in its place answers it (ADR-0043).
     if [ -n "$re" ] && declare -F ask_lead_answer >/dev/null; then ask_lead_answer "$re" "$self" "$id"; fi
     say "$id"
   fi
+}
+
+# _mail_map_store <recipient> <lead or ""> <role> — the text on stdin becomes one message from the
+# map and, when a lead is named, the copy for that lead. Prints the ids, the message first. They are
+# read before COMMIT, so ids that cannot be read leave no message; they count only with status 0.
+# Fails with sqlite3's status and then neither is there: .bail comes before BEGIN, so a BEGIN that is
+# refused cannot leave the inserts to run one by one. The text only passes through pipes: an argument
+# list can be read by every program on the machine.
+# The server's optional reply prefix is finished with the direct message's ID inside the transaction.
+_mail_map_store() {
+  local params hex
+  params="$("$JQ_BIN" -Rsc --arg sender "$MAIL_MAP_SENDER" --arg recipient "$1" --arg lead "$2" --arg role "$3" \
+    --arg note "$MAIL_MAP_NOTE" --arg now "$(now_iso)" --argjson max "$MAIL_MAP_TEXT_MAX" \
+    --arg reply "${WOLFMUX_MAP_REPLY_COMMAND:-}" --arg guide "$MAIL_MAP_REPLY_GUIDE" \
+    --arg reply_subject "$MAIL_MAP_REPLY_SUBJECT" '
+    rtrimstr("\n")
+    | if length == 0 or length > $max or any(explode[]; (. < 32 and . != 10) or (. >= 127 and . < 160))
+         or ($reply | test("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}]"))
+      then error("text") else . end
+    | {sender: $sender, recipient: $recipient, lead: $lead, now: $now,
+       subject: ("From the map: " + (split("\n")[0])[0:60]),
+       body: ($note + "\n\n" + .),
+       reply_subject: ($reply_subject + (split("\n")[0])[0:60]),
+       reply_start: ($note + "\n\n" + $guide + "\n" + $reply + " m"),
+       reply: $reply, text: .,
+       copy: ("Copy: the map wrote this to " + $role + ".\n\n" + $note + "\n\n" + .)}' 2>/dev/null)" || return 64
+  hex="$(printf '%s' "$params" | /usr/bin/xxd -p | tr -d '\n')"
+  _store_native_exec "$(printf ".bail on\nBEGIN IMMEDIATE;\nCREATE TEMP TABLE p AS SELECT CAST(x'%s' AS TEXT) AS j;\n%s\n" "$hex" "
+CREATE TEMP TABLE nm(id INTEGER);
+INSERT INTO msg(sender,recipient,subject,body,status,created_at,updated_at)
+SELECT j->>'sender', j->>'recipient', j->>'subject', j->>'body', 'open', j->>'now', j->>'now' FROM p;
+INSERT INTO nm SELECT last_insert_rowid();
+UPDATE msg SET subject = (SELECT j->>'reply_subject' FROM p),
+               body = (SELECT j->>'reply_start' || msg.id || char(10,10) || (j->>'text') FROM p)
+WHERE id = (SELECT id FROM nm) AND (SELECT j->>'reply' FROM p) <> '';
+INSERT INTO msg(sender,recipient,subject,body,status,created_at,updated_at)
+SELECT j->>'sender', j->>'lead', j->>'subject', j->>'copy', 'open', j->>'now', j->>'now' FROM p WHERE j->>'lead'<>'';
+INSERT INTO nm SELECT last_insert_rowid() FROM p WHERE j->>'lead'<>'';
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'sender', 'msg_create', 'm'||nm.id, '' FROM p, nm;
+SELECT 'm'||id FROM nm ORDER BY rowid;
+COMMIT;")" 2>/dev/null # sqlite3 quotes the failing statement
+}
+
+# teamctl _map-send <team>.<role> — internal, for the map's server (config/wolfmux/map/send.py): the
+# text on stdin goes to one agent, and to its lead as a copy. The sender is always the map's own
+# name, whoever runs this and whatever the environment says. It proves nothing and says so in the
+# text, so it must never write as the human or as an agent. An agent has `teamctl send` and is refused
+# here (77): the server passes no identity (send.py). That stops a mistake, not somebody who clears
+# the environment. Exit 0 with the ids: stored, even when a notice could not be filed. Over 128: not known. Anything else: nothing was written.
+cmd_map_send() {
+  local ids id item identity lead="" from_state rc=0
+  [ "$#" -eq 1 ] || die_usage "usage: teamctl _map-send <team>.<role>   (the text on stdin)"
+  case "$1" in
+    -* | *:* | "$WOLFMUX_HUMAN") die_usage "_map-send needs <team>.<role>" ;;
+    *.*) ;;
+    *) die_usage "_map-send needs <team>.<role>" ;;
+  esac
+  [ -z "${TEAM_ROLE:-}${BEADS_ACTOR:-}${WOLFMUX_IDENTITY:-}" ] ||
+    die "_map-send is for the map's server, not for an agent: use teamctl send; nothing was sent" 77
+  require_tools
+  # The team of the address, never the caller's. _mail_send_target says when it does not exist.
+  WOLFMUX_TEAM_ARG="${1%%.*}" TEAMCTL_COMMAND="" load_project
+  store_backend_ready
+  [ "$(store_kind)" = native ] || die "the map can only send in a project with the native store; nothing was sent" 78
+  _mail_send_target "$1" "$MAIL_MAP_SENDER"
+  from_state="$STATE_DIR"
+  identity="$(team_identity "$MAIL_SEND_TEAM" "$MAIL_SEND_ROLE")"
+  [ "$MAIL_SEND_ROLE" = "$WOLFMUX_LEAD_ROLE" ] || lead="$(team_identity "$MAIL_SEND_TEAM" "$WOLFMUX_LEAD_ROLE")"
+  ids="$(_mail_map_store "$identity" "$lead" "$MAIL_SEND_ROLE")" || rc=$?
+  [ "$rc" -ne 64 ] || die_usage "_map-send takes 1 to $MAIL_MAP_TEXT_MAX characters of plain text on stdin; nothing was sent"
+  [ "$rc" -le 128 ] || die "the store was interrupted, so it is not known whether the message is there" "$rc"
+  [ "$rc" -eq 0 ] || die "could not store the message; nothing was sent"
+  [ -n "$ids" ] || die "the store gave no ids back, so it is not known whether the message is there" 129
+  say "$ids"
+  # From here on nothing may turn a stored message into a failed one.
+  for id in $ids; do
+    (
+      set +e
+      item="$(store_item_json "$id" 2>/dev/null)"
+      if [ -z "$item" ]; then
+        mail_notice_report "$id" "$identity" "it could not be read back from the store" "$from_state"
+      else
+        mail_announce create "$item" "$MAIL_MAP_SENDER"
+        [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || mail_notice_report "$id" "$identity" "$MAIL_ANNOUNCE_ERR" "$from_state"
+      fi
+    ) >/dev/null 2>&1 || true
+    identity="$lead"
+  done
 }
 
 # teamctl mail [<role>] [--peek] [--json]   |   teamctl mail --wait [<wait options>] (= teamctl wait)

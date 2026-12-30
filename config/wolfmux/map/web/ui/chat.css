@@ -1,0 +1,79 @@
+.bay-chat-thread {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  min-width: 0;
+  scroll-margin-block-end: 6px;
+  border-block-start: 1px solid var(--line);
+}
+.bay-chat-thread[hidden], .bay-chat-thread [hidden] { display: none; }
+.bay-chat-empty, .bay-chat-state, .bay-chat-status, .bay-chat-note, .bay-chat-stamp {
+  color: var(--muted, #bad0db);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.bay-chat-status:empty { display: none; }
+.bay-ui .bay-chat-news {
+  flex: none;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  background: #19384a;
+  color: var(--mint, #75f5c2);
+  font-size: 13px;
+  font-weight: 650;
+}
+.bay-ui .bay-chat-news:hover, .bay-ui .bay-chat-news:focus-visible { background: #a0ffda; color: #082e34; filter: none; }
+.bay-chat-scroll {
+  height: clamp(110px, 27dvh, 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 3px;
+}
+.bay-chat-log { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.bay-chat-message { display: grid; justify-items: start; gap: 3px; max-width: 87%; }
+.bay-chat-message[data-direction="out"] { justify-self: end; justify-items: end; }
+.bay-chat-bubble {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 12px 3px;
+  background: #142b3a;
+  color: #f0fafc;
+  font-size: 14px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bay-chat-message[data-direction="out"] .bay-chat-bubble {
+  border-color: #9cdbca55;
+  border-radius: 12px 12px 3px 12px;
+  background: #174235;
+}
+.bay-chat-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.bay-chat-entry {
+  min-width: 0;
+  padding: 8px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0b1d28;
+  color: #f0fafc;
+  font: inherit;
+}
+.bay-ui .bay-chat-send, .bay-ui .bay-chat-earlier {
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.bay-ui .bay-chat-send { background: #9ae7c0; color: #102532; }
+.bay-ui .bay-chat-send:disabled { opacity: .55; cursor: default; }
+.bay-ui .bay-chat-earlier { margin-block-end: 8px; }
+/* The locked private screen stands above the chat: leave room for it and for the message field. */
+@media (min-width: 900px) {
+  .bay-agent-pane[data-private="true"]:has(.bay-agent-screen-placeholder:not([hidden])) .bay-chat-scroll {
+    height: clamp(110px, calc(100dvh - 580px), 432px);
+  }
+}

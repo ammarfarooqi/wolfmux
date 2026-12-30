@@ -69,6 +69,11 @@ authority_protocol() {
   local kind="$1" clocks=0 auto
   _authority_clocks_on && clocks=1
   auto="$(authority_autonomy)"
+  _authority_protocol_text "$kind" "$clocks" "$auto"
+}
+
+_authority_protocol_text() {
+  local kind="$1" clocks="$2" auto="$3"
   [ "$clocks" = 1 ] || [ "$auto" = "proceed" ] || return 0
 
   local act_covers propose_covers human_covers

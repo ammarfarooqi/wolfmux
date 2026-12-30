@@ -494,6 +494,7 @@ teamctl dashboard                 # the popup's view: redraws every 5 s
 teamctl dashboard --once          # print once and exit        --json for the same as JSON
 teamctl dashboard --once --full   # also read context and transcript times for stopped lanes
 teamctl dashboard --interval 15   # redraw less often
+teamctl dashboard --once --no-tick # skip delivery clocks and login probes
 ```
 
 Per agent: state, the CPU and memory of its whole process tree, context use, when its
@@ -522,6 +523,30 @@ behind, shown as `STALE` with their age when they are old. Two columns are measu
 under their own names, not verdicts: `cpu`/`mem` is a process reading, not a claim about
 what the agent is doing, and `wrote` is a file timestamp, nothing more. There is no "idle"
 column because there is no honest signal for one.
+
+`prefix W` opens the local read-only 3D map in your browser. Press it again to use the
+same map. A server started by the key closes after 12 hours without an API request.
+Use `teamctl map --stop` to stop the map for this Wolfmux data folder.
+While the Mac app is serving the map, `teamctl map` and the key say so and leave it alone.
+
+`teamctl map confirm` runs the commands you ticked on the map, or sends the answers you wrote there
+to open questions. The map only writes a list (`$WOLFMUX_DATA/map/commands/`); this command shows it
+in your own terminal, outside tmux, and runs it after you type one word. Before each answer it looks
+at the question again: one that is closed, changed or no longer yours is skipped, with the reason.
+
+`teamctl map terminal` lets one browser tab open live terminals on agents' panes. The map shows a
+code and you type it here, in your own terminal, outside tmux. A macOS notice says that terminals are
+open. That ends after 30 minutes without a typed key, after 8 hours, when the Mac sleeps, when the map
+ends, and with Lock on any map page.
+
+`teamctl map [--port <number>] [--no-open]` starts a new map in the foreground.
+The server prints its loopback address, chooses a free port by default and runs
+until you press Ctrl-C. Use `--no-open` to print the address alone.
+On other systems than macOS, or with `BROWSER` set, it only prints the address, so that the key
+never shows in the process list.
+The address holds an access key that is new at each start; the map's data cannot be read without
+it, so open the full address and do not share it. The map makes no change to store content
+(SQLite may leave `-wal` and `-shm` files next to a store or change their time stamp).
 
 ## Several teams in one project
 
@@ -1273,7 +1298,7 @@ Never run `codex login --with-api-key`, never export `ANTHROPIC_API_KEY` /
 Mouse: click = focus, drag border = resize, wheel = scroll. `Ctrl-b` then: arrows =
 move · `Ctrl`-arrows / `Alt`-arrows = resize · `z` = zoom · `T` = re-tile ·
 `N` = the team's notices in a popup · `O` = the dashboard popup, every team on the
-machine (`q` closes it) · `q` = pane
+machine (`q` closes it) · `W` = open or reuse the map in your browser · `q` = pane
 numbers · `d` = detach · `"` `%` `c` = new pane/window in the current directory.
 
 `config/wolfmux/tmux.conf` sources your own `~/.tmux.conf` **first**, so every wolfmux

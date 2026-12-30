@@ -424,12 +424,24 @@ tm_pane_in_use() {
     fi
     records="$(printf '%s\n' "$WOLFMUX_INBOX_CLIENT_LIST" | /usr/bin/tr ' ' '\n')"
   else
-    records="$(tmx list-clients -F '#{pane_id}|#{client_flags}|#{client_activity}' 2>/dev/null)" || {
+    # A terminal of the map is a tmux client that always counts as focused, so it is left out here (no
+    # pane id); the map says itself, on the pane, when the human last used it there. One call to tmux,
+    # so both answers are of the same moment.
+    records="$(tmx list-clients -F '#{?#{&&:#{client_control_mode},#{==:#{client_name},#{@wolfmux_map_client}}},,#{pane_id}}|#{client_flags}|#{client_activity}' ';' list-windows -a -F '#{P:map:#{pane_id}||#{@wolfmux_map_use} }' 2>/dev/null)" || {
       TM_IN_USE_WHY="the client list could not be read, so it counts as in use"
       return 0
     }
+    records="${records// /$'\n'}" # the panes of one window come on one line
   fi
   while IFS='|' read -r id flags act; do
+    if [ "$id" = "map:$pane" ]; then
+      case "$act" in "" | *[!0-9]*) continue ;; esac
+      age=$(($(now_epoch) - act))
+      [ "$age" -ge 0 ] || age=0
+      [ "$age" -lt "$quiet" ] || continue
+      TM_IN_USE_WHY="the human used this pane on the map ${age}s ago"
+      return 0
+    fi
     [ -n "$id" ] && [ "$id" = "$pane" ] || continue
     focused=0
     case ",$flags," in *,focused,*) focused=1 ;; esac

@@ -337,6 +337,12 @@ policy_get() {
   else
     value="$(meta_get "policy_${key//-/_}" 2>/dev/null || true)"
   fi
+  policy_effective "$key" "$value"
+}
+
+# Normalize a known policy from its stored value, with the command's defaults.
+policy_effective() {
+  local key="$1" value="$2"
   [ -n "$value" ] || value="$(policy_default "$key")"
   if [ "$key" = "branch-template" ]; then
     # Empty, or anything unusable, means the built-in shape: a stored template that can no

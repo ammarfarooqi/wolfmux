@@ -109,6 +109,18 @@ backup() { # <file> — timestamped copy next to the original
   note "backup: $1.backup-$STAMP"
 }
 
+# put_file <src> <dst> <mode> — every file goes in through here, in one step: written beside its
+# place, then renamed over it. Whoever runs or reads the old file at that moment (teams call teamctl
+# all the time, hooks included) gets the old one or the new one, never half of one or none.
+PUT_TMP=""
+trap '[ -z "$PUT_TMP" ] || /bin/rm -f "$PUT_TMP"' EXIT
+put_file() {
+  PUT_TMP="$(/usr/bin/mktemp "$(dirname "$2")/.wolfmux-install.XXXXXX")"
+  /usr/bin/install -m "$3" "$1" "$PUT_TMP"
+  /bin/mv -f "$PUT_TMP" "$2"
+  PUT_TMP=""
+}
+
 # install_file <src> <dst> <mode> — replace only when the content differs. The
 # previous version of one of OUR files goes to ~/.wolfmux/backups/<stamp>/, never
 # next to the original: an executable copy in ~/bin would sit on your PATH.
@@ -130,7 +142,7 @@ install_file() {
     /bin/chmod 600 "$keep"
     note "previous version kept: $keep"
   fi
-  /usr/bin/install -m "$mode" "$src" "$dst"
+  put_file "$src" "$dst" "$mode"
   note "installed: $dst"
 }
 
@@ -139,7 +151,7 @@ install_once() {
   if [ -e "$2" ]; then
     note "kept your existing: $2"
   else
-    /usr/bin/install -m "$3" "$1" "$2"
+    put_file "$1" "$2" "$3"
     note "installed: $2"
   fi
 }
@@ -153,7 +165,7 @@ install_command_file() {
   name="$(basename "$dst")"
   want="$(shasum -a 256 "$src" | cut -d' ' -f1)"
   if [ ! -e "$dst" ]; then
-    /usr/bin/install -m 644 "$src" "$dst"
+    put_file "$src" "$dst" 644
     note "installed: $dst"
   else
     have="$(shasum -a 256 "$dst" | cut -d' ' -f1)"
@@ -171,7 +183,7 @@ install_command_file() {
     /bin/cp -p "$dst" "$keep"
     /bin/chmod 600 "$keep"
     note "previous version kept: $keep"
-    /usr/bin/install -m 644 "$src" "$dst"
+    put_file "$src" "$dst" 644
     note "updated: $dst"
   fi
   tmp="$manifest.tmp.$$"
@@ -203,9 +215,9 @@ done
 say "== files"
 /bin/mkdir -p "$BIN_DIR" "$CONF_DIR/lib" "$CONF_DIR/hooks"
 /bin/chmod 700 "$CONF_DIR"
-for name in teamctl claude-fable codex-astra claude-glm; do
-  install_file "$REPO/bin/$name" "$BIN_DIR/$name" 755
-done
+# The order matters on a machine where teams are running: the libraries first, bin/teamctl last. It
+# stops with exit 78 when a library it names is missing, so a new teamctl must never be there before
+# them. The other way round is safe: the old teamctl loads only the libraries it knows.
 for path in "$REPO"/config/wolfmux/lib/*.sh; do
   install_file "$path" "$CONF_DIR/lib/$(basename "$path")" 644
 done
@@ -222,6 +234,23 @@ if [ -d "$REPO/config/wolfmux/help" ]; then
   for path in "$REPO"/config/wolfmux/help/*; do
     install_file "$path" "$CONF_DIR/help/$(basename "$path")" 644
   done
+fi
+# Map programs (Python, and the shell check of the human that the server runs) and browser assets
+# are bundled locally. Developer files stay out: keep the find command in step
+# with load_assets in map/server.py.
+MAP_SRC="$REPO/config/wolfmux/map"
+if [ -d "$MAP_SRC" ]; then
+  /bin/mkdir -p "$CONF_DIR/map"
+  for path in "$MAP_SRC"/*.py "$MAP_SRC"/*.sh; do
+    install_file "$path" "$CONF_DIR/map/$(basename "$path")" 644
+  done
+  if [ -d "$MAP_SRC/web" ]; then
+    while IFS= read -r path; do
+      /bin/mkdir -p "$CONF_DIR/map/$(dirname "$path")"
+      install_file "$MAP_SRC/$path" "$CONF_DIR/map/$path" 644
+    done < <(cd "$MAP_SRC" && find web -type d -name dev -prune -o \
+      -type f ! -name dev.mjs ! -name '*.cjs' ! -name '*.test.mjs' -print)
+  fi
 fi
 # Beads is an optional backend. A default install does not put its hook in hooks/ and adds no
 # bd rule anywhere; the three files below are kept inert in beads-optional/ and teamctl copies
@@ -264,6 +293,12 @@ if ! /usr/bin/cmp -s "$REPO/config/wolfmux/config" "$CONF_DIR/config"; then
   note "new settings may exist: compare with $REPO/config/wolfmux/config"
 fi
 install_once "$REPO/config/wolfmux/glm-worker-settings.json" "$CONF_DIR/glm-worker-settings.json" 644
+for name in claude-fable codex-astra claude-glm; do
+  install_file "$REPO/bin/$name" "$BIN_DIR/$name" 755
+done
+# Last of all files, but before Wolfmux.app: building that takes seconds, and until this line the old
+# teamctl runs with the new libraries.
+install_file "$REPO/bin/teamctl" "$BIN_DIR/teamctl" 755
 
 # Wolfmux.app owns the notifications of a team that is on no screen, so that clicking one
 # opens the team and not Script Editor (lib/notify.sh). Built here because an application
@@ -340,13 +375,15 @@ BUNDLED_CODEX="/Applications/ChatGPT.app/Contents/Resources/codex"
 # A wrapper, not a symlink: Codex looks for its helper programs (its command runner among
 # them) next to the path it was started as, and through a symlink that would be ~/bin.
 write_codex_wrapper() {
-  /bin/rm -f "$BIN_DIR/codex"
+  local wrapper
+  wrapper="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/wolfmux-codex.XXXXXX")"
   {
     printf '#!/bin/sh\n# wolfmux-codex-wrapper: the Codex CLI inside ChatGPT.app, started by its real path\n'
     printf '# (as a symlink, Codex would look for its helper programs in this directory).\n'
     printf 'exec "%s" "$@"\n' "$BUNDLED_CODEX"
-  } >"$BIN_DIR/codex"
-  /bin/chmod 755 "$BIN_DIR/codex"
+  } >"$wrapper"
+  put_file "$wrapper" "$BIN_DIR/codex" 755
+  /bin/rm -f "$wrapper"
 }
 if [ -L "$BIN_DIR/codex" ] && [ "$(readlink "$BIN_DIR/codex")" = "$BUNDLED_CODEX" ]; then
   write_codex_wrapper

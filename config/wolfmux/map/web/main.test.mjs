@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { setImmediate } from 'node:timers/promises';
+import { test } from 'node:test';
+
+const START = Date.parse('2026-01-05T12:00:00Z');
+const original = await readFile(new URL('./main.js', import.meta.url), 'utf8');
+const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
+const substitutes = {
+  './scene/index.js': 'export const createScene = () => globalThis.mapTest.scene;',
+  './themes/islands.js': 'export const palette = {};',
+  './themes/placeholder.js': 'export const palette = {};',
+  './ui/index.js': 'export const createPanel = (_host, options) => { globalThis.mapTest.options = options; return globalThis.mapTest.panel; };',
+  './ui/coming.mjs': 'export const createComingView = () => ({ start() {}, pause() {} });',
+  './ui/terminal-access.mjs': 'export const createTerminalAccess = () => ({ start() {}, pause() {}, pageExit() {} });',
+};
+// Run the real entry point and its timers with observable rendering boundaries.
+const entry = Object.entries(substitutes).reduce((source, [specifier, substitute]) =>
+  source.replace(`'${specifier}'`, JSON.stringify(moduleUrl(substitute))), original);
+const at = (offset) => new Date(START + offset).toISOString();
+const event = (key, offset) => ({ key, at: at(offset) });
+let instance = 0;
+
+async function harness(t) {
+  const log = [];
+  const couriers = [];
+  const pending = [];
+  const notices = [];
+  const window = Object.assign(new EventTarget(), { location: { hash: '', search: '?theme=placeholder' } });
+  const document = Object.assign(new EventTarget(), {
+    hidden: false,
+    querySelector: () => ({}),
+    createElement: () => ({ setAttribute() {} }),
+    body: { append: (element) => notices.push(element.textContent) },
+    documentElement: { style: { setProperty() {} } },
+  });
+  const scene = {
+    setSnapshot() {},
+    playEvents(events) { couriers.push(...events); },
+  };
+  const panel = {
+    setSnapshot() {},
+    setConnection() {},
+    addEvents(events, { highlight = true } = {}) {
+      for (const event of events) log.push({ event, highlight });
+    },
+  };
+  t.after(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.mapTest;
+  });
+  Object.assign(globalThis, { window, document, mapTest: { scene, panel } });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path === '/api/snapshot') return Response.json({ at: at(0) });
+    return new Promise((resolve) => pending.push({ path, resolve }));
+  });
+  const reply = async (path, { cursor, events = [], received_at, date, status = 200 } = {}) => {
+    const request = pending.shift();
+    assert.equal(request?.path, path);
+    const headers = date === undefined ? {} : { date: new Date(START + date).toUTCString() };
+    request.resolve(Response.json({ cursor, events, received_at }, { status, headers }));
+    await setImmediate();
+  };
+  const tick = async (ms) => {
+    t.mock.timers.tick(ms);
+    await setImmediate();
+  };
+  const visible = (value) => {
+    document.hidden = !value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  await import(`${moduleUrl(entry)}#test-${++instance}`);
+  return { log, couriers, pending, reply, tick, visible, notices, requestChat: globalThis.mapTest.options.requestChat };
+}
+
+test('chat distinguishes a private thread from a dead page key and stops requests with a dead key', async (t) => {
+  const { notices, pending, requestChat } = await harness(t);
+  const signal = new AbortController().signal;
+  const respond = (body) => pending.at(-1).resolve(Response.json(body, { status: 403 }));
+
+  const privateRequest = requestChat('private/default/lead', {}, signal);
+  assert.match(pending.at(-1).path, /^\/api\/chat\?/);
+  respond({ why: 'private' });
+  await assert.rejects(privateRequest, { status: 403, why: 'private' });
+  assert.deepEqual(notices, []);
+
+  const deniedRequest = requestChat('private/default/reader', {}, signal);
+  respond({ error: 'Forbidden' });
+  await assert.rejects(deniedRequest, { status: 403 });
+  assert.deepEqual(notices, ['This page has no valid key. Run teamctl map again.']);
+  const requests = pending.length;
+  await assert.rejects(requestChat('private/default/reader', {}, signal), { status: 403 });
+  assert.equal(pending.length, requests);
+});
+
+test('tab return logs multiple pages of earlier events with their time and animates new events', async (t) => {
+  const map = await harness(t);
+  await map.reply('/api/events', { cursor: 'before-tab-was-hidden', received_at: at(0) });
+  map.visible(false);
+  await map.tick(65_000);
+  assert.equal(map.pending.length, 0);
+  map.visible(true);
+
+  const whileHidden = event('hidden-page-one', 8_000);
+  await map.reply('/api/events?after=before-tab-was-hidden', {
+    cursor: 'page-one', received_at: at(65_000), events: [whileHidden],
+  });
+  await map.tick(1_000);
+  const moreWhileHidden = event('hidden-page-two', 62_000);
+  const afterReturn = event('after-return', 65_500);
+  await map.reply('/api/events?after=page-one', {
+    cursor: 'page-two', received_at: at(66_000), events: [moreWhileHidden, afterReturn],
+  });
+
+  assert.deepEqual(map.log, [
+    { event: whileHidden, highlight: false },
+    { event: moreWhileHidden, highlight: false },
+    { event: afterReturn, highlight: true },
+  ]);
+  assert.deepEqual(map.couriers, [afterReturn]);
+});
+
+test('a failed event poll resets the cutoff before the next successful read', async (t) => {
+  const map = await harness(t);
+  await map.reply('/api/events', { cursor: 'initial', received_at: at(0) });
+  await map.tick(1_000);
+  await map.reply('/api/events?after=initial', { status: 503 });
+  await map.tick(1_000);
+  await map.reply('/api/events?after=initial', { status: 503 });
+  await map.tick(1_000);
+
+  const duringFailure = event('during-failure', 2_500);
+  await map.reply('/api/events?after=initial', {
+    cursor: 'recovered', received_at: at(3_000), events: [duringFailure],
+  });
+  await map.tick(1_000);
+  const afterRecovery = event('after-recovery', 3_500);
+  await map.reply('/api/events?after=recovered', {
+    cursor: 'next', received_at: at(4_000), events: [afterRecovery],
+  });
+
+  assert.deepEqual(map.log, [
+    { event: duringFailure, highlight: false },
+    { event: afterRecovery, highlight: true },
+  ]);
+  assert.deepEqual(map.couriers, [afterRecovery]);
+});
+
+test('an older server uses its HTTP Date for catch-up and subsequent animation', async (t) => {
+  const map = await harness(t);
+  const clockSkew = 120_000;
+  await map.reply('/api/events', { cursor: 'initial', date: -clockSkew });
+  await map.tick(1_000);
+  await map.reply('/api/events?after=initial', { status: 503 });
+  await map.tick(1_000);
+
+  const duringFailure = event('old-server-during-failure', 1_500 - clockSkew);
+  const ambiguousSecond = event('old-server-same-second', 2_100 - clockSkew);
+  await map.reply('/api/events?after=initial', {
+    cursor: 'recovered', date: 2_000 - clockSkew, events: [duringFailure, ambiguousSecond],
+  });
+  await map.tick(1_000);
+  const afterRecovery = event('old-server-after-recovery', 3_000 - clockSkew);
+  await map.reply('/api/events?after=recovered', {
+    cursor: 'next', date: 3_000 - clockSkew, events: [afterRecovery],
+  });
+
+  assert.deepEqual(map.log, [
+    { event: duringFailure, highlight: false },
+    { event: ambiguousSecond, highlight: false },
+    { event: afterRecovery, highlight: true },
+  ]);
+  assert.deepEqual(map.couriers, [afterRecovery]);
+});
+
+test('a response without either server clock still animates later events', async (t) => {
+  const map = await harness(t);
+  await map.reply('/api/events', { cursor: 'initial' });
+  await map.tick(1_000);
+  const live = event('after-clockless-baseline', 500);
+  await map.reply('/api/events?after=initial', { cursor: 'next', events: [live] });
+  assert.deepEqual(map.log, [{ event: live, highlight: true }]);
+  assert.deepEqual(map.couriers, [live]);
+});

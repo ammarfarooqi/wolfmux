@@ -20,8 +20,9 @@ option: --worker-spawn on|off | on: a worker may spawn helpers; off: only the le
 option: --resume <session-id> | reopen the conversation you name
 
 command: spawn
-usage: teamctl spawn <role> [<model>] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
+usage: teamctl spawn <role> [<model>] [--about "<one plain line>"] [--why <reason>] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> | --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]
 summary: add a teammate in its own worktree
+option: --about "<one plain line>" | what the agent is for, up to 120 characters, shown in Map
 option: --why <reason> | record the reason for a manual model exception
 option: --base <ref> | the base to branch from
 option: --from-worktree <role> | reuse a stopped worker's built worktree
@@ -31,6 +32,14 @@ option: --repo <path> | work in another git repository
 option: --no-kickoff | do not send the first prompt
 option: --resume <session-id> | reopen the conversation you name
 option: --link-node-modules | share the repository's node_modules instead of installing one
+text: Descriptions cannot start with -- or be exactly -T.
+
+command: about
+usage: teamctl about <role> "<one plain line>"
+summary: set or change an agent's description in Map
+text: The team's lead or the human can update a running or parked agent.
+text: Give one plain line of up to 120 characters without control characters.
+text: The description goes immediately after the role. It cannot start with -- or be exactly -T.
 
 command: stop
 usage: teamctl stop <role>
@@ -288,13 +297,14 @@ option: --json | print it as JSON
 text: the short list: state (running or orphaned), lead, agents, disk and founder per team
 
 command: dashboard
-usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>]
+usage: teamctl dashboard [--json] [--once] [--interval <seconds>] [--full] [--socket <path>] [--no-tick]
 summary: every team on this machine, across every project (prefix O opens it)
 option: --json | print it as JSON
 option: --once | print once and exit
 option: --interval <seconds> | redraw every that many seconds (default 5)
 option: --full | also read teams whose session is not live (slower)
 option: --socket <path> | ask that tmux server instead of the default one
+option: --no-tick | skip delivery clocks and login probes
 text: EVERY team on this machine, across every project, in one read-only view:
 text: per agent its state, the cpu and memory of its process tree, context use and
 text: when its transcript was last written; per team its totals, state and cached
@@ -306,6 +316,35 @@ text: --socket asks that tmux server instead of the default one (the key binding
 text: hands its own #{socket_path} over; the socket is never guessed).
 text: It never runs du: lane totals are what teamctl teams left behind, and the
 text: view says so when the number is stale.
+
+command: map
+usage: teamctl map [--port <number>] [--no-open] | teamctl map --stop | teamctl map confirm [--once] | teamctl map terminal
+summary: open the local read-only 3D map of teams and agents
+option: --port <number> | listen on this loopback port (default: choose a free port)
+option: --no-open | print the address without opening the default browser
+option: --stop | stop the map for this Wolfmux data folder
+option: --once | with confirm: end after one list
+text: Watch the teams and agents on this machine in your browser.
+text: Press prefix W in tmux to open the map in your browser and reuse a running map.
+text: A map started by the key closes after 12 hours without an API request.
+text: A new map started from the command line runs in the foreground. Press Ctrl-C
+text: to stop it, or run teamctl map --stop from another terminal.
+text: While the Mac app is serving the map, the command says so and exits with 3.
+text: The address holds an access key for this run. Open the full address, and do
+text: not share it.
+text: On other systems than macOS, or with BROWSER set, the command line prints the
+text: address for you to open. The key stays out of the process list.
+text: The map makes no change to store content (SQLite may leave -wal and -shm files
+text: or change their time stamp).
+text: teamctl map confirm runs a list of commands that you ticked on the map, or
+text: sends the answers that you wrote there to open questions. It
+text: waits for a list, shows every command in full, and asks for one word. Nothing
+text: runs without the word. Only you can run it, from your own terminal window
+text: outside tmux (exit 77 otherwise). A list is good for 10 minutes, and once.
+text: teamctl map terminal asks for the code that the map shows, and lets that one
+text: browser tab open live terminals on agents' panes. Only you can run it, as
+text: above. It ends after 30 minutes without a typed key, after 8 hours, when the
+text: Mac sleeps, when the map ends, and with Lock on the map.
 
 command: panes
 usage: teamctl panes
@@ -405,12 +444,16 @@ option: --body-file <file> | read the body from it (- for stdin)
 option: --re <bead-id> | this message replies to it
 
 command: ask
-usage: teamctl ask <to> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]
-summary: <to> "<question>" with an optional timed default
-option: --default "<fallback>" | what is assumed if nobody answers in time
-option: --within <minutes> | the default applies after that time
+usage: teamctl ask <to> "<question>" [--card-file <json-path> | --default "<fallback>" --within <minutes>] [--task <id>] | teamctl ask --withdraw <m-id> "<reason>"
+summary: file a question or withdraw one you asked
+option: --card-file <json-path> | required for human recipients; supply a verb-led action, why, context and original note
+option: --default "<fallback>" | fallback for an ask to a team
+option: --within <minutes> | time limit for an ask to a team
 option: --task <id> | the task it is about
-text: clocks on: a question with a timed default; prints its message id
+option: --withdraw <m-id> "<reason>" | close your own open question and stop its clock
+text: For a timed human request, put deadline_at and fallback in the card.
+text: Example: teamctl ask human "Test email" --card-file request.json
+text: The original question and your reason remain in teamctl show <m-id>.
 
 command: cto
 usage: teamctl cto <start|grant|revoke|request|projects|ledger|digest|page|tidy|attach> [<arguments>]

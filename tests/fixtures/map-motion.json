@@ -1,0 +1,330 @@
+{
+  "at": "2030-05-04T12:00:00Z",
+  "stale_seconds": 0,
+  "problems": [],
+  "projects": [
+    {
+      "id": "example-71cbe4",
+      "teams": [
+        {
+          "id": "example-71cbe4/cedar-watch",
+          "name": "cedar-watch",
+          "state": "running",
+          "founder": "operator",
+          "is_hub": false,
+          "agents": [
+            {
+              "id": "example-71cbe4/cedar-watch/lead",
+              "role": "lead",
+              "kind": "lead",
+              "state": "running",
+              "model": "sol",
+              "branch": "ai/fixture/lead",
+              "context_percent": 31,
+              "cpu_percent": 1.1,
+              "rss_kb": 81920,
+              "wrote_at": "2030-05-04T11:59:44Z",
+              "tasks": [],
+              "approval": null
+            },
+            {
+              "id": "example-71cbe4/cedar-watch/engraver",
+              "role": "engraver",
+              "kind": "worker",
+              "state": "running",
+              "model": "sol",
+              "branch": "ai/fixture/engraver",
+              "context_percent": 31,
+              "cpu_percent": 1.1,
+              "rss_kb": 81920,
+              "wrote_at": "2030-05-04T11:55:30Z",
+              "tasks": [
+                {
+                  "id": "t42",
+                  "title": "Check the buoy index",
+                  "status": "in_progress",
+                  "priority": 1,
+                  "since": "2030-05-04T11:57:30Z",
+                  "class": "review"
+                }
+              ],
+              "approval": null
+            },
+            {
+              "id": "example-71cbe4/cedar-watch/lookout",
+              "role": "lookout",
+              "kind": "worker",
+              "state": "running",
+              "model": "sol",
+              "branch": "ai/fixture/lookout",
+              "context_percent": 31,
+              "cpu_percent": 1.1,
+              "rss_kb": 81920,
+              "wrote_at": "2030-05-04T11:39:20Z",
+              "tasks": [
+                {
+                  "id": "t43",
+                  "title": "Confirm the replacement beacon",
+                  "status": "blocked",
+                  "priority": 1,
+                  "since": "2030-05-04T11:58:30Z",
+                  "class": "design"
+                }
+              ],
+              "approval": null
+            },
+            {
+              "id": "example-71cbe4/cedar-watch/keeper",
+              "role": "keeper",
+              "kind": "worker",
+              "state": "running",
+              "model": "sol",
+              "branch": "ai/fixture/keeper",
+              "context_percent": null,
+              "cpu_percent": null,
+              "rss_kb": null,
+              "wrote_at": null,
+              "tasks": [],
+              "approval": null
+            }
+          ],
+          "counts": {
+            "open": 0,
+            "in_progress": 1,
+            "blocked": 1,
+            "review": 0,
+            "done_today": 1
+          },
+          "focus": {
+            "id": "t42",
+            "title": "Check the buoy index",
+            "agent": "example-71cbe4/cedar-watch/engraver"
+          }
+        },
+        {
+          "id": "example-71cbe4/cto",
+          "name": "cto",
+          "state": "running",
+          "founder": "operator",
+          "is_hub": true,
+          "agents": [
+            {
+              "id": "example-71cbe4/cto/lead",
+              "role": "lead",
+              "kind": "lead",
+              "state": "running",
+              "model": "sol",
+              "branch": "ai/fixture/lead",
+              "context_percent": 31,
+              "cpu_percent": 1.1,
+              "rss_kb": 81920,
+              "wrote_at": "2030-05-04T11:59:38Z",
+              "tasks": [],
+              "approval": null
+            }
+          ],
+          "counts": {
+            "open": 0,
+            "in_progress": 0,
+            "blocked": 0,
+            "review": 0,
+            "done_today": 0
+          },
+          "focus": null
+        }
+      ]
+    }
+  ],
+  "trouble": [
+    {
+      "kind": "blocked",
+      "agent": "example-71cbe4/cedar-watch/lookout",
+      "team": "example-71cbe4/cedar-watch",
+      "text": "Confirm the replacement beacon",
+      "since": "2030-05-04T11:58:30Z",
+      "count": null
+    }
+  ],
+  "recent_events": [
+    {
+      "key": "example-71cbe4/event/101",
+      "at": "2030-05-04T11:49:00Z",
+      "kind": "task_assigned",
+      "from": "example-71cbe4/cedar-watch/lead",
+      "to": "example-71cbe4/cedar-watch/engraver",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "task"
+    },
+    {
+      "key": "example-71cbe4/event/102",
+      "at": "2030-05-04T11:50:00Z",
+      "kind": "task_claimed",
+      "from": "example-71cbe4/cedar-watch/engraver",
+      "to": "example-71cbe4/cedar-watch/engraver",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "task"
+    },
+    {
+      "key": "example-71cbe4/event/103",
+      "at": "2030-05-04T11:51:00Z",
+      "kind": "task_delivered",
+      "from": "example-71cbe4/cedar-watch/engraver",
+      "to": "example-71cbe4/cedar-watch/lead",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "report"
+    },
+    {
+      "key": "example-71cbe4/event/104",
+      "at": "2030-05-04T11:52:00Z",
+      "kind": "task_reopened",
+      "from": "example-71cbe4/cedar-watch/lead",
+      "to": "example-71cbe4/cedar-watch/engraver",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "task"
+    },
+    {
+      "key": "example-71cbe4/event/105",
+      "at": "2030-05-04T11:53:00Z",
+      "kind": "task_blocked",
+      "from": null,
+      "to": "example-71cbe4/cedar-watch/engraver",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "blocked"
+    },
+    {
+      "key": "example-71cbe4/msg/201",
+      "at": "2030-05-04T11:53:20Z",
+      "kind": "message",
+      "from": "example-71cbe4/cedar-watch/engraver",
+      "to": "example-71cbe4/cedar-watch/lead",
+      "ref": "m201",
+      "task": "t41",
+      "subject": "Which datum should we use?",
+      "title": "Which datum should we use?",
+      "what": "question"
+    },
+    {
+      "key": "example-71cbe4/msg/202",
+      "at": "2030-05-04T11:54:00Z",
+      "kind": "message",
+      "from": "example-71cbe4/cedar-watch/lead",
+      "to": "example-71cbe4/cedar-watch/engraver",
+      "ref": "m202",
+      "task": "t41",
+      "subject": "Re: Answer: Use the harbor datum",
+      "title": "Use the harbor datum",
+      "what": "answer"
+    },
+    {
+      "key": "example-71cbe4/event/106",
+      "at": "2030-05-04T11:54:20Z",
+      "kind": "task_unblocked",
+      "from": null,
+      "to": "example-71cbe4/cedar-watch/engraver",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "task"
+    },
+    {
+      "key": "example-71cbe4/event/107",
+      "at": "2030-05-04T11:55:00Z",
+      "kind": "task_delivered",
+      "from": "example-71cbe4/cedar-watch/engraver",
+      "to": "example-71cbe4/cedar-watch/lead",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "report"
+    },
+    {
+      "key": "example-71cbe4/event/108",
+      "at": "2030-05-04T11:56:00Z",
+      "kind": "task_accepted",
+      "from": "example-71cbe4/cedar-watch/lead",
+      "to": "example-71cbe4/cedar-watch/engraver",
+      "ref": "t41",
+      "task": "t41",
+      "subject": "Calibrate the coastal survey",
+      "title": "Calibrate the coastal survey",
+      "what": "done"
+    },
+    {
+      "key": "example-71cbe4/msg/203",
+      "at": "2030-05-04T11:57:00Z",
+      "kind": "message",
+      "from": "example-71cbe4/cedar-watch/lead",
+      "to": "example-71cbe4/cto/lead",
+      "ref": "m203",
+      "task": "t41",
+      "subject": "Can we merge the harbor calibration?",
+      "title": "Can we merge the harbor calibration?",
+      "what": "merge ask"
+    },
+    {
+      "key": "example-71cbe4/event/109",
+      "at": "2030-05-04T11:57:40Z",
+      "kind": "agent_rotated",
+      "from": "example-71cbe4/cto/lead",
+      "to": "example-71cbe4/cto/lead",
+      "ref": "lead",
+      "task": null,
+      "subject": "Began a fresh conversation",
+      "title": "Began a fresh conversation",
+      "what": "report"
+    },
+    {
+      "key": "example-71cbe4/event/110",
+      "at": "2030-05-04T11:58:30Z",
+      "kind": "task_blocked",
+      "from": null,
+      "to": "example-71cbe4/cedar-watch/lookout",
+      "ref": "t43",
+      "task": "t43",
+      "subject": "Confirm the replacement beacon",
+      "title": "Confirm the replacement beacon",
+      "what": "blocked"
+    },
+    {
+      "key": "example-71cbe4/msg/204",
+      "at": "2030-05-04T11:58:50Z",
+      "kind": "message",
+      "from": "wolfmux",
+      "to": "example-71cbe4/cedar-watch/lead",
+      "ref": "m204",
+      "task": "t43",
+      "subject": "Beacon review is due",
+      "title": "Beacon review is due",
+      "what": "message"
+    },
+    {
+      "key": "example-71cbe4/msg/205",
+      "at": "2030-05-04T11:59:00Z",
+      "kind": "message",
+      "from": null,
+      "to": "example-71cbe4/cedar-watch/keeper",
+      "ref": "m205",
+      "task": null,
+      "subject": "Re: m204 Harbor colors",
+      "title": "Harbor colors",
+      "what": "message"
+    }
+  ]
+}

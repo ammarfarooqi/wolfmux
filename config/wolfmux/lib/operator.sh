@@ -200,12 +200,13 @@ operator_terminal_hint() {
     "${TEAMCTL_ARGS:-<command>}" "$OPERATOR_TERMINALS_OK" "$OPERATOR_TERMINALS_NOT"
 }
 
-# operator_is_human — 0 when this command runs in a human terminal (see the top of this file).
+# operator_is_human [<pid>] — 0 when this command, or the process <pid> that the map server asks
+# about, runs in a human terminal (see the top of this file).
 # OPERATOR_WHY says why not, and ends with operator_terminal_hint. Never reads TEAM_ROLE,
 # TMUX_PANE, BEADS_ACTOR or the like.
 operator_is_human() {
   local rc=0
-  _operator_is_human_walk || rc=$?
+  _operator_is_human_walk "${1:-$$}" || rc=$?
   [ "$rc" = 0 ] || OPERATOR_WHY="${OPERATOR_WHY}; $(operator_terminal_hint)"
   return "$rc"
 }
@@ -227,7 +228,7 @@ _operator_is_human_walk() {
   OP_SSH_LOOP=0
   _op_ssh_loopback && OP_SSH_LOOP=1
   rc=0
-  printf '%s\n' "$table" | _op_walk "$$" || rc=$?
+  printf '%s\n' "$table" | _op_walk "$1" || rc=$?
   case "$rc" in
     0) return 0 ;;
     1) OPERATOR_WHY="it runs inside a Wolfmux pane (an agent's pane)" ;;
