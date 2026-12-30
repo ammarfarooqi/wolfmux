@@ -1,0 +1,143 @@
+import Foundation
+
+// GitHub's part of the settings: which login reads which repository. The app never lists the logins of
+// this Mac and never runs gh; a login is a name the person types.
+
+enum GitHubSettings {
+    static let alerts = "WOLFMUX_MAP_GITHUB"
+    static let logins = "WOLFMUX_MAP_GITHUB_LOGINS"
+    static let ids: Set<String> = [alerts, logins]
+}
+
+/// The value `owner/name=login,…`. A repository that is not in it uses the active login.
+struct GitHubLogins: Equatable, Sendable {
+    /// Wolfmux takes no longer value.
+    static let longest = 1000
+
+    struct Entry: Equatable, Sendable {
+        let repository: String
+        let login: String
+    }
+
+    let entries: [Entry]
+
+    /// Nil when any part of it is not of that form, or a repository is there twice.
+    init?(_ value: String) {
+        guard !value.isEmpty else {
+            entries = []
+            return
+        }
+        var read: [Entry] = []
+        for part in value.split(separator: ",", omittingEmptySubsequences: false) {
+            let sides = part.split(separator: "=", omittingEmptySubsequences: false).map(String.init)
+            guard sides.count == 2, GitHubName.isRepository(sides[0]), GitHubName.isLogin(sides[1]) else { return nil }
+            read.append(Entry(repository: sides[0], login: sides[1]))
+        }
+        guard Set(read.map { $0.repository.lowercased() }).count == read.count else { return nil }
+        entries = read
+    }
+
+    private init(entries: [Entry]) {
+        self.entries = entries.sorted { $0.repository.lowercased() < $1.repository.lowercased() }
+    }
+
+    var value: String { entries.map { "\($0.repository)=\($0.login)" }.joined(separator: ",") }
+
+    /// GitHub sees no difference between large and small letters in these names.
+    func login(for repository: String) -> String? {
+        entries.first { $0.repository.lowercased() == repository.lowercased() }?.login
+    }
+
+    /// No login: the active one.
+    func with(_ login: String?, for repository: String) -> GitHubLogins {
+        let others = entries.filter { $0.repository.lowercased() != repository.lowercased() }
+        return GitHubLogins(entries: others + (login.map { [Entry(repository: repository, login: $0)] } ?? []))
+    }
+
+    /// Those with a login of their own and those the map knows, each once.
+    func repositories(and known: [String]) -> [String] {
+        let own = entries.map(\.repository)
+        var seen = Set(own.map { $0.lowercased() })
+        return (own + known.filter { seen.insert($0.lowercased()).inserted }).sorted { $0.lowercased() < $1.lowercased() }
+    }
+}
+
+/// Where the names of the repositories come from, so the person need not type those the map knows.
+protocol GitHubRepositories: Sendable {
+    /// Empty when nothing is known: the person can still type a name.
+    func known() async -> [String]
+}
+
+struct NoRepositories: GitHubRepositories {
+    func known() async -> [String] { [] }
+}
+
+/// The repositories in the map's own snapshot. An older server, or one with the alerts off, names none.
+struct MapRepositories: GitHubRepositories {
+    private static let target = "/api/snapshot"
+    let channel: Channel
+
+    func known() async -> [String] {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let reply = try? channel.send(method: "GET", target: MapRepositories.target, headers: [], body: Data(), asker: .app)
+                done.resume(returning: reply.map { $0.status == 200 ? MapRepositories.names(in: $0.body) : [] } ?? [])
+            }
+        }
+    }
+
+    static func names(in snapshot: Data) -> [String] {
+        struct Snapshot: Decodable {
+            struct GitHub: Decodable { let repos: [Repository]? }
+            struct Repository: Decodable { let repo: String? }
+            let github: GitHub?
+        }
+        let repositories = (try? JSONDecoder().decode(Snapshot.self, from: snapshot))?.github?.repos ?? []
+        return repositories.compactMap(\.repo).filter(GitHubName.isRepository)
+    }
+}
+
+/// The two fields for a repository the map does not know.
+struct NewLogin: Equatable {
+    var repository = ""
+    var login = ""
+}
+
+extension SettingsStore {
+    /// The person chose the active login: at once, unless it already was.
+    func useActiveLogin(_ row: SettingsRow, _ logins: GitHubLogins, for repository: String) {
+        loginDrafts[repository] = nil
+        if logins.login(for: repository) != nil { save(logins.with(nil, for: repository), of: row) }
+    }
+
+    func saveLogin(_ row: SettingsRow, _ logins: GitHubLogins, for repository: String) {
+        guard let typed = loginDrafts[repository] else { return }
+        save(typed, for: repository, in: logins, of: row)
+    }
+
+    func addLogin(_ row: SettingsRow, _ logins: GitHubLogins) {
+        let repository = newLogin.repository.trimmingCharacters(in: .whitespaces)
+        guard GitHubName.isRepository(repository) else { return tell(row, .problem(SettingsWords.badRepository)) }
+        save(newLogin.login, for: repository, in: logins, of: row)
+    }
+
+    private func save(_ typed: String, for repository: String, in logins: GitHubLogins, of row: SettingsRow) {
+        let login = typed.trimmingCharacters(in: .whitespaces)
+        guard GitHubName.isLogin(login) else { return tell(row, .problem(SettingsWords.badLogin)) }
+        save(logins.with(login, for: repository), of: row)
+    }
+
+    private func save(_ logins: GitHubLogins, of row: SettingsRow) {
+        guard logins.value.count <= GitHubLogins.longest else { return tell(row, .problem(SettingsWords.tooManyLogins)) }
+        // Wolfmux knows no empty value: without a login of its own for any repository the setting goes away.
+        if logins.entries.isEmpty { goBack(row) } else { change(row, to: logins.value) }
+    }
+
+    /// What was typed for another repository stays.
+    func forgetLogins(savedIn value: String) {
+        guard let saved = GitHubLogins(value) else { return }
+        loginDrafts = loginDrafts.filter { saved.login(for: $0.key) != $0.value.trimmingCharacters(in: .whitespaces) }
+        let new = (newLogin.repository.trimmingCharacters(in: .whitespaces), newLogin.login.trimmingCharacters(in: .whitespaces))
+        if saved.login(for: new.0) == new.1 { newLogin = NewLogin() }
+    }
+}

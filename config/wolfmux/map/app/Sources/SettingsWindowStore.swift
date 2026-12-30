@@ -49,9 +49,15 @@ final class SettingsStore: ObservableObject {
     @Published var search = "" { didSet { if search != oldValue { forgetKeys() } } }
     @Published var drafts: [String: String] = [:]
     @Published var typedKeys: [String: String] = [:]
+    /// The repositories the map knows, for the list of logins.
+    @Published private(set) var repositories: [String] = []
+    /// Logins typed and not saved yet, by repository.
+    @Published var loginDrafts: [String: String] = [:]
+    @Published var newLogin = NewLogin()
 
     private let source: SettingsSource
     private let writer: SettingsWriter
+    private let github: GitHubRepositories
     private var isOpen = false
     private var reading = 0
     private var readingTeams = 0
@@ -59,8 +65,9 @@ final class SettingsStore: ObservableObject {
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     private var sending: Task<Void, Never>?
 
-    init(source: SettingsSource, writer: SettingsWriter) {
+    init(source: SettingsSource, writer: SettingsWriter, github: GitHubRepositories = NoRepositories()) {
         self.source = source
+        self.github = github
         self.writer = writer
     }
 
@@ -72,6 +79,7 @@ final class SettingsStore: ObservableObject {
         isOpen = true
         await readTeams()
         await read()
+        repositories = await github.known()
     }
 
     /// Nothing typed outlives the window, and no question stays open behind it.
@@ -234,7 +242,7 @@ final class SettingsStore: ObservableObject {
         run(SettingsChange(id: row.id, place: reach(of: row), value: value), on: row, touch: nil)
     }
 
-    private func tell(_ row: SettingsRow, _ note: Note) {
+    func tell(_ row: SettingsRow, _ note: Note) {
         notes[row.id] = note
         if isOpen { announce(note.text.plain) }
     }
@@ -281,6 +289,7 @@ final class SettingsStore: ObservableObject {
         case .saved(let now):
             asking = nil
             drafts[row.id] = nil
+            if row.id == GitHubSettings.logins { forgetLogins(savedIn: now.value) }
             rows = rows.map { $0.id == row.id ? $0.reading(now) : $0 }
             if case .word(let wanted) = change.value, wanted != now.value {
                 tell(row, .problem(SettingsWords.savedOtherwise(now.value)))
@@ -325,6 +334,7 @@ final class SettingsStore: ObservableObject {
 
     private func forgetTyped() {
         drafts = [:]
+        (loginDrafts, newLogin) = ([:], NewLogin())
         forgetKeys()
     }
 }

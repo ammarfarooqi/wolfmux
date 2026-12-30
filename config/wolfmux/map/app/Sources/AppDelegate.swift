@@ -131,7 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return SettingsWindow(typing: typing, source: NoSettings(), writer: LockedSettings())
         }
         let source = TeamctlSettings(teamctl: teamctl)
-        return SettingsWindow(typing: typing, source: source, writer: TouchSettings(teamctl: teamctl, source: source))
+        return SettingsWindow(typing: typing, source: source, writer: TouchSettings(teamctl: teamctl, source: source),
+                              github: server.map { MapRepositories(channel: $0.channel) } ?? NoRepositories())
     }
 
     @objc private func showAbout(_ sender: Any?) {

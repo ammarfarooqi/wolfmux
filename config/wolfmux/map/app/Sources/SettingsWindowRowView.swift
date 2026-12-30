@@ -22,6 +22,9 @@ struct SettingsRowView: View {
                 Spacer(minLength: 0)
                 SettingsControl(store: store, row: row, hint: hint)
             }
+            if case .logins(let logins) = row.control, isChangeable {
+                SettingsLogins(store: store, row: row, logins: logins, hint: hint).disabled(store.isBusy)
+            }
             facts
             if store.canGoBack(row) {
                 Button(SettingsWords.backToDefault) { store.goBack(row) }
@@ -143,6 +146,7 @@ struct SettingsControl: View {
             }
             .labelsHidden()
             .fixedSize()
+        case .logins: EmptyView()  // A list needs the whole width: it stands below.
         case .number: typed(width: SettingsLayout.numberField)
         case .text: typed(width: SettingsLayout.textField)
         case .key(let isStored): key(isStored: isStored)

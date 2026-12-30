@@ -413,6 +413,44 @@
    "command": null
   },
   {
+   "id": "WOLFMUX_MAP_GITHUB",
+   "section": 7,
+   "name": "GitHub alerts on the Map",
+   "help": "Asks GitHub about once a minute, with the login already on this Mac.",
+   "where": "owner",
+   "proof": true,
+   "slice": 2,
+   "advanced": false,
+   "shown_only": false,
+   "kind": "bool",
+   "value": "off",
+   "source": "default",
+   "default": "off",
+   "takes_effect": "At once",
+   "command": null,
+   "choices": [
+    "on",
+    "off"
+   ]
+  },
+  {
+   "id": "WOLFMUX_MAP_GITHUB_LOGINS",
+   "section": 7,
+   "name": "GitHub logins",
+   "help": "A repository not named here uses the active login.",
+   "where": "owner",
+   "proof": true,
+   "slice": 2,
+   "advanced": true,
+   "shown_only": false,
+   "kind": "text",
+   "value": "example-org/site=made-up-second",
+   "source": "own",
+   "default": "",
+   "takes_effect": "At once",
+   "command": null
+  },
+  {
    "id": "disk-min-gb",
    "section": 8,
    "name": "Free space to start an agent",
