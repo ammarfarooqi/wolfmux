@@ -48,9 +48,12 @@ final class PersonAtWindow: Presence {
     private var opening = OneTime(seconds: PersonAtWindow.openingSeconds)
     private var monitor: Any?
     private var menuWatch: NSObjectProtocol?
+    private let madeUpFront: (() -> Bool)?
 
-    init(window: NSWindow) {
+    /// `isInFront` is made up in the checks only: their window must not come to the front.
+    init(window: NSWindow, isInFront: (() -> Bool)? = nil) {
         self.window = window
+        madeUpFront = isInFront
         monitor = NSEvent.addLocalMonitorForEvents(matching: PersonAtWindow.acts) { [weak self] event in
             MainActor.assumeIsolated { self?.saw(event) }
             return event
@@ -93,7 +96,7 @@ final class PersonAtWindow: Presence {
 
     private func act() { lastAct = now }
 
-    private var isInFront: Bool { NSApp.isActive && window?.isKeyWindow == true && isScreenOpen }
+    private var isInFront: Bool { madeUpFront?() ?? (NSApp.isActive && window?.isKeyWindow == true && isScreenOpen) }
 
     func takePress() -> Bool {
         let isFresh = press.take(now)  // Used up in any case.

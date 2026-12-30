@@ -31,10 +31,12 @@ final class MapWindow: NSObject, WKNavigationDelegate {
         configuration.setURLSchemeHandler(loader, forURLScheme: PageLoader.scheme)
         webView = WKWebView(frame: NSRect(origin: .zero, size: MapWindow.size), configuration: configuration)
         webView.isInspectable = false
+        webView.allowsLinkPreview = false  // A preview loads the page of a link inside the app.
         window = NSWindow(contentRect: webView.frame, styleMask: style, backing: .buffered, defer: false)
         super.init()
         loader.presence = presence ?? PersonAtWindow(window: window)
         webView.navigationDelegate = self
+        linkPress.onPressedAndFollowed = { [weak self] in self?.openPressed($0) }
         window.title = "Wolfmux Map"
         window.contentView = webView
         window.isReleasedWhenClosed = false
@@ -114,9 +116,12 @@ final class MapWindow: NSObject, WKNavigationDelegate {
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         if PageLoader.isOwnPage(action.request.url) && action.targetFrame?.isMainFrame == true { return decisionHandler(.allow) }
         decisionHandler(.cancel)
-        // The presses are asked for last: only a link that would open uses them up.
-        guard PullRequestLink.isFollowed(action), let url = action.request.url, linkPress.take(url),
-              loader.presence?.takePress() == true else { return }
+        if PullRequestLink.isFollowed(action), let url = action.request.url { linkPress.follow(url) }
+    }
+
+    /// The person's press is asked for last: only a link that would open uses it up.
+    private func openPressed(_ url: URL) {
+        guard loader.presence?.takePress() == true else { return }
         openInBrowser(url)
     }
 

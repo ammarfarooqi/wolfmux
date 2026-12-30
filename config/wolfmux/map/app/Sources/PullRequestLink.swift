@@ -15,7 +15,7 @@ enum PullRequestLink {
     }
 
     /// A link the map's own page shows, followed. A script can do that by itself (`link.click()`),
-    /// so the caller also asks `LinkPress`.
+    /// so it opens only together with a press that `LinkPress` saw.
     @MainActor
     static func isFollowed(_ action: WKNavigationAction) -> Bool {
         guard action.navigationType == .linkActivated, isAddress(action.request.url) else { return false }
@@ -26,6 +26,8 @@ enum PullRequestLink {
 
 /// The link the person just pressed. A script of the app's own, in a world the page cannot reach, reports
 /// it; the browser engine marks which clicks came from the mouse or the keyboard (`isTrusted`).
+/// The report waits until the page's own handlers are done: a click the page took for itself
+/// (`preventDefault`) follows no link, so a script that then clicks the link has no press.
 @MainActor
 final class LinkPress: NSObject, WKScriptMessageHandler {
     private static let name = "linkPress"
@@ -34,11 +36,16 @@ final class LinkPress: NSObject, WKScriptMessageHandler {
         window.addEventListener('click', (event) => {
           if (!event.isTrusted) return;
           const link = event.composedPath().find((one) => one instanceof HTMLAnchorElement && one.href);
-          window.webkit.messageHandlers.\(name).postMessage(link ? link.href : '');
+          const address = link ? link.href : '';
+          const report = (pressed) => window.webkit.messageHandlers.\(name).postMessage(pressed);
+          report('');  // A new press ends an older one.
+          setTimeout(() => report(event.defaultPrevented ? '' : address), 0);
         }, true);
         """
-    private var address = ""
-    private var press = OneTime(seconds: LinkPress.seconds)
+    /// Runs when one address was both pressed and followed just now, once for each press.
+    var onPressedAndFollowed: (URL) -> Void = { _ in }
+    private var pressed = "", followed: URL?
+    private var press = OneTime(seconds: LinkPress.seconds), follow = OneTime(seconds: LinkPress.seconds)
 
     func watch(_ content: WKUserContentController) {
         let world = WKContentWorld.world(name: LinkPress.name)
@@ -47,14 +54,24 @@ final class LinkPress: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
-        address = message.frameInfo.isMainFrame ? message.body as? String ?? "" : ""
+        pressed = message.frameInfo.isMainFrame ? message.body as? String ?? "" : ""
         press.begin(ProcessInfo.processInfo.systemUptime)
+        match()
     }
 
-    /// Whether this very address was pressed just now. Each press answers yes once.
-    func take(_ url: URL) -> Bool {
-        guard address == url.absoluteString else { return false }
-        address = ""
-        return press.take(ProcessInfo.processInfo.systemUptime)
+    /// The page asked to go to this address.
+    func follow(_ url: URL) {
+        followed = url
+        follow.begin(ProcessInfo.processInfo.systemUptime)
+        match()
+    }
+
+    /// The press and the navigation arrive in either order.
+    private func match() {
+        guard let url = followed, pressed == url.absoluteString else { return }
+        (pressed, followed) = ("", nil)
+        let now = ProcessInfo.processInfo.systemUptime
+        let isPressed = press.take(now), isFollowed = follow.take(now)
+        if isPressed && isFollowed { onPressedAndFollowed(url) }
     }
 }

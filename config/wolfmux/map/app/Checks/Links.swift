@@ -80,6 +80,7 @@ func checkLinks(resources: String) async throws -> Never {
     map.window.orderBack(nil)
     map.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
     guard map.window.screen == nil else { fail("the window is on a screen") }
+    if map.webView.allowsLinkPreview { fail("a link can load its page in a preview") }
 
     func freshPage() async throws {
         map.load()
@@ -91,13 +92,15 @@ func checkLinks(resources: String) async throws -> Never {
         }
         fail("the map did not appear")
     }
-    func click(_ href: String, target: String = "", doing script: String = "0") async throws {
+    /// `saw` gets each event first, as the app's own watch on events does.
+    func click(_ href: String, target: String = "", doing script: String = "0", saw: (NSEvent) -> Void = { _ in }) async throws {
         _ = try await map.webView.callAsyncJavaScript(placeLink, arguments: ["href": href, "target": target], contentWorld: .page)
         _ = try await map.webView.evaluateJavaScript(script)
         for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(
                 with: kind, location: NSPoint(x: 400, y: 300), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: map.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { fail("no event") }
+            saw(event)
             if kind == .leftMouseDown { map.webView.mouseDown(with: event) } else { map.webView.mouseUp(with: event) }
         }
         try await clicked(href)
@@ -163,6 +166,53 @@ func checkLinks(resources: String) async throws -> Never {
         expect([], "a click turned to another address")
     }
 
+    // The page takes the click for itself and follows the same address by script, in the page or outside it.
+    for place in ["document.body.append(a);", ""] {
+        presence.isPressed = true
+        try await click(allowedLinks[0], doing: """
+            document.getElementById('made-up-link').onclick = (e) => {
+              e.preventDefault(); const a = document.createElement('a'); a.href = '\(allowedLinks[0])'; \(place) a.click();
+            }; 0
+            """)
+        try await Task.sleep(for: .milliseconds(300))
+        expect([], "a click the page took for itself")
+    }
+
+    // One press opens once, whatever scripts add to it.
+    let again = "for (const _ of [1, 2]) { const a = document.createElement('a'); a.href = '\(allowedLinks[0])'; document.body.append(a); a.click(); } 0"
+    presence.isPressed = true
+    try await click(allowedLinks[0])
+    expect([allowedLinks[0]], "a press before two script clicks")
+    presence.isPressed = true  // Only the press on the link is used up.
+    _ = try await map.webView.evaluateJavaScript(again)
+    try await Task.sleep(for: .milliseconds(300))
+    expect([], "two script clicks after a press")
+
+    // A press that has not opened anything yet counts for 2 seconds. The short wait shows that it is
+    // the time that ends it.
+    for (wait, wanted) in [(0.3, [allowedLinks[0]]), (2.3, [])] {
+        presence.isPressed = true
+        try await click(allowedLinks[0], doing: "document.getElementById('made-up-link').onclick = (e) => { e.currentTarget.href = '\(other)'; }; 0")
+        expect([], "a press whose link changed")
+        try await Task.sleep(for: .seconds(wait))
+        _ = try await map.webView.evaluateJavaScript(again)
+        try await Task.sleep(for: .milliseconds(300))
+        expect(wanted, "a press \(wait) seconds old")
+    }
+
+    // The app's own presence, fed with the same events. Only "in front" is made up.
+    var isInFront = true
+    let person = PersonAtWindow(window: map.window, isInFront: { isInFront })
+    map.loader.presence = person
+    try await click(allowedLinks[0], saw: person.saw)
+    expect([allowedLinks[0]], "a click the app saw")
+    try await click(allowedLinks[0])
+    expect([], "a click the app did not see")
+    isInFront = false
+    try await click(allowedLinks[0], saw: person.saw)
+    expect([], "a click in a window behind others")
+    map.loader.presence = presence
+
     // The keyboard: Return on the link that has the focus.
     presence.isPressed = true
     map.window.makeFirstResponder(map.webView)
@@ -179,7 +229,7 @@ func checkLinks(resources: String) async throws -> Never {
     }
     try await Task.sleep(for: .seconds(1))
     expect([], "something late")
-    print("scripts \(scripts.count + 3)")
+    print("scripts \(scripts.count + 9)")
     server.endAndWait()
     exit(0)
 }
