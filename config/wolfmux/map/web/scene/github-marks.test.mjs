@@ -35,15 +35,22 @@ test('mark nodes render plain text and remove the old mark and connector', (t) =
   passed.line = firstLine;
 
   const [alert] = place([{ id: 'agent', kind: 'alert', role: name, number: 14,
-    reasons: ['Merge conflict'], problem: 'Could not reach GitHub' }], locate);
+    reasons: ['Merge conflict', 'Merge conflict'], problem: 'Could not reach GitHub' }], locate);
   assert.deepEqual(attached, [alert.node]);
-  assert.match(alert.node.textContent, /#14Merge conflictCould not reach GitHub/);
-  assert.equal(alert.node.children[0].children[1].tag, 'bdi');
-  assert.equal(alert.node.children[0].children[1].textContent, name);
+  assert.match(alert.full.textContent, /#14Merge conflictCould not reach GitHub/);
+  assert.equal(alert.full.children[0].children[1].tag, 'bdi');
+  assert.equal(alert.compact.textContent, name + '1 alert');
+  assert.equal(alert.node.attrs['aria-label'], name + ' · #14 · 1 alert · Merge conflict · Could not reach GitHub');
+  assert.equal(alert.node.attrs.role, 'img');
+
+  const [two] = place([{ id: 'agent', kind: 'alert', role: name, number: 14,
+    reasons: ['2 checks failed', 'Merge conflict'] }], locate);
+  assert.equal(two.compact.textContent, name + '2 alerts');
+  assert.match(two.node.attrs['aria-label'], /2 alerts · 2 checks failed · Merge conflict$/);
 
   const line = element('span');
   attached.push(line);
-  alert.line = line;
+  two.line = line;
   assert.deepEqual(place([], locate), []);
   assert.deepEqual(attached, []);
 });

@@ -3,8 +3,10 @@ import { Box3, Matrix4, Vector3 } from '../vendor/three.module.min.js';
 const padding = 4;
 const bucketSize = 40;
 const markReach = 132;
+const compactMarkReach = 60;
 const markClearance = 5;
 const newMarkClearance = 7;
+const growMarkClearance = 8;
 const markOffsets = [];
 for (let outward = 0; outward <= 120; outward += 12) {
   for (let along = -192; along <= 192; along += 12) markOffsets.push({ outward, along });
@@ -75,18 +77,18 @@ function overlaps(a, b) {
     a.top < b.bottom + padding && a.bottom + padding > b.top;
 }
 
-function* markSlots(width, height) {
+function* markSlots(width, height, reach) {
   for (const { outward, along } of markOffsets) {
-    if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > markReach) continue;
+    if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > reach) continue;
     yield ['above', outward, along];
   }
   for (const { outward, along } of markOffsets) {
-    if (Math.hypot(outward, Math.max(0, Math.abs(along) - height / 2 + 8)) > markReach) continue;
+    if (Math.hypot(outward, Math.max(0, Math.abs(along) - height / 2 + 8)) > reach) continue;
     yield ['right', outward, along];
     yield ['left', outward, along];
   }
   for (const { outward, along } of markOffsets) {
-    if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > markReach) continue;
+    if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > reach) continue;
     yield ['below', outward, along];
   }
 }
@@ -415,11 +417,12 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     updateProjection();
     visibleMarks = [];
     // Measure nodes and controls before this frame updates any label transforms.
+    const size = (node) => ({ width: node.offsetWidth, height: node.offsetHeight });
     const measuredMarks = marks.map((mark) => {
       if (!markSizes.has(mark.node)) markSizes.set(mark.node, {
-        width: mark.node.offsetWidth, height: mark.node.offsetHeight,
+        full: size(mark.full ?? mark.node), compact: mark.compact && size(mark.compact),
       });
-      if (!markState.has(mark)) markState.set(mark, { slot: null, miss: null });
+      if (!markState.has(mark)) markState.set(mark, { slot: null, form: 'full', miss: null });
       return [mark, markSizes.get(mark.node), markState.get(mark)];
     });
     const measuredTags = tags.map((tag) => [tag, tag.node.offsetWidth, tag.node.offsetHeight]);
@@ -779,50 +782,84 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     const gapCache = new Map();
     const orderedMarks = [...measuredMarks.filter(([mark]) => mark.kind === 'alert'),
       ...measuredMarks.filter(([mark]) => mark.kind !== 'alert')];
-    for (const [mark, { width: w, height: h }, state] of orderedMarks) {
+
+    function fitMark(body, size, slot, gaps, clearance) {
+      if (!slot || !size) return null;
+      const location = markLocation(body, size.width, size.height, slot);
+      return fits(location.rect, Infinity, clearance) && fitsIslandGaps(location.rect, gaps) ? location : null;
+    }
+
+    function findMarkSlot(body, size, gaps, reach) {
+      if (!size) return null;
+      size.slots ??= [...markSlots(size.width, size.height, reach)];
+      for (const slot of size.slots) {
+        const location = fitMark(body, size, slot, gaps, newMarkClearance);
+        if (location) return { slot, location };
+      }
+      return null;
+    }
+
+    for (const [mark, sizes, state] of orderedMarks) {
       mark.rect = null;
       const body = markBodies.get(mark.anchor);
       if (body) {
         if (!gapCache.has(mark.island)) gapCache.set(mark.island, facingGaps(projectIsland(mark.island), islands));
         const gaps = gapCache.get(mark.island);
-        let location = state.slot && markLocation(body, w, h, state.slot);
-        if (!location || !fitsIslandGaps(location.rect, gaps) || !fits(location.rect, Infinity, markClearance)) {
+        let location = fitMark(body, sizes[state.form], state.slot, gaps, markClearance);
+        if (location && state.form === 'compact') {
+          // Require extra clearance to expand, including after text changes.
+          const larger = fitMark(body, sizes.full, state.slot, gaps, growMarkClearance);
+          if (larger) {
+            state.form = 'full';
+            location = larger;
+          }
+        }
+        if (!location) {
           state.slot = null;
-          location = null;
           // Retry a miss only when local geometry changes by enough to make a
           // buffered slot plausible. Unrelated islands need not trigger a search.
+          const { width, height } = sizes.full;
+          const shortWidth = sizes.compact?.width ?? 0;
+          const shortHeight = sizes.compact?.height ?? 0;
+          const w = Math.max(width, shortWidth), h = Math.max(height, shortHeight);
           const region = { left: body.left - markReach - w, right: body.right + markReach + w,
             top: body.top - markReach - h, bottom: body.bottom + markReach + h };
-          const key = `${w},${h}/` + [edge, body, ...occupiedRects.filter((rect) => overlaps(region, rect))]
+          const key = `${width},${height},${shortWidth},${shortHeight}/` + [edge, body, ...occupiedRects.filter((rect) => overlaps(region, rect))]
             .flatMap(({ left, top, right, bottom }) => [left, top, right, bottom].map((value) => Math.round(value / 2)))
             .join(',') + '/' + gaps.map(({ x, y, ux, uy, shore, halfWidth }) =>
               [Math.round(x / 2), Math.round(y / 2), ux.toFixed(2), uy.toFixed(2), Math.round(shore / 2), Math.round(halfWidth / 2)].join(',')).join('/');
           if (key !== state.miss) {
             state.miss = key;
-            for (const slot of markSlots(w, h)) {
-              const candidate = markLocation(body, w, h, slot);
-              if (!fits(candidate.rect, Infinity, newMarkClearance) || !fitsIslandGaps(candidate.rect, gaps)) continue;
-              state.slot = slot;
+            const full = findMarkSlot(body, sizes.full, gaps, markReach);
+            const found = full ?? findMarkSlot(body, sizes.compact, gaps, compactMarkReach);
+            if (found) {
+              state.slot = found.slot;
+              state.form = full ? 'full' : 'compact';
               state.miss = null;
-              location = candidate;
-              break;
+              location = found.location;
             }
           }
         }
         if (location) {
           const [side] = state.slot;
           const { rect, fromX, fromY } = location;
+          const { width, height } = sizes[state.form];
+          if (mark.node.dataset.form !== state.form) {
+            mark.node.dataset.form = state.form;
+            mark.node.style.width = `${width}px`;
+            mark.node.style.height = `${height}px`;
+          }
           show(mark, mark.node, rect);
           visibleMarks.push(mark);
           if (mark.node.dataset.side !== side) mark.node.dataset.side = side;
           const lateral = side === 'left' || side === 'right';
           const rawArrow = lateral ? fromY - rect.top : fromX - rect.left;
-          const arrow = Math.round(Math.max(8, Math.min((lateral ? h : w) - 8, rawArrow))) + 'px';
+          const arrow = Math.round(Math.max(8, Math.min((lateral ? height : width) - 8, rawArrow))) + 'px';
           if (mark.arrow !== arrow) {
             mark.arrow = arrow;
             mark.node.style.setProperty('--mark-arrow', arrow);
           }
-          updateLeader(mark, fromX, fromY, true);
+          updateLeader(mark, fromX, fromY, state.form === 'full');
         }
       } else state.miss = null;
       if (!mark.rect) updateLeader(mark, 0, 0);
