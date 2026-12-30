@@ -415,9 +415,40 @@
 .map-github-list { margin: 0; padding: 0; list-style: none; }
 .map-github-list li + li { border-top: 1px solid var(--wm-border, var(--line)); margin-top: 5px; padding-top: 5px; }
 .map-github-row { min-width: 0; overflow-wrap: anywhere; }
-.map-github-title { margin: 0; font-size: 13px; font-weight: 550; }
+.map-github-title { margin: 0; font-size: 14px; font-weight: 650; }
 .map-github-meta { margin: 3px 0; font-size: 12px; color: var(--wm-muted, var(--muted, inherit)); }
 .map-github-meta:not([hidden]) { display: block; }
+.map-github-inline-age > .map-github-meta { display: inline; }
+.map-github-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.map-github-statuses {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 10px 0;
+  gap: 4px 20px;
+  font-size: 13px;
+}
+.map-github-statuses dt { color: var(--wm-muted, var(--muted, inherit)); }
+.map-github-statuses dd { margin: 0; }
+.map-github-status-icon { display: inline-block; width: 1.25em; }
+.map-github-statuses [data-tone="good"], .map-github-event-heading[data-tone="good"] { color: var(--wm-accent-ink, var(--mint)); }
+.map-github-statuses [data-tone="alert"], .map-github-event-heading[data-tone="alert"],
+.map-github-reasons, .map-github-pr-icon { color: var(--wm-danger, var(--danger)); }
+.map-github-reasons { margin: 4px 0; font-size: 13px; }
+.map-github-title .map-github-pr-icon {
+  display: inline-block;
+  vertical-align: -.2em;
+  margin-inline-end: 4px;
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.map-github-event-copy { display: inline-grid; min-width: 0; gap: 3px; }
+.map-github-event-detail { color: var(--wm-muted, var(--muted, inherit)); }
+.wm-event-button .map-github-event-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-github-link {
   display: inline-block;
   padding-block: 3px;
@@ -426,6 +457,7 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.map-github-link::after { content: '\2197'; display: inline-block; margin-inline-start: 4px; }
 
 .wm-controls {
   grid-area: controls;

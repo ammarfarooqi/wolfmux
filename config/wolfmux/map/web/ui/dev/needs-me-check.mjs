@@ -270,7 +270,7 @@ async function run(browser, scene, width, theme = 'archipelago') {
   try {
     await page.goto(origin + '/?theme=' + theme + '#key=fixture-key');
     if (alerts.length) {
-      const primary = page.getByRole('button', { name: 'What needs me ' + asks.length, exact: true });
+      const primary = page.getByRole('button', { name: 'What needs me ' + (asks.length + alerts.length), exact: true });
       const indicator = primary.locator('.map-questions-alert-indicator');
       await visible(indicator);
       const alertEntry = page.getByRole('button', { name: 'Approvals and alerts (' + alerts.length + ')', exact: true });
@@ -288,7 +288,7 @@ async function run(browser, scene, width, theme = 'archipelago') {
     const dialog = page.locator('.map-questions-dialog[open]');
     await visible(dialog);
     await visible(dialog.getByRole('heading', { name: 'What needs me', exact: true }));
-    await visible(page.locator('.map-questions-entry').getByText(String(asks.length), { exact: true }));
+    await visible(page.locator('.map-questions-entry').getByText(String(asks.length + alerts.length), { exact: true }));
     assert.equal(await page.getByRole('button', { name: /^Questions for you/ }).count(), 0);
     const first = card(dialog, asks[0] ?? digest);
     const second = card(dialog, approval);
@@ -597,7 +597,7 @@ async function run(browser, scene, width, theme = 'archipelago') {
       await entry.waitFor({ state: 'attached' });
       const alertLink = dialog.getByRole('button', { name: label, exact: true });
       await visible(alertLink);
-      await count(dialog, asks.length);
+      await count(dialog, asks.length + alerts.length);
       if (!asks.length) assert.equal(await dialog.getByText('You’re all caught up', { exact: true }).count(), 0);
       await screenshot(page, scene, width);
       await alertLink.press('Enter');

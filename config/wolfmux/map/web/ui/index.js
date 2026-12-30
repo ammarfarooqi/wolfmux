@@ -3,7 +3,10 @@ import {
   createSnapshotFreshness, mergeEvents, messageConnectionText, sortTasks, stateLabel, timeSince,
 } from './model.mjs';
 import { alertCount, createWorkList, needsHuman, workCount } from './commands.mjs';
-import { agentPullRequests, githubAgentCard, githubDirectory, githubEventDetails, updateGithubAges } from './github.mjs';
+import {
+  agentPullRequests, filterGithubEventBatch, githubAgentCard, githubDirectory, githubEventCopy, githubEventDetails,
+  githubEventLines, updateGithubAges,
+} from './github.mjs';
 
 const MODEL_KEY = [
   ['opus', 'Opus', '◆'], ['fable', 'Fable', '▲'], ['sonnet', 'Sonnet', '●'],
@@ -256,6 +259,7 @@ export function createPanel(host, {
   let selectedTeam = null;
   let selectedEvent = null;
   let events = [];
+  let githubEventsId;
   let agents = new Map();
   let teams = new Map();
   let needs = [];
@@ -548,14 +552,19 @@ export function createPanel(host, {
     detail.region.hidden = !(selected || selectedTeam || selectedEvent);
     detail.region.setAttribute('aria-label', title);
     detail.heading.textContent = title;
-    const eventLabels = selectedEvent ? [selectedEvent.from, selectedEvent.to, selectedEvent.by].map(eventEndpoint) : [];
+    const eventLabels = githubEvent ? githubEventLines(selectedEvent, snapshot) :
+      selectedEvent ? [selectedEvent.from, selectedEvent.to, selectedEvent.by].map(eventEndpoint) : [];
     const prs = agentInfo ? agentPullRequests(snapshot, agentInfo.agent.id) : [];
     const signature = JSON.stringify([selected, selectedTeam, agentInfo?.agent, agentInfo?.team.name,
       agentInfo?.project.id, teamInfo?.team, teamInfo?.project.id, selectedEvent, eventLabels, waiting?.dataset.questionKey,
       prs, prs.length ? snapshot.github : null]);
     if (signature === detailSignature) return;
     detailSignature = signature;
-    if (githubEvent) details.replaceChildren(githubEventDetails(selectedEvent, eventEndpoint));
+    if (githubEvent) {
+      const card = githubEventDetails(selectedEvent, snapshot);
+      for (const link of card.querySelectorAll('[data-github-link]')) link.dataset.focusKey = link.dataset.githubLink;
+      replaceList(details, [card], detail.heading);
+    }
     else if (selectedEvent) details.replaceChildren(...renderCourier(selectedEvent, eventEndpoint, now));
     else if (agentInfo) {
       const parts = renderAgent(agentInfo.agent, agentInfo.team, agentInfo.project, now);
@@ -647,7 +656,11 @@ export function createPanel(host, {
   }
 
   function renderActivity() {
-    const labels = events.map((event) => describeEvent(event, activityActor));
+    const labels = events.map((event) => {
+      if (event.kind !== 'github_pr') return describeEvent(event, activityActor);
+      const { heading, detail } = githubEventLines(event, snapshot);
+      return heading + ' · ' + detail;
+    });
     const signature = JSON.stringify([events, labels]);
     if (signature === activitySignature) return;
     activitySignature = signature;
@@ -659,7 +672,8 @@ export function createPanel(host, {
       });
       button.dataset.focusKey = event.key;
       button.title = labels[index];
-      button.append(element('span', 'wm-event-subject', labels[index]));
+      button.append(event.kind === 'github_pr' ? githubEventCopy(event, snapshot) :
+        element('span', 'wm-event-subject', labels[index]));
       row.append(button);
       return row;
     });
@@ -699,11 +713,14 @@ export function createPanel(host, {
   function setSnapshot(value) {
     const now = Date.now();
     snapshot = value;
-    if (value.github?.on) {
-      events = mergeEvents(events, (value.recent_events ?? []).filter(({ kind }) => kind === 'github_pr'));
-    } else {
+    const eventsId = value.github?.events_id;
+    if (!value.github?.on || (eventsId !== undefined && eventsId !== githubEventsId)) {
       events = events.filter(({ kind }) => kind !== 'github_pr');
       if (selectedEvent?.kind === 'github_pr') selectedEvent = null;
+    }
+    if (eventsId !== undefined) githubEventsId = eventsId;
+    if (value.github?.on) {
+      events = mergeEvents(events, (value.recent_events ?? []).filter(({ kind }) => kind === 'github_pr'));
     }
     commands?.snapshot(value);
     snapshotFreshness.observe(value);
@@ -744,8 +761,8 @@ export function createPanel(host, {
     updateTimes(now);
   }
 
-  function addEvents(incoming) {
-    if (!snapshot?.github?.on) incoming = incoming.filter(({ kind }) => kind !== 'github_pr');
+  function addEvents(incoming, { githubEventsId: responseId } = {}) {
+    incoming = filterGithubEventBatch(incoming, snapshot?.github?.on, githubEventsId, responseId);
     if (!incoming.length) return;
     events = mergeEvents(events, incoming);
     renderActivity();

@@ -39,6 +39,7 @@ function workListDocument(t) {
     return {
       tag, children: [], textContent: '', attrs: {}, dataset: {},
       append(...children) { this.children.push(...children); },
+      prepend(...children) { this.children.unshift(...children); },
       replaceChildren(...children) { this.children = children; },
       addEventListener(event, callback) { listeners[event] = callback; },
       send(event) { listeners[event](); },
@@ -51,6 +52,7 @@ function workListDocument(t) {
       },
       set innerHTML(_) { throw new Error('The renderer must set plain text'); },
       setAttribute(name, value) { this.attrs[name] = value; },
+      removeAttribute(name) { delete this.attrs[name]; },
       toggleAttribute(name, force) {
         if (force) this.attrs[name] = '';
         else delete this.attrs[name];
@@ -64,12 +66,20 @@ function workListDocument(t) {
   const find = (node, predicate) => [node, ...descendants(node)].find(predicate);
   const doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', {
-    configurable: true, value: { activeElement: null, head: element('head'), createElement: element },
+    configurable: true, value: { activeElement: null, head: element('head'), createElement: element,
+      createElementNS: (_ns, tag) => element(tag) },
   });
   t.after(() => {
     if (doc) Object.defineProperty(globalThis, 'document', doc);
     else delete globalThis.document;
   });
+  if (!globalThis.ResizeObserver) {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    t.after(() => { delete globalThis.ResizeObserver; });
+  }
   return { element, find };
 }
 
@@ -80,13 +90,62 @@ const githubAlert = { ...githubFixture.trouble[0], text: hostileTitle };
 const githubEvent = { ...githubFixture.recent_events.find((event) => event.number === githubPR.number), subject: hostileTitle };
 const githubSnapshot = { ...githubFixture, prs: [githubPR], trouble: [githubAlert], projects: [] };
 
+const waitingApproval = { kind: 'approval', text: 'Waiting for permission' };
+const stoppedLead = { kind: 'lead_down', text: 'Lead is stopped' };
+const question = { project: 'shop', id: 'm1', digest: 'a'.repeat(64), body: 'Which option?' };
+const badgeCases = [
+  { name: 'one approval', trouble: [waitingApproval], expected: '1' },
+  { name: 'an answered approval', trouble: [waitingApproval], after: [], expected: '0' },
+  { name: 'a stopped lead', trouble: [stoppedLead], expected: '1' },
+  { name: 'one question and one approval', trouble: [{ kind: 'human_ask' }, waitingApproval], asks: [question], expected: '2' },
+  { name: 'a blocked task and a GitHub alert', trouble: [{ kind: 'blocked' }, githubAlert], expected: '0' },
+  { name: 'a truncated question list and one approval', trouble: [waitingApproval], asks: [question], more: true, expected: '2+' },
+];
+
+for (const { name, trouble, after, asks = [], more = false, expected } of badgeCases) {
+  test('What needs me badge, dialog count, and name agree for ' + name, async (t) => {
+    const { find } = workListDocument(t);
+    const view = createWorkList({ readAsks: async () => ({ asks, more }) });
+    t.after(() => view.dispose());
+    const badge = () => find(view.questions.entry, (node) => node.className === 'map-questions-count').textContent;
+    const header = () => find(view.questions.dialog, (node) => node.className === 'map-questions-count').textContent;
+    assert.equal(badge(), '—');
+    assert.equal(header(), '—');
+    assert.equal(view.questions.entry.attrs['aria-label'], 'What needs me not known yet');
+    view.snapshot({ ...githubSnapshot, trouble });
+    assert.equal(badge(), '—', 'an unloaded questions feed still shows a dash');
+    view.questions.setActive(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (after) {
+      assert.equal(badge(), '1', 'the badge showed the approval before it was answered');
+      view.snapshot({ ...githubSnapshot, trouble: after });
+    }
+    assert.equal(badge(), expected);
+    assert.equal(header(), expected);
+    assert.equal(view.questions.entry.attrs['aria-label'], 'What needs me ' + expected);
+    assert.equal(Object.hasOwn(view.questions.entry.attrs, 'data-has-requests'), expected !== '0');
+  });
+}
+
+test('What needs me stays unknown if questions arrive before the first snapshot', async (t) => {
+  const { find } = workListDocument(t);
+  const view = createWorkList({ readAsks: async () => ({ asks: [question], count: 1 }) });
+  t.after(() => view.dispose());
+  view.questions.setActive(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  const badge = find(view.questions.entry, (node) => node.className === 'map-questions-count');
+  assert.equal(badge.textContent, '—');
+  view.snapshot({ ...githubSnapshot, trouble: [waitingApproval] });
+  assert.equal(badge.textContent, '2');
+});
+
 test('all GitHub rows keep hostile titles as text and require their own exact PR URL', (t) => {
   const { find } = workListDocument(t);
   const renders = (url) => [
     githubAgentCard(githubSnapshot.github, [{ ...githubPR, url }]),
     githubDirectory({ ...githubSnapshot, prs: [{ ...githubPR, url }] }),
     githubAlertRow({ ...githubAlert, url }, githubSnapshot),
-    githubEventDetails({ ...githubEvent, url }, (id) => id),
+    githubEventDetails({ ...githubEvent, url }, githubSnapshot),
   ];
   for (const view of renders(githubPR.url)) {
     assert.ok(find(view, (node) => node.textContent.includes(hostileTitle)));
@@ -104,6 +163,32 @@ test('all GitHub rows keep hostile titles as text and require their own exact PR
   }
 });
 
+test('GitHub copy uses assigned names, supports underscore owners, and separates the status rows', (t) => {
+  const { find } = workListDocument(t);
+  const projects = [{ id: githubPR.project, teams: [{ id: githubPR.team, name: 'Lantern',
+    agents: [{ id: githubPR.agent, role: 'shore' }] }] }];
+  const repo = 'some_owner/shop';
+  const url = `https://github.com/${repo}/pull/${githubPR.number}`;
+  const pr = { ...githubPR, repo, url };
+  const snapshot = { ...githubSnapshot, projects, prs: [pr] };
+  const card = githubAgentCard(snapshot.github, [pr]);
+  assert.deepEqual(card.querySelectorAll('dt').map(({ textContent }) => textContent), ['Checks', 'Review', 'Merge']);
+  assert.match(card.querySelectorAll('dd')[0].textContent, /^2 checks failed/);
+  assert.equal(card.querySelector('a').href, url);
+
+  const alert = githubAlertRow({ ...githubAlert, repo, url }, snapshot);
+  assert.ok(find(alert, (node) => node.textContent === 'Lantern · shore'));
+  assert.equal(find(alert, (node) => node.textContent.includes(githubPR.agent)), undefined);
+  assert.equal(alert.querySelector('a').href, url);
+
+  const unmatched = githubAlertRow({ ...githubAlert, agent: null }, snapshot);
+  assert.ok(find(unmatched, (node) => node.textContent === 'shop · no agent linked'));
+  const details = githubEventDetails(githubEvent, snapshot);
+  assert.match(details.querySelector('strong').textContent, /^Checks failed · #101$/);
+  assert.ok(find(details, (node) => node.textContent.includes('Lantern · shore · ' + hostileTitle)));
+  assert.equal(find(details, (node) => node.textContent.includes(githubPR.agent)), undefined);
+});
+
 test('the directory keeps a PR under its project when the linked agent is absent', (t) => {
   const { find } = workListDocument(t);
   const projects = [{ id: githubPR.project, name: 'Shop', teams: [] }];
@@ -116,15 +201,24 @@ test('the directory keeps a PR under its project when the linked agent is absent
   assert.equal(find(githubDirectory({ ...githubSnapshot, projects }), (node) => node.textContent === hostileTitle), undefined);
 });
 
+test('the directory states each read problem once and keeps dated last-known facts', (t) => {
+  const { find } = workListDocument(t);
+  const aged = { ...githubFixture, projects: [] };
+  const directory = githubDirectory(aged);
+  const misses = directory.querySelectorAll('p').filter((node) => node.textContent === 'Could not reach GitHub');
+  assert.equal(misses.length, 1);
+  assert.ok(find(directory, (node) => node.textContent.startsWith('Last known · Open · Checks passed')));
+  assert.ok(find(directory, (node) => node.dateTime === githubFixture.prs.at(-1).checked_at && node.title));
+  assert.ok(find(directory, (node) => node.textContent === 'No access to this repository'));
+  for (const [state, expected] of [['no_gh', 'GitHub CLI (gh) is unavailable'], ['no_login', 'GitHub login is unavailable']]) {
+    const feature = githubDirectory({ ...aged, prs: [], github: { ...aged.github, state } });
+    assert.equal(feature.querySelectorAll('p').length, 1);
+    assert.equal(feature.querySelector('p').textContent, expected);
+  }
+});
+
 test('the drawer renders approvals before PR alerts and updates retained data when a read fails', (t) => {
   const { element, find } = workListDocument(t);
-  if (!globalThis.ResizeObserver) {
-    globalThis.ResizeObserver = class {
-      observe() {}
-      disconnect() {}
-    };
-    t.after(() => { delete globalThis.ResizeObserver; });
-  }
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(githubPR.checked_at) });
   const view = createWorkList({ read: async () => ({ recent: [] }), readAsks: async () => ({ asks: [] }) });
   t.after(() => view.dispose());
@@ -138,10 +232,9 @@ test('the drawer renders approvals before PR alerts and updates retained data wh
   assert.ok(find(cards()[0], (node) => node.textContent === approval.text));
   assert.ok(find(cards()[1], (node) => node.textContent === hostileTitle));
   const aged = () => cards()[1].querySelector('[data-github-age]');
-  assert.equal(aged()?.hidden, true);
+  assert.equal(aged()?.textContent, 'Checked just now');
   updateGithubAges(host, Date.parse(githubPR.checked_at) + 181_000);
   assert.equal(aged().textContent, 'Last checked 3 min ago');
-  assert.equal(aged().hidden, false);
 
   for (const [state, expected] of [['unreachable', 'Could not reach GitHub'], ['limited', 'GitHub rate limit reached'],
     ['no_gh', 'GitHub CLI (gh) is unavailable'], ['no_login', 'GitHub login is unavailable']]) {
@@ -149,8 +242,8 @@ test('the drawer renders approvals before PR alerts and updates retained data wh
       ...snapshot.github, repos: [{ ...snapshot.github.repos[0], state }],
     };
     view.snapshot({ ...snapshot, github });
-    assert.ok(find(cards()[1], (node) => node.textContent === expected));
-    assert.ok(find(cards()[1], (node) => node.textContent.includes('Checks failed · Merge conflict')));
+    assert.ok(find(cards()[1], (node) => node.textContent.includes(expected)));
+    assert.ok(find(cards()[1], (node) => node.textContent.includes('2 checks failed · Merge conflict')));
     const card = githubAgentCard(github, [githubPR]);
     assert.ok(find(card, (node) => node.textContent === expected));
     updateGithubAges(card, Date.parse(githubPR.checked_at) + 480_000);

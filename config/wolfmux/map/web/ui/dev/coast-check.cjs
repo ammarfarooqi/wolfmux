@@ -1173,7 +1173,7 @@ async function checkWaiting(browser, width, mode) {
       await mockApi(page, { ...onlyBlocked, trouble: [...blockedTrouble, reply, approval] });
       for (const theme of ['archipelago', 'islands']) {
         await page.goto(origin + '/?theme=' + theme + '#key=generated-fixture');
-        const button = page.getByRole('button', { name: 'What needs me 1', exact: true });
+        const button = page.getByRole('button', { name: 'What needs me 2', exact: true });
         await button.waitFor();
         await button.click();
         const modal = page.getByRole('dialog', { name: 'What needs me' });
