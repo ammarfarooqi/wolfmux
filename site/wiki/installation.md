@@ -96,12 +96,18 @@ brew upgrade --cask ammarfarooqi/wolfmux/wolfmux-map
 ### Disk image
 
 1. Install or update Wolfmux using the Homebrew steps above for Wolfmux itself.
-2. Download the Wolfmux Map disk image (`.dmg`) from the [latest Wolfmux release on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/latest).
+2. Download the Wolfmux Map disk image (`.dmg`) from the [download page](/download/).
 3. Open the disk image and drag **Wolfmux Map** into **Applications**. For an update, quit the app first and choose **Replace** when prompted. Eject the disk image and open Wolfmux Map from Applications.
 
 ### First open on macOS
 
-Wolfmux Map is signed ad hoc, without a paid Apple Developer ID certificate. On first open, macOS may warn that Apple cannot check the app and block it. If you trust the download, dismiss the alert, open **System Settings**, choose **Privacy & Security**, and click **Open Anyway** under **Security**. Confirm and authenticate if prompted. macOS may ask again after an update. [Apple’s instructions for opening an unnotarized app](https://support.apple.com/en-us/102445)
+The app is not notarized by Apple, so macOS warns you and may refuse to open it. If you trust the download:
+
+1. Try to open Wolfmux Map once, then close the warning.
+2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**.
+3. Click **Open Anyway** next to Wolfmux Map, then confirm with your password or Touch ID.
+
+macOS may ask again after an update. See [Apple's instructions](https://support.apple.com/en-us/102445). You can also use the Map without the app: run `teamctl map`.
 
 ## Verify with teamctl doctor
 

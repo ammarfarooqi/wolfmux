@@ -33,6 +33,10 @@ version from the repository root and commit the resulting file.
 node site/deploy/sync-released-version.mjs
 ```
 
+When the release has a new Wolfmux Map disk image, also set its version and
+SHA-256 in `site/map-download.json`. The build makes `/download/` and
+`/download/version.txt` from it; the app reads that file for **Check for Updates**.
+
 Both publish paths run this script with `--check`. The check reads GitHub's
 latest published stable release and fails if GitHub cannot supply it or the
 recorded version differs. Normal builds and tests run offline.

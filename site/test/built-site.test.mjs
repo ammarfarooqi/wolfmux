@@ -187,3 +187,13 @@ test('each page stays within the compressed stylesheet and script budgets', () =
   }
   console.log('Maximum gzip bytes per page', max);
 });
+
+test('the download page and the update file name the same Mac app version', () => {
+  const { version, sha256 } = JSON.parse(fs.readFileSync(path.join(SITE_DIR, 'map-download.json'), 'utf8'));
+  const download = pages.find((p) => p.url === '/download/');
+  assert.ok(download);
+  assert.equal(fs.readFileSync(path.join(DIST, 'download/version.txt'), 'utf8'), `${version}\n`);
+  assert.ok(download.html.includes(`/releases/download/v${version}/Wolfmux-Map-${version}.dmg`));
+  assert.ok(download.html.includes(sha256));
+  assert.doesNotMatch(download.html, /@[A-Z0-9_]+@/);
+});

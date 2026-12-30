@@ -59,7 +59,7 @@ Run the install line again: `curl -fsSL https://raw.githubusercontent.com/ammarf
 
 ### How do I install or update Wolfmux Map?
 
-Install or update Wolfmux first, then the app. Use Homebrew or download the disk image from the Wolfmux release. See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac).
+Install or update Wolfmux first, then the app. Use Homebrew or download the disk image from the [download page](/download/). See [Mac app installation and updates](/wiki/installation/#wolfmux-map-for-mac).
 
 ### Where do worktrees live?
 

@@ -23,6 +23,7 @@ const PAGES = {
   reference: '/docs/',
   article: '/docs/adr/0004-dedicated-tmux-server/',
   notes: '/release-notes/',
+  download: '/download/',
 };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.avif': 'image/avif', '.webp': 'image/webp' };
 
