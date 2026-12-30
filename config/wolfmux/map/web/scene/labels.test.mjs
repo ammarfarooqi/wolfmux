@@ -207,10 +207,14 @@ test('a compact GitHub mark avoids crowded geometry and grows again when the spa
   }
 
   mark.node = node();
-  labels.draw([anchor, neighbour], { marks: [mark], reserved: [control] });
-  assert.equal(mark.node.dataset.form, 'compact');
-  assert.deepEqual(mark.rect, compact);
+  mark.full = node(92, 18);
+  for (let frame = 0; frame < 3; frame += 1) {
+    labels.draw([anchor, neighbour], { marks: [mark], reserved: [control] });
+    assert.equal(mark.node.dataset.form, 'compact', 'updated text alone must not expand the mark');
+    assert.deepEqual(mark.rect, compact);
+  }
 
+  labels.draw([anchor, neighbour], { marks: [mark], reserved: [{ ...control, bottom: 44 }] });
   labels.draw([anchor, neighbour], { marks: [mark] });
   assert.equal(mark.node.dataset.form, 'full');
   assert.equal(mark.node.dataset.side, 'above');
@@ -219,21 +223,24 @@ test('a compact GitHub mark avoids crowded geometry and grows again when the spa
   assert.equal(mark.node.style.visibility, 'hidden');
 });
 
-test('a GitHub mark measures a node once and avoids the projected lighthouse', (t) => {
+test('a GitHub mark measures both forms once and avoids the projected lighthouse', (t) => {
   const { labels } = setup(t);
   const anchor = item(220, 123, 93, { left: 207, right: 233, top: 123, bottom: 153 });
   anchor.skip = true;
-  let reads = 0;
-  const label = node(94, 34);
-  Object.defineProperty(label, 'offsetWidth', { get() { reads += 1; return 94; } });
-  const mark = { node: label, anchor, kind: 'alert' };
+  let fullReads = 0, compactReads = 0;
+  const full = node(94, 34);
+  const compact = node(82, 22);
+  Object.defineProperty(full, 'offsetWidth', { get() { fullReads += 1; return 94; } });
+  Object.defineProperty(compact, 'offsetWidth', { get() { compactReads += 1; return 82; } });
+  const mark = { node: node(), full, compact, anchor, kind: 'alert' };
   const lighthouse = new Box3(new Vector3(182, 41, 0), new Vector3(257, 98, 1));
   for (let frame = 0; frame < 8; frame += 1) {
     labels.draw([anchor], { marks: [mark], markObstacles: [lighthouse] });
     assert.ok(mark.rect);
     assert.ok(!overlaps(mark.rect, { left: 174, top: 33, right: 265, bottom: 106 }));
   }
-  assert.equal(reads, 1);
+  assert.equal(fullReads, 1);
+  assert.equal(compactReads, 1);
 });
 
 test('a free remembered side stays chosen through small obstacle moves', t => {
