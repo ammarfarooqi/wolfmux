@@ -1,5 +1,6 @@
 // Run with node --test config/wolfmux/map/web/ui/model.test.mjs. Uses generated data only.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -7,6 +8,9 @@ import {
   messageConnectionText,
   snapshotAge, sortTasks, stateLabel, timeSince,
 } from './model.mjs';
+import { alertCount, drawerAlerts, workCount } from './commands.mjs';
+
+const githubFixture = JSON.parse(readFileSync(new URL('../../../../../tests/map/github-snapshot.json', import.meta.url)));
 
 const NOW = '2026-12-29T09:30:00.000Z';
 const BEFORE = '2026-12-29T09:27:30.000Z';
@@ -191,6 +195,29 @@ test('activity uses the real reporting actor when available', () => {
     'reader reported: Paper');
   assert.equal(describeEvent({ kind: 'task_assigned', from: 'lead', subject: 'Paper' }, label), 'lead assigned: Paper');
   assert.equal(describeEvent({ kind: 'message', from: null, subject: null }, label), 'not known sent a message: not known');
+});
+
+test('GitHub PRs count once per row below approvals and keep their own attention keys', () => {
+  const { on, off } = githubFixture;
+  const approval = { kind: 'approval', agent: on.trouble[0].agent };
+  const snapshot = { ...on, trouble: [...on.trouble, approval] };
+  assert.equal(workCount(snapshot), 1);
+  assert.equal(alertCount(snapshot), 4);
+  assert.deepEqual(drawerAlerts(snapshot), [approval, ...on.trouble]);
+  assert.equal(attentionTargets(snapshot.trouble).length, 4);
+  assert.equal(alertCount({ ...snapshot, github: off.github }), 1);
+});
+
+test('GitHub Activity identifies each PR and distinguishes seen time from GitHub time', () => {
+  const lines = githubFixture.on.recent_events.map((event) => describeEvent(event, () => 'alpha'));
+  assert.match(lines[0], /opened.*example-org\/shop #106/i);
+  assert.doesNotMatch(lines[0], /\bseen\b/);
+  for (const [index, label] of ['Review asked', 'Checks passed', 'Checks failed', 'Conflict', 'Changes requested'].entries()) {
+    assert.ok(lines[index + 1].startsWith(label));
+    assert.match(lines[index + 1], /\bseen\b/);
+  }
+  assert.match(lines.at(-1), /merged.*#109/i);
+  assert.doesNotMatch(lines.at(-1), /\bseen\b/);
 });
 
 test('non-string state values display as unknown', () => {
