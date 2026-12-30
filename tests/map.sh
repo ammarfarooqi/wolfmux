@@ -15,6 +15,11 @@ else
     printf '  skip  %s needs Node.js\n' "${path#"$REPO/"}"
   done
 fi
+if [ -n "${WOLFMUX_PREVIEW_CHROMIUM:-}" ] && command -v node >/dev/null 2>&1; then
+  node --experimental-websocket "$REPO/config/wolfmux/map/web/ui/dev/scene-lost-check.mjs"
+else
+  echo "  skip  the lost WebGL picture: needs Node.js and WOLFMUX_PREVIEW_CHROMIUM"
+fi
 
 python3 -B - "$REPO" <<'PY'
 from contextlib import contextmanager, redirect_stderr

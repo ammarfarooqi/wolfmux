@@ -3,7 +3,9 @@
   background-image: none !important;
 }
 
-#scene.wm-scene-unavailable > *,
+/* three.js sets display: block on its canvas itself, and a lost canvas is a white field. */
+#scene.wm-scene-unavailable > * { display: none !important; }
+
 #scene.wm-scene-unavailable + #panel .bay-zoom,
 #scene.wm-scene-unavailable + #panel .wm-legend .wm-section-header p { display: none; }
 
