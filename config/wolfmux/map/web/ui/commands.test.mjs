@@ -52,6 +52,7 @@ function workListDocument(t) {
       },
       set innerHTML(_) { throw new Error('The renderer must set plain text'); },
       setAttribute(name, value) { this.attrs[name] = value; },
+      removeAttribute(name) { delete this.attrs[name]; },
       toggleAttribute(name, force) {
         if (force) this.attrs[name] = '';
         else delete this.attrs[name];
@@ -72,6 +73,13 @@ function workListDocument(t) {
     if (doc) Object.defineProperty(globalThis, 'document', doc);
     else delete globalThis.document;
   });
+  if (!globalThis.ResizeObserver) {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    t.after(() => { delete globalThis.ResizeObserver; });
+  }
   return { element, find };
 }
 
@@ -81,6 +89,43 @@ const githubPR = { ...githubFixture.prs[0], title: hostileTitle };
 const githubAlert = { ...githubFixture.trouble[0], text: hostileTitle };
 const githubEvent = { ...githubFixture.recent_events.find((event) => event.number === githubPR.number), subject: hostileTitle };
 const githubSnapshot = { ...githubFixture, prs: [githubPR], trouble: [githubAlert], projects: [] };
+
+const waitingApproval = { kind: 'approval', text: 'Waiting for permission' };
+const stoppedLead = { kind: 'lead_down', text: 'Lead is stopped' };
+const question = { project: 'shop', id: 'm1', digest: 'a'.repeat(64), body: 'Which option?' };
+const badgeCases = [
+  { name: 'one approval', trouble: [waitingApproval], expected: '1' },
+  { name: 'an answered approval', trouble: [waitingApproval], after: [], expected: '0' },
+  { name: 'a stopped lead', trouble: [stoppedLead], expected: '1' },
+  { name: 'one question and one approval', trouble: [{ kind: 'human_ask' }, waitingApproval], asks: [question], expected: '2' },
+  { name: 'a blocked task and a GitHub alert', trouble: [{ kind: 'blocked' }, githubAlert], expected: '0' },
+  { name: 'a truncated question list and one approval', trouble: [waitingApproval], asks: [question], more: true, expected: '2+' },
+];
+
+for (const { name, trouble, after, asks = [], more = false, expected } of badgeCases) {
+  test('What needs me badge, dialog count, and name agree for ' + name, async (t) => {
+    const { find } = workListDocument(t);
+    const view = createWorkList({ readAsks: async () => ({ asks, more }) });
+    t.after(() => view.dispose());
+    const badge = () => find(view.questions.entry, (node) => node.className === 'map-questions-count').textContent;
+    const header = () => find(view.questions.dialog, (node) => node.className === 'map-questions-count').textContent;
+    assert.equal(badge(), '—');
+    assert.equal(header(), '—');
+    assert.equal(view.questions.entry.attrs['aria-label'], 'What needs me not known yet');
+    view.snapshot({ ...githubSnapshot, trouble });
+    assert.equal(badge(), '—', 'an unloaded questions feed still shows a dash');
+    view.questions.setActive(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (after) {
+      assert.equal(badge(), '1', 'the badge showed the approval before it was answered');
+      view.snapshot({ ...githubSnapshot, trouble: after });
+    }
+    assert.equal(badge(), expected);
+    assert.equal(header(), expected);
+    assert.equal(view.questions.entry.attrs['aria-label'], 'What needs me ' + expected);
+    assert.equal(Object.hasOwn(view.questions.entry.attrs, 'data-has-requests'), expected !== '0');
+  });
+}
 
 test('all GitHub rows keep hostile titles as text and require their own exact PR URL', (t) => {
   const { find } = workListDocument(t);
@@ -162,13 +207,6 @@ test('the directory states each read problem once and keeps dated last-known fac
 
 test('the drawer renders approvals before PR alerts and updates retained data when a read fails', (t) => {
   const { element, find } = workListDocument(t);
-  if (!globalThis.ResizeObserver) {
-    globalThis.ResizeObserver = class {
-      observe() {}
-      disconnect() {}
-    };
-    t.after(() => { delete globalThis.ResizeObserver; });
-  }
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(githubPR.checked_at) });
   const view = createWorkList({ read: async () => ({ recent: [] }), readAsks: async () => ({ asks: [] }) });
   t.after(() => view.dispose());
