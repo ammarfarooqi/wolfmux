@@ -321,6 +321,8 @@
 }
 .bay-ui .bay-event-log .bay-event-title { display:block; margin:2px 0 0!important; white-space:normal }
 .bay-ui .bay-event-log .bay-event-what { white-space:normal }
+.bay-ui .map-github-section { padding:14px 20px }
+.bay-ui .bay-event-log .bay-github-event { display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:start; gap:0 }
 @media(max-height:780px) {
   .bay-ui .bay-footer:not(.bay-zoom) { bottom:9px }
   .bay-ui .bay-event-strip { padding:3px 5px }

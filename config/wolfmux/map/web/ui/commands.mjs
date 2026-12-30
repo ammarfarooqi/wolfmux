@@ -1,5 +1,5 @@
 import { answerKey, createQuestions, questionTitle, unseenAnswer } from './questions.mjs';
-import { githubAlertRow } from './github.mjs';
+import { githubAlertRow, mapWorkActor } from './github.mjs';
 
 const MAX_ITEMS = 20;
 const POST_LIMIT = 10_000;
@@ -459,7 +459,7 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
       }
       card.append(element('strong', 'title', humanWorkKinds[item.kind]));
       if (item.subject || item.text) card.append(element('p', 'text', item.subject || item.text));
-      for (const detail of [item.asker, item.agent || item.team, item.since && time(item.since)]) {
+      for (const detail of [item.asker, mapWorkActor(snapshot, item), item.since && time(item.since)]) {
         if (detail) card.append(element('div', 'meta', detail));
       }
       return card;
@@ -653,8 +653,9 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
 
   function renderIfChanged({ background = true } = {}) {
     const selected = surface === 'answer' ? [questions.signature(), blocked, alertCount(snapshot)] :
-      [blocked, snapshot.trouble, snapshot.github, snapshot.prs?.map(({ project, repo, number, checked_at }) =>
-        [project, repo, number, checked_at])];
+      [blocked, snapshot.trouble, snapshot.github, snapshot.prs?.map(({ project, repo, number, state, draft, checked_at, checks }) =>
+        [project, repo, number, state, draft, checked_at, checks?.failed]),
+      snapshot.trouble.filter(needsAlert).map((item) => mapWorkActor(snapshot, item, item.kind === 'github_pr'))];
     const data = JSON.stringify([surface, selected, waiting, confirmCommand, recent, result,
       result?.kind !== 'answer' && result?.items.map((item) => item.state === 'unknown' && taskStatus(snapshot, item)),
       loaded, posting, updateText, requestText, readError, [...problems]]);

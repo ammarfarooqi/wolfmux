@@ -163,6 +163,7 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
   const skinBounds = new WeakMap();
   const rigMeshes = new WeakMap();
   const placements = new WeakMap();
+  const markSizes = new WeakMap();
   const markState = new WeakMap();
   let visibleMarks = [];
   const hiddenDuringTurn = new WeakSet();
@@ -415,10 +416,11 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     visibleMarks = [];
     // Measure nodes and controls before this frame updates any label transforms.
     const measuredMarks = marks.map((mark) => {
-      if (!markState.has(mark.node)) markState.set(mark.node, {
-        width: mark.node.offsetWidth, height: mark.node.offsetHeight, slot: null, miss: null,
+      if (!markSizes.has(mark.node)) markSizes.set(mark.node, {
+        width: mark.node.offsetWidth, height: mark.node.offsetHeight,
       });
-      return [mark, markState.get(mark.node)];
+      if (!markState.has(mark)) markState.set(mark, { slot: null, miss: null });
+      return [mark, markSizes.get(mark.node), markState.get(mark)];
     });
     const measuredTags = tags.map((tag) => [tag, tag.node.offsetWidth, tag.node.offsetHeight]);
     const measuredControls = marks.length ? fallbackReserved?.() : null;
@@ -777,11 +779,10 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     const gapCache = new Map();
     const orderedMarks = [...measuredMarks.filter(([mark]) => mark.kind === 'alert'),
       ...measuredMarks.filter(([mark]) => mark.kind !== 'alert')];
-    for (const [mark, state] of orderedMarks) {
+    for (const [mark, { width: w, height: h }, state] of orderedMarks) {
       mark.rect = null;
       const body = markBodies.get(mark.anchor);
       if (body) {
-        const { width: w, height: h } = state;
         if (!gapCache.has(mark.island)) gapCache.set(mark.island, facingGaps(projectIsland(mark.island), islands));
         const gaps = gapCache.get(mark.island);
         let location = state.slot && markLocation(body, w, h, state.slot);
@@ -792,7 +793,7 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
           // buffered slot plausible. Unrelated islands need not trigger a search.
           const region = { left: body.left - markReach - w, right: body.right + markReach + w,
             top: body.top - markReach - h, bottom: body.bottom + markReach + h };
-          const key = [edge, body, ...occupiedRects.filter((rect) => overlaps(region, rect))]
+          const key = `${w},${h}/` + [edge, body, ...occupiedRects.filter((rect) => overlaps(region, rect))]
             .flatMap(({ left, top, right, bottom }) => [left, top, right, bottom].map((value) => Math.round(value / 2)))
             .join(',') + '/' + gaps.map(({ x, y, ux, uy, shore, halfWidth }) =>
               [Math.round(x / 2), Math.round(y / 2), ux.toFixed(2), uy.toFixed(2), Math.round(shore / 2), Math.round(halfWidth / 2)].join(',')).join('/');

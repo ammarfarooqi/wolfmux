@@ -26,6 +26,7 @@ async function harness(t, snapshot = { at: at(0) }) {
   const log = [];
   const couriers = [];
   const githubMarks = [];
+  const batches = [];
   const scenes = [];
   const panels = [];
   const pending = [];
@@ -46,7 +47,8 @@ async function harness(t, snapshot = { at: at(0) }) {
   const panel = {
     setSnapshot(value) { panels.push(value); },
     setConnection() {},
-    addEvents(events, { highlight = true } = {}) {
+    addEvents(events, { highlight = true, githubEventsId } = {}) {
+      batches.push({ events, highlight, githubEventsId });
       for (const event of events) log.push({ event, highlight });
     },
   };
@@ -62,11 +64,11 @@ async function harness(t, snapshot = { at: at(0) }) {
     if (path === '/api/snapshot') return Response.json(snapshot);
     return new Promise((resolve) => pending.push({ path, resolve }));
   });
-  const reply = async (path, { cursor, events = [], received_at, date, status = 200 } = {}) => {
+  const reply = async (path, { cursor, events = [], received_at, date, status = 200, github } = {}) => {
     const request = pending.shift();
     assert.equal(request?.path, path);
     const headers = date === undefined ? {} : { date: new Date(START + date).toUTCString() };
-    request.resolve(Response.json({ cursor, events, received_at }, { status, headers }));
+    request.resolve(Response.json({ cursor, events, received_at, github }, { status, headers }));
     await setImmediate();
   };
   const tick = async (ms) => {
@@ -78,7 +80,7 @@ async function harness(t, snapshot = { at: at(0) }) {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   await import(`${moduleUrl(entry)}#test-${++instance}`);
-  return { log, couriers, githubMarks, scenes, panels, pending, reply, tick, visible, notices,
+  return { log, batches, couriers, githubMarks, scenes, panels, pending, reply, tick, visible, notices,
     requestChat: globalThis.mapTest.options.requestChat };
 }
 
@@ -141,6 +143,18 @@ test('GitHub alerts and events reach the panel without triggering scene activity
   assert.deepEqual(map.scenes, [{ ...snapshot, trouble: [trouble[1]], recent_events: [message] }]);
   assert.deepEqual(map.panels, [snapshot]);
   assert.deepEqual(map.log, [message, github].map((event) => ({ event, highlight: true })));
+});
+
+test('both sides of an Activity poll carry the response GitHub events ID to the panel', async (t) => {
+  const map = await harness(t);
+  const earlier = { ...event('old', -100), kind: 'github_pr' };
+  const live = { ...event('live', 100), kind: 'github_pr' };
+  await map.reply('/api/events', { cursor: 'next', received_at: at(0), events: [earlier, live],
+    github: { events_id: 'another-login' } });
+  assert.deepEqual(map.batches, [
+    { events: [earlier], highlight: false, githubEventsId: 'another-login' },
+    { events: [live], highlight: true, githubEventsId: 'another-login' },
+  ]);
 });
 
 test('scene marks use the approved PR facts and clear when the feature is turned off', async (t) => {

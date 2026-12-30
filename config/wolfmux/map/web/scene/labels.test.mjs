@@ -5,6 +5,7 @@ import {
   Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3,
 } from '../vendor/three.module.min.js';
 import { createLabels } from './labels.js';
+import { createGithubMarkNodes } from './github-marks.mjs';
 
 function node(width = 96, height = 20) {
   return {
@@ -16,7 +17,7 @@ function node(width = 96, height = 20) {
 
 function setup(t, width = 440, height = 250) {
   const previous = globalThis.document;
-  const document = { createElement: () => node(), activeElement: null };
+  const document = { createElement: () => node(), createElementNS: () => node(), activeElement: null };
   globalThis.document = document;
   t.after(() => { globalThis.document = previous; });
   const camera = {
@@ -138,6 +139,42 @@ test('a GitHub mark keeps its free slot when a control shifts by two pixels', (t
     labels.draw([anchor], { marks: [mark], reserved: [{ ...obstacle, bottom }] });
     assert.deepEqual(mark.rect, original);
   }
+});
+
+test('updated mark text keeps its slot until the new width will no longer fit', (t) => {
+  const { labels } = setup(t);
+  const anchor = item(200, 120, 93, { left: 180, right: 220, top: 120, bottom: 160 });
+  anchor.skip = true;
+  const place = createGithubMarkNodes(labels.appendMark);
+  const info = { id: 'agent', role: 'agent', kind: 'alert', number: 52, reasons: ['Checks failed'] };
+  const tip = (age) => place([{ ...info, age }], () => ({ anchor }));
+  const above = { left: 0, top: 0, right: 440, bottom: 96 };
+
+  const initial = tip('Last checked 3 min ago');
+  labels.draw([anchor], { marks: initial, reserved: [above] });
+  const side = { ...initial[0].rect };
+  const initialNode = initial[0].node;
+  assert.equal(initialNode.dataset.side, 'right');
+  labels.draw([anchor], { marks: initial });
+  assert.deepEqual(initial[0].rect, side, 'the original mark keeps its side when the space above opens');
+
+  const sameWidth = tip('Last checked 4 min ago');
+  labels.draw([anchor], { marks: sameWidth });
+  assert.notEqual(sameWidth[0].node, initialNode);
+  assert.deepEqual(sameWidth[0].rect, side, 'a new DOM node for the same agent keeps that free slot');
+
+  const bigger = tip('Last checked 10 min ago');
+  bigger[0].node.offsetWidth = 150;
+  const wall = { left: side.right + 11, top: 0, right: 440, bottom: 250 };
+  labels.draw([anchor], { marks: bigger, reserved: [wall] });
+  assert.ok(bigger[0].rect);
+  assert.equal(bigger[0].rect.right - bigger[0].rect.left, 150);
+  assert.notEqual(bigger[0].rect.left, side.left, 'a wider node must move when its old slot is blocked');
+  assert.ok(!overlaps(bigger[0].rect, wall));
+  assert.deepEqual(place([], () => ({ anchor })), []);
+  const returned = tip('Last checked 11 min ago');
+  labels.draw([anchor], { marks: returned });
+  assert.equal(returned[0].node.dataset.side, 'above', 'a removed mark leaves no previous slot');
 });
 
 test('a GitHub mark measures a node once and avoids the projected lighthouse', (t) => {
