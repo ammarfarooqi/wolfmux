@@ -52,7 +52,8 @@ test('each feature can be omitted without orphan images, headings or in-page lin
     assert.equal(html.includes(homeCopy.mapTyping), live && flags.typeToAgent);
     assert.equal(html.includes('data-step="map-decision"'), flags.map && flags.answerQuestions);
     assert.equal(html.includes('data-feature="settings"'), flags.macApp && flags.settings);
-    assert.equal(html.includes('Coming with the next release'), flags.map || flags.macApp);
+    assert.doesNotMatch(html, /coming with the next release/i);
+    assert.equal(html.includes('/download/">Download Wolfmux Map for Mac</a>'), flags.macApp);
     const slots = [...html.matchAll(/data-slot="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(slots, visibleSlots(flags));
     assert.equal((html.match(/Screenshot to come/g) ?? []).length, slots.length);
