@@ -760,7 +760,10 @@ export function createThemedScene(host, {
   canvas.addEventListener('pointermove', (event) => {
     if (!world || event.buttons) return;
     const rect = canvas.getBoundingClientRect();
-    pointerAt(event.clientX - rect.left, event.clientY - rect.top);
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    canvas.title = labels.markTooltip({ x, y }) ?? '';
+    pointerAt(x, y);
     const target = figureAtPointer();
     hovered = target?.id ?? null;
     const next = target?.signal?.id ?? null;
@@ -773,6 +776,7 @@ export function createThemedScene(host, {
   }, options);
   canvas.addEventListener('pointerleave', () => {
     hovered = hoveredSignal = null;
+    canvas.title = '';
     canvas.classList.remove('wm-figure-hit');
     highlight();
     invalidate();

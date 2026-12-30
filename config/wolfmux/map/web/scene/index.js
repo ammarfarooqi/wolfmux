@@ -182,7 +182,8 @@ export function createScene(canvasHost, config) {
       return { anchor: member.label, island: boundsForIsland(member.seat.room) };
     });
     labels.draw([...staticLabels, ...(islandView?.boardLabels ?? []), ...eventLabels], {
-      marks, markIslands: marks.length ? map.rooms.map(boundsForIsland) : [], fallbackReserved: markControls,
+      marks, markIslands: marks.length ? map.rooms.map(boundsForIsland) : [],
+      markObstacles: islandView?.markObstacles, fallbackReserved: markControls,
     });
     const restoreReaction = reactions.moving()
       ? tryReaction(() => reactions.prepare(now, camera.camera), reactions.clear)
@@ -298,7 +299,8 @@ export function createScene(canvasHost, config) {
   function hover(event) {
     if (event.buttons) return;
     const rect = canvas.getBoundingClientRect();
-    const seat = pickAgent({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const seat = pickAgent(point);
     const id = seat?.agent.id ?? null;
     if (id !== hovered) {
       hovered = id;
@@ -307,7 +309,7 @@ export function createScene(canvasHost, config) {
     const task = seat && currentTask(seat.agent)?.title;
     const detail = seat?.agent.state == null && seat ? 'Live state not known'
       : seat?.activity === 'still' ? lastWrite(seat.agent, sampleAt) : '';
-    canvas.title = [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
+    canvas.title = labels.markTooltip(point) ?? [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
   }
 
   function addRoom(room, snapshotTrouble) {

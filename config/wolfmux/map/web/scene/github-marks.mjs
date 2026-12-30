@@ -48,13 +48,14 @@ export function sceneGithubMarks(snapshot, now = Date.now()) {
       problem: problem || (!Number.isFinite(Date.parse(checkedAt)) ? 'Last check not known yet' : ''), age });
   }
 
+  const openChecks = new Map();
   for (const pr of prs) {
     const id = pr.agent;
-    if (!agents.has(id) || marks.has(id) || pr.state !== 'open' || pr.checks?.state !== 'passed') continue;
+    if (!agents.has(id) || marks.has(id) || pr.state !== 'open' || openChecks.get(id) === false) continue;
     const { problem, checkedAt } = githubReadStatus(github, pr);
-    if (problem || !Number.isFinite(Date.parse(checkedAt)) || githubAgeText(checkedAt, now)) continue;
-    marks.set(id, { id, role: agents.get(id), kind: 'passed' });
+    openChecks.set(id, pr.checks?.state === 'passed' && !problem && Number.isFinite(Date.parse(checkedAt)) && !githubAgeText(checkedAt, now));
   }
+  for (const [id, passed] of openChecks) if (passed) marks.set(id, { id, role: agents.get(id), kind: 'passed' });
   return [...marks.values()];
 }
 

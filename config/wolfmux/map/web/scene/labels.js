@@ -3,6 +3,8 @@ import { Box3, Matrix4, Vector3 } from '../vendor/three.module.min.js';
 const padding = 4;
 const bucketSize = 40;
 const markReach = 132;
+const markClearance = 5;
+const newMarkClearance = 7;
 const markOffsets = [];
 for (let outward = 0; outward <= 120; outward += 12) {
   for (let along = -192; along <= 192; along += 12) markOffsets.push({ outward, along });
@@ -73,23 +75,39 @@ function overlaps(a, b) {
     a.top < b.bottom + padding && a.bottom + padding > b.top;
 }
 
-function* markLocations(body, width, height) {
-  const x = (body.left + body.right) / 2;
-  const y = (body.top + body.bottom) / 2;
-  const gap = 10.5;
+function* markSlots(width, height) {
   for (const { outward, along } of markOffsets) {
     if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > markReach) continue;
-    yield ['above', x - width / 2 + along, body.top - height - gap - outward, x, body.top];
+    yield ['above', outward, along];
   }
   for (const { outward, along } of markOffsets) {
     if (Math.hypot(outward, Math.max(0, Math.abs(along) - height / 2 + 8)) > markReach) continue;
-    yield ['right', body.right + gap + outward, y - height / 2 + along, body.right, y];
-    yield ['left', body.left - width - gap - outward, y - height / 2 + along, body.left, y];
+    yield ['right', outward, along];
+    yield ['left', outward, along];
   }
   for (const { outward, along } of markOffsets) {
     if (Math.hypot(outward, Math.max(0, Math.abs(along) - width / 2 + 8)) > markReach) continue;
-    yield ['below', x - width / 2 + along, body.bottom + gap + outward, x, body.bottom];
+    yield ['below', outward, along];
   }
+}
+
+function markLocation(body, width, height, [side, outward, along]) {
+  const x = (body.left + body.right) / 2;
+  const y = (body.top + body.bottom) / 2;
+  const gap = 12 + outward;
+  let fromX = x, fromY = y, left, top;
+  if (side === 'above' || side === 'below') {
+    fromY = side === 'above' ? body.top : body.bottom;
+    left = x - width / 2 + along;
+    top = side === 'above' ? fromY - height - gap : fromY + gap;
+  } else {
+    fromX = side === 'right' ? body.right : body.left;
+    left = side === 'right' ? fromX + gap : fromX - width - gap;
+    top = y - height / 2 + along;
+  }
+  left = Math.round(left);
+  top = Math.round(top);
+  return { rect: { left, top, right: left + width, bottom: top + height }, fromX, fromY };
 }
 
 function facingGaps(island, neighbours) {
@@ -145,6 +163,8 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
   const skinBounds = new WeakMap();
   const rigMeshes = new WeakMap();
   const placements = new WeakMap();
+  const markState = new WeakMap();
+  let visibleMarks = [];
   const hiddenDuringTurn = new WeakSet();
   const renderPositions = new WeakMap();
   const point = new Vector3();
@@ -390,8 +410,18 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     return item;
   }
 
-  function draw(items, { tags = [], marks = [], markIslands = [], reserved = [], obstacles = [], fallbackReserved } = {}) {
+  function draw(items, { tags = [], marks = [], markIslands = [], markObstacles = [], reserved = [], obstacles = [], fallbackReserved } = {}) {
     updateProjection();
+    visibleMarks = [];
+    // Measure nodes and controls before this frame updates any label transforms.
+    const measuredMarks = marks.map((mark) => {
+      if (!markState.has(mark.node)) markState.set(mark.node, {
+        width: mark.node.offsetWidth, height: mark.node.offsetHeight, slot: null, miss: null,
+      });
+      return [mark, markState.get(mark.node)];
+    });
+    const measuredTags = tags.map((tag) => [tag, tag.node.offsetWidth, tag.node.offsetHeight]);
+    const measuredControls = marks.length ? fallbackReserved?.() : null;
     const occupied = new Map();
     const occupiedRects = [];
     let hasFallbackReservations = false;
@@ -451,7 +481,7 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     function reserveFallbackControls() {
       if (hasFallbackReservations) return;
       hasFallbackReservations = true;
-      fallbackReserved?.().forEach(reserveVisible);
+      (measuredControls ?? fallbackReserved?.())?.forEach(reserveVisible);
     }
 
     // Free space can begin at the preferred point, an edge of the area,
@@ -686,12 +716,10 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
 
     obstacles.forEach(reserveVisible);
     let tagCount = 0;
-    for (const tag of tags) {
+    for (const [tag, width, height] of measuredTags) {
       tag.rect = null;
       if (!tag.skip && tagCount < 3) {
         const { x, y, outside } = camera.screen(tag.position);
-        const width = tag.node.offsetWidth;
-        const height = tag.node.offsetHeight;
         const gap = 12;
         const locations = [
           [x + gap, y - height / 2],
@@ -718,6 +746,10 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
 
     if (!marks.length) return;
     reserveFallbackControls();
+    for (const bounds of markObstacles) {
+      const rect = projectBounds(bounds);
+      if (rect) reserveVisible(rect);
+    }
     const islandBounds = new Map();
     function projectIsland(island) {
       if (!island) return null;
@@ -743,32 +775,55 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     // after the existing names, warnings and event tags have claimed space.
     const islands = markIslands.map(projectIsland);
     const gapCache = new Map();
-    const orderedMarks = [...marks.filter(({ kind }) => kind === 'alert'), ...marks.filter(({ kind }) => kind !== 'alert')];
-    for (const mark of orderedMarks) {
+    const orderedMarks = [...measuredMarks.filter(([mark]) => mark.kind === 'alert'),
+      ...measuredMarks.filter(([mark]) => mark.kind !== 'alert')];
+    for (const [mark, state] of orderedMarks) {
       mark.rect = null;
       const body = markBodies.get(mark.anchor);
       if (body) {
-        const { offsetWidth: w, offsetHeight: h } = mark.node;
+        const { width: w, height: h } = state;
         if (!gapCache.has(mark.island)) gapCache.set(mark.island, facingGaps(projectIsland(mark.island), islands));
         const gaps = gapCache.get(mark.island);
-        for (const [side, rawLeft, rawTop, fromX, fromY] of markLocations(body, w, h)) {
-          const left = Math.round(rawLeft);
-          const top = Math.round(rawTop);
-          const rect = { left, top, right: left + w, bottom: top + h };
-          if (!fitsIslandGaps(rect, gaps) || !fits(rect, Infinity, 5)) continue;
+        let location = state.slot && markLocation(body, w, h, state.slot);
+        if (!location || !fitsIslandGaps(location.rect, gaps) || !fits(location.rect, Infinity, markClearance)) {
+          state.slot = null;
+          location = null;
+          // Retry a miss only when local geometry changes by enough to make a
+          // buffered slot plausible. Unrelated islands need not trigger a search.
+          const region = { left: body.left - markReach - w, right: body.right + markReach + w,
+            top: body.top - markReach - h, bottom: body.bottom + markReach + h };
+          const key = [edge, body, ...occupiedRects.filter((rect) => overlaps(region, rect))]
+            .flatMap(({ left, top, right, bottom }) => [left, top, right, bottom].map((value) => Math.round(value / 2)))
+            .join(',') + '/' + gaps.map(({ x, y, ux, uy, shore, halfWidth }) =>
+              [Math.round(x / 2), Math.round(y / 2), ux.toFixed(2), uy.toFixed(2), Math.round(shore / 2), Math.round(halfWidth / 2)].join(',')).join('/');
+          if (key !== state.miss) {
+            state.miss = key;
+            for (const slot of markSlots(w, h)) {
+              const candidate = markLocation(body, w, h, slot);
+              if (!fits(candidate.rect, Infinity, newMarkClearance) || !fitsIslandGaps(candidate.rect, gaps)) continue;
+              state.slot = slot;
+              state.miss = null;
+              location = candidate;
+              break;
+            }
+          }
+        }
+        if (location) {
+          const [side] = state.slot;
+          const { rect, fromX, fromY } = location;
           show(mark, mark.node, rect);
+          visibleMarks.push(mark);
           if (mark.node.dataset.side !== side) mark.node.dataset.side = side;
           const lateral = side === 'left' || side === 'right';
-          const rawArrow = lateral ? fromY - top : fromX - left;
+          const rawArrow = lateral ? fromY - rect.top : fromX - rect.left;
           const arrow = Math.round(Math.max(8, Math.min((lateral ? h : w) - 8, rawArrow))) + 'px';
           if (mark.arrow !== arrow) {
             mark.arrow = arrow;
             mark.node.style.setProperty('--mark-arrow', arrow);
           }
           updateLeader(mark, fromX, fromY, true);
-          break;
         }
-      }
+      } else state.miss = null;
       if (!mark.rect) updateLeader(mark, 0, 0);
       visibility(mark.node, Boolean(mark.rect));
     }
@@ -802,5 +857,9 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     if (item.line.style.visibility !== 'visible') item.line.style.visibility = 'visible';
   }
 
-  return { make, makeThemed, appendMark, draw, dispose() { layer.remove(); markLayer?.remove(); } };
+  function markTooltip({ x, y }) {
+    return visibleMarks.find(({ rect }) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)?.node.title;
+  }
+
+  return { make, makeThemed, appendMark, draw, markTooltip, dispose() { layer.remove(); markLayer?.remove(); } };
 }

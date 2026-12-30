@@ -1,4 +1,4 @@
-import { Group, Vector3 } from '../vendor/three.module.min.js';
+import { Box3, Group, Vector3 } from '../vendor/three.module.min.js';
 import { createBatches, disposeObject } from './batches.js';
 import { currentTask, job } from './activity.js';
 
@@ -150,6 +150,7 @@ export function createIslandWorld(world, theme, map, snapshot, labels) {
 
   return {
     map, actors, bridgePoints, lighthousePoint, boardLabels, tick, finishWork, dispose,
+    markObstacles: harbourLight ? [new Box3().setFromObject(harbourLight)] : [],
     moving: () => unread > 0 || effects.length > 0 ||
       [...actors.values()].some(({ seat }) => !['still', 'stopped', 'unknown'].includes(seat.pose)),
   };

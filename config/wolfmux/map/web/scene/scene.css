@@ -54,7 +54,7 @@ html, body {
   box-shadow: 0 4px 6px #06263d20, 0 10px 27px #001b3330;
   font: 600 13px/1.2 system-ui, sans-serif;
   white-space: nowrap;
-  pointer-events: auto;
+  pointer-events: none;
 }
 .wm-map-github-mark strong { display: flex; gap: 6px; align-items: center; font-size: 14px; }
 .wm-map-github-mark bdi { max-width: 126px; overflow: hidden; text-overflow: ellipsis; }

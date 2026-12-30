@@ -104,7 +104,7 @@ test('an alert wins the last GitHub marker slot over a passed check', (t) => {
   const passed = { node: node(70, 25), anchor: anchored, kind: 'passed' };
   const alert = { node: node(70, 25), anchor: anchored, kind: 'alert' };
   const reserved = [{ left: 0, top: 0, right: 154, bottom: 250 }, { left: 246, top: 0, right: 440, bottom: 250 },
-    { left: 155, top: 0, right: 245, bottom: 43 },
+    { left: 155, top: 0, right: 245, bottom: 41 },
     { left: 155, top: 129, right: 245, bottom: 250 }];
   labels.draw([anchored], { marks: [passed, alert], reserved });
   assert.equal(passed.rect, null);
