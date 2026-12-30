@@ -444,7 +444,8 @@ export function createPanel(host, {
       project.id, team.id, team.name, team.state, stoppedTeam, memberKeys(running), memberKeys(notKnown), memberKeys(stopped),
     ]);
     const issues = known ? [] : snapshot?.problems ?? [];
-    const github = snapshot?.github?.on ? [snapshot.github, snapshot.prs, search.value] : null;
+    const github = snapshot?.github?.on ? [snapshot.github, snapshot.prs, search.value, [...agents.keys()],
+      snapshot.projects.map(({ id, name }) => [id, name])] : null;
     const signature = JSON.stringify([known, issues, filtering, groupKeys, github]);
     if (signature === directorySignature) return;
     directorySignature = signature;

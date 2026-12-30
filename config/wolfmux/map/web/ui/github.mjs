@@ -68,14 +68,17 @@ export function updateGithubAges(root, now = Date.now()) {
   }
 }
 
-function pullRequestLink(pr) {
+function appendPullRequestLink(parent, pr) {
+  const repo = typeof pr.repo === 'string' && pr.repo.match(/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+/)?.[0];
+  if (!repo || repo !== pr.repo || /\/\.{1,2}$/.test(repo) || !Number.isSafeInteger(pr.number) || pr.number < 1 ||
+      pr.url !== `https://github.com/${repo}/pull/${pr.number}`) return;
   const link = node('a', 'map-github-link', 'Open pull request');
   link.href = pr.url;
   link.target = '_blank';
   link.rel = 'noopener';
   link.setAttribute('aria-label', `Open pull request ${pr.repo} #${pr.number}`);
   link.dataset.githubLink = JSON.stringify([pr.project, pr.repo, pr.number]);
-  return link;
+  parent.append(link);
 }
 
 function pullRequestRow(pr, title) {
@@ -87,18 +90,24 @@ function pullRequestRow(pr, title) {
   return row;
 }
 
+function appendReadStatus(row, github, pr, checkedAt = pr.checked_at) {
+  const repo = github.repos.find((entry) => entry.repo === pr.repo && entry.project === pr.project);
+  if (github.state !== 'ok' || (repo && repo.state !== 'ok')) {
+    const state = github.state !== 'ok' ? FEATURE_STATES[github.state] : REPOSITORY_STATES[repo.state];
+    row.append(node('p', 'map-github-meta', state ?? 'GitHub status not known yet'));
+  }
+  const lastChecked = checkedAt ?? repo?.checked_at;
+  if (lastChecked) row.append(ageLine(lastChecked));
+}
+
 function pullRequests(rows, github) {
   const list = node('ul', 'map-github-list');
   for (const pr of rows) {
     const item = node('li');
     const row = pullRequestRow(pr, pr.title);
-    const repo = github.repos.find((entry) => entry.repo === pr.repo && entry.project === pr.project);
-    if (github.state !== 'ok' || (repo && repo.state !== 'ok')) {
-      const state = github.state !== 'ok' ? FEATURE_STATES[github.state] : REPOSITORY_STATES[repo.state];
-      row.append(node('p', 'map-github-meta', state ?? 'GitHub status not known yet'));
-    }
-    if (pr.checked_at) row.append(ageLine(pr.checked_at));
-    row.append(node('p', 'map-github-meta', pullRequestFacts(pr).join(' · ')), pullRequestLink(pr));
+    appendReadStatus(row, github, pr);
+    row.append(node('p', 'map-github-meta', pullRequestFacts(pr).join(' · ')));
+    appendPullRequestLink(row, pr);
     item.append(row);
     list.append(item);
   }
@@ -123,7 +132,8 @@ export function githubDirectory(snapshot, search = '') {
     node('p', 'map-github-meta', FEATURE_STATES[github.state] ?? 'GitHub status not known yet'));
   if (github.checked_at) section.append(ageLine(github.checked_at));
 
-  const unlinked = (snapshot.prs ?? []).filter(({ agent }) => !agent);
+  const agents = new Set(snapshot.projects.flatMap(({ teams }) => teams.flatMap(({ agents }) => agents.map(({ id }) => id))));
+  const unlinked = (snapshot.prs ?? []).filter(({ agent }) => !agents.has(agent));
   const projects = new Set([...github.repos, ...unlinked].map(({ project }) => project));
   const query = search.trim().toLowerCase();
   for (const project of projects) {
@@ -152,13 +162,15 @@ export function githubDirectory(snapshot, search = '') {
   return section;
 }
 
-export function githubAlertRow(item) {
+export function githubAlertRow(item, { github, prs = [] }) {
   const row = pullRequestRow(item, item.text);
+  const pr = prs.find((pr) => pr.repo === item.repo && pr.project === item.project && pr.number === item.number);
+  appendReadStatus(row, github, item, pr?.checked_at);
   const reasons = item.reasons.map((reason) => ALERT_REASONS[reason]).filter(Boolean);
   if (item.draft) reasons.unshift('Draft');
   row.append(node('p', 'map-github-meta', reasons.join(' · ')),
-    node('p', 'map-github-meta', [item.project, item.agent || item.team || 'no agent linked'].filter(Boolean).join(' · ')),
-    pullRequestLink(item));
+    node('p', 'map-github-meta', [item.project, item.agent || item.team || 'no agent linked'].filter(Boolean).join(' · ')));
+  appendPullRequestLink(row, item);
   return row;
 }
 
@@ -173,6 +185,6 @@ export function githubEventDetails(event, label) {
     time.dateTime = event.at;
     details.append(time);
   }
-  details.append(pullRequestLink(event));
+  appendPullRequestLink(details, event);
   return details;
 }

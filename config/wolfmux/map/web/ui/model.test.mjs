@@ -198,14 +198,14 @@ test('activity uses the real reporting actor when available', () => {
   assert.equal(describeEvent({ kind: 'message', from: null, subject: null }, label), 'not known sent a message: not known');
 });
 
-test('GitHub PRs count once per row below approvals and keep their own attention keys', () => {
+test('GitHub PRs count once per row below approvals and stay out of the attention cycle', () => {
   const { on, off } = githubFixture;
   const approval = { kind: 'approval', agent: on.trouble[0].agent };
   const snapshot = { ...on, trouble: [...on.trouble, approval] };
   assert.equal(workCount(snapshot), 1);
   assert.equal(alertCount(snapshot), 4);
   assert.deepEqual(drawerAlerts(snapshot), [approval, ...on.trouble]);
-  assert.equal(attentionTargets(snapshot.trouble).length, 4);
+  assert.deepEqual(attentionTargets(snapshot.trouble).map(({ item }) => item), [approval]);
   assert.equal(alertCount({ ...snapshot, github: off.github }), 1);
 });
 

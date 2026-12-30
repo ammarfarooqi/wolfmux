@@ -948,7 +948,7 @@ export function createPanel(host, {
       }
       if (snapshot.github?.on) {
         for (const item of snapshot.trouble.filter(({ kind }) => kind === 'github_pr')) {
-          list.append(trackGithubLinks(githubAlertRow(item)));
+          list.append(trackGithubLinks(githubAlertRow(item, snapshot)));
         }
       }
       if (!list.childElementCount) list.append(section('No urgent items reported'));
@@ -1109,7 +1109,7 @@ export function createPanel(host, {
           for (const agent of team.agents) agents.set(agent.id, { project, team, agent });
         }
       }
-      needs = attentionTargets(value.trouble.filter(({ kind }) => kind !== 'github_pr'));
+      needs = attentionTargets(value.trouble);
       commands?.snapshot(value);
       addLogEvents(value.recent_events?.filter(({ kind }) => kind !== 'github_pr' || value.github?.on));
       render();

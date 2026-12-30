@@ -118,6 +118,13 @@ test('the directory keeps a PR under its project when the linked agent is absent
 
 test('the drawer renders approvals before PR alerts and updates retained data when a read fails', (t) => {
   const { element, find } = workListDocument(t);
+  if (!globalThis.ResizeObserver) {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    t.after(() => { delete globalThis.ResizeObserver; });
+  }
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(githubPR.checked_at) });
   const view = createWorkList({ read: async () => ({ recent: [] }), readAsks: async () => ({ asks: [] }) });
   t.after(() => view.dispose());

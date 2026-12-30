@@ -452,8 +452,9 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
       const card = element('section', 'task');
       card.dataset.workKey = JSON.stringify([item.kind, item.key ?? item.id ?? item.text, item.agent, item.team]);
       if (item.kind === 'github_pr') {
-        card.append(githubAlertRow(item));
-        track(card.querySelector('a'), 'github:' + item.key);
+        card.append(githubAlertRow(item, snapshot));
+        const link = card.querySelector('a');
+        if (link) track(link, 'github:' + item.key);
         return card;
       }
       card.append(element('strong', 'title', humanWorkKinds[item.kind]));
@@ -652,7 +653,8 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
 
   function renderIfChanged({ background = true } = {}) {
     const selected = surface === 'answer' ? [questions.signature(), blocked, alertCount(snapshot)] :
-      [blocked, snapshot.trouble, snapshot.github?.on];
+      [blocked, snapshot.trouble, snapshot.github, snapshot.prs?.map(({ project, repo, number, checked_at }) =>
+        [project, repo, number, checked_at])];
     const data = JSON.stringify([surface, selected, waiting, confirmCommand, recent, result,
       result?.kind !== 'answer' && result?.items.map((item) => item.state === 'unknown' && taskStatus(snapshot, item)),
       loaded, posting, updateText, requestText, readError, [...problems]]);

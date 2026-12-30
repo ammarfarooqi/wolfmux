@@ -11,7 +11,7 @@ export const TROUBLE_TYPES = {
   github_pr: { label: 'Pull request alert', icon: '!' },
 };
 
-const NEED_ORDER = ['approval', 'human_ask', 'blocked', 'lead_down', 'human_mail', 'github_pr'];
+const NEED_ORDER = ['approval', 'human_ask', 'blocked', 'lead_down', 'human_mail'];
 const GITHUB_EVENTS = {
   opened: 'Opened', checks_failed: 'Checks failed', checks_passed: 'Checks passed',
   review_asked: 'Review asked', changes_requested: 'Changes requested', conflict: 'Merge conflict', merged: 'Merged',
@@ -159,9 +159,9 @@ export function attentionTargets(trouble) {
     if (item.kind === 'human_mail') target = { human: true };
     else if (item.agent) target = { agent: item.agent };
     else if (item.team) target = { team: item.team };
-    else if (item.kind === 'human_ask' || item.kind === 'github_pr') target = {};
+    else if (item.kind === 'human_ask') target = {};
     if (!target) continue;
-    const key = JSON.stringify(['human_ask', 'github_pr'].includes(item.kind) ? [item.kind, item.key ?? item.id ?? item.subject, target] :
+    const key = JSON.stringify(item.kind === 'human_ask' ? [item.kind, item.key ?? item.id ?? item.subject, target] :
       [item.kind, target]);
     const existing = stops.get(key);
     if (!existing) stops.set(key, { key, item, target });
