@@ -13,7 +13,7 @@ export const TROUBLE_TYPES = {
 
 const NEED_ORDER = ['approval', 'human_ask', 'blocked', 'lead_down', 'human_mail'];
 const GITHUB_EVENTS = {
-  opened: 'Opened', checks_failed: 'Checks failed', checks_passed: 'Checks passed',
+  opened: 'Pull request opened', checks_failed: 'Checks failed', checks_passed: 'Checks passed',
   review_asked: 'Review asked', changes_requested: 'Changes requested', conflict: 'Merge conflict', merged: 'Merged',
 };
 
@@ -176,8 +176,7 @@ export function attentionTargets(trouble) {
 
 export function describeEvent(event, label) {
   if (event.kind === 'github_pr') {
-    const change = GITHUB_EVENTS[event.what] ?? 'Pull request updated';
-    return `${change} · ${event.repo} #${event.number} · ${event.subject || UNKNOWN}` +
+    return `${githubEventHeading(event)} · ${event.subject || UNKNOWN}` +
       (event.seen ? ' · seen' : '');
   }
   const who = label(event.by ?? event.from);
@@ -186,6 +185,11 @@ export function describeEvent(event, label) {
   if (event.kind === 'task_assigned') return label(event.from) + ' assigned: ' + subject;
   const verb = event.status === 'review' || event.status === 'closed' ? 'reported' : 'updated';
   return who + ' ' + verb + ': ' + subject;
+}
+
+export function githubEventHeading(event) {
+  const change = GITHUB_EVENTS[event.what] ?? 'Pull request updated';
+  return `${change} · #${event.number}`;
 }
 
 export function stateLabel(state) {

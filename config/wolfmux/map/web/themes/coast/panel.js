@@ -1,6 +1,6 @@
 import * as activitySignals from '../../scene/activity.js';
 import {
-  AGENT_DATA_OLD_AFTER, UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData, isReadingStateProblem,
+  AGENT_DATA_OLD_AFTER, UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, groupDirectory, hasTeamData, isReadingStateProblem,
   createSnapshotFreshness, mergeEvents, messageConnectionText, sortTasks, stateLabel, timeSince,
 } from '../../ui/model.mjs';
 import { MOTION_EVENT_LIMIT, agentWorkSignal, motionEvent } from '../../ui/motion.mjs';
@@ -10,7 +10,10 @@ import { createChat } from '../../ui/chat.mjs';
 import { createSendBoxes } from '../../ui/send-box.mjs';
 import { createRulesView } from '../../ui/rules-view.mjs';
 import { alertCount, createWorkList, workCount } from '../../ui/commands.mjs';
-import { agentPullRequests, githubAgentCard, githubAlertRow, githubDirectory, githubEventDetails, updateGithubAges } from '../../ui/github.mjs';
+import {
+  agentPullRequests, filterGithubEventBatch, githubAgentCard, githubAlertRow, githubDirectory, githubEventCopy,
+  githubEventDetails, githubEventLines, updateGithubAges,
+} from '../../ui/github.mjs';
 
 const paths={
   wolf:'M1 2 9 6 12 5 15 6 23 2 21 12 23 14 12 23 1 14 3 12ZM5 10 9 15 11 15 10 12ZM19 10 14 12 13 15 15 15ZM10 17 12 20 14 17Z',
@@ -124,6 +127,7 @@ export function createPanel(host, {
   let teams = new Map();
   let agents = new Map();
   let events = [];
+  let githubEventsId;
   let selected = null;
   let teamId = null;
   let inspectedEvent = null;
@@ -764,8 +768,7 @@ export function createPanel(host, {
 
   function eventBody(event, list) {
     if (event.kind === 'github_pr') {
-      const label = (id) => agents.get(id)?.agent.role ?? id;
-      list.append(trackGithubLinks(githubEventDetails(event, label)));
+      list.append(trackGithubLinks(githubEventDetails(event, snapshot)));
       return;
     }
     const entry = eventData(event);
@@ -787,18 +790,23 @@ export function createPanel(host, {
   function eventLine(event, source, previousView = null) {
     const entry = eventData(event);
     const key = source + ':' + event.key;
+    let line;
     if (event.kind === 'github_pr') {
-      return button(key, 'event-line', null, () => inspectEvent(event, { key, view: previousView }),
-        node('span', 'event-time', entry.clock), node('span', 'event-title', describeEvent(event)));
+      const { heading, detail } = githubEventLines(event, snapshot);
+      const copy = source === 'strip' ? node('span', 'event-title', heading + ' · ' + detail) : githubEventCopy(event, snapshot);
+      line = button(key, 'event-line', null, () => inspectEvent(event, { key, view: previousView }),
+        node('span', 'event-time', entry.clock), copy);
+      line.classList.add('bay-github-event');
+    } else {
+      const word = entry.what === 'message' ? '' : entry.what;
+      const separator = entry.action ? (entry.showTitle ? ': ' : '') :
+        (entry.route ? ' · ' : '') + (word ? word + ' · ' : '');
+      line = button(key, 'event-line', null, () => locateEvent(event, { key, view: previousView }),
+        node('span', 'event-time', entry.clock),
+        node('span', 'event-route', entry.route),
+        node('span', 'event-what', separator),
+        node('span', 'event-title', entry.showTitle ? entry.title : ''));
     }
-    const word = entry.what === 'message' ? '' : entry.what;
-    const separator = entry.action ? (entry.showTitle ? ': ' : '') :
-      (entry.route ? ' · ' : '') + (word ? word + ' · ' : '');
-    const line = button(key, 'event-line', null, () => locateEvent(event, { key, view: previousView }),
-      node('span', 'event-time', entry.clock),
-      node('span', 'event-route', entry.route),
-      node('span', 'event-what', separator),
-      node('span', 'event-title', entry.showTitle ? entry.title : ''));
     if (source === 'strip' && highlightedEvents.has(event.key)) line.classList.add('bay-event-new');
     return line;
   }
@@ -1092,13 +1100,16 @@ export function createPanel(host, {
   return {
     setSnapshot(value) {
       snapshot = value;
-      if (!value.github?.on) {
+      const eventsId = value.github?.events_id;
+      if (!value.github?.on || (eventsId !== undefined && eventsId !== githubEventsId)) {
+        for (const event of events) if (event.kind === 'github_pr') highlightedEvents.delete(event.key);
         events = events.filter(({ kind }) => kind !== 'github_pr');
         if (view === 'event' && inspectedEvent?.kind === 'github_pr') {
           inspectedEvent = null;
           view = 'history';
         }
       }
+      if (eventsId !== undefined) githubEventsId = eventsId;
       receivedAt = Date.now();
       freshness.observe(value);
       teams = new Map();
@@ -1117,8 +1128,8 @@ export function createPanel(host, {
     setQuestionsActive(active) {
       commands?.questions?.setActive(active);
     },
-    addEvents(incoming, { highlight = true } = {}) {
-      if (!snapshot.github?.on) incoming = incoming.filter(({ kind }) => kind !== 'github_pr');
+    addEvents(incoming, { highlight = true, githubEventsId: responseId } = {}) {
+      incoming = filterGithubEventBatch(incoming, snapshot.github?.on, githubEventsId, responseId);
       if (!incoming.length) return;
       addLogEvents(incoming, highlight);
       render();

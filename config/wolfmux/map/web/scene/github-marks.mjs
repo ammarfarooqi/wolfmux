@@ -1,17 +1,7 @@
 import { attention } from './activity.js';
-import { githubAgeText, githubReadStatus } from '../ui/github.mjs';
+import { githubAgeText, githubAlertReasons, githubReadStatus } from '../ui/github.mjs';
 
 const urgentKinds = new Set(['approval', 'blocked', 'lead_down']);
-
-function alertReason(reason, failed) {
-  if (reason === 'checks') {
-    if (failed === 1) return '1 check failed';
-    return failed > 1 ? `${failed} checks failed` : 'Checks failed';
-  }
-  if (reason === 'changes') return 'Changes requested';
-  if (reason === 'conflict') return 'Merge conflict';
-  return '';
-}
 
 export function sceneGithubMarks(snapshot, now = Date.now()) {
   const github = snapshot?.github;
@@ -40,7 +30,7 @@ export function sceneGithubMarks(snapshot, now = Date.now()) {
     const { agent: id, number } = alert;
     if (alert.kind !== 'github_pr' || !agents.has(id) || marks.has(id)) continue;
     const pr = byPullRequest.get(prKey(alert));
-    const reasons = alert.reasons.map((reason) => alertReason(reason, pr?.checks?.failed)).filter(Boolean);
+    const reasons = githubAlertReasons(alert.reasons, pr?.checks?.failed);
     if (!reasons.length) continue;
     const { problem, checkedAt } = githubReadStatus(github, pr ?? alert);
     const age = githubAgeText(checkedAt, now);

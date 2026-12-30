@@ -340,11 +340,12 @@ async function pollEvents(signal, session) {
     if (Date.parse(event.at) >= session.eventCutoff) live.push(event);
     else earlier.push(event);
   }
-  if (earlier.length) panel.addEvents(earlier, { highlight: false });
+  const githubEventsId = result.github?.events_id;
+  if (earlier.length) panel.addEvents(earlier, { highlight: false, githubEventsId });
   if (!live.length) return;
   const sceneEvents = live.filter(({ kind }) => kind !== 'github_pr');
   const accepted = sceneEvents.length ? scene.playEvents(sceneEvents) ?? sceneEvents : [];
-  panel.addEvents([...accepted, ...live.filter(({ kind }) => kind === 'github_pr')]);
+  panel.addEvents([...accepted, ...live.filter(({ kind }) => kind === 'github_pr')], { githubEventsId });
 }
 
 function repeat(session, poll, interval) {

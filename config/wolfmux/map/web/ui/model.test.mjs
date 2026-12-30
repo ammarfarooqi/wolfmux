@@ -248,7 +248,7 @@ test('the scene shows linked PR alerts before passing checks and suppresses stal
 
 test('GitHub Activity identifies each PR and distinguishes seen time from GitHub time', () => {
   const lines = githubFixture.on.recent_events.map((event) => describeEvent(event, () => 'alpha'));
-  assert.match(lines[0], /opened.*example-org\/shop #106/i);
+  assert.match(lines[0], /^Pull request opened · #106/);
   assert.doesNotMatch(lines[0], /\bseen\b/);
   for (const [index, label] of ['Review asked', 'Checks passed', 'Checks failed', 'Merge conflict', 'Changes requested'].entries()) {
     assert.ok(lines[index + 1].startsWith(label));
