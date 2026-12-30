@@ -83,12 +83,12 @@
 .bay-ui .bay-kicker { font-size:11px; text-transform:uppercase; letter-spacing:1.25px; font-weight:700; color:var(--muted) }
 .bay-ui .bay-scroll { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#758ca0 transparent; padding-bottom:8px }
 /* The macOS overlay scrollbar can disappear while the end of an agent's panel is still below the fold. */
-.bay-ui .bay-agent-drawer > .bay-scroll { scrollbar-color:#758ca0 #1b384a; scroll-padding-block:8px }
+.bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll) { scrollbar-color:#758ca0 #1b384a; scroll-padding-block:8px }
 @supports selector(::-webkit-scrollbar) {
-  .bay-ui .bay-agent-drawer > .bay-scroll { scrollbar-width:auto; scrollbar-color:auto }
-  .bay-ui .bay-agent-drawer > .bay-scroll::-webkit-scrollbar { width:11px }
-  .bay-ui .bay-agent-drawer > .bay-scroll::-webkit-scrollbar-track { background:#1b384a }
-  .bay-ui .bay-agent-drawer > .bay-scroll::-webkit-scrollbar-thumb {
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll) { scrollbar-width:auto; scrollbar-color:auto }
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll)::-webkit-scrollbar { width:11px }
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll)::-webkit-scrollbar-track { background:#1b384a }
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll)::-webkit-scrollbar-thumb {
     background:#758ca0; border:2px solid #1b384a; border-radius:8px;
   }
 }
@@ -302,10 +302,14 @@
   .bay-ui .bay-header .bay-brand { padding:7px; min-height:46px }
   .bay-ui .bay-brand>div,.bay-ui .bay-controls .bay-word,.bay-ui .bay-recent { display:none }
 }
+/* On very short windows the heading and summary can fill the entire drawer. */
 @media(max-height:360px) {
   .bay-ui .bay-drawer.bay-agent-drawer:has(> .bay-scroll) {
     top:12px; bottom:auto; max-height:calc(100% - 24px);
+    overflow-y:auto; overscroll-behavior:contain;
   }
+  .bay-ui .bay-agent-drawer > * { flex-shrink:0 }
+  .bay-ui .bay-agent-drawer > .bay-scroll { overflow:visible }
 }
 
 /* Keep the route intact. Only the subject yields space in the compact log. */

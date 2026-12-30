@@ -1274,7 +1274,7 @@ async function checkAgentPanelScroll(browser) {
             await page.getByRole('button', { name: 'Directory', exact: true }).click();
             await page.locator('.wm-member').filter({ hasText: agent.role }).click();
           }
-          const scroll = islands ? '.wm-detail-body' : '.bay-drawer > .bay-scroll';
+          const scroll = islands ? '.wm-detail-body' : height <= 360 ? '.bay-drawer' : '.bay-drawer > .bay-scroll';
           const lastRow = page.locator('.wm-detail-body .wm-task').last();
           const ping = page.getByRole('button', { name: 'Ping ' + team + ' ' + agent.role, exact: true });
           if (!islands) await page.getByLabel('Agent screen').waitFor();

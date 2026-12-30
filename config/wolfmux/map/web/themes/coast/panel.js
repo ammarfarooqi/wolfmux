@@ -844,12 +844,15 @@ export function createPanel(host, {
     }
     const below = div();
     agentRecord(info, below, expandedMetrics);
-    for (const child of [...tools[0].parentElement.children]) {
-      if (!child.classList.contains('bay-agent-summary') && !tools.includes(child)) child.remove();
-    }
+    for (const child of [...tools[0].parentElement.children]) if (!tools.includes(child)) child.remove();
     const github = agentGithubSection(info.agent);
     if (github) tools[0].before(github);
     tools.at(-1).after(...below.childNodes);
+  }
+
+  function drawerScroller() {
+    return drawer?.classList.contains('bay-agent-drawer') && getComputedStyle(drawer).overflowY === 'auto' ?
+      drawer : drawer?.querySelector('.bay-scroll');
   }
 
   function displayDrawer() {
@@ -870,12 +873,13 @@ export function createPanel(host, {
     }
     // The work list updates its content itself. Detaching its drawer would also end text composition.
     if (sameView && view === 'urgent' && commands && drawer) return;
-    const previousScroll = sameView ? drawer?.querySelector('.bay-scroll')?.scrollTop : 0;
+    const scroller = sameView ? drawerScroller() : null;
+    const previousScroll = scroller?.scrollTop ?? 0;
     const expandedMetrics = sameView && Boolean(drawer?.querySelector('.bay-agent-metrics')?.open);
     const tools = [agentPane.section, sendBoxes.section, sendBoxes.ping].filter(Boolean);
     if (sameView && agent && tools.length && tools.every((tool) => drawer?.contains(tool))) {
       redrawAroundTools(agent, tools, expandedMetrics);
-      drawer.querySelector('.bay-scroll').scrollTop = previousScroll;
+      scroller.scrollTop = previousScroll;
       chat?.revealComposer();
       return;
     }
@@ -909,11 +913,12 @@ export function createPanel(host, {
     text.append(heading);
     const back = view === 'agent';
     title.append(text, button('drawer-close', '', back ? 'Back to team' : 'Close', closeDrawer, icon(back ? 'back' : 'close')));
-    drawer.append(title, list);
+    drawer.append(title);
+    if (view === 'agent') drawer.append(agentSummary(agent));
+    drawer.append(list);
 
     if (view === 'team') teamBody(team, list);
     if (view === 'agent') {
-      list.append(agentSummary(agent));
       const github = agentGithubSection(agent.agent);
       if (github) list.append(github);
       list.append(...tools);
@@ -984,7 +989,7 @@ export function createPanel(host, {
       if (items.length) list.append(log);
     }
     ui.append(drawer);
-    list.scrollTop = previousScroll || 0;
+    if (previousScroll) drawerScroller().scrollTop = previousScroll;
     commands?.afterDrawer(view === 'urgent');
   }
 
