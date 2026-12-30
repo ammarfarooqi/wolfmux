@@ -68,10 +68,11 @@ final class LinkPress: NSObject, WKScriptMessageHandler {
 
     /// The press and the navigation arrive in either order.
     private func match() {
+        let now = ProcessInfo.processInfo.systemUptime
+        var asked = follow  // A copy: to ask it does not use it up.
+        if !asked.take(now) { followed = nil }  // Too old, and it must not use up a fresh press.
         guard let url = followed, pressed == url.absoluteString else { return }
         (pressed, followed) = ("", nil)
-        let now = ProcessInfo.processInfo.systemUptime
-        let isPressed = press.take(now), isFollowed = follow.take(now)
-        if isPressed && isFollowed { onPressedAndFollowed(url) }
+        if press.take(now) { onPressedAndFollowed(url) }
     }
 }

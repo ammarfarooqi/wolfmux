@@ -50,7 +50,7 @@ private let scripts: [(String, String)] = [
         const a = document.createElement('a'); a.href = href; document.body.append(a);
         a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
         """),
-    ("asking the app", "window.webkit.messageHandlers.linkPress.postMessage(href); const a = document.createElement('a'); a.href = href; document.body.append(a); a.click()"),
+    ("asking the app", "try { window.webkit.messageHandlers.linkPress.postMessage(href) } catch {} const a = document.createElement('a'); a.href = href; document.body.append(a); a.click()"),
     ("location", "location.href = href"),
     ("replace", "location.replace(href)"),
     ("window.open", "window.open(href)"),
@@ -62,11 +62,19 @@ private let scripts: [(String, String)] = [
         const f = document.createElement('iframe'); document.body.append(f);
         const a = f.contentDocument.createElement('a'); a.href = href; f.contentDocument.body.append(a); a.click()
         """),
+    ("link in a frame for the whole window", """
+        const f = document.createElement('iframe'); document.body.append(f);
+        const a = f.contentDocument.createElement('a'); a.href = href; a.target = '_top'; f.contentDocument.body.append(a); a.click()
+        """),
     ("link for a frame", """
         const f = document.createElement('iframe'); f.name = 'inner'; document.body.append(f);
         const a = document.createElement('a'); a.href = href; a.target = 'inner'; document.body.append(a); a.click()
         """),
 ]
+
+/// These click a link. With the press on that same link still unused they would open it, which is allowed
+/// once: so they go for another pull request then.
+private let linkClicks: Set<String> = ["link.click()", "made-up click event", "asking the app"]
 
 @MainActor
 func checkLinks(resources: String) async throws -> Never {
@@ -83,11 +91,13 @@ func checkLinks(resources: String) async throws -> Never {
     if map.webView.allowsLinkPreview { fail("a link can load its page in a preview") }
 
     func freshPage() async throws {
+        // The old page stays until the new one arrives, and it is complete too.
+        _ = try? await map.webView.evaluateJavaScript("window.isOldPage = true; 0")
         map.load()
         for _ in 0..<80 {
             try await Task.sleep(for: .milliseconds(100))
             let ready = try? await map.webView.evaluateJavaScript(
-                "document.readyState === 'complete' && Boolean(document.querySelector('canvas'))") as? Bool
+                "!window.isOldPage && document.readyState === 'complete' && Boolean(document.querySelector('canvas'))") as? Bool
             if ready == true { return }
         }
         fail("the map did not appear")
@@ -200,6 +210,22 @@ func checkLinks(resources: String) async throws -> Never {
         expect(wanted, "a press \(wait) seconds old")
     }
 
+    // The same for a navigation without its press: a script follows the address, and the person then
+    // presses that address, but the page sends the link elsewhere.
+    let noPullRequest = "https://example.org/"
+    let sentElsewhere = "document.getElementById('made-up-link').onclick = (e) => { e.currentTarget.href = '\(noPullRequest)'; }; 0"
+    for (wait, wanted) in [(0.3, [allowedLinks[0]]), (2.3, [])] {
+        presence.isPressed = true
+        _ = try await map.webView.evaluateJavaScript(again)
+        try await Task.sleep(for: .seconds(wait))
+        try await click(allowedLinks[0], doing: sentElsewhere)
+        expect(wanted, "a navigation \(wait) seconds old")
+    }
+    // The old navigation is dropped, and the fresh press still counts.
+    _ = try await map.webView.evaluateJavaScript(again)
+    try await Task.sleep(for: .milliseconds(300))
+    expect([allowedLinks[0]], "a fresh press after an old navigation")
+
     // The app's own presence, fed with the same events. Only "in front" is made up.
     var isInFront = true
     let person = PersonAtWindow(window: map.window, isInFront: { isInFront })
@@ -219,17 +245,28 @@ func checkLinks(resources: String) async throws -> Never {
     try await press(allowedLinks[1])
     expect([allowedLinks[1]], "Return on a link")
 
-    for (what, script) in scripts {
+    func run(_ script: String, _ what: String, isHeld: Bool) async throws {
         try await freshPage()
         presence.isPressed = true
+        if isHeld {
+            try await click(allowedLinks[0], doing: sentElsewhere)
+            expect([], "the press before \(what)")
+        }
+        let href = isHeld && linkClicks.contains(what) ? other : allowedLinks[0]
         // The page may be gone before it can answer.
-        _ = try? await map.webView.callAsyncJavaScript(script, arguments: ["href": allowedLinks[0]], contentWorld: .page)
+        _ = try? await map.webView.callAsyncJavaScript(script, arguments: ["href": href], contentWorld: .page)
         try await Task.sleep(for: .milliseconds(400))
-        expect([], what)
+        expect([], isHeld ? "\(what), with a press unused," : what)
+    }
+
+    // Each script without a press on a link, and then with a real one on the same address that is still unused.
+    for isHeld in [false, true] {
+        for (what, script) in scripts { try await run(script, what, isHeld: isHeld) }
+        try await Task.sleep(for: .seconds(2.1))  // What these left behind must not meet the next presses.
     }
     try await Task.sleep(for: .seconds(1))
     expect([], "something late")
-    print("scripts \(scripts.count + 9)")
+    print("scripts \(scripts.count * 2 + 10)")
     server.endAndWait()
     exit(0)
 }

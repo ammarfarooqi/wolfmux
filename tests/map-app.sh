@@ -315,8 +315,8 @@ def _unused("""))
 
 said, problem = links.communicate(timeout=240)
 assert links.returncode == 0, (said, problem)
-assert said.splitlines() == ["opened 3", "refused 49", "scripts 21"], said
-print("  pass  a click opens a pull request in the browser; 49 other addresses and 21 ways without a matching press do not")
+assert said.splitlines() == ["opened 3", "refused 49", "scripts 36"], said
+print("  pass  a click opens a pull request in the browser; 49 other addresses and 36 ways without a matching press do not")
 PY
 bash "$REPO/tests/map-app-touch.sh" --built
 bash "$REPO/tests/map-app-settings.sh" --built
