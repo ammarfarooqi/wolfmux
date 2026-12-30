@@ -189,14 +189,11 @@ with tempfile.TemporaryDirectory() as root:
         print("  pass  a mark left by a crash does not hold up the browser map")
 
         child, channel = start(data, home)
-        out, err = child.communicate(timeout=20)
-        channel.close()
-        assert child.returncode == 3 and b"already running" in err, (child.returncode, err)
-        assert browser.poll() is None and not mark.exists()
-        again = teamctl_map(data, home, "--no-open")
-        assert again.returncode == 0 and again.stdout == url, again
-        print("  pass  the app's server steps back for a running browser map, and leaves no mark")
+        assert ask(channel, "/")[0] == 200 and mark.exists()
+        assert browser.wait(10) == 0 and not (data / "map/stop").exists()
+        print("  pass  the app's server takes the place of a running browser map")
     finally:
+        end(child, channel)
         browser.terminate()
         end(browser)
 

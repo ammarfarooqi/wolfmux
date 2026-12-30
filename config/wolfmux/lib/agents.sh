@@ -497,6 +497,10 @@ cmd_start() {
   if type cto_team_reserved >/dev/null 2>&1 && cto_team_reserved "$ROOT" "$TEAM"; then
     die "the team name 'cto' is reserved for the CTO team (teamctl cto start)" 64
   fi
+  # a new team only: one made before this rule can still be started again
+  if [ ! -d "$STATE_DIR/agents" ] && human_name_is "$TEAM"; then
+    die_usage "'$TEAM' is the name of the human (WOLFMUX_HUMAN), so no team may have it; choose another team name"
+  fi
   # No model named: a team that has a lead comes back on that lead's recorded model, a new one on policy lead-model.
   if [ -z "$model" ]; then
     model="$(lead_default_model)"
@@ -1985,6 +1989,8 @@ restart_undone() {
 
 cmd_restart() { _agent_restart manual "$@"; }
 
+# _agent_restart <manual|automatic|touch> <what cmd_restart takes>... — "touch": the person was proven for this
+# very switch (model_apply). The word comes from the code that calls, never from a command line.
 _agent_restart() {
   local restart_kind="$1" route_check=agent_route_model launched launched_family model_arg route_rows="" route_ids=""
   shift
@@ -2069,7 +2075,7 @@ _agent_restart() {
   SESSION="$(session_name_for_project)"
   if tm_session_exists "$SESSION"; then
     has_session=1
-    [ -n "${ROTATE_ACTING:-}" ] || require_manager restart "$role" # teamctl rotate asked already (lib/rotate.sh)
+    [ -n "${ROTATE_ACTING:-}" ] || [ "$restart_kind" = touch ] || require_manager restart "$role" # teamctl rotate asked already (lib/rotate.sh)
     if [ "$restart_kind" = automatic ] && [ -z "$new_model$live_model$route_why" ]; then
       route_check=_agent_relaunch_model
     elif [ -z "$new_model$live_model" ] && [ "$(reg_field "$role" route_policy)" = design-astra ] &&
@@ -2116,6 +2122,8 @@ _agent_restart() {
   models_refresh "$model" # fable/opus/sonnet/haiku: a restart is how an agent moves to a newer model
   lock_acquire
   acting_recheck restart # t80 review r1 #3: asked again under the lock
+  [ -z "$RESTART_SAME_AGENT" ] || [ "$(_agent_mark "$role")" = "$RESTART_SAME_AGENT" ] ||
+    die "'$role' is another agent now: it was removed and started again. It was not restarted."
   # t47 #2: a rotation's own restart stops here if a human restarted the lead first (no-op unless
   # the rotation set ROTATE_LEAD_EXPECT)
   if [ -n "${ROTATE_LEAD_EXPECT:-}" ] && type -t rotate_lead_restart_guard >/dev/null; then
@@ -2223,8 +2231,7 @@ _agent_restart() {
 # line, copy mode). Anything else: the model is recorded only, the reason is said, and it switches at the next
 # restart. Who may run it: whoever may restart that agent (require_manager).
 cmd_model() {
-  local role="" model="" now=0 old old_family state="stopped" pane="" running_id session_id transcript why="" scope="" running_label
-  local route_why="" restart_args route_rows="" route_ids=""
+  local role="" model="" now=0 route_why=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --now) now=1 ;;
@@ -2254,6 +2261,23 @@ cmd_model() {
   load_project
   reg_exists "$role" || die "no such agent: $role  (see: teamctl status)"
   require_manager model "$role"
+  model_apply "$role" "$model" "$now" "$route_why"
+}
+
+# What the agent of a role is called by, beside its name: a removed and respawned one differs.
+# Set by model_apply for the restart it asks for; never read from the environment.
+RESTART_SAME_AGENT=""
+_agent_mark() { printf '%s|%s' "$(reg_field "$1" created_at)" "$(reg_field "$1" workdir)"; }
+
+# model_apply <role> <model> <now: 1|0> <why> [<function>] — the change of cmd_model. The caller has proven who
+# asks and has loaded the team. <function> is for one that proves it by a touch (lib/settings-proof.sh): it is
+# called with "record <model>" under the lock, just before the record changes, and dies to stop it; and with
+# "waits" when the model is recorded and the running agent is not switched.
+model_apply() {
+  local role="$1" model="$2" now="$3" route_why="$4" proof="${5:-}"
+  local old old_family state="stopped" pane="" running_id session_id transcript why="" scope="" running_label
+  local restart_args route_rows="" route_ids="" kind=manual
+  [ -z "$proof" ] || kind=touch
   if [ "$TEAM" != "$WOLFMUX_DEFAULT_TEAM" ]; then scope=" --team $TEAM"; fi
   SESSION="$(session_name_for_project)"
   if [ "$role" != "$WOLFMUX_LEAD_ROLE" ]; then
@@ -2283,6 +2307,8 @@ cmd_model() {
   if [ "$role" != "$WOLFMUX_LEAD_ROLE" ] && [ "$route_rows" != "$(_agent_route_tasks "$role")" ]; then
     die "the assignments for '$role' changed; retry the model command"
   fi
+  [ -z "$proof" ] || "$proof" record "$model"
+  RESTART_SAME_AGENT="$(_agent_mark "$role")"
   # The model key is already on record. A worker can still renew its route receipt.
   if [ "$old" = "$model" ]; then
     if [ "$state" != "running" ] ||
@@ -2322,7 +2348,9 @@ cmd_model() {
       why="$TM_BUSY_REASON"
     fi
   fi
+  [ "$(_agent_mark "$role")" = "$RESTART_SAME_AGENT" ] || why="'$role' is another agent now: it was removed and started again"
   if [ -n "$why" ]; then
+    [ -z "$proof" ] || "$proof" waits
     event_log model "$role" "not switched now: $why"
     say "recorded, not switched now: $why."
     say "  $role runs $running_label until then; it switches at its next restart: teamctl restart $role$scope --continue"
@@ -2331,7 +2359,7 @@ cmd_model() {
   info "switching $role now by a resume-restart on $model: conversation $(memory_shown_id "$role" "$session_id") goes on, and ~/.claude/settings.json is not touched."
   restart_args=("$role" --resume "$session_id" --model "$model")
   [ -z "$route_why" ] || restart_args+=(--why "$route_why")
-  cmd_restart "${restart_args[@]}"
+  _agent_restart "$kind" "${restart_args[@]}"
 }
 
 # --- teamctl destroy [--worktrees] [--yes] --------------------------------------------------

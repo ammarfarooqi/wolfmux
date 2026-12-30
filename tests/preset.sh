@@ -168,7 +168,7 @@ for k in lead-rotation clocks stop-gate; do
 done
 
 echo "== a refusal by the authority check"
-authority_policy_check() { [ "$1" != "${REFUSE:-}" ] || die "refused for the test" 78; }
+authority_policy_rule() { [ "$1" != "${REFUSE:-}" ] || die "refused for the test" 78; }
 reset
 REFUSE=clocks
 check "delivery dies (78) and names the key" 'dies 78 preset_apply delivery && grep -q "clocks" "$WORK/die.out"'

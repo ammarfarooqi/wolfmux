@@ -15,6 +15,9 @@ final class PageLoader: NSObject, WKURLSchemeHandler {
     var presence: Presence?
     /// The page has turned the switch off, or tried to.
     var onTypingChange: (() -> Void)?
+    /// The page has just prepared an answer list. A hint to look, and nothing more: what the list
+    /// says comes from teamctl.
+    var onPrepared: (() -> Void)?
     private var streams = Set<ObjectIdentifier>()
     private var lockCheck: Timer?
     let channel: Channel
@@ -136,6 +139,14 @@ final class PageLoader: NSObject, WKURLSchemeHandler {
             task.didReceive(reply.body)
         }
         task.didFinish()
+        if (200..<300).contains(reply.status), PageLoader.isPrepare(task.request) { onPrepared?() }
+    }
+
+    static func isPrepare(_ request: URLRequest) -> Bool {
+        struct Command: Decodable { let kind: String }
+        guard request.httpMethod == "POST", request.url?.path == "/api/commands", let body = request.httpBody,
+              let command = try? JSONDecoder().decode(Command.self, from: body) else { return false }
+        return command.kind != "discard"
     }
 
     private static func response(to url: URL, _ reply: Reply) -> HTTPURLResponse? {

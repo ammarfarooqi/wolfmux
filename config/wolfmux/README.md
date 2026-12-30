@@ -1117,6 +1117,30 @@ while it is still all comments it is replaced by the current template, so that n
 show up (the old copy goes to `~/.wolfmux/backups/<stamp>/`). An environment variable of
 the same name wins for a launcher you start by hand.
 
+`teamctl config` reads and changes this file, so you need not edit it:
+
+```bash
+teamctl config list [--json]          # every setting: its value now, and saved, default or environment
+teamctl config get WOLFMUX_NOTIFY
+teamctl config set WOLFMUX_NOTIFY lead   # yours alone: from your own terminal, after one typed word
+teamctl config unset WOLFMUX_NOTIFY      # back to the default
+```
+
+- `set` and `unset` are yours alone for every setting; an agent is refused (exit 77).
+- A value is checked before anything is written, and it is never run. Only the names in the list exist.
+- One line changes. Comments, order, unknown lines and the file's mode stay. A symbolic link, or a
+  file of another user, is refused. Two changes at once wait for each other (`config.lock` beside it).
+- The value is read back from the file and printed. The next `teamctl` command and every agent started
+  from then on use it; an agent that runs keeps the model, key mode and window it started with.
+- Each change is one line in `~/.wolfmux/config-changes.log`.
+- Provider keys are not settings. They stay in the Keychain, and this command never shows them.
+- `WOLFMUX_METERED` counts only in the config file of your own account, and `WOLFMUX_ORPHAN_STEWARD`
+  is never taken from the environment.
+- An environment variable wins over the file, with one limit: a value that Wolfmux itself copied from the
+  file earlier (into a tmux server or an agent) does not. A variable you set to that same value cannot be
+  told apart from the copy, so it counts as copied, and a newer value in the file wins.
+- No new agent or team may be called `human` or what `WOLFMUX_HUMAN` says, whatever the case.
+
 | Setting | Default | Means |
 |---------|---------|-------|
 | `WOLFMUX_LEAD_PERMISSIONS` · `WOLFMUX_WORKER_PERMISSIONS` | `skip` | permission mode of every team that has not set its own (`teamctl policy`) |
@@ -1144,9 +1168,14 @@ the same name wins for a launcher you start by hand.
 | `WOLFMUX_WAKE_FAIL_BACKOFF` | `60` | after a turn that ended on an API error: how long, in seconds, the lead's (or front door's) waiter waits before it hands notices over; doubled for each further failed turn in a row, at most 1800 |
 | `WOLFMUX_AUTO_RECLAIM` | `on` | the default of the `auto-reclaim` policy: take a parked lane off the books by itself (worktree, branch, record) once its task is closed, its content is in main, nothing is uncommitted or stashed and no PR is open. `off`: nothing is removed unless you run `teamctl reclaim`. A value that is neither word is read as `off`: this one deletes a checkout and a branch, so an unreadable setting must never read as yes. A team's own policy wins over it, and `teamctl keep <role>` protects one lane ([Disk](#disk)) |
 | `WOLFMUX_OFFLOAD` | `on` | `off`: no Bash output is shortened and, for agents started with it, no hook entry of the feature is written (ADR-0036). `WOLFMUX_OFFLOAD_MIN` (default `4000`): an output longer than this many characters is shortened; `WOLFMUX_OFFLOAD_LOG_MAX` (bytes, default `52428800`): a log over it keeps its head and tail when the command ends, and the summary says how many bytes were left out; `WOLFMUX_OFFLOAD_BACKSTOP` (default `16000`): the CLI's own cap on a Bash result for those agents. `WOLFMUX_OUTPUT_OFFLOAD` is the default of the `output-offload` policy |
-| `WOLFMUX_HUMAN` | `human` | your own name in the store. Agents write to you with `teamctl send human "Subject"`; the 📨 number next to the wolf counts those still unread, and `prefix N` or a click on the number opens them (Enter reads one, `r` marks it read). Letters, digits, `.`, `_`, `-` |
+| `WOLFMUX_HUMAN` | `human` | your own name in the store. Agents write to you with `teamctl send human "Subject"`; the 📨 number next to the wolf counts those still unread, and `prefix N` or a click on the number opens them (Enter reads one, `r` marks it read). Letters, digits, `_`, `-`; `teamctl config set` refuses `lead`, `cto` and every name an agent or team on this machine has, because messages from that name count as yours |
 | `WOLFMUX_LAYOUT` | `lead-left` | pane arrangement: `lead-left`, `lead-top`, `tiled` (`teamctl layout` per team) |
 | `WOLFMUX_SPLASH` | on | `off` removes the wolf popup when a team opens |
+| `WOLFMUX_SPLASH_SECONDS` | `3` | seconds the wolf popup stays |
+| `WOLFMUX_HISTORY_KEEP`, `WOLFMUX_HISTORY_DAYS` | `30`, `30` | how many earlier conversations of a rotated lead are kept, and for how many days; a lower number deletes the older ones at the next rotation |
+| `WOLFMUX_RESTORE_MAX_LOAD`, `WOLFMUX_RESTORE_MIN_FREE` | `20`, `25` | `teamctl restore` waits before each start for at most this load and at least this percent of free memory |
+| `WOLFMUX_WATCH_QUIET` | `120` | seconds after your last key in a pane during which it counts as in use by you |
+| `WOLFMUX_INBOX_STALL_NOTIFY_DEBOUNCE` | `120` | seconds between two banners about a stuck agent |
 | `WOLFMUX_NOTIFY` | `all` | whose finished turns notify you: `all`, `lead`, `off`. A team founded by a lead is announced in every case |
 | `WOLFMUX_TERMINAL` | the one you last attached from, else iTerm2 when installed, else Terminal | `iterm` or `terminal`: what a click on a notification opens |
 | `WOLFMUX_GLM_AUTH_MODE` | `helper` | `env` hands the Z.ai key over as `ANTHROPIC_AUTH_TOKEN` instead: a last resort that cannot fix a wrong key ([Auth modes](#auth-modes-and-the-key-probe)) |

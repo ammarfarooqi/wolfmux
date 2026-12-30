@@ -262,6 +262,15 @@ usage: teamctl layout [lead-left|lead-top|tiled]
 summary: how the panes are arranged (lead-left, lead-top, tiled)
 text: how the panes are arranged (default: lead-left)
 
+command: config
+usage: teamctl config list [--json] | get <name> [--json] | set <name> <value> | unset <name>
+summary: read and change the settings of this machine (~/.config/wolfmux/config)
+option: --json | the same as JSON, with what each setting accepts and when a change counts
+text: list and get are for anyone. set and unset are yours alone, for every setting.
+text: A value is checked before it is written, and never run. Comments and other lines stay as they are.
+text: An environment variable of the same name wins over the file; list says so.
+text: unset puts a setting back to its default. Provider keys are not settings: they stay in the Keychain.
+
 command: approvals
 usage: teamctl approvals [--all]
 summary: workers' permission requests waiting for the lead
@@ -318,7 +327,7 @@ text: It never runs du: lane totals are what teamctl teams left behind, and the
 text: view says so when the number is stale.
 
 command: map
-usage: teamctl map [--port <number>] [--no-open] | teamctl map --stop | teamctl map confirm [--once] | teamctl map terminal
+usage: teamctl map [--port <number>] [--no-open] | teamctl map --stop | teamctl map confirm [--once] | teamctl map terminal | teamctl map touch enroll
 summary: open the local read-only 3D map of teams and agents
 option: --port <number> | listen on this loopback port (default: choose a free port)
 option: --no-open | print the address without opening the default browser
@@ -345,6 +354,23 @@ text: teamctl map terminal asks for the code that the map shows, and lets that o
 text: browser tab open live terminals on agents' panes. Only you can run it, as
 text: above. It ends after 30 minutes without a typed key, after 8 hours, when the
 text: Mac sleeps, when the map ends, and with Lock on the map.
+text: teamctl map touch enroll sets up the key that the Mac app made, so that one touch
+text: on the sensor confirms one answer list or one change of a setting. It shows the
+text: name of the key and asks for one word. Only you can run it, as above.
+
+command: setting
+usage: teamctl setting touch ask <team|project|owner> <name> <value>|--unset | teamctl setting touch ask preset <delivery|classic> | teamctl setting touch ask agent <role> <model> <next|now> | teamctl setting touch ask key <add|replace> <provider> <sum> | teamctl setting touch ask key remove <provider> | teamctl setting touch answer <id> | teamctl setting touch log
+summary: the Mac app's way to change one setting with one touch on the sensor
+option: --unset | with ask owner: take the value away, so that the default counts again
+text: The settings window of the Mac app runs this. ask prints the change as you see
+text: it and changes nothing. answer reads the signature on standard input, checks it
+text: with the key that you set up (teamctl map touch enroll), and makes that one
+text: change: nothing in its arguments can choose another one. An agent cannot run ask
+text: or answer (exit 77). log lists every change that was made this way.
+text: ask key is for the key of a provider in your login Keychain. It takes a sum over
+text: the key, never the key. answer reads the key after the signature, on standard
+text: input only, and stores it only when it is the one that the sum was made of.
+text: In your own terminal, use teamctl policy, teamctl config and teamctl model.
 
 command: panes
 usage: teamctl panes

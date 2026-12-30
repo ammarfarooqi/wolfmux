@@ -47,6 +47,13 @@ authority_policy_check() {
       require_operator "policy autonomy" "this team's agents (may they make reversible choices without asking first)" \
         "nothing to set: if the team should ask less or more, tell the human"
       ;;
+  esac
+  authority_policy_rule "$1" "$2"
+}
+
+# authority_policy_rule <key> <value> — the rules alone, without the question who is asking
+authority_policy_rule() {
+  case "$1" in
     clocks)
       if [ "$2" = "on" ] && [ "$(store_kind 2>/dev/null || printf native)" != "native" ]; then
         die "clocks need the native store; this project keeps its tasks in Beads. Move it first: teamctl store native --migrate" 78

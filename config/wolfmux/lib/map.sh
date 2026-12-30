@@ -8,6 +8,11 @@ cmd_map() {
     cmd_map_confirm "$@"
     return $?
   fi
+  if [ "${1:-}" = touch ]; then
+    shift
+    cmd_map_touch "$@"
+    return $?
+  fi
   if [ "${1:-}" = terminal ]; then
     shift
     cmd_map_terminal "$@"
@@ -25,7 +30,7 @@ cmd_map() {
       --no-open) no_open=1 ;;
       --stop) stop=1 ;;
       --) break ;;
-      *) die_usage "usage: teamctl map [--port <number>] [--no-open] | teamctl map --stop | teamctl map confirm [--once] | teamctl map terminal" ;;
+      *) die_usage "usage: teamctl map [--port <number>] [--no-open] | teamctl map --stop | teamctl map confirm [--once] | teamctl map terminal | teamctl map touch enroll" ;;
     esac
     shift
   done

@@ -32,6 +32,12 @@ if [ "${1:-}" = "_hook" ] && [ "${2:-}" = "PostToolUse" ] && [ -n "${WOLFMUX_RUN
     # "tool_name" before "tool_input" (tests/research/results/*/input-0.json), so the first
     # "tool_name":"..." in what was read is the tool's, found without a fork. When the name is not
     # in what was read, offload_post's jq decides.
+    # A value saved in the config file counts here too (lib/config-read.sh: no fork).
+    if [ "${WOLFMUX_OFFLOAD_SAFETY:-}" = on ] && [ -r "${WOLFMUX_HOME:=$HOME/.config/wolfmux}/lib/config-read.sh" ]; then
+      # shellcheck source=/dev/null
+      . "$WOLFMUX_HOME/lib/config-read.sh" && wolfmux_config_read "$WOLFMUX_HOME/config" WOLFMUX_OFFLOAD_MIN || true
+      case "${WOLFMUX_OFFLOAD_MIN:-}" in *[!0-9]*) WOLFMUX_OFFLOAD_MIN=4000 ;; esac
+    fi
     if [ "${WOLFMUX_OFFLOAD_SAFETY:-}" = on ] && IFS= read -r -d '' -n "${WOLFMUX_OFFLOAD_MIN:-4000}" _wm_in; then
       _wm_tool="${_wm_in#*\"tool_name\":\"}"
       if [ "$_wm_tool" = "$_wm_in" ] || [ "${_wm_tool%%\"*}" = Bash ]; then
@@ -148,7 +154,7 @@ unset _wm_home_given _wm_data_given
 # and `teamctl policy` still set them.
 unset WOLFMUX_ORPHAN_STEWARD
 
-for module in provider-env common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard map map-confirm map-terminal restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+for module in provider-env config-cmd common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard map map-confirm map-terminal restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator owner-proof settings-table settings-proof settings-list settings-preset settings-agent settings-key cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -161,6 +167,7 @@ for module in provider-env common registry tmuxctl worktree disk reclaim finish 
   # loader skips a name that is already set, so loading it after them ignored every one of
   # those keys in the file (found 2026-10-15; tests/providers.sh runs this binary to check).
   if [ "$module" = provider-env ]; then wolfmux_load_config; fi
+  if [ "$module" = config-cmd ]; then config_env_note; fi
 done
 TEAMCTL_ARGS="$*"
 trap 'teamctl_on_exit' EXIT
@@ -372,6 +379,13 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       questions) and run it after one typed word
     teamctl map terminal                              human only, in your own terminal outside tmux: type the code that
                                                       the map shows, so that this one tab can open live terminals
+    teamctl map touch enroll                          human only, in your own terminal outside tmux: set up the key of the Mac app,
+                                                      so that one touch confirms one answer list or one setting
+    teamctl setting touch ask|answer|log              what the settings window of the Mac app runs: one touch, one change, checked
+                                                      here (teamctl setting --help). log lists the changes made that way
+    teamctl config list [--json] · get <name>         the settings of this machine (~/.config/wolfmux/config): the value now, and
+                                                      whether it is saved, a default or from the environment, which wins
+    teamctl config set <name> <value> · unset <name>  human only: change one setting, checked first; unset = back to the default
     teamctl panes                                     what tmux reports per pane
     teamctl capture <role> [-n|--lines <count>] [--all]    recent terminal output
     teamctl log <role>                                full scrollback
@@ -545,10 +559,10 @@ WOLFMUX_INTERNAL_FLAGS="FINISH_LEAD_BACK ROTATE_ACTING ROTATE_HAVE_LOCK ROTATE_S
 
 main() {
   # shellcheck disable=SC2086
-  unset $WOLFMUX_INTERNAL_FLAGS
+  unset $WOLFMUX_INTERNAL_FLAGS team_option_seen
   # --team <name> may precede or follow command arguments: `teamctl --team review status`,
   # `teamctl stop qa --team review`. Description values belong to their command.
-  local rest=() command
+  local rest=() command team_option_seen=""
   while [ "$#" -gt 0 ]; do
     if [ "${rest[0]:-}" = about ] && [ "${#rest[@]}" -eq 2 ]; then
       case "${rest[1]}" in
@@ -597,10 +611,10 @@ main() {
         ;;
       --team | -T)
         [ "$#" -ge 2 ] || die_usage "--team needs a name"
-        WOLFMUX_TEAM_ARG="$2"
+        WOLFMUX_TEAM_ARG="$2" team_option_seen=1
         shift
         ;;
-      --team=*) WOLFMUX_TEAM_ARG="${1#--team=}" ;;
+      --team=*) WOLFMUX_TEAM_ARG="${1#--team=}" team_option_seen=1 ;;
       # release 5: --project <name> (the CTO team's, for a granted project); P2 below decides
       --project)
         [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--project needs a name or a folder"
@@ -623,6 +637,9 @@ main() {
     shift
   done
   if [ "${#rest[@]}" -gt 0 ]; then set -- "${rest[@]}"; fi
+  case "${1:-}:${2:-}" in
+    setting:list | setting:teams) [ -n "$team_option_seen" ] || unset WOLFMUX_TEAM_ARG ;;
+  esac
   # per-command help (lib/helpspec.sh, one spec file): before the --team and --project checks and
   # before every gate, so it works for a caller who may not run the command and outside a repository
   if [ "${#rest[@]}" -gt 0 ] && helpspec_hook "${rest[@]}"; then exit 0; fi
@@ -650,7 +667,7 @@ main() {
       no_stray_word "$command" -- "$@"
       ;;
     dashboard) no_stray_word dashboard --interval --socket -- "$@" ;;
-    map) [ "${1:-}" = confirm ] || [ "${1:-}" = terminal ] || no_stray_word map --port -- "$@" ;;
+    map) [ "${1:-}" = confirm ] || [ "${1:-}" = touch ] || [ "${1:-}" = terminal ] || no_stray_word map --port -- "$@" ;;
     metrics) no_stray_word metrics --since -- "$@" ;;
   esac
   if [ "$command" = ask ] && ! declare -F cmd_ask >/dev/null; then die "teamctl ask is unavailable" 78; fi
@@ -673,8 +690,13 @@ main() {
     nudge) cmd_nudge "$@" ;;
     inbox | notices) cmd_inbox "$@" ;;
     policy) cmd_policy "$@" ;;
+    setting)
+      case "${1:-}" in list | teams) . "$WOLFMUX_HOME/lib/settings-list.sh" ;; esac
+      cmd_setting "$@"
+      ;;
     memory) cmd_memory "$@" ;;
     layout) cmd_layout "$@" ;;
+    config) cmd_config "$@" ;;
     approvals) cmd_approvals "$@" ;;
     approve) cmd_approve "$@" ;;
     deny) cmd_deny "$@" ;;

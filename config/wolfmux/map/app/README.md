@@ -81,6 +81,39 @@ installed `teamctl` does not know what the map asks for.
   project folder; the real macOS refusal is not tested.
 - **It ends** when Wolfmux installs the map: then every build starts `installed()`, and `trial()` and `--trial` go away.
 
+## Touch ID in place of the word
+
+**Not joined yet:** `teamctl map touch list`, `answer <id>` and `enroll` do not exist. Until then the sheet does not open
+by itself, and the menu commands say what `teamctl` answered. The check (`../touch.py`) and the app's side are tested.
+
+- **Who decides.** `teamctl` makes the list, its text, a one-time number and its end (2 minutes), and checks a signature over all
+  of them and the data folder with the enrolled public key. The app only shows the text and carries the signature. A
+  number works for one try, good or bad. "The app says yes" would be worth nothing: every program of yours can say it.
+- **The key** (`TouchKey.swift`) is made in the Secure Enclave with `.biometryCurrentSet`: a finger only, no password, no Watch, and
+  a change of the fingerprints ends it. It is a file only this Mac's Secure Enclave can use, in `~/.wolfmux/map/touch`, not a
+  keychain item, so the ad hoc signature is enough.
+- **Set Up Touch ID…** makes a key and offers it. It has no power until you type the word in your own terminal, where the
+  key's name must be the one the app shows.
+- **The list** (`TouchSheet.swift`) is native text from `teamctl`. When the page has prepared a list the app only looks whether one
+  waits. It asks for the finger only after a click on the button, which has no shortcut key. The button works only once the end of
+  the list has been on screen, and the page can change nothing on an open sheet.
+- **One touch, one setting.** The settings window asks `teamctl setting touch ask` for the change as text: the value before and
+  after, for whom, and what it allows. The same key signs it, under a first line of its own, so a signature for a list is none for
+  a setting. `teamctl setting touch answer` takes the setting, the values and the place from the signed text only, refuses when
+  the value has changed since, and writes at the place where the terminal way writes. Once a key is set up, a caller
+  without a role is no longer taken for you: these changes need your terminal or your finger.
+- **One touch, the key of one provider.** `teamctl setting touch ask key` gets a sum over the provider, random digits and the key,
+  and the signed text holds that sum, never the key. The key goes to `teamctl setting touch answer` on standard input, and from
+  there to `/usr/bin/security` on standard input: it is in no argument, file, log or message. Another key than the confirmed one
+  is refused, and so is an item that changed since it was shown. teamctl reads the item back before it says that it is stored.
+- **One touch, one list.** Production, money, deleting and credentials stand alone. The words of an ask can raise its risk,
+  never lower it.
+- **Not protected:** a program of the same user can copy the key's file and raise a prompt of its own, or change the enrolled
+  key or the store. It cannot sign without your finger. So the prompt and the list show the same code: never touch for a prompt
+  you did not just ask for. Every list accepted by touch is kept in `answers.jsonl` with its code and text,
+  and every change of a setting in the list that `teamctl setting touch log` prints.
+- **Checks:** `tests/map-touch.sh` and `tests/settings-proof.sh` (software keys) and `tests/map-app-touch.sh` (the sheet off screen). Neither raises a prompt.
+
 ## The command for the installed server
 
 It is `ServerCommand.installed()`. The release build calls it; the trial build does not. Tested with throwaway homes
@@ -98,12 +131,39 @@ One server runs per data folder:
 
 - While the app is serving, `teamctl map` and `prefix W` say so, exit with 3 and leave it alone. They know it from
   `map/app.serving`, an empty file that counts only while `server.lock` is held, so a crash leaves nothing that matters.
-- While the browser map is running, the app says that a map is already running and how to end it.
+- The app takes the place of a map in the browser or in the background, of this or an older version, by itself: its
+  server asks that one to stop (`map/stop`), waits for `server.lock` and serves. No process is signalled.
+- Another open app is left alone. So is a map that does not stop within 5 seconds. Then the window has the button "Stop
+  the old map and open", which starts the server with `--take-over`, and after that "Try again".
 - `teamctl map --stop` ends either one.
+
+## The settings window
+
+Cmd-comma opens a native window of its own (`SettingsWindow*.swift`), with plain system controls. Every size and every
+word that does not come from `teamctl` is in `SettingsWindowLook.swift`, so a design can change without the rest.
+
+- **Reading.** The rows come from `teamctl setting list --json` and the teams from `teamctl setting teams --json`. A row
+  the app cannot read is left out and counted.
+- **Writing.** One way only, `SettingsWriter`. The real one (`SettingsWindowTouchWriter.swift`) runs `teamctl setting touch
+  ask`, shows the signed text, asks for one finger and hands the signature to `teamctl setting touch answer` on stdin.
+  `teamctl` checks it and makes the change, and the app reads the value back. Without a sensor the sheet names the
+  terminal command; there is no password way.
+- **Touch.** Every change made in this window asks for one touch, and the row says just that. It is not the only way: a
+  terminal can change the same settings, and an agent can change those that are not protected, the layout among them.
+- **Not yet here:** the model of one agent shows as locked, and so does a provider's key: its row says "Key stored" or "No
+  key" and offers no field and no button. `TouchSettings.canChange` decides that (`row.kind != .key`), and its `write` has no
+  way to send a key yet, so turning keys on takes both. "Back to default" works for what counts for all teams;
+  `teamctl` cannot take away a value of one team or project by touch.
+- **Long questions.** A preset, or a value too long for a line, shows the whole signed text in a list. The button and the
+  store both wait until its end was on screen: by scrolling, with Page Down or End, or with the VoiceOver action "Go to the
+  end of the changes".
+- **A typed key** leaves its field when it is sent, and when the section, the search or the window changes.
+- **The page** cannot open, read or drive this window.
+- **Checks:** `tests/map-app-settings.sh`. `SETTINGS_PICTURES=<folder>` keeps the pictures, light and dark.
 
 ## Typing into agents
 
-Settings (Cmd-comma) has one switch, "Let me type into agents". Turning it on asks once for Touch ID or the Mac
+Settings (Cmd-comma) has the switch "Let me type into agents" in its Safety section. Turning it on asks once for Touch ID or the Mac
 password. After that no unlock is asked for in this app, until it is turned off. The browser map keeps its unlock.
 A press on a locked agent screen asks the same question there and turns on the same switch; after a yes that screen
 opens by itself.
@@ -128,7 +188,9 @@ opens by itself.
 ## Checks
 
     bash tests/map-channel.sh        # the server's side, from the repository root
+    bash tests/map-takeover.sh       # the app's server over an older map, also the one of the previous release
     bash tests/map-app.sh            # the app's command for real data, in a throwaway home; no window
+    bash tests/map-app-settings.sh   # the settings window, off screen, and its changes with a software key
     bash tests/map-standing.sh       # the switch "Let me type into agents"; no proof is asked for
     bash tests/map-release-app.sh    # the release build with same, newer, older and missing Wolfmux; no window
     bash tests/map-confirm.sh right  # the switch is never taken as your answer

@@ -2,7 +2,7 @@
 # common.sh — output helpers, validation, tool lookup, model table, project resolution.
 # Compatible with macOS /bin/bash 3.2 (no associative arrays, no mapfile, no ${var,,}).
 
-WOLFMUX_VERSION="1.30.1"
+WOLFMUX_VERSION="1.31.0"
 WOLFMUX_HOME="${WOLFMUX_HOME:-$HOME/.config/wolfmux}"
 WOLFMUX_DATA="${WOLFMUX_DATA:-$HOME/.wolfmux}"
 # The folders a worker may write outside its own worktree: lib/guard.sh lets an Edit or Write land
@@ -98,6 +98,39 @@ find_tool() {
   for candidate in "$@"; do
     if [ -x "$candidate" ]; then
       printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# tool_path <name> [more files...] — where a command line tool of the user's is, for a TEXT about it
+# ("installed", "not found"): an executable file in PATH, then in the folders its installers use,
+# then one of the given files. The server that the Mac app starts has a fixed PATH without the
+# folders of the user (on purpose: lib/checks.sh, CHECKS_PATH), so PATH alone would call a tool in
+# ~/.local/bin missing. It only looks: nothing is run, and PATH stays as it is. Do not use it to
+# choose what a proof runs (_wm_fixed below). Returns 1 when the tool is in none of these places,
+# which does not prove that it is nowhere.
+tool_path() {
+  local name="$1" rest="${PATH:-}:" folder file
+  shift
+  while [ -n "$rest" ]; do
+    folder="${rest%%:*}"
+    rest="${rest#*:}"
+    case "$folder" in /*) ;; *) continue ;; esac
+    if [ -f "$folder/$name" ] && [ -x "$folder/$name" ]; then
+      printf '%s\n' "$folder/$name"
+      return 0
+    fi
+  done
+  # A pattern that matches no file stays as it is, and is then no file.
+  for file in "$HOME/.local/bin/$name" "$HOME/bin/$name" "$HOME/.claude/local/$name" \
+    "$HOME/.npm-global/bin/$name" "$HOME/.npm-packages/bin/$name" "$HOME/.npm/bin/$name" \
+    "${NVM_DIR:-$HOME/.nvm}/versions/node"/*/bin/"$name" \
+    "$HOME/.volta/bin/$name" "$HOME/.bun/bin/$name" \
+    "/opt/homebrew/bin/$name" "/usr/local/bin/$name" "$@"; do
+    if [ -f "$file" ] && [ -x "$file" ]; then
+      printf '%s\n' "$file"
       return 0
     fi
   done
@@ -235,9 +268,18 @@ _role_arg_team_check() {
   die_usage "'$ROLE_ARG_WORD' is a role of team '$ROLE_ARG_TEAM', but this command works on team '$TEAM'. To act on that team: teamctl --team $ROLE_ARG_TEAM ${TEAMCTL_COMMAND:-<command>} $ROLE_ARG ...  (the bare role '$ROLE_ARG' means the role of the team you are in)"
 }
 
+# human_name_is <name> — 0 when this is the name of the human: "human", WOLFMUX_HUMAN as it counts now, or
+# the one saved in the config file, whatever the case. The store takes mail from that name for the human's.
+human_name_is() {
+  local saved=""
+  if declare -F config_stored >/dev/null; then saved="$(config_stored WOLFMUX_HUMAN)" || saved=""; fi
+  printf '%s\n' human "${WOLFMUX_HUMAN:-human}" "$saved" | /usr/bin/grep -qixF -e "$1"
+}
+
 require_new_role_arg() {
   [ -n "${1:-}" ] || die_usage "missing <role>"
   valid_role "$1" || die_usage "invalid role '$1' (use lowercase letters, digits and '-', max 32 chars)"
+  ! human_name_is "$1" || die_usage "'$1' is the name of the human (WOLFMUX_HUMAN), so no agent may have it; choose another role name"
 }
 
 # A ticket key ends up in a branch name (teamctl spawn --ticket AFD-1844), so it is kept

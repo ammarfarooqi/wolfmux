@@ -19,6 +19,9 @@ layout_valid() {
   return 1
 }
 
+# layout_check <layout> — dies when there is no such layout
+layout_check() { layout_valid "$1" || die_usage "unknown layout '$1' (choices: $WOLFMUX_LAYOUTS)"; }
+
 # layout_current — the project's choice, else the configured default, else lead-left
 layout_current() {
   local layout
@@ -44,7 +47,7 @@ cmd_layout() {
     say "inside the team: Ctrl-b Space cycles tmux's arrangements · Ctrl-b T re-applies the last one · Ctrl-b z zooms a pane"
     return 0
   fi
-  layout_valid "$layout" || die_usage "unknown layout '$layout' (choices: $WOLFMUX_LAYOUTS)"
+  layout_check "$layout"
   ensure_state_dirs
   meta_put layout "$layout"
   layout_apply

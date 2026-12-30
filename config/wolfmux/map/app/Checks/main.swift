@@ -13,9 +13,14 @@ import WebKit
 //   map-check --about <app>         print what the About window calls this build
 //   map-check --given-up            count the descriptors left by requests the page gave up early
 //   map-check --rules               who counts as the person at the window
-//   map-check --settings <folder>   pictures of the settings window and the title bar sign
+//   map-check --titlebar <folder>   pictures of the title bar sign
+//   map-check --settings <settings.json> <folder> <resources> [logic|pictures|page]
+//                                   the settings window against made-up rows, with pictures of its states
 //   map-check --switch <home> <step>...
 //                                   as the main program of a signed copy of the app: the switch, step by step
+//   map-check --touch <home> <key.pem> <picture.png>    one list through the sheet, with a software key
+//   map-check --settings-touch <home> <key.pem> <project> <team> <name> <value>    one change of a setting, with a software key
+//   map-check --touch-key <home>    a real key in a throwaway home; it may never raise a prompt
 //   map-check --command [<app>]     start nothing: print the command for this account's real data
 //
 // WebKit stops drawing in a window nobody can see. This program, and only this program, turns
@@ -33,6 +38,12 @@ if arguments.count == 3, arguments[1] == "--about" {
     print(About(bundle: bundle).title)
     exit(0)
 }
+if arguments.count == 5, arguments[1] == "--touch" {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    checkTouch(home: arguments[2], keyFile: arguments[3], picture: arguments[4])
+}
+if arguments.count == 3, arguments[1] == "--touch-key" { checkTouchKey(home: arguments[2]) }
+if arguments.count == 8, arguments[1] == "--settings-touch" { checkSettingsTouch() }
 if arguments.count == 3, arguments[1] == "--installed" { checkServer(.installed(home: arguments[2]), home: arguments[2]) }
 if arguments.count == 4, arguments[1] == "--trial" {
     checkServer(.trial(app: URL(fileURLWithPath: arguments[2]), home: arguments[3]), home: arguments[3])
@@ -42,10 +53,11 @@ if arguments.count == 2, arguments[1] == "--rules" { MainActor.assumeIsolated { 
 if arguments.count >= 4, arguments[1] == "--switch" {
     MainActor.assumeIsolated { checkSwitch(home: arguments[2], steps: Array(arguments[3...])) }
 }
-let onlySettings = arguments.count == 3 && arguments[1] == "--settings"
+let onlyTitleBar = arguments.count == 3 && arguments[1] == "--titlebar"
+let onlySettings = (5...6).contains(arguments.count) && arguments[1] == "--settings"
 let onlyPicture = arguments.count == 5 && arguments[1] == "--picture"
 let seconds = arguments.count == 5 ? Double(arguments[3]) ?? 0 : 0
-guard onlySettings || arguments.count == 5, onlySettings || onlyPicture || Double(arguments[3]) != nil else {
+guard onlyTitleBar || onlySettings || arguments.count == 5, onlyTitleBar || onlySettings || onlyPicture || Double(arguments[3]) != nil else {
     FileHandle.standardError.write(Data("usage: map-check <resources> <frames.js> <seconds> <picture.png>\n".utf8))
     exit(64)
 }
@@ -76,8 +88,8 @@ func checkGivenUpRequests() -> Never {
 func checkServer(_ command: ServerCommand, home: String) -> Never {
     guard home != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
     do {
-        let server = try MapServerProcess(command: command) { text in
-            print("says \(text)")
+        let server = try MapServerProcess(command: command) { end in
+            print("says \(end.text)\(end.takeOver.map { " | \($0)" } ?? "")")
             exit(0)
         }
         DispatchQueue.global().async {
@@ -175,12 +187,13 @@ func savePicture(of map: MapWindow) async throws {
 
 @MainActor
 func run() async throws {
-    if onlySettings { try await savePictures(to: arguments[2]) }
+    if onlyTitleBar { try await savePictures(to: arguments[2]) }
+    if onlySettings { try await SettingsWindowChecks.run() }
     let command = onlyPicture
         ? ServerCommand.trial(app: URL(fileURLWithPath: arguments[2]), home: arguments[3])
         : .madeUp(resources: URL(fileURLWithPath: arguments[1]))
-    let server = try MapServerProcess(command: command) { text in
-        fail("the server ended: \(text)")
+    let server = try MapServerProcess(command: command) { end in
+        fail("the server ended: \(end.text)")
     }
     let presence = MadeUpPresence()  // A locked Mac must not fail the checks.
     let map = MapWindow(channel: server.channel, presence: presence, style: [.borderless])
@@ -235,7 +248,7 @@ func run() async throws {
     print("crashes stopped after 3 tries")
     map.reload()
     guard map.notice == nil, map.window.contentView === map.webView else { fail("Reload did not bring the page back") }
-    map.serverStopped("gone")
+    map.serverStopped(ServerEnd(text: "gone"))
     map.reload()
     guard map.notice == "gone" else { fail("Reload hid that the server is gone") }
     print("reload brings a crashed page back, and not a stopped server")

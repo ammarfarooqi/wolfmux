@@ -44,7 +44,7 @@ func checkSwitch(home: String, steps: [String]) -> Never {
     guard home != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
     Task { @MainActor in
         do {
-            let server = try MapServerProcess(command: .trial(app: Bundle.main.bundleURL, home: home)) { fail("the server ended: \($0)") }
+            let server = try MapServerProcess(command: .trial(app: Bundle.main.bundleURL, home: home)) { fail("the server ended: \($0.text)") }
             for step in steps { try await take(step, server.channel) }
             exit(0)
         } catch { fail("\(error)") }
@@ -198,7 +198,7 @@ private struct FixedRight: TypingRight {
     func turnOff() async throws -> TypingState { now }
 }
 
-/// The settings window and the title bar, light and dark, drawn without ever showing them.
+/// The title bar, light and dark, drawn without ever showing them.
 @MainActor
 func savePictures(to folder: String) async throws {
     let states = ["off": TypingState(), "on": TypingState(since: Date()),
@@ -213,15 +213,13 @@ func savePictures(to folder: String) async throws {
             map.title = "Wolfmux Map"
             let sign = TypingSign(typing: typing) {}
             map.addTitlebarAccessoryViewController(sign.accessory)
-            for (window, kind) in [(SettingsWindow(typing: typing).window, "settings"), (map, "titlebar")] {
-                window.isReleasedWhenClosed = false
-                window.appearance = NSAppearance(named: name)
-                window.layoutIfNeeded()
-                try await Task.sleep(for: .milliseconds(200))
-                expect(!window.isVisible, "a window is on a screen")
-                try save(window, to: "\(folder)/\(kind)-\(label)-\(look).png")
-                window.close()
-            }
+            map.isReleasedWhenClosed = false
+            map.appearance = NSAppearance(named: name)
+            map.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(200))
+            expect(!map.isVisible, "a window is on a screen")
+            try savePicture(of: map, to: "\(folder)/titlebar-\(label)-\(look).png")
+            map.close()
         }
     }
     print("pictures saved")
@@ -229,7 +227,7 @@ func savePictures(to folder: String) async throws {
 }
 
 @MainActor
-private func save(_ window: NSWindow, to path: String) throws {
+func savePicture(of window: NSWindow, to path: String) throws {
     guard let frame = window.contentView?.superview, let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)
     else { fail("no picture") }
     frame.cacheDisplay(in: frame.bounds, to: image)
