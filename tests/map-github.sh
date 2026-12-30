@@ -3,4 +3,6 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd -P)"
 export PYTHONPATH="$repo/config/wolfmux/map"
-exec python3 -B "$repo/tests/map/test_github.py" "$@"
+python3 -B "$repo/tests/map/test_github.py" "$@"
+# With a browser: the real server and page together. Words for the first part are not for this one.
+if [ $# -eq 0 ]; then python3 -B "$repo/tests/map/test_github_page.py"; fi
