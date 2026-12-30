@@ -35,7 +35,7 @@ const projects = [
 const snapshots = Object.fromEntries(['on', 'off', 'no_gh', 'no_login'].map((key) => {
   const state = data[key];
   return [key, {
-    at: sampled, projects, problems: [], blocked: [], recent_events: [], ...state,
+    at: sampled, served_at: sampled, projects, problems: [], blocked: [], recent_events: [], ...state,
     trouble: [...state.trouble ?? [], { kind: 'approval', agent: agentId, text: 'Approve the shop preview', since: sampled }],
     github: { ...state.github, events_id: key === 'on' ? 'login-one' : key },
   }];
@@ -91,7 +91,7 @@ const server = createServer(async (request, response) => {
     const answers = {
       '/api/snapshot': servedSnapshot,
       '/api/events': { cursor: null, events: servedSnapshot.recent_events, received_at: sampled, github: servedSnapshot.github },
-      '/api/asks': { asks: [], count: 0 },
+      '/api/asks': { asks: [], count: 0, refused_characters: [[0, 9], [11, 31], [127, 159]] },
       '/api/commands': { waiting: null, recent: [] },
     };
     return response.end(JSON.stringify(answers[url.pathname] ?? {}));
