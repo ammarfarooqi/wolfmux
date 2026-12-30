@@ -917,6 +917,10 @@ teamctl memory check                             # the human, or that lead itsel
 teamctl memory adopt <team>                      # the human only: a team an agent founded becomes the human's
 ```
 
+The human runs these from their own terminal window, outside tmux: in a tmux pane or popup every one of
+them but `status` is refused (77), and so are `teamctl capture` of that lead's pane, `teamctl history` of that
+lead (also with prefix `H`) and `destroy --purge --memory`.
+
 The folder is `~/.wolfmux/memory/<project>/<team>/` (mode 700), copied once from the skeleton that
 `install.sh` puts in `~/.config/wolfmux/memory-skeleton/`. That team's lead, and nobody else, gets the
 three things below, and only while the human founded that team (a team another lead founds under the
@@ -944,7 +948,8 @@ refused while that lead has no stored conversation id, because `claude --continu
 conversation in the folder every lead shares: the memory lead could get another lead's conversation, and
 any other lead the memory lead's. The refusal names the memory team. With the policy off, a lead with no
 id continues as before (the newest-transcript guess, with a warning). That lead's pane shows the card
-after a boot, so `teamctl capture` of it is the human's alone (exit 77 for anyone else), also after the
+after a boot, so `teamctl capture` of it and `teamctl history` of that lead are the human's alone
+(exit 77 for anyone else), also after the
 policy moved, for as long as the running lead's settings still carry `autoMemoryDirectory` (until its
 restart). `teamctl memory status` stays open to anyone and shows sizes, counts and the policy, never what
 a note says; the folder's path and the lead's conversation id only to the human and that lead. `destroy --purge`, `finish` and `install.sh` leave the folder alone; `teamctl destroy --purge
@@ -1161,7 +1166,7 @@ One team for the whole machine. You create it once; after that it is only resume
 | `teamctl cto ledger` | CTO team or you | one line per team |
 | `teamctl cto digest [--send] [--since <YYYY-MM-DDTHH:MM:SSZ>]` | CTO team or you; `--send`: `cto.comms` or you | what happened; `--send` files it to you |
 | `teamctl cto page <name> [--set <file>]` | `--set`: the CTO lead or you | a project's memory page |
-| `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages |
+| `teamctl cto page [<name>] --find <words>` | the CTO lead or you | search the pages (you: from your own terminal window, outside tmux; the same for reading and `--set`) |
 | `teamctl cto tidy [--dry-run]` | the CTO lead or you | run the memory tidy pass now |
 | `teamctl cto attach` | anyone who may attach | attach to the CTO team's tmux session from any folder (same as `teamctl --team cto attach`); with no CTO it says so |
 

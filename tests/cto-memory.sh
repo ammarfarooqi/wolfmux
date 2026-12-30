@@ -113,6 +113,46 @@ check "a non-owner cannot search: 77" '[ "$RC" -eq 77 ] && [ -z "$OUT" ]'
 RC=$?
 check "another team's lead cannot write: 77" '[ "$RC" -eq 77 ]'
 
+# --- a caller without a role: the human only with the proof of lib/operator.sh ---
+no_role_refused() { # read, search and write each end 77, print nothing on stdout and change nothing
+  local out rc args
+  for args in "shop-fe" "--find zebra" "shop-fe --find zebra" "shop-fe --set $WORK/p1.md"; do
+    # shellcheck disable=SC2086
+    out="$(unset TEAM_ROLE; cto_cmd_page $args 2>"$WORK/err")"
+    rc=$?
+    [ "$rc" -eq 77 ] && [ -z "$out" ] || return 1
+    /usr/bin/grep -q "only the CTO lead or the human" "$WORK/err" || return 1
+  done
+  (unset TEAM_ROLE; cto_cmd_tidy --dry-run) >/dev/null 2>&1
+  [ $? -eq 77 ] || return 1
+  [ "$(/bin/cat "$MEM/projects/shop-fe.md")" = "$BEFORE" ] && [ "$(archive_files shop-fe | wc -l)" -eq 3 ]
+}
+check "no role, lib/operator.sh not loaded: read, search, write and tidy refused" '! type operator_is_human && no_role_refused'
+check "  ... and the refusal says why" '/usr/bin/grep -q "operator.sh is not loaded" "$WORK/err"'
+/bin/mkdir -p "$WORK/path"
+printf '#!/bin/bash\nexit 0\n' >"$WORK/path/operator_is_human"
+/bin/chmod 755 "$WORK/path/operator_is_human"
+check "  ... a program of the proof's name on PATH is not the proof" '(PATH="$WORK/path:$PATH"; no_role_refused)'
+# the real proof from here on, on made-up process tables
+# shellcheck source=/dev/null
+. "$WOLFMUX_HOME/lib/operator.sh"
+_op_pane_ttys() { :; }
+_op_ssh_loopback() { return 1; }
+_op_pane_pids() { :; }
+_op_ps_table() { return 1; }
+check "no role, the process table cannot be read: refused" 'no_role_refused'
+check "  ... the CTO lead does not need it" '[ "$(as lead cto_cmd_page shop-fe)" = "$BEFORE" ]'
+_op_pane_pids() { printf '410\n'; }
+_op_ps_table() { printf '1 0 0 ?? launchd launchd\n400 1 501 ?? tmux tmux -L wolfmux new -d\n410 400 501 ttys005 claude /Users/x/.local/bin/claude\n%s 410 501 ttys005 bash bash teamctl\n' "$$"; }
+check "no role, below an agent's pane: refused" 'no_role_refused'
+check "  ... and the refusal says why" '/usr/bin/grep -q "an agent.s pane" "$WORK/err"'
+_op_pane_pids() { :; }
+_op_ps_table() { printf '1 0 0 ?? launchd launchd\n500 1 501 ?? Terminal /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n600 500 0 ttys001 login login -pf me\n700 600 501 ttys001 zsh -zsh\n%s 700 501 ttys001 bash bash teamctl\n' "$$"; }
+check "the proven human reads and searches" '[ "$(cto_cmd_page shop-fe)" = "$BEFORE" ] && cto_cmd_page --find zebra | /usr/bin/grep -q "zebra deploys"'
+check "the proven human writes" 'cto_cmd_page by-human --set "$WORK/p2.md" && [ "$(/bin/cat "$MEM/projects/by-human.md")" = "$(/bin/cat "$WORK/p2.md")" ]'
+/bin/rm -f "$MEM/projects/by-human.md"
+check "a worker's role is refused on the human's own terminal too" '(as worker1 cto_cmd_page shop-fe); [ $? -eq 77 ]'
+
 check "find a word in the archive" 'as lead cto_cmd_page --find ZEBRA | /usr/bin/grep -q "^projects/shop-fe/.*zebra deploys"'
 check "find by name and several words" 'as lead cto_cmd_page shop-fe --find friday zebra | /usr/bin/grep -q zebra'
 check "all words must be on one line" '! as lead cto_cmd_page --find zebra pnpm'

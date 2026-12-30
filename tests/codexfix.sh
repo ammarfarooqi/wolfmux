@@ -77,7 +77,12 @@ rollout() {
 turn_done() { # <role> <team> <thread-id>
   as "$1" "$2" _notify --codex "{\"type\":\"agent-turn-complete\",\"thread-id\":\"$3\",\"turn-id\":\"t1\",\"cwd\":\"$TOP/proj\",\"input-messages\":[],\"last-assistant-message\":\"ok\"}"
 }
-argv_of() { teamctl capture "${2:-lead}" --team "$1" --all 2>/dev/null; }
+# Turning team memory on, and the screen of the lead that has it, need a checked terminal (lib/operator.sh), which
+# a suite is not: `human` runs the same binary with a copy of the libraries whose proof says yes.
+/bin/cp -R "$REPO/config/wolfmux" "$TOP/hconf"
+printf '\noperator_is_human() { return 0; }\n' >>"$TOP/hconf/lib/operator.sh"
+human() { /usr/bin/env WOLFMUX_HOME="$TOP/hconf" "$REPO/bin/teamctl" "$@"; }
+argv_of() { human capture "${2:-lead}" --team "$1" --all 2>/dev/null; }
 sid_of() { teamctl status --json --team "$1" | "$JQ" -r --arg r "${2:-lead}" '[.agents[] | select(.role == $r)][0].session_id // ""'; }
 rollout_ok() { [ -n "$(find "$WOLFMUX_CODEX_SESSIONS" -name "rollout-*-$1.jsonl" | head -1)" ]; }
 
@@ -186,7 +191,7 @@ check "worker, no id, one thread in its worktree that another role holds: --cont
 # C: a Codex lead with no id of its own: start --continue is refused up front, nothing is started
 out="$(teamctl start astra --team fresh1 --continue --no-attach --skip-beads </dev/null 2>&1)"; rc=$?
 check "start --continue of a Codex lead with no id on record is refused with the reason and the way out, before a pane exists" '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep -q "no conversation of its own" && printf "%s" "$out" | grep -q -- "--resume <id>" && ! teamctl status --team fresh1 2>&1 | grep -q "TEAM fresh1 · .* · running"'
-teamctl memory enable night >/dev/null 2>&1
+human memory enable night >/dev/null 2>&1
 check "a resumed Codex lead of a memory team is given its first prompt (the real launch: id first, the boot text last, no --last)" 'teamctl restart lead --resume "$ID_NIGHT" --team night </dev/null && sleep 1 && resumed night lead "$ID_NIGHT" && argv_of night lead | grep "STUB lastarg=" | tail -1 | grep -qi "memory\|boot" && ! argv_of night lead | tail -30 | grep -q "STUB lastarg=--last"'
 
 echo "== #96 step 4: auth-failed state, one sweep, one message"

@@ -16,10 +16,12 @@
 # Enabling is yours alone (require_operator): which conversation may keep notes that no team sees
 # is a decision about your own work. Disabling only narrows, so the memory team's own lead may do it
 # too. Neither deletes anything; the folder goes only with `teamctl destroy --purge --memory`, which
-# is yours alone too (the pane proof, require_operator), or with `uninstall.sh --purge --purge-memory`.
+# is yours alone too (require_operator), or with `uninstall.sh --purge --purge-memory`.
 # `memory check` and `memory path` are yours and that lead's (memory_require_owner): check runs
 # `mem check`, which writes and names notes, and path is the folder handed to a script. Enable refuses
-# a team an agent founded; `memory adopt <team>`, yours alone, makes you its founder first.
+# a team an agent founded; `memory adopt <team>`, yours alone, makes you its founder first. A caller
+# without a role is you only in a checked terminal (is_proven_operator, lib/policy.sh), with or
+# without a CTO or a delivery policy.
 #
 # The folder's contents (bin/mem, the templates, the schema) are the memory skeleton, installed to
 # ~/.config/wolfmux/memory-skeleton/ and copied once by `enable`. teamctl runs only `mem init` (enable)
@@ -127,9 +129,10 @@ memory_log() {
   fi
 }
 
-# memory_may_disable — you, or the lead of the memory team itself (proven in its own pane)
+# memory_may_disable — you (is_proven_operator: a checked terminal is always asked for), or the lead of the
+# memory team itself (proven in its own pane)
 memory_may_disable() {
-  is_operator && return 0
+  is_proven_operator && return 0
   [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" = "$(memory_team)" ]
 }
 
@@ -239,6 +242,7 @@ memory_disable() {
   local previous by
   caller_resolve
   if ! memory_may_disable; then
+    [ -n "$CALLER_ROLE" ] || _policy_no_role_die "memory disable"
     die "'teamctl memory disable' is yours and the memory team's lead's. You are '$(team_identity "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" "$CALLER_ROLE")'; team memory is $(policy_get team-memory) for this project. Nothing to do for you: tell that lead or the human." 77
   fi
   previous="$(policy_get team-memory)"
@@ -268,11 +272,17 @@ memory_lead_sessions() {
 # memory_require_owner asks); 1 for everybody else, a caller that fails the pane proof included. It never dies:
 # status is open to anyone, and this only decides which of its lines carry the folder's path and the lead's
 # conversation id (a path feeds a script; an id feeds `claude --resume`, which opens that conversation, card and all).
+# It also decides who may use the CTO's project pages (lib/cto-memory.sh). A caller without a role is you only when
+# operator_is_human (lib/operator.sh, the process tree) says so, whatever the policies are; without that library, or
+# with a process table that cannot be read, it is not. OPERATOR_WHY then says why.
 memory_caller_is_owner() {
   local team
   caller_resolve
   [ -z "$CALLER_NOT_HERE" ] || return 1
-  [ -n "$CALLER_ROLE" ] || return 0
+  if [ -z "$CALLER_ROLE" ]; then
+    caller_no_role_is_human
+    return
+  fi
   team="${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}"
   [ "$CALLER_ROLE" = "$WOLFMUX_LEAD_ROLE" ] && [ "$team" = "$(memory_team)" ] || return 1
   (team_paths "$team" && memory_lead_dir "$CALLER_ROLE") >/dev/null 2>&1
@@ -295,6 +305,13 @@ memory_shown_id() {
   if [ -n "$2" ] && memory_id_hidden "$1"; then printf 'hidden\n'; else printf '%s\n' "$2"; fi
 }
 
+# memory_status_hidden <1 when the caller is the owner> — tells a caller without a role, who may be you in a pane or
+# a script, that status left something out and where to see it. An agent is told nothing: it has no such window.
+memory_status_hidden() {
+  [ "$1" -eq 0 ] && [ -z "$CALLER_ROLE" ] || return 0
+  say "path and id:  hidden; run this from your own terminal window, outside tmux"
+}
+
 memory_status() {
   local team dir index card files kb settings session pane state started id sessions folders="" path founder family owner=0 where="" restart
   memory_caller_is_owner && owner=1
@@ -306,6 +323,7 @@ memory_status() {
     done
     [ "$owner" -eq 0 ] || where="under $(short_path "$WOLFMUX_DATA/memory/$PROJECT_KEY")/; "
     [ -z "$folders" ] || say "kept folders:$folders   (${where}nothing reads them while it is off)"
+    [ -z "$folders" ] || memory_status_hidden "$owner"
     say "turn it on:   teamctl memory enable <team>   (yours alone, from your own terminal)"
     return 0
   fi
@@ -354,6 +372,7 @@ memory_status() {
       warn "$sessions lead sessions of team $team are alive$([ "$owner" -eq 0 ] || printf ' (processes with conversation %s)' "$id"): two sessions write over each other's memory. Keep one."
     fi
   fi
+  memory_status_hidden "$owner"
   restart=""
   if [ "$owner" -eq 1 ]; then
     restart=": teamctl restart lead --team $team $([ -n "$id" ] && printf -- '--resume %s' "$id" || printf -- '--continue')"
@@ -368,7 +387,8 @@ memory_status() {
 # what anyone may know.
 memory_require_owner() {
   caller_resolve
-  is_operator && return 0
+  is_proven_operator && return 0
+  [ -n "$CALLER_ROLE" ] || _policy_no_role_die "memory $1"
   if memory_may_disable && (team_paths "${CALLER_TEAM:-$WOLFMUX_DEFAULT_TEAM}" && memory_lead_dir "$CALLER_ROLE") >/dev/null 2>&1; then
     return 0
   fi

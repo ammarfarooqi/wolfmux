@@ -37,13 +37,19 @@ _cto_mem_dir() (
 # a project's short name as the registry makes it (sanitize_name): never a path
 _cto_mem_name_ok() { case "$1" in '' | -* | *[!A-Za-z0-9_-]*) return 1 ;; esac; }
 
+# _cto_mem_owner — 0 for the CTO lead and a checked terminal. Otherwise 1, and for a caller without a role it
+# prints why it is not one (this is a subshell, so OPERATOR_WHY does not reach the caller).
 _cto_mem_owner() (
   _cto_mem_load || exit 1
-  memory_caller_is_owner
+  memory_caller_is_owner && exit 0
+  [ -n "$CALLER_ROLE$CALLER_NOT_HERE" ] || printf '%s' "${OPERATOR_WHY:-}"
+  exit 1
 )
 
 _cto_mem_require_owner() { # <what it wants to do>
-  _cto_mem_owner || die "only the CTO lead or the human may $1: it is the CTO team's private memory" 77
+  local why
+  why="$(_cto_mem_owner)" ||
+    die "only the CTO lead or the human may $1: it is the CTO team's private memory${why:+. A caller without a role must be the human at their own terminal, and this does not look like one: $why}" 77
 }
 
 cto_page_path() { # <name>
