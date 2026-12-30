@@ -5,7 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let windowName = "Map"
     private let command: ServerCommand
     private let show: (MapWindow) -> Void
-    private let refuse: (String) -> Void
+    private let refuse: (ServerEnd) -> Void
     private var server: MapServerProcess?
     private(set) var map: MapWindow?
     private var typing: TypingSwitch?
@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var touchSetup: TouchSetup?
 
     /// `show` and `refuse` are made up in the checks only, which put nothing on the screen.
-    init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((String) -> Void)? = nil) {
+    init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((ServerEnd) -> Void)? = nil) {
         self.command = command
         self.show = show ?? AppDelegate.showOnScreen
         self.refuse = refuse ?? AppDelegate.refuseOnScreen
@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             map.load()
             show(map)
         } catch {
-            refuse((error as? ServerCommand.Refusal)?.text ?? ServerCommand.needsTools)
+            refuse((error as? ServerCommand.Refusal)?.end ?? ServerEnd(text: ServerCommand.needsTools))
         }
     }
 
@@ -76,12 +76,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
-    private static func refuseOnScreen(_ text: String) {
+    private static func refuseOnScreen(_ end: ServerEnd) {
+        let alert = refusal(end)
+        // Copying leaves the alert open: the person may still want to read it.
+        while let command = end.command, alert.runModal() == .alertFirstButtonReturn {
+            CommandCopy.copy(command)
+            alert.buttons.first?.title = CommandCopy.done
+        }
+        if end.command == nil { alert.runModal() }
+        NSApp.terminate(nil)
+    }
+
+    static func refusal(_ end: ServerEnd) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = "Wolfmux Map could not start"
-        alert.informativeText = text
-        alert.runModal()
-        NSApp.terminate(nil)
+        alert.informativeText = end.text
+        guard let command = end.command else { return alert }
+        alert.accessoryView = CommandCopy.field(command)
+        alert.addButton(withTitle: CommandCopy.title)
+        alert.addButton(withTitle: "Quit").keyEquivalent = "\u{1b}"
+        return alert
     }
 
     /// The settings alone do not keep the app open, and closing them does not end a minimized map.

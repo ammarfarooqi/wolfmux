@@ -49,6 +49,40 @@ def app(home, until=None, trial=None, **extra):
     return out
 
 
+def names_a_command(said):
+    """The sentence and one command under it. Which one depends on the Homebrew of this Mac."""
+    lines = said.splitlines()
+    return ("needs a newer Wolfmux. To " in lines[0] and "run this command in Terminal" in lines[0]
+            and any(line in (install, upgrade, script) for line in lines))
+
+
+formula = "ammarfarooqi/wolfmux/wolfmux"
+into_home = 'bash "$(brew --prefix wolfmux)/libexec/install.sh"'
+install, upgrade = (f"brew {verb} {formula} && {into_home}" for verb in ("install", "upgrade"))
+script = "curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash"
+readme = (repo / "README.md").read_text().splitlines()
+assert f"brew install {formula}" in readme and script in readme, "the README names other commands"
+assert into_home in (repo / "packaging/homebrew/tap/README.md").read_text(), "the formula has another setup command"
+with tempfile.TemporaryDirectory() as root:
+    # What is there: a Wolfmux in the home folder, Homebrew, and Wolfmux from Homebrew.
+    for number, (there, brew, keg, verb, command) in enumerate((
+            (False, True, False, "install", install), (False, False, False, "install", script),
+            (True, True, True, "update", upgrade), (True, True, False, "update", script),
+            (False, True, True, "update", upgrade))):
+        place = Path(root) / str(number)
+        place.mkdir()
+        for made, path in ((there, "home/.config/wolfmux/lib/common.sh"), (brew, "brew/bin/brew"), (keg, "brew/opt/wolfmux/x")):
+            if made:
+                (place / path).parent.mkdir(parents=True)
+                (place / path).touch()
+        said = subprocess.run([check, "--needs", place / "home", place / "brew", place], capture_output=True, text=True, timeout=60)
+        assert said.stdout.splitlines() == [
+            "Wolfmux Map could not start",
+            f"Wolfmux Map needs a newer Wolfmux. To {verb} Wolfmux, run this command in Terminal. Then open Wolfmux Map again.",
+            command, "Copy Command | Quit"], (number, said)
+        assert (place / "alert.png").stat().st_size and (place / "window.png").stat().st_size
+print("  pass  the alert names the command that fits, to install or to update, and it can be copied")
+
 given_up = subprocess.run([check, "--given-up"], capture_output=True, text=True, timeout=30)
 assert given_up.stdout == "left open 0\n", given_up
 print("  pass  requests the page gives up before they start leave no descriptor open")
@@ -65,7 +99,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     teamctl, seen, planted = home / "bin/teamctl", home / "teamctl-seen", home / "planted-ran"
     home.mkdir()
 
-    assert "needs a newer Wolfmux. Install or update Wolfmux" in app(home)
+    assert names_a_command(app(home))
     print("  pass  without an installed map the app says so")
 
     installed.mkdir(parents=True)
@@ -133,7 +167,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     # Everything else is whole here, so only the missing teamctl can stop the start.
     teamctl.rename(home / "teamctl-away")
     said = app(home)
-    assert "needs a newer Wolfmux. Install or update Wolfmux" in said and "reply" not in said, said
+    assert names_a_command(said) and "reply" not in said, said
     (home / "teamctl-away").rename(teamctl)
     assert "reply / 200" in app(home)
     print("  pass  a missing teamctl alone is refused, and with it back the map opens")
@@ -141,7 +175,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     server = installed / "server.py"
     whole = server.read_text()
     server.write_text(whole.replace('"--inherited-socket"', '"--not-yet-known"'))
-    assert "needs a newer Wolfmux. Install or update Wolfmux" in app(home)
+    assert names_a_command(app(home))
     server.write_text(whole)
     print("  pass  an installed Wolfmux without the app's channel is refused with a clear text")
 

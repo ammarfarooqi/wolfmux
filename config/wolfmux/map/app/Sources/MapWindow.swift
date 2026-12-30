@@ -68,8 +68,17 @@ final class MapWindow: NSObject, WKNavigationDelegate {
             button = NSButton(title: title, target: self, action: #selector(pressed(_:)))
             button?.controlSize = .large
             button?.keyEquivalent = "\r"
+        } else if notice == nil, let command = end.command {
+            button = NSButton(title: CommandCopy.title, target: self, action: #selector(copied(_:)))
+            button?.controlSize = .large
+            onButton = { CommandCopy.copy(command) }
         }
-        showStopped(end.text)
+        showStopped(end.text, command: end.command)
+    }
+
+    @objc private func copied(_ sender: NSButton) {
+        onButton?()
+        sender.title = CommandCopy.done
     }
 
     @objc private func pressed(_ sender: NSButton) {
@@ -87,17 +96,17 @@ final class MapWindow: NSObject, WKNavigationDelegate {
         window.contentView = webView
     }
 
-    func showStopped(_ message: String = MapServerProcess.stopped) {
+    func showStopped(_ message: String = MapServerProcess.stopped, command: String? = nil) {
         guard notice == nil else { return }  // The first reason is the one that counts.
-        notice = message
-        window.contentView = MapWindow.page(message, button)
+        notice = ServerEnd(text: message, command: command).whole
+        window.contentView = MapWindow.page(message, command: command, button)
     }
 
-    private static func page(_ message: String, _ button: NSButton? = nil) -> NSView {
+    private static func page(_ message: String, command: String? = nil, _ button: NSButton? = nil) -> NSView {
         let text = NSTextField(wrappingLabelWithString: message)
         text.alignment = .center
         text.font = .systemFont(ofSize: 17, weight: .medium)
-        let stack = NSStackView(views: [text] + (button.map { [$0] } ?? []))
+        let stack = NSStackView(views: [text] + (command.map { [CommandCopy.field($0)] } ?? []) + (button.map { [$0] } ?? []))
         stack.orientation = .vertical
         stack.spacing = 20
         stack.translatesAutoresizingMaskIntoConstraints = false

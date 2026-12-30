@@ -11,6 +11,9 @@ import WebKit
 //   map-check --picture <app> <home> <picture.png>
 //                                   the window over the trial app's server and the data of that home
 //   map-check --about <app>         print what the About window calls this build
+//   map-check --needs <home> <homebrew> <folder>
+//                                   the alert and the window text that name the command to get Wolfmux,
+//                                   for that home and that made-up Homebrew folder, with a picture of each
 //   map-check --given-up            count the descriptors left by requests the page gave up early
 //   map-check --rules               who counts as the person at the window
 //   map-check --titlebar <folder>   pictures of the title bar sign
@@ -48,6 +51,10 @@ if arguments.count == 8, arguments[1] == "--settings-touch" { checkSettingsTouch
 if arguments.count == 3, arguments[1] == "--installed" { checkServer(.installed(home: arguments[2]), home: arguments[2]) }
 if arguments.count == 4, arguments[1] == "--trial" {
     checkServer(.trial(app: URL(fileURLWithPath: arguments[2]), home: arguments[3]), home: arguments[3])
+}
+if arguments.count == 5, arguments[1] == "--needs" {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    MainActor.assumeIsolated { checkNeeds(home: arguments[2], homebrew: arguments[3], pictures: arguments[4]) }
 }
 if arguments.count == 2, arguments[1] == "--given-up" { checkGivenUpRequests() }
 if arguments.count == 2, arguments[1] == "--rules" { MainActor.assumeIsolated { checkRules() } }
@@ -91,7 +98,7 @@ func checkServer(_ command: ServerCommand, home: String) -> Never {
     guard home != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
     do {
         let server = try MapServerProcess(command: command) { end in
-            print("says \(end.text)\(end.takeOver.map { " | \($0)" } ?? "")")
+            print("says \(end.whole)\(end.takeOver.map { " | \($0)" } ?? "")")
             exit(0)
         }
         DispatchQueue.global().async {

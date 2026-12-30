@@ -623,7 +623,7 @@ extension SettingsWindowChecks {
     /// The app as it starts, with a page that tries every way it has to open, read or drive the settings.
     static func pageStaysOut() async throws {
         var shown: MapWindow?
-        let app = AppDelegate(command: .madeUp(resources: URL(fileURLWithPath: arguments[4])), show: { shown = $0 }, refuse: { fail($0) })
+        let app = AppDelegate(command: .madeUp(resources: URL(fileURLWithPath: arguments[4])), show: { shown = $0 }, refuse: { fail($0.text) })
         app.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         guard let map = shown else { fail("no map") }
         drawWithoutScreen(map.webView)

@@ -50,6 +50,7 @@ import os
 from pathlib import Path
 import plistlib
 import pwd
+import re
 import shutil
 import signal
 import subprocess
@@ -138,7 +139,13 @@ library.mkdir()
 quiet = {**os.environ, "CFFIXED_USER_HOME": str(library)}
 kept_places = [Path(account, "Library", place, "dev.wolfmux.map.release-check" + end) for place, end in (
     ("Preferences", ".plist"), ("WebKit", ""), ("Caches", ""), ("HTTPStorages", ""), ("Saved Application State", ".savedState"))]
-needs = f"says Wolfmux Map needs Wolfmux {version} or later. Install or update Wolfmux, then open Wolfmux Map again.\n"
+
+
+def asks_for_wolfmux(said, button=""):
+    """The version and one command, whose choice tests/map-app.sh checks: it depends on the Homebrew of this Mac."""
+    return re.fullmatch(
+        rf"says Wolfmux Map needs Wolfmux {re.escape(version)} or later\. To (install|update) Wolfmux, run this command in Terminal\. "
+        rf"Then open Wolfmux Map again\.\n\n(brew (install|upgrade) ammarfarooqi/wolfmux/wolfmux && .+|curl .+/get\.sh \| bash){re.escape(button)}\n", said)
 
 
 def start():
@@ -153,8 +160,9 @@ def start():
     return said
 
 
-assert start() == needs, start()
-passed("without a Wolfmux it says in one line which one it needs")
+said = start()
+assert asks_for_wolfmux(said), said
+passed("without a Wolfmux it says which one it needs and names the command")
 
 clean = {key: value for key, value in os.environ.items() if not key.startswith(("WOLFMUX_", "TMUX"))}
 # The installer checks for tmux. The throwaway install has no tmux server.
@@ -383,17 +391,22 @@ assert start() == "says The installed Wolfmux is too new for this app. Update Wo
 passed("a later version that no longer speaks it: one line, update the app")
 
 change(installed, real_server, "\nAPP_INTERFACE = 1\n", "\nAPP_INTERFACE = 0\n")
-assert start() == needs, start()
+said = start()
+assert asks_for_wolfmux(said, " | Copy Command"), said
 change(installed, real_server, '"--app-interface"', '"--not-yet-known"')
-assert start() == needs, start()
+said = start()
+assert asks_for_wolfmux(said, " | Copy Command"), said
 change(installed, real_server, '"--inherited-socket"', '"--not-yet-known"')
-assert start() == needs, start()
+said = start()
+assert asks_for_wolfmux(said, " | Copy Command"), said
 installed.unlink()
-assert start() == needs, start()
+said = start()
+assert asks_for_wolfmux(said), said
 installed.write_text(real_server)
 teamctl.unlink()
-assert start() == needs, start()
-passed("an older one without the number, the app's channel, the map or teamctl: one line, update Wolfmux")
+said = start()
+assert asks_for_wolfmux(said), said
+passed("an older one without the number, the app's channel, the map or teamctl: the command to update Wolfmux")
 added = {str(p) for p in (home / ".wolfmux").rglob("*")} - before
 assert not added, added
 assert not (home / ".wolfmux/map-trial").exists()

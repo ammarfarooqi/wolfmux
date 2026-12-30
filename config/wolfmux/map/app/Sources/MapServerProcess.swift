@@ -36,9 +36,11 @@ final class MapServerProcess {
                 end = command.takesOver ? .oldMapStays : .oldMapRuns
             } else {
                 let how = crashed ? "signal \(ended.terminationStatus)" : "exit code \(ended.terminationStatus)"
-                end = ServerEnd(text: MapServerProcess.text(
-                    status: ended.terminationStatus, crashed: crashed, isInstalled: command.isInstalled, hasTools: ServerCommand.hasTools)
-                    + (errors?.save(ended: how).map { " What the server said last is in \($0)." } ?? ""))
+                let why = MapServerProcess.end(
+                    status: ended.terminationStatus, crashed: crashed, isInstalled: command.isInstalled,
+                    hasTools: ServerCommand.hasTools, setup: command.setup)
+                let saved = errors?.save(ended: how).map { " What the server said last is in \($0)." } ?? ""
+                end = ServerEnd(text: why.text + saved, command: why.command)
             }
             DispatchQueue.main.async { ending.tell(end) }
         }
@@ -79,19 +81,19 @@ final class MapServerProcess {
     static let damaged = "The installed Wolfmux is damaged. Install Wolfmux again, then open Wolfmux Map again."
 
     /// What the exit codes of server.py mean for the person.
-    static func text(status: Int32, crashed: Bool, isInstalled: Bool, hasTools: Bool) -> String {
+    static func end(status: Int32, crashed: Bool, isInstalled: Bool, hasTools: Bool, setup: @autoclosure () -> WolfmuxSetup) -> ServerEnd {
         switch (crashed, status) {
         case (false, 0), (false, 1):
             // An installed server that ran ends with 5 when it is asked with --app-interface. With 0 or
             // 1 Python never got through its files, or Apple's python3 found no Python to start.
-            guard isInstalled else { return stopped }
-            return hasTools ? damaged : ServerCommand.needsTools
+            guard isInstalled else { return ServerEnd(text: stopped) }
+            return ServerEnd(text: hasTools ? damaged : ServerCommand.needsTools)
         case (false, 2):  // It does not know --inherited-socket, --app-interface or this app's number.
-            return ServerCommand.Refusal.tooOld.text
+            return ServerCommand.Refusal.needsWolfmux(setup()).end
         case (false, 4):  // It is newer, and no longer speaks this app's number.
-            return ServerCommand.Refusal.appTooOld.text
+            return ServerCommand.Refusal.appTooOld.end
         default:
-            return stopped
+            return ServerEnd(text: stopped)
         }
     }
 }
@@ -101,6 +103,11 @@ struct ServerEnd: Equatable {
     let text: String
     /// The button that stops the map that is in the way and opens this one. Without it only a new start helps.
     var takeOver: String?
+    /// What to run in the terminal, where that helps. The person can copy it.
+    var command: String?
+
+    /// All of it, for a place that shows only text.
+    var whole: String { text + (command.map { "\n\n\($0)" } ?? "") }
 
     /// Another map holds the lock (exit code 3): an open app, or an older map that did not stop in time.
     static let oldMapRuns = ServerEnd(
@@ -173,7 +180,7 @@ struct ServerCommand {
     }
 
     enum Refusal: Error {
-        case notInstalled, tooOld, appTooOld, changed
+        case needsWolfmux(WolfmuxSetup), appTooOld, changed
 
         /// A release app carries the version of the Wolfmux it was released with.
         private static var neededWolfmux: String {
@@ -185,16 +192,21 @@ struct ServerCommand {
             return "a newer Wolfmux"
         }
 
-        var text: String {
+        var end: ServerEnd {
             switch self {
-            case .notInstalled, .tooOld:
-                return "Wolfmux Map needs \(Refusal.neededWolfmux). Install or update Wolfmux, then open Wolfmux Map again."
+            case .needsWolfmux(let setup):
+                return ServerEnd(
+                    text: "Wolfmux Map needs \(Refusal.neededWolfmux). To \(setup.isUpdate ? "update" : "install") Wolfmux, "
+                        + "run this command in Terminal. Then open Wolfmux Map again.",
+                    command: setup.command)
             case .appTooOld:
-                return "The installed Wolfmux is too new for this app. Update Wolfmux Map, then open it again."
+                return ServerEnd(text: "The installed Wolfmux is too new for this app. Update Wolfmux Map, then open it again.")
             case .changed:
-                return "The files of this app are not the ones it was built with. Do not use it. Build or copy Wolfmux Map again."
+                return ServerEnd(text: "The files of this app are not the ones it was built with. Do not use it. Build or copy Wolfmux Map again.")
             }
         }
+
+        var text: String { end.whole }
     }
 
     /// The number of what the app and an installed server say to each other. Raise it, here and
@@ -282,9 +294,11 @@ struct ServerCommand {
         return String(cString: folder)
     }
 
+    var setup: WolfmuxSetup { .find(home: environment["HOME"] ?? ServerCommand.accountHome) }
+
     func check() throws {
         guard needs.allSatisfy(FileManager.default.isReadableFile(atPath:)) else {
-            throw signedApp == nil ? Refusal.notInstalled : Refusal.changed
+            throw signedApp == nil ? Refusal.needsWolfmux(setup) : Refusal.changed
         }
         if let signedApp, !ServerCommand.isUnchanged(signedApp) { throw Refusal.changed }
     }
