@@ -7,11 +7,15 @@ draft: false
 
 ### Settings
 
-The Mac app has a Settings window for choosing a project and team, and changing policies, provider options, models and context size. Confirm a protected change with one Touch ID touch. If a sensor is unavailable, the window shows a command to run in your terminal.
+The Mac app has a Settings window for choosing a project and team, and changing policies, provider options, models and context size. Confirm a protected change with one Touch ID touch. On a Mac without a Touch ID sensor, a protected change needs a terminal. After a failed touch, the app offers the terminal as another way.
 
 ### Map
 
 The Map toolbar, **Activity**, and **Approvals and alerts** buttons now stay in place while the Map updates, so a click is no longer lost.
+
+### Known in this version
+
+Some steps in the Mac app still take you to a terminal: setting up Touch ID, using the confirm word instead of touch, and changing locked settings when the app offers a command to copy. On a Mac without a Touch ID sensor, a protected change needs a terminal. After a failed touch, the app offers the terminal as another way. Work to bring these steps into the app is planned for 1.32.0.
 
 ## v1.30.1 · December 30, 2026
 
