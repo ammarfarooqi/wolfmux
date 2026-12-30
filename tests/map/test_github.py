@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
@@ -228,6 +228,83 @@ class OffTests(Case):
         thread.join(5)
         self.assertFalse(thread.is_alive())
         self.assertEqual(self.hub.view()["prs"], [])
+
+
+class SettingsWithoutASnapshotTests(Case):
+    """The switch and the logins count at once, not only when a page asks for the next snapshot."""
+
+    def setUp(self):
+        super().setUp()
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.oid = self.one_agent()
+        self.says(answer([pull(1, self.oid)]))
+
+    def later(self):
+        self.clock.passed += 61
+        self.hub._wanted_at = self.clock.now()
+        self.hub.step()
+
+    def test_off_asks_nothing_more(self):
+        self.round()
+        before = len(self.calls())
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+        self.later()
+        self.assertEqual(len(self.calls()), before)
+
+    def test_off_gives_no_events(self):
+        self.round()
+        self.says(answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        self.round()
+        self.assertEqual(self.lines(), [(1, "checks_failed")])
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+        self.assertEqual(self.hub.events(), [])
+
+    def test_off_is_off_for_the_event_cursor(self):
+        self.round()
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+        self.assertFalse(self.hub.is_on)
+
+    def test_off_between_the_two_calls_of_a_round(self):
+        def token(*_):
+            self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+            return TOKEN
+        with patch.object(self.hub, "_token", side_effect=token):
+            self.hub.view()
+            self.hub.step()
+        self.assertEqual(self.calls(), [])
+
+    def test_a_replaced_login_is_not_used_again(self):
+        self.on(f"{SHOP}=one")
+        self.round()
+        before = len(self.calls("api"))
+        self.on(f"{SHOP}=two")
+        self.later()
+        self.assertEqual([call["env"]["GH_TOKEN"] for call in self.calls("api")[before:]], [OTHER_TOKEN])
+
+    def test_a_slow_start_of_gh_holds_up_no_snapshot_and_is_stopped_by_off(self):
+        self.says(answer([pull(1, self.oid)]), sleep=30)
+        started, go, start = Event(), Event(), subprocess.Popen
+
+        def slow(command, **more):
+            if command[1] == "api":
+                started.set()
+                go.wait(5)
+            return start(command, **more)
+
+        self.hub.view()
+        with patch("github.subprocess.Popen", side_effect=slow):
+            thread = Thread(target=self.hub.step)
+            thread.start()
+            self.assertTrue(started.wait(5))
+            began = monotonic()
+            self.hub.view()
+            self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+            self.assertFalse(self.hub.view()["github"]["on"])
+            took = monotonic() - began
+            go.set()
+            thread.join(5)
+        self.assertLess(took, 1)
+        self.assertFalse(thread.is_alive())
 
 
 class ReadOnlyTests(Case):
@@ -519,6 +596,27 @@ class WaitTests(Case):
             self.round()
         self.assertEqual(self.hub.view()["github"]["repos"][0]["state"], "unreachable")
         self.assertEqual(self.round()["github"]["repos"][0]["state"], "ok")
+
+    def test_a_number_that_is_none_is_a_broken_answer(self):
+        oid = self.one_agent()
+        self.says(answer([pull(1, oid, rollup({"SUCCESS": 2}))]))
+        good = self.round()["prs"]
+        for bad in (float("nan"), float("inf"), 1.5, True, -1, "1", None):
+            for where, node, more in (
+                ("one count", pull(1, oid, rollup({"SUCCESS": bad}, total=1)), {}),
+                ("all checks", {**pull(1, oid), "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {
+                    "totalCount": bad, "checkRunCountsByState": None, "statusContextCountsByState": None}}}}]}}, {}),
+                ("requests", pull(1, oid, requests=bad), {}),
+                ("points left", pull(1, oid), {"remaining": bad}),
+                ("open", pull(1, oid), {"total": bad} if bad is not None else {"total": "1"}),
+            ):
+                with self.subTest(where, bad=bad):
+                    self.says(answer([node], **more))
+                    shown = self.round(1000)
+                    json.dumps(shown, allow_nan=False)
+                    self.assertEqual((shown["github"]["repos"][0]["state"], shown["prs"]), ("unreachable", good))
+        self.says(answer([pull(1, oid)]).replace('"data"', '"extra": NaN, "data"', 1))
+        self.assertEqual(self.round(1000)["github"]["repos"][0]["state"], "unreachable")
 
     def test_what_a_failed_answer_means(self):
         self.one_agent()

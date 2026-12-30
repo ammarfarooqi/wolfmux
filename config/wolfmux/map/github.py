@@ -278,14 +278,25 @@ def clean_title(text, number) -> str:
     return " ".join(shown.split())[:TITLE_LIMIT] or f"Pull request #{number}"
 
 
+def _whole(value) -> int:
+    """A count, or ValueError: anything else could reach the page as no valid JSON."""
+    if type(value) is not int or value < 0:
+        raise ValueError
+    return value
+
+
+def _no_constant(name):
+    raise ValueError(name)  # json.loads takes NaN and Infinity, a browser does not.
+
+
 def checks_of(rollup) -> dict:
     counts = {}
     total = 0
     if rollup is not None:
         contexts = rollup["contexts"]
-        total = contexts["totalCount"]
+        total = _whole(contexts["totalCount"])
         for row in (*(contexts["checkRunCountsByState"] or ()), *(contexts["statusContextCountsByState"] or ())):
-            counts[row["state"]] = counts.get(row["state"], 0) + row["count"]
+            counts[row["state"]] = counts.get(row["state"], 0) + _whole(row["count"])
 
     def count(states):
         return sum(counts.get(state, 0) for state in states)
@@ -326,7 +337,7 @@ def _fact(node, state) -> dict | None:
         return {**fact, "merged": _seconds(node["mergedAt"])}
     commits = node["commits"]["nodes"]
     return {**fact, "checks": checks_of(commits[0]["commit"]["statusCheckRollup"] if commits else None),
-            "review": review_of(node), "requests": node["reviewRequests"]["totalCount"],
+            "review": review_of(node), "requests": _whole(node["reviewRequests"]["totalCount"]),
             "conflict": _CONFLICT.get(node["mergeable"], "unknown")}
 
 
@@ -342,7 +353,7 @@ def read_answer(code, output) -> tuple[dict, bool, dict]:
     """({number: fact}, capped, rate limit), or _Unread. An answer with any error in it is no answer:
     GitHub leaves out what a login may not see, and a missing check must not read as a good one."""
     try:
-        answer = json.loads(output)
+        answer = json.loads(output, parse_constant=_no_constant)
         errors = answer.get("errors") or []
         said = " ".join([str(answer.get("message", "")), *(str(row.get("message", "")) for row in errors)]).lower()
         kinds = {row.get("type") for row in errors}
@@ -363,8 +374,8 @@ def read_answer(code, output) -> tuple[dict, bool, dict]:
                 if fact is not None:
                     facts[fact["number"]] = fact
         rate = answer["data"]["rateLimit"]
-        limit = {"remaining": int(rate["remaining"]), "reset": _seconds(rate["resetAt"])}
-        return facts, repository["open"]["totalCount"] > len(repository["open"]["nodes"]), limit
+        limit = {"remaining": _whole(rate["remaining"]), "reset": _seconds(rate["resetAt"])}
+        return facts, _whole(repository["open"]["totalCount"]) > len(repository["open"]["nodes"]), limit
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
         raise _Unread("unreachable") from None
 
@@ -486,22 +497,28 @@ class GitHub:
         self._rows, self._prs, self._trouble = [], [], []
         self._events = deque(maxlen=EVENT_LIMIT)
 
+    def _follow_settings(self):
+        """Read the settings file; what changed counts from here on. For a caller that holds the lock,
+        so that an older reading never replaces a newer one."""
+        settings = read_settings(self._config or config_file())
+        if settings == self._settings:
+            return
+        if settings[0] and self._settings[0]:
+            self._generation, self._next_round = object(), float("-inf")
+            for repo in self._repos.values():
+                repo.fails, repo.wait_until = 0, float("-inf")
+        else:
+            self._clear()
+        self._stop_call()
+        self._settings = settings
+
     # The page's side: never waits for gh.
 
     def view(self) -> dict:
         """What the snapshot shows. Asking for it is also what keeps the reading going."""
-        settings = read_settings(self._config or config_file())
         with self._lock:
-            if settings != self._settings:
-                if settings[0] and self._settings[0]:
-                    self._generation, self._next_round = object(), float("-inf")
-                    for repo in self._repos.values():
-                        repo.fails, repo.wait_until = 0, float("-inf")
-                else:
-                    self._clear()
-                self._stop_call()
-                self._settings = settings
-            if not settings[0] or self._closed:
+            self._follow_settings()
+            if not self._settings[0] or self._closed:
                 return {"github": {"on": False, "state": "off", "checked_at": None, "repos": []},
                         "prs": [], "trouble": []}
             self._wanted_at = self._now()
@@ -515,11 +532,14 @@ class GitHub:
     def events(self, after=0) -> list:
         """[(sequence, event)] later than `after`; nothing while it is off."""
         with self._lock:
+            self._follow_settings()
             return [entry for entry in self._events if entry[0] > after]
 
     @property
     def is_on(self) -> bool:
-        return self._settings[0]
+        with self._lock:
+            self._follow_settings()
+            return self._settings[0]
 
     @property
     def tip(self) -> int:
@@ -554,6 +574,7 @@ class GitHub:
     def step(self):
         """One round, if one is due."""
         with self._lock:
+            self._follow_settings()
             if not self._is_wanted() or self._now() < self._next_round:
                 return
             generation, logins = self._generation, self._settings[1]
@@ -594,7 +615,7 @@ class GitHub:
                 repo.state = "limited"
             elif self._now() >= repo.wait_until:
                 if login not in tokens:
-                    tokens[login] = self._token(gh, login)
+                    tokens[login] = self._token(generation, gh, login)
                 if generation is not self._generation:
                     return  # Stopped by a change of the settings: that says nothing about the login.
                 if tokens[login] == "" and login is None:
@@ -644,7 +665,7 @@ class GitHub:
             if not token:
                 raise _Unread("unreachable" if token is None else "no_access")
             owner, name = _split_repo(repo.name)
-            result = self._call([gh, "api", "graphql", "--hostname", "github.com", "-f", "query=" + QUERY,
+            result = self._call(generation, [gh, "api", "graphql", "--hostname", "github.com", "-f", "query=" + QUERY,
                                  "-f", "owner=" + owner, "-f", "name=" + name], {"GH_TOKEN": token})
             if generation is not self._generation:
                 return []  # Stopped by a change of the settings: that says nothing about GitHub.
@@ -663,30 +684,34 @@ class GitHub:
             self._paused = {**self._paused, login: self._now() + pause}
         return repo.take(facts, asked_at)
 
-    def _token(self, gh, login):
+    def _token(self, generation, gh, login):
         """The login's token, "" when gh has none, None when gh did not answer."""
-        result = self._call([gh, "auth", "token", "--hostname", "github.com",
+        result = self._call(generation, [gh, "auth", "token", "--hostname", "github.com",
                              *(("--user", login) if login else ())], {})
         if result is None:
             return None
         token = result[1].decode("ascii", "replace").strip()
         return token if result[0] == 0 and _TOKEN.fullmatch(token) else ""
 
-    def _call(self, command, more):
+    def _call(self, generation, command, more):
         """(exit code, output) of one gh call, or None: too slow, too long, or not started."""
         environment = {"HOME": _home(), "PATH": TOOL_PATH, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1",
                        "GH_NO_UPDATE_NOTIFIER": "1", "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1", **more}
         end = monotonic() + CALL_SECONDS
         with self._lock:
-            if self._closed or not self._settings[0]:
+            self._follow_settings()
+            if self._closed or generation is not self._generation:
                 return None
-            try:
-                process = subprocess.Popen(
-                    command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    env=environment, cwd="/", start_new_session=True)
-            except OSError:
-                return None
+        try:  # Without the lock: macOS can take long to start a program, and the snapshot must not wait.
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=environment, cwd="/", start_new_session=True)
+        except OSError:
+            return None
+        with self._lock:
             self._process = process
+            if self._closed or generation is not self._generation:
+                self._stop_call()
         try:
             parts, size = [], 0
             while size <= OUTPUT_LIMIT:
