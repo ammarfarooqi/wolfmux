@@ -101,6 +101,7 @@ const panel = createPanel(panelHost, {
   coming: coming.element,
   displayMode: displayMode?.element,
   visibleSignals: () => scene.visibleSignals?.() ?? [],
+  getAnimalActivity: (animal) => scene.getAnimalActivity?.(animal),
   onSelect: select,
   onFocusTeam: (teamId) => scene.focusTeam(teamId),
   onFlyTo: (target) => scene.flyTo(target),

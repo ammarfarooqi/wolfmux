@@ -52,7 +52,8 @@ export async function verifyBeasts(page, {output,beastFiles}) {
     const signal=await page.evaluate(name=>window.figureSample.signals.find(item=>item.title===name),title);
     await pointOnCanvas(page,signal.point);
     const panel=page.getByRole('region',{name:title,exact:true});
-    await panel.getByText('Decoration for now').waitFor();
+    await panel.getByText('What it means', { exact: true }).waitFor();
+    await panel.getByText('Right now', { exact: true }).waitFor();
     await page.waitForFunction(name=>window.figureSample.signals.find(item=>item.title===name)?.lift>.015,title);
     await panel.getByRole('button',{name:'Close'}).click();
     await page.waitForFunction(name=>window.figureSample.signals.find(item=>item.title===name)?.lift===0,title);

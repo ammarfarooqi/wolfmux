@@ -46,7 +46,8 @@ export async function verifyFigures(page, output) {
     stage = await sample(page, 'full');
     await pointOnCanvas(page, stage.signals.find((signal) => signal.title === title).point);
     const panel = region(title);
-    await panel.getByText('Decoration for now').waitFor();
+    await panel.getByText('What it means', { exact: true }).waitFor();
+    await panel.getByText('Right now', { exact: true }).waitFor();
     assert.equal(await panel.getByRole('textbox').count(), 0);
     assert.equal(await panel.getByRole('button', { name: /^Ping/ }).count(), 0);
     if (output) await page.screenshot({ path: join(output, title.toLowerCase() + '.png') });
@@ -56,7 +57,7 @@ export async function verifyFigures(page, output) {
   await page.getByRole('button', { name: 'Find teams and agents' }).click();
   const dragon = region('Directory').getByRole('button', { name: 'Dragon', exact: true });
   await dragon.press('Enter');
-  await region('Dragon').getByText('Decoration for now').waitFor();
+  await region('Dragon').getByText('Right now', { exact: true }).waitFor();
   await region('Dragon').getByRole('button', { name: 'Close' }).click();
   stage = await sample(page, 'full');
   await pointOnCanvas(page, stage.human);

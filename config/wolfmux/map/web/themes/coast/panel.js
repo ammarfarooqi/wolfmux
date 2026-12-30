@@ -84,7 +84,7 @@ function processTotals(agents) {
 export function createPanel(host, {
   onSelect, onFocusTeam, onFlyTo, onZoom, onLocateEvent, requestAgent, requestLive, requestSend, requestChat, requestRules, coming, displayMode,
   terminalAccess,
-  requestCommands, submitCommands, requestAsks, visibleSignals = () => [],
+  requestCommands, submitCommands, requestAsks, visibleSignals = () => [], getAnimalActivity = () => null,
 } = {}) {
   const ui = div('ui');
   const top = div('header');
@@ -122,6 +122,7 @@ export function createPanel(host, {
   let teamId = null;
   let inspectedEvent = null;
   let inspectedSignal = null;
+  let signalBody, signalState;
   let eventOrigin = null;
   let zoomLevel = 'machine';
   let view = null;
@@ -700,6 +701,39 @@ export function createPanel(host, {
     render('drawer-heading');
   }
 
+  function hasCurrentData() {
+    return connection === 'live' && agentConnection === 'live' && freshness.isCurrent();
+  }
+
+  function refreshSignalActivity() {
+    if (view !== 'signal' || !signalBody) return;
+    const animal = inspectedSignal.id;
+    const rest = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'The ' + animal + ' rests with reduced motion.' :
+      !hasCurrentData() ? 'The ' + animal + ' rests until the map is current.' : '';
+    const activity = rest ? null : getAnimalActivity(animal);
+    const team = teams.get(activity?.team)?.team;
+    const event = activity?.id && events.find((entry) =>
+      (entry.task === activity.id || entry.ref === activity.id) && (entry.subject || entry.title) === activity.subject &&
+      [entry.from, entry.to].some((id) => agents.get(id)?.team.id === activity.team));
+    const question = activity?.id && commands?.questions && snapshot.trouble.some((item) =>
+      item.kind === 'human_ask' && item.id === activity.id && item.team === activity.team);
+    const state = JSON.stringify([animal, rest, activity, team?.name, event?.key, Boolean(question)]);
+    if (state === signalState) return;
+    signalState = state;
+
+    if (!activity) {
+      signalBody.replaceChildren(div('task', rest || 'Nothing right now.'));
+      return;
+    }
+    const details = [activity.id, activity.subject].filter(Boolean).join(' · ');
+    const text = [team?.name ?? activity.team, details].filter(Boolean);
+    signalBody.replaceChildren(...text.map((line, index) => div(index ? 'sub' : 'task', line)));
+    if (question) signalBody.append(row('signal-activity', 'Open questions', '', () => commands.questions.entry.click()));
+    else if (event) signalBody.append(row('signal-activity', 'View activity', '', () =>
+      locateEvent(event, { key: 'signal-activity', view: 'signal' })));
+    else if (team) signalBody.append(row('signal-activity', 'Open team', '', () => flyTeam(team.id)));
+  }
+
   function eventBody(event, list) {
     const entry = eventData(event);
     if (entry.from) list.append(section('From', entry.from));
@@ -781,6 +815,10 @@ export function createPanel(host, {
     };
     const info = names[view];
     const sameView = shown === view && (view !== 'agent' || shownAgent === selected);
+    if (sameView && view === 'signal' && drawer?.dataset.signal === inspectedSignal?.id) {
+      refreshSignalActivity();
+      return;
+    }
     // The work list updates its content itself. Detaching its drawer would also end text composition.
     if (sameView && view === 'urgent' && commands && drawer) return;
     const previousScroll = sameView ? drawer?.querySelector('.bay-scroll')?.scrollTop : 0;
@@ -831,7 +869,16 @@ export function createPanel(host, {
       agentRecord(agent, list, expandedMetrics);
     }
     if (view === 'event') eventBody(inspectedEvent, list);
-    if (view === 'signal') list.append(section('Decoration for now', inspectedSignal.caption));
+    if (view === 'signal') {
+      drawer.dataset.signal = inspectedSignal.id;
+      const current = section('Right now');
+      signalBody = div('signal-current');
+      signalBody.setAttribute('aria-live', 'polite');
+      signalState = undefined;
+      current.append(signalBody);
+      list.append(section('What it means', inspectedSignal.caption), current);
+      refreshSignalActivity();
+    }
     if (view === 'human') list.append(section('Map operator', 'Your inbox and the things that need your attention are in the top bar.'));
     if (view === 'find') {
       const search = node('input', 'find');
@@ -893,6 +940,7 @@ export function createPanel(host, {
     if (issues) notes.push(count(issues, 'data issue'));
     const text = notes.join(' · ');
     if (statusLine.textContent !== text) statusLine.textContent = text;
+    refreshSignalActivity();
   }
 
   function restoreFocus(key, selection) {
@@ -1043,9 +1091,7 @@ export function createPanel(host, {
       updateStatusLine();
     },
     updateAge: updateStatusLine,
-    hasCurrentData() {
-      return connection === 'live' && agentConnection === 'live' && freshness.isCurrent();
-    },
+    hasCurrentData,
     setOverflow(count) {
       if (overflow === count) return;
       overflow = count;

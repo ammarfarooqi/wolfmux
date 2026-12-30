@@ -94,9 +94,9 @@ export function createWorld(snapshot,{reducedMotion=false, castFactory, quality=
   const proxy=new T.MeshBasicMaterial({visible:false});
   const unit=new T.BoxGeometry();
   const signals=animals?[
-    ['dragon','Dragon','Later, the dragon will show a team that is blocked or waiting for you.',guardian],
-    ['lion','Lion','Later, the lion will show when the CTO lead sends a task or message.',king],
-    ['whale','Whale','Later, the whale will show when a task is accepted.',dancer],
+    ['dragon','Dragon','Flies to a team that is blocked or waits for you, and breathes fire there until it is solved.',guardian],
+    ['lion','Lion','Roars when the CTO lead sends a task or message.',king],
+    ['whale','Whale','Dances when a task is accepted.',dancer],
   ].map(([id,title,caption,{pickMesh,figure,anchor,motion,mouth}])=>{
     const box=new T.Mesh(unit,proxy);
     const {geometry}=pickMesh;
