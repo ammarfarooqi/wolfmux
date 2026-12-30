@@ -210,6 +210,27 @@ async function screenshot(name) {
   await writeFile(resolve(output, name + '.png'), Buffer.from(capture.data, 'base64'));
 }
 
+async function checkNeedsMeApproval(theme) {
+  const approval = snapshots.off.trouble.find(({ kind }) => kind === 'approval');
+  servedSnapshot = { ...snapshots.off, trouble: [approval] };
+  await navigate(theme, 1440);
+  const entry = visible('.map-questions-entry[aria-label="What needs me 1"][data-has-requests]');
+  const handoff = visible('.map-questions-alert-handoff button');
+  await waitFor(entry + '.some(e=>e.querySelector(".map-questions-count").textContent==="1")');
+  if (process.env.MAP_SCREENSHOTS) await screenshot(theme + '-waiting-approval-badge');
+  await evaluate(entry + '[0].click()');
+  await waitFor(visible('.map-questions-header .map-questions-count') + '.some(e=>e.textContent==="1")');
+  await waitFor(handoff + '.some(e=>e.textContent.includes("Approvals and alerts (1)"))');
+  if (process.env.MAP_SCREENSHOTS) await screenshot(theme + '-waiting-approval-dialog');
+  await evaluate(handoff + '[0].click()');
+  await waitFor(visible('.map-commands-task') + '.some(e=>e.textContent.includes("Approve the shop preview"))');
+  await assertPage('!document.querySelector(".map-questions-dialog").open', 'opening alerts closes the question dialog');
+  servedSnapshot = { ...servedSnapshot, trouble: [] };
+  await setSnapshot(servedSnapshot);
+  await waitFor(visible('.map-questions-entry[aria-label="What needs me 0"]:not([data-has-requests])') + '.length===1');
+  console.log(theme, 'waiting approval badge, dialog, handoff, and count after removal passed');
+}
+
 async function capturePage(theme, width) {
   servedSnapshot = snapshots.on;
   await navigate(theme, width);
@@ -264,6 +285,7 @@ try {
       console.log(theme, 'removing', name, 'fails:', expectedFailures[name]);
       mutation = null;
     }
+    await checkNeedsMeApproval(theme);
   }
   if (process.env.MAP_SCREENSHOTS) {
     for (const theme of Object.keys(targets)) {

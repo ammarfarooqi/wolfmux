@@ -338,6 +338,10 @@
 .map-questions-dialog :is(.map-questions-more,.map-questions-alert-link) {
   width:100%; text-align:start; border:1px solid #315469; border-radius:10px;
 }
+.map-questions-dialog .map-questions-alert-handoff .map-questions-alert-link {
+  display:inline-block; width:auto; padding-inline:4px; border:0;
+  color:var(--request-mint); text-decoration:underline; text-underline-offset:2px;
+}
 .map-questions-dialog .map-commands-waiting > button {
   border:0; padding-inline:10px; color:var(--request-muted);
 }

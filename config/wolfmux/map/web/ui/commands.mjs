@@ -13,12 +13,16 @@ export function needsHuman({ kind }) {
   return Object.hasOwn(humanWorkKinds, kind);
 }
 
-export function workCount(snapshot) {
-  return snapshot.trouble.filter(needsHuman).length;
+function needsHumanAlert(item) {
+  return item.kind !== 'human_ask' && needsHuman(item);
+}
+
+export function workCount(snapshot, { includeQuestions = true } = {}) {
+  return snapshot.trouble.filter(includeQuestions ? needsHuman : needsHumanAlert).length;
 }
 
 export function needsAlert(item) {
-  return (needsHuman(item) && item.kind !== 'human_ask') || item.kind === 'github_pr';
+  return needsHumanAlert(item) || item.kind === 'github_pr';
 }
 
 export function drawerAlerts(snapshot) {
@@ -784,7 +788,8 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     questions,
     snapshot(value) {
       snapshot = value;
-      questions?.setAlerts(alertCount(value));
+      // The question list supplies its own total, including rows outside the visible page.
+      questions?.setAlerts(alertCount(value), workCount(value, { includeQuestions: false }));
       if (Array.isArray(value.blocked)) {
         blocked = value.blocked;
         const current = new Map(blocked.map((row) => [itemKey(row), row]));

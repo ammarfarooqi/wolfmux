@@ -127,6 +127,18 @@ for (const { name, trouble, after, asks = [], more = false, expected } of badgeC
   });
 }
 
+test('What needs me stays unknown if questions arrive before the first snapshot', async (t) => {
+  const { find } = workListDocument(t);
+  const view = createWorkList({ readAsks: async () => ({ asks: [question], count: 1 }) });
+  t.after(() => view.dispose());
+  view.questions.setActive(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  const badge = find(view.questions.entry, (node) => node.className === 'map-questions-count');
+  assert.equal(badge.textContent, '—');
+  view.snapshot({ ...githubSnapshot, trouble: [waitingApproval] });
+  assert.equal(badge.textContent, '2');
+});
+
 test('all GitHub rows keep hostile titles as text and require their own exact PR URL', (t) => {
   const { find } = workListDocument(t);
   const renders = (url) => [

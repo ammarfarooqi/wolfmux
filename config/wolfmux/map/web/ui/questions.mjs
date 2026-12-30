@@ -170,6 +170,7 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
   let receipts = new Map();
   const localReceipts = new Map();
   let count = null;
+  let waitingWork = null;
   let refused = null;
   let loaded = false;
   let more = false;
@@ -182,11 +183,13 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
   let poll;
 
   function label() {
-    const value = !loaded ? '—' : count ?? questions.size + (more ? '+' : '');
+    const ready = loaded && waitingWork !== null;
+    const total = (count ?? questions.size) + (waitingWork ?? 0);
+    const value = ready ? String(total) + (count === null && more ? '+' : '') : '—';
     entryCount.textContent = value;
     headerCount.textContent = value;
-    entry.toggleAttribute('data-has-requests', questions.size > 0);
-    entry.setAttribute('aria-label', 'What needs me ' + (loaded ? value : 'not known yet') +
+    entry.toggleAttribute('data-has-requests', ready && total > 0);
+    entry.setAttribute('aria-label', 'What needs me ' + (ready ? value : 'not known yet') +
       (unread.size ? ', some projects could not be read' : ''));
   }
   label();
@@ -369,11 +372,15 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
 
   return {
     entry, dialog, footer, show, refresh, clearFooter,
-    setAlerts(value) {
+    setAlerts(value, pending) {
       alertIndicator.hidden = value === 0;
       alertText.textContent = value === 1 ? '1 approval or alert' : value + ' approvals and alerts';
       if (value) entry.setAttribute('aria-describedby', alertIndicator.id);
       else entry.removeAttribute('aria-describedby');
+      if (waitingWork !== pending) {
+        waitingWork = pending;
+        label();
+      }
     },
     waitingLink(project, team, role) {
       if (!loaded || error || unread.has(project)) return null;
@@ -412,7 +419,7 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
       entry.remove();
     },
     signature() {
-      return [loaded, count, more, [...unread], refused, error, [...questions.values()], [...receipts.values()],
+      return [loaded, count, waitingWork, more, [...unread], refused, error, [...questions.values()], [...receipts.values()],
         Math.floor(Date.now() / 60_000)];
     },
     captureViewport,
@@ -458,13 +465,16 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
     },
     form({ track, editor, redraw, focus, prepare, canPrepare, posting, problems, alerts }) {
       const form = [];
+      const handoff = loaded && !error && !dialogRows.size && !questions.size && waitingWork > 0;
+      let alertLink;
       if (alerts) {
         const list = button('Approvals and alerts (' + alerts + ')', () => {
           followClose = openAlerts;
           dialog.close();
         });
         list.classList.add('map-questions-alert-link');
-        form.push(track(list, 'alerts'));
+        alertLink = track(list, 'alerts');
+        if (!handoff) form.push(alertLink);
       }
       if (error) {
         const status = element('p', 'map-commands-error', error);
@@ -477,7 +487,11 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
         'Questions may be missing. Could not read ' + [...unread].join(', ') + '.'));
       if (loaded && !error && !dialogRows.size) {
         const empty = element('div', 'map-questions-empty');
-        if (questions.size) {
+        if (handoff && alertLink) {
+          const line = element('p', 'map-questions-alert-handoff', 'See waiting items in ');
+          line.append(alertLink, '.');
+          empty.append(line);
+        } else if (questions.size) {
           empty.append(element('p', '', 'Reopen What needs me to see the new requests.'));
         } else if (unread.size || alerts) {
           empty.append(element('p', '', unread.size ?
