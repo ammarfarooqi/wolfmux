@@ -932,6 +932,41 @@ check "reopen with no reason: 2" '[ "$(rc_of store_task_reopen "$c_t" lead "")" 
 check "reopen from review: in_progress, rounds 1, prints 1, event" \
   '[ "$(store_task_reopen "$c_t" lead "tests fail")" = 1 ] && [ "$(item_field "$c_t" status)" = in_progress ] && [ "$(last_detail task_reopen)" = "{\"round\":1,\"why\":\"tests fail\"}" ]'
 check "reopen of an in_progress task: 5" '[ "$(rc_of store_task_reopen "$c_t" lead "x")" = 5 ]'
+
+# t691: unblock is one transaction: status, note, event and messages, or nothing
+u_t="$(store_task_create lead fe.dev 2 "Unblock me" "")"
+u_mark() { dbq "SELECT MAX(rowid) FROM event WHERE kind='status' AND ref='$1' AND json_extract(detail,'\$.to')='blocked';"; }
+u_state() { dbq "SELECT status||'|'||notes||'|'||updated_at FROM task WHERE id=${1#t}; SELECT COUNT(*) FROM msg; SELECT COUNT(*) FROM event;"; }
+check "unblock: a task that is not blocked: 5, nothing changes" \
+  'a="$(u_state "$u_t")"; [ "$(rc_of store_task_unblock "$u_t" human x)" = 5 ] && [ "$(u_state "$u_t")" = "$a" ]'
+check "unblock: no such task: 1; no actor, a bad mark, a bad via: 2" \
+  '[ "$(rc_of store_task_unblock t99999 human x)" = 1 ] && [ "$(rc_of store_task_unblock "$u_t" "" x)" = 2 ] && [ "$(rc_of store_task_unblock "$u_t" human x "1 OR 1")" = 2 ] && [ "$(rc_of store_task_unblock "$u_t" human x "" web)" = 2 ]'
+store_task_status "$u_t" blocked
+u_m1="$(u_mark "$u_t")"
+store_task_status "$u_t" in_progress
+store_task_status "$u_t" blocked
+u_m2="$(u_mark "$u_t")"
+check "unblock: blocked again since the mark, within the same second: 6, nothing changes" \
+  '[ "$u_m1" != "$u_m2" ] && a="$(u_state "$u_t")" && [ "$(rc_of store_task_unblock "$u_t" human x "$u_m1")" = 6 ] && [ "$(u_state "$u_t")" = "$a" ]'
+dbq "CREATE TRIGGER u_fail BEFORE INSERT ON msg BEGIN SELECT RAISE(ABORT,'no message today'); END;"
+check "unblock: the message cannot be stored: 1, and the task is still blocked, with no note and no event" \
+  'a="$(u_state "$u_t")"; [ "$(rc_of store_task_unblock "$u_t" human x "$u_m2")" = 1 ] && [ "$(u_state "$u_t")" = "$a" ] && [ "$(item_field "$u_t" status)" = blocked ]'
+dbq "DROP TRIGGER u_fail;"
+u_why="$(printf -- '-it'\''s "$(touch x)" `id`\nsecond; DROP TABLE task;')"
+u_out="$(store_task_unblock "$u_t" human "$u_why" "$u_m2" map)"
+check "unblock as the human: the assignee and the lead of its own team are told, the reason word for word" \
+  '[ "$(item_field "$u_t" status)" = in_progress ] && [ "$(printf "%s\n" "$u_out" | cut -d" " -f2 | tr "\n" " ")" = "fe.dev fe.lead " ] && [ "$(dbq "SELECT COUNT(*) FROM msg WHERE sender='"'human'"' AND task_id=${u_t#t} AND subject='"'Unblocked: Unblock me'"';")" = 2 ] && [ "$(dbq "SELECT body FROM msg ORDER BY id DESC LIMIT 1;")" = "$u_why" ]'
+check "unblock: the event names actor, reason and via" \
+  '[ "$(last_detail task_unblock | "$JQ_BIN" -r .why)" = "$u_why" ] && [ "$(last_detail task_unblock | "$JQ_BIN" -r .via)" = map ] && [ "$(dbq "SELECT actor FROM event WHERE kind='"'task_unblock'"' ORDER BY rowid DESC LIMIT 1;")" = human ]'
+check "unblock: a second run: 5" '[ "$(rc_of store_task_unblock "$u_t" human x "$u_m2")" = 5 ]'
+u_told() { # <assignee> <actor> — who gets a message
+  local t
+  t="$(store_task_create lead "$1" 2 "Told" "")"
+  store_task_status "$t" blocked
+  store_task_unblock "$t" "$2" "" | cut -d" " -f2 | tr "\n" " "
+}
+check "unblock: who is told: never the actor, the lead once, nobody for a task with no assignee" \
+  '[ "$(u_told dev human)" = "dev lead " ] && [ "$(u_told lead human)" = "lead " ] && [ "$(u_told fe.lead human)" = "fe.lead " ] && [ "$(u_told dev dev)" = "lead " ] && [ "$(u_told fe.dev fe.lead)" = "fe.dev " ] && [ "$(u_told lead lead)" = "" ] && [ "$(u_told "" human)" = "" ]'
 store_task_review "$c_t" bob abcdef2
 v_ok="$(store_check_record "$c_t" checker verify abcdef2 1 "$ok_res")"
 check "a passing verify on the reported commit: accept closes it, records who" \
@@ -994,13 +1029,19 @@ check "ask_default after due: prints the default, defaulted, event" \
   '[ "$(store_ask_default "$q2")" = "small scope" ] && [ "$(tf "$q2" ask.state)" = "\"defaulted\"" ] && [ -n "$(item_field "$q2" ask.defaulted_at)" ] && [ "$(n_kind ask_default)" = 1 ]'
 check "ask_default again: 3; a late reply leaves it defaulted" \
   '[ "$(rc_of store_ask_default "$q2")" = 3 ] && store_msg_create lead bob "late" "x" "$q2" >/dev/null && [ "$(tf "$q2" ask.state)" = "\"defaulted\"" ]'
-q3="$(store_ask_create bob human "Spend money?" human "" "")"
+card="$WORK/card.json"
+cat >"$card" <<'JSON'
+{"kind":"question","action":"Answer the request","why":"This needs your decision.","context":["The team is ready.","The wait has no deadline."],"reply_label":"Decision","body":"The team is waiting for a decision."}
+JSON
+q3="$(store_ask_create bob human "Spend money?" human "" "" "" "$card")"
 check "human tier: no due_at, within null, ask_default 3" \
   '[ "$(store_item_json "$q3" | "$JQ_BIN" -c "[.ask.due_at,.ask.within]")" = "[\"\",null]" ] && [ "$(rc_of store_ask_default "$q3")" = 3 ]'
 check "ask_answer: recipient only (4), then answered, then 3" \
   'q4="$(store_ask_create bob lead "Q4" propose d 30)" && r4="$(store_msg_create lead bob "x" "x")" && [ "$(rc_of store_ask_answer "$q4" carol "$r4")" = 4 ] && store_ask_answer "$q4" lead "$r4" && [ "$(tf "$q4" ask.state)" = "\"answered\"" ] && [ "$(rc_of store_ask_answer "$q4" lead "$r4")" = 3 ]'
-check "ask_withdraw: asker only (4), then withdrawn" \
-  'q5="$(store_ask_create bob lead "Q5" propose d 30)" && [ "$(rc_of store_ask_withdraw "$q5" lead)" = 4 ] && store_ask_withdraw "$q5" bob && [ "$(tf "$q5" ask.state)" = "\"withdrawn\"" ]'
+check "ask_withdraw: reason required (2), asker only (4), then withdrawn" \
+  'q5="$(store_ask_create bob lead "Q5" propose d 30)" && [ "$(rc_of store_ask_withdraw "$q5" bob)" = 2 ] &&
+    [ "$(rc_of store_ask_withdraw "$q5" lead "I decided")" = 4 ] && store_ask_withdraw "m0${q5#m}" bob "Q5 is obsolete" &&
+    [ "$(tf "$q5" ask.state)" = "\"withdrawn\"" ] && [ "$(item_field "$q5" ask.withdrawal.reason)" = "Q5 is obsolete" ]'
 check "asks_json: by state and identity, with created_at and task" \
   '[ "$(store_asks_json open bob | "$JQ_BIN" -r "[.[].id]|join(\",\")")" = "$q3" ] && [ "$(store_asks_json open carol)" = "[]" ] && [ "$(store_asks_json answered lead | "$JQ_BIN" -c "[.[0].id,.[0].task,.[0].asker,.[0].recipient,(.[0].created_at|length),.[0].question]")" = "[\"$q1\",\"$q_t\",\"bob\",\"lead\",20,\"Merge into dev?\\nmore\"]" ]'
 check "a question to the human writes msg_human, as a message does" \
@@ -1066,7 +1107,7 @@ dbq "UPDATE ask SET due_at='$ISO_PAST' WHERE msg_id=${qa#m};" >/dev/null # due: 
 qa_msgs="$(store_clock_dispatch "$kqa" 1 bob "No answer: your default applies" "go small" lead)"
 check "dispatch of a question clock applies the default in the same transaction" \
   '[ "$(tf "$qa" ask.state)" = "\"defaulted\"" ] && [ "$(printf "%s\n" "$qa_msgs" | wc -l | tr -d " ")" = 2 ] && [ "$(dbq "SELECT COUNT(*) FROM event WHERE kind='"'"'ask_default'"'"' AND ref='"'"'$qa'"'"';")" = 1 ]'
-qh="$(store_ask_create bob human "Prod deploy?" human "" "")"
+qh="$(store_ask_create bob human "Prod deploy?" human "" "" "" "$card")"
 kqh="$(store_clock_set question "$qh" bob 5 "" "" 2026-12-01T10:00:00Z)"
 store_clock_dispatch "$kqh" 1 bob "Still waiting" "x" >/dev/null
 check "a human-tier question clock only reminds: the ask stays open" '[ "$(tf "$qh" ask.state)" = "\"open\"" ]'

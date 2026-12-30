@@ -419,11 +419,7 @@ models_warn_fallback() {
 #   MT_REQUESTS  how many answers with usage the tail holds
 # Only the tail: a view must stay fast. -R first: jq's own parser must never see a raw line, a
 # half-written one included; fromjson? decodes what parses and yields nothing for what does not.
-models_transcript_tail() {
-  local rows kind tokens model at
-  MT_MODEL="" MT_MODEL_AT="" MT_TOKENS="" MT_REQUESTS=0
-  [ -n "${1:-}" ] && [ -r "$1" ] || return 0
-  rows="$(tail -n 400 "$1" 2>/dev/null | "$JQ_BIN" -R -r '
+MODELS_TRANSCRIPT_ROWS_JQ='
     fromjson? | objects | select(.type == "assistant") | . as $line | (.message | objects) as $msg |
     (($msg.model | strings | select(startswith("claude-"))) // "") as $m |
     (($msg.usage | objects) // null) as $u |
@@ -431,7 +427,13 @@ models_transcript_tail() {
     [(if $u != null then "u" else "m" end),
      (if $u != null then ([$u.input_tokens, $u.cache_read_input_tokens, $u.cache_creation_input_tokens] | map(numbers) | add // 0) else 0 end),
      $m,
-     (if $m != "" then (($line.timestamp | strings) // "") else "" end)]
+     (if $m != "" then (($line.timestamp | strings) // "") else "" end)]'
+
+models_transcript_tail() {
+  local rows kind tokens model at
+  MT_MODEL="" MT_MODEL_AT="" MT_TOKENS="" MT_REQUESTS=0
+  [ -n "${1:-}" ] && [ -r "$1" ] || return 0
+  rows="$(tail -n 400 "$1" 2>/dev/null | "$JQ_BIN" -R -r "$MODELS_TRANSCRIPT_ROWS_JQ"'
     | map(tostring) | join("\u001f")' 2>/dev/null)" || rows=""
   # The unit separator, not a tab: a tab is whitespace to `read`, and an answer with usage and no
   # model would then hand its (empty) model the next field.

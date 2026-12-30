@@ -916,7 +916,14 @@ check "a human's pane: a tmux error, no tmux, or the error seam all read as watc
   tm_pane_in_use %7 && exit 1
   tm_pane_in_use %8 || exit 1
   [ "$(wc -l <"$CALLS" | tr -d ' ')" = "2" ] || exit 1
-  grep -qx 'list-clients -F #{pane_id}|#{client_flags}|#{client_activity}' "$CALLS" || exit 1
+  grep -q '^list-clients -F .*#{pane_id}}|#{client_flags}|#{client_activity} ; list-windows -a -F #{P:map:#{pane_id}||#{@wolfmux_map_use} }$' "$CALLS" || exit 1
+  # a terminal of the map: the mark on the pane counts like a key, on that pane alone, while it is fresh
+  WOLFMUX_INBOX_CLIENT_LIST="|attached,focused,control-mode|$NOW map:%7||$NOW map:%8||$OLD map:%9||"
+  tm_pane_in_use %7 || exit 1
+  case "$TM_IN_USE_WHY" in *"on the map"*) ;; *) exit 1 ;; esac
+  tm_pane_in_use %8 && exit 1
+  tm_pane_in_use %9 && exit 1
+  unset WOLFMUX_INBOX_CLIENT_LIST
   tmx() { return 1; }
   tm_pane_in_use %7 || exit 1
   # 5. inbox_human_pane is that question now, for the lead too, attached or not

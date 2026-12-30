@@ -201,11 +201,14 @@ role must run in that agent's own pane; then `disable`, `check` and `path` are o
 lead, and nothing else is open to an agent.
 A caller without a role counts as you only in a checked terminal (`operator_is_human`,
 `lib/operator.sh`). A checked terminal is a login terminal window outside tmux with no agent among its
-parent processes. The check shows where a command runs, not who typed it. It is asked every time, with or
-without a CTO or a delivery policy. Where it cannot be made (the process table cannot
-be read, or the library is missing), the answer is no: exit 77, and nothing is written. So you run these
-commands from a plain terminal window, not from a pane or a popup. The worker guard also refuses the
-usual ways to change a worker's identity in its Bash text; leads have no such guard. All of this runs as
+parent processes. The check shows where a command runs, not who typed it. For these team-memory gates
+it is asked every time, with or without a CTO or a delivery policy. Where it cannot be made (the
+process table cannot be read, or the library is missing), the answer is no: exit 77, and nothing is
+written. So you run these commands from a plain terminal window, not from a pane or a popup.
+`teamctl start` and `teamctl restore` require a checked terminal from callers without a role before
+starting any teams if a CTO team exists or a delivery policy or team loop is active in any affected
+project. The worker guard also refuses the usual ways to change a worker's identity in its Bash text;
+leads have no such guard. All of this runs as
 your own macOS user: it holds back an agent that follows its protocol and catches slips. It is not a
 sandbox against a program set on getting in.
 

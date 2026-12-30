@@ -122,7 +122,7 @@ _clock_start() {
       | if $r == null then ["start", "", $x.kind, $x.ref]
         elif $r.owner != $x.owner or $r.started_at != $x.started_at then ["replace", $r.id, $x.kind, $x.ref]
         else empty end
-      | . + [$x.owner, ($x.up // ""), $x.started_at, ($x.remind | tostring), ($x.escalate // "" | tostring)] | row),
+      | . + [$x.owner, ($x.up // ""), $x.started_at, ($x.remind // "" | tostring), ($x.escalate // "" | tostring)] | row),
     ($run[] | . as $r | select(([$c[] | select(.kind == $r.kind and .ref == $r.ref)] | length) == 0)
       | ["over", .id, .kind, .ref, .owner, "", "", "", ""] | row)' 2>/dev/null)" || return 0
   while IFS=$'\037' read -r op id kind ref owner up started remind escalate; do
@@ -134,7 +134,7 @@ _clock_start() {
         store_clock_stop "$kind" "$ref" "$kind wait over" "$id" >/dev/null 2>&1 || true
         ;;
       start | replace)
-        _clock_int "$remind" || continue
+        if [ "$kind" != question ] || [ -n "$remind" ]; then _clock_int "$remind" || continue; fi
         [ -z "$escalate" ] || _clock_int "$escalate" || continue
         if [ "$op" = replace ]; then
           store_clock_stop "$kind" "$ref" "new episode" "$id" >/dev/null 2>&1 || continue

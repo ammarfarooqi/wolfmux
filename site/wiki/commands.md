@@ -28,7 +28,8 @@ Tasks, messages and shared team notes are also `teamctl` commands. They live in 
 
 | Command | What it does |
 |---------|--------------|
-| `teamctl spawn <role> <model> [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> \| --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]` | Creates a teammate with its own pane, branch and worktree. |
+| `teamctl spawn <role> <model> [--about "<line>"] [--base <ref>] [--branch <name>] [--ticket <KEY>] [--repo <path> \| --from-worktree <role>] [--no-kickoff] [--resume <session-id>] [--link-node-modules]` | Creates a teammate with its own pane, branch and worktree. |
+| `teamctl about <role> "<line>"` | Set the description shown in Map for a running or parked agent. The team lead or human can supply one plain line of up to 120 characters. For both `spawn --about` and `teamctl about`, the line cannot start with `--` or be exactly `-T`. |
 | `teamctl stop <role>` | Closes its pane and sweeps build caches; the worktree, branch and commits stay. |
 | `teamctl restart <role> [--model <model>] [--continue] [--resume <session-id>]` | Starts it again in the same worktree, optionally on a new model. |
 | `teamctl model <role> <model> [--team <name>] [--now]` | Records the model for the next start; `--now` also switches a Claude agent between turns. |
@@ -108,6 +109,7 @@ The delivery loop is off until you turn it on. See [The delivery loop](/wiki/del
 | `teamctl accept <id> [--override "<reason>"]` | Closes a reviewed task. |
 | `teamctl reopen <id> "<why>" [--rounds <n>]` | Sends a task back and counts a round. |
 | `teamctl ask <role>\|<team>.<role> "<question>" [--default "<fallback>" --within <minutes>] [--task <id>]` | Asks a question that does not stop the work. |
+| `teamctl ask --withdraw <m-id> "<reason>"` | Closes your own open question and stops its clock. |
 | `teamctl policy preset delivery\|classic` | Turns the delivery loop on or off for this team. |
 
 Policy keys for the loop (the lead or you set them, unless noted):

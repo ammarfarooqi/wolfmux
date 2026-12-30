@@ -1,0 +1,126 @@
+import AppKit
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let windowName = "Map"
+    private let command: ServerCommand
+    private let show: (MapWindow) -> Void
+    private let refuse: (String) -> Void
+    private var server: MapServerProcess?
+    private(set) var map: MapWindow?
+    private var typing: TypingSwitch?
+    private var settings: SettingsWindow?
+
+    /// `show` and `refuse` are made up in the checks only, which put nothing on the screen.
+    init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((String) -> Void)? = nil) {
+        self.command = command
+        self.show = show ?? AppDelegate.showOnScreen
+        self.refuse = refuse ?? AppDelegate.refuseOnScreen
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMenu()
+        do {
+            let server = try MapServerProcess(command: command) { [weak self] text in
+                self?.map?.serverStopped(text)
+            }
+            let map = MapWindow(channel: server.channel)
+            self.server = server
+            self.map = map
+            showTyping(of: server.channel, on: map)
+            map.load()
+            show(map)
+        } catch {
+            refuse((error as? ServerCommand.Refusal)?.text ?? ServerCommand.needsTools)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        server?.endAndWait()
+    }
+
+    private static func showOnScreen(_ map: MapWindow) {
+        // The size and place of last time, or the middle of the screen the first time.
+        if !map.window.setFrameUsingName(windowName) { map.window.center() }
+        map.window.setFrameAutosaveName(windowName)
+        map.window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    private static func refuseOnScreen(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = "Wolfmux Map could not start"
+        alert.informativeText = text
+        alert.runModal()
+        NSApp.terminate(nil)
+    }
+
+    /// The settings alone do not keep the app open, and closing them does not end a minimized map.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        map.map { !$0.window.isVisible && !$0.window.isMiniaturized } ?? true
+    }
+
+    private func showTyping(of channel: Channel, on map: MapWindow) {
+        let typing = TypingSwitch(right: ServerTyping(channel: channel))
+        self.typing = typing
+        let sign = TypingSign(typing: typing) { [weak self] in self?.showSettings(nil) }
+        map.window.addTitlebarAccessoryViewController(sign.accessory)
+        TypingAsk.listen(on: map, typing: typing)
+        map.loader.onTypingChange = { Task { await typing.refresh() } }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: map.window, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.settings?.window.close() } }
+        Task { await typing.refresh() }
+    }
+
+    @objc private func showSettings(_ sender: Any?) {
+        guard let typing else { return }
+        let settings = self.settings ?? SettingsWindow(typing: typing)
+        self.settings = settings
+        settings.show()
+    }
+
+    @objc private func showAbout(_ sender: Any?) {
+        NSApp.orderFrontStandardAboutPanel(options: About(bundle: .main).panel)
+        NSApp.activate()
+    }
+
+    @objc private func reloadMap(_ sender: Any?) {
+        map?.reload()
+    }
+
+    func makeMenu() -> NSMenu {
+        let bar = NSMenu()
+        bar.identifier = NSUserInterfaceItemIdentifier(BuildMode.marker)
+        let app = NSMenu()
+        app.addItem(withTitle: "About Wolfmux Map", action: #selector(showAbout(_:)), keyEquivalent: "")
+        #if WOLFMUX_RELEASE
+        ReleaseUpdateMenu.shared.addItems(to: app)
+        #endif
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Wolfmux Map", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Wolfmux Map", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let view = NSMenu(title: "View")
+        view.addItem(withTitle: "Reload", action: #selector(reloadMap(_:)), keyEquivalent: "r")
+        view.addItem(.separator())
+        let fullScreen = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        fullScreen.keyEquivalentModifierMask = [.control, .command]
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        for menu in [app, edit, view, window] {
+            let item = NSMenuItem()
+            item.submenu = menu
+            bar.addItem(item)
+        }
+        return bar
+    }
+}

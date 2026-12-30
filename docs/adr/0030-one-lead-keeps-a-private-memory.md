@@ -143,7 +143,7 @@ session id) and the pane says so.
   which `tests/memory.sh` pins), a program known only at run time (`c=claude; $c -r <id>`), `CDPATH`, a
   path built at run time, code in another language that builds the path (`python3 -c "…"`), a script the
   command runs, and tree walkers it does not know (`cp -R`, `rsync`, `zip -r`). Every
-  owner-only gate asks a caller without a role for a checked terminal (`operator_is_human`), every time,
+  owner-only gate of team memory asks a caller without a role for a checked terminal (`operator_is_human`), every time,
   with or without a CTO or a delivery policy; when the check cannot be made the answer is no (exit 77).
   Leads are not guarded, and a team with `worker-isolation off` has no guard. The check shows where a
   command runs, not who typed it, and it is not a sandbox. docs/SECURITY.md lists every layer and where

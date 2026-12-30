@@ -1,0 +1,15 @@
+cask "wolfmux-map" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/ammarfarooqi/wolfmux/releases/download/v#{version}/Wolfmux-Map-#{version}.dmg"
+  name "Wolfmux Map"
+  desc "Mac app for viewing and interacting with Wolfmux agents"
+  homepage "https://github.com/ammarfarooqi/wolfmux"
+
+  depends_on macos: :sonoma
+@ARCH_REQUIREMENT@
+  app "Wolfmux Map.app"
+
+  caveats "Wolfmux Map requires Apple's Command Line Tools and a compatible Wolfmux installation. Wolfmux #{version} is the matching release."
+end

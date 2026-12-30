@@ -197,9 +197,11 @@ store_check_record() { _store_v3 check_record "$@"; }
 store_task_checks_json() { _store_v3 task_checks_json "$@"; }
 store_task_accept() { _store_v3 task_accept "$@"; }
 store_task_reopen() { _store_v3 task_reopen "$@"; }
+store_task_unblock() { _store_v3 task_unblock "$@"; }
 store_task_stop_block() { _store_v3 task_stop_block "$@"; }
 store_task_stop_reset() { _store_v3 task_stop_reset "$@"; }
 store_ask_create() { _store_v3 ask_create "$@"; }
+store_ask_reply() { _store_v3 ask_reply "$@"; }
 store_ask_answer() { _store_v3 ask_answer "$@"; }
 store_ask_front_mark() { _store_v3 ask_front_mark "$@"; }
 store_ask_lead_answer() { _store_v3 ask_lead_answer "$@"; }
@@ -419,7 +421,11 @@ EOF
 _STORE_TASK_V2_KEY=",'status_since',task.status_since"
 _STORE_MSG_V2_KEY=",'task_id',COALESCE('t'||msg.task_id,'')"
 _STORE_TASK_V3_KEY=",'done_when',json(task.done_when),'checks',json(task.checks),'evidence',task.evidence,'authority',task.authority,'review_within',task.review_within,'rounds_max',task.rounds_max,'rounds',task.rounds,'budget_tokens',task.budget_tokens,'parent',task.parent,'reported_sha',task.reported_sha,'reported_at',task.reported_at,'accepted_by',task.accepted_by,'accepted_at',task.accepted_at,'accept_override',task.accept_override,'stop_blocks',task.stop_blocks,'last_verify',json((SELECT json_object('id','v'||cr.id,'sha',cr.sha,'passed',json(CASE cr.passed WHEN 1 THEN 'true' ELSE 'false' END),'at',cr.at,'actor',cr.actor) FROM check_run cr WHERE cr.task_id=task.id AND cr.kind='verify' ORDER BY cr.id DESC LIMIT 1))"
-_STORE_ASK_JSON="json_object('tier',a.tier,'task',COALESCE('t'||a.task_id,''),'default',a.default_text,'within',a.within_min,'due_at',a.due_at,'state',a.state,'answer',COALESCE('m'||a.answer_msg_id,''),'answered_by',a.answered_by,'answered_at',a.answered_at,'defaulted_at',a.defaulted_at)"
+_STORE_ASK_JSON="json_object('tier',a.tier,'task',COALESCE('t'||a.task_id,''),'default',a.default_text,'within',a.within_min,'due_at',a.due_at,'state',a.state,'answer',COALESCE('m'||a.answer_msg_id,''),'answered_by',a.answered_by,'answered_at',a.answered_at,'defaulted_at',a.defaulted_at,
+  'withdrawal',json(CASE WHEN a.state='withdrawn' THEN (
+    SELECT json_object('by',e.actor,'at',e.at,'reason',CASE WHEN json_valid(e.detail) THEN e.detail->>'reason' END)
+    FROM event e WHERE e.kind='ask_withdraw' AND e.ref='m'||a.msg_id LIMIT 1
+  ) END))"
 _STORE_MSG_V3_KEY=",'ask',json((SELECT ${_STORE_ASK_JSON} FROM ask a WHERE a.msg_id=msg.id))"
 # task_create is written in the same transaction as the task. Old creation events
 # have empty detail, and all supported schema versions can read this event.
@@ -1272,6 +1278,53 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task
     "$("$JQ_BIN" -cn --arg num "$num" --arg actor "$2" --arg why "$3" --arg now "$(now_iso)" '{num:$num,actor:$actor,why:$why,now:$now}')"
 }
 
+# store_native_task_unblock <id> <actor> <why> [<mark>] [<via>] — blocked to in_progress, with the note,
+# the event and the message(s) in ONE transaction: a task that was closed, accepted or sent to review
+# since the caller looked stays as it is, and no unblocked task is left whose worker was not told.
+#   1 no such task; 2 usage; 5 not blocked; 6 blocked again since <mark>.
+# <mark>: the event rowid of the block the caller saw (the newest status event to "blocked"); a time
+# would not do, it has seconds only. <why> may be empty (an agent's may).
+# Told: the assignee, unless it is the actor. The lead of the assignee's team, when the actor is the
+# assignee or the human. Prints one "m<id> <recipient>" line per message.
+store_native_task_unblock() {
+  local num mark="${4:-}" via="${5:-}" human=0 hname="${WOLFMUX_HUMAN:-human}"
+  num="$(_store_native_num t "${1:-}")" || return 2
+  [ -n "${2:-}" ] || return 2
+  [ "$(_s3_bytes "${3:-}")" -le 65536 ] || return 2
+  case "$mark" in *[!0-9]*) return 2 ;; esac
+  [ "${#mark}" -le 18 ] || return 2
+  case "$via" in "" | map) ;; *) return 2 ;; esac
+  case "$hname" in "" | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._-]* | -*) hname="human" ;; esac
+  ! _s3_human "$2" || human=1
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN t.id IS NULL THEN 1 WHEN t.status<>'blocked' THEN 5
+  WHEN (SELECT j->>'mark' FROM p)<>'' AND CAST((SELECT j->>'mark' FROM p) AS INTEGER) IS NOT
+    (SELECT MAX(e.rowid) FROM event e WHERE e.kind='status' AND e.ref='t'||t.id AND json_valid(e.detail) AND json_extract(e.detail,'\$.to')='blocked') THEN 6
+  ELSE 0 END AS c ${_S3_T};
+CREATE TEMP TABLE who AS SELECT t.assignee AS a, p.j->>'actor' AS actor,
+  (CASE WHEN instr(t.assignee,'.')>0 AND substr(t.assignee,1,instr(t.assignee,'.')-1)<>(p.j->>'dteam') THEN substr(t.assignee,1,instr(t.assignee,'.')) ELSE '' END)||(p.j->>'lead') AS l
+  FROM p JOIN task t ON t.id=CAST(p.j->>'num' AS INTEGER) WHERE (SELECT c FROM r)=0;
+CREATE TEMP TABLE tell AS
+  SELECT 1 AS n, a AS name FROM who WHERE a<>'' AND a<>actor
+  UNION ALL SELECT 2, l FROM who, p WHERE a<>'' AND l<>actor AND l<>a AND a<>((p.j->>'dteam')||'.'||l) AND (a=actor OR p.j->>'human'='1');
+UPDATE task SET status='in_progress', updated_at=(SELECT j->>'now' FROM p),
+  notes=(CASE WHEN notes='' THEN '' ELSE notes||char(10) END)||(SELECT j->>'line' FROM p)
+  WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task_unblock', 't'||(j->>'num'),
+  CASE WHEN j->>'via'='' THEN json_object('why',j->>'why') ELSE json_object('why',j->>'why','via',j->>'via') END FROM p WHERE (SELECT c FROM r)=0;
+CREATE TEMP TABLE was AS SELECT COALESCE(MAX(id),0) AS id FROM msg;
+INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id)
+  SELECT p.j->>'actor', tell.name, 'Unblocked: '||t.title, CASE WHEN p.j->>'why'='' THEN (p.j->>'actor')||' unblocked t'||t.id ELSE p.j->>'why' END,
+    'open', NULL, p.j->>'now', p.j->>'now', t.id FROM tell, p JOIN task t ON t.id=CAST(p.j->>'num' AS INTEGER) ORDER BY tell.n;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT created_at, sender, 'msg_create', 'm'||id, '' FROM msg WHERE id>(SELECT id FROM was) ORDER BY id;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT created_at, sender, 'msg_human', 'm'||id, 't'||task_id FROM msg WHERE id>(SELECT id FROM was) AND recipient=(SELECT j->>'hname' FROM p) ORDER BY id;
+SELECT 'm'||id||' '||recipient FROM msg WHERE id>(SELECT id FROM was) ORDER BY id;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg actor "$2" --arg why "${3:-}" --arg mark "$mark" --arg via "$via" --arg human "$human" --arg hname "$hname" \
+      --arg lead "$WOLFMUX_LEAD_ROLE" --arg dteam "$WOLFMUX_DEFAULT_TEAM" --arg now "$(now_iso)" \
+      '{num:$num,actor:$actor,why:$why,mark:$mark,via:$via,human:$human,hname:$hname,lead:$lead,dteam:$dteam,now:$now,
+        line:($actor+" "+$now+": unblocked by "+$actor+(if $why=="" then "" else ": "+$why end))}')"
+}
+
 # --- 7.3 stop gate ---------------------------------------------------------------------
 # store_native_task_stop_block <id> <identity> — prints the new count
 store_native_task_stop_block() {
@@ -1303,40 +1356,128 @@ UPDATE task SET stop_blocks=0 WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p
 # there is no such question.
 _S3_A="FROM (SELECT 1) x LEFT JOIN ask a ON a.msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p)"
 
-# store_native_ask_create <asker> <to> <question> <tier> <default> <within-minutes> [<task-id>]
+# SQL expression for an RFC 3339 instant in sortable UTC, retaining all fractional digits
+# allowed by the 35-character filing limit. SQLite date functions see only the whole second.
+_s3_utc_key() {
+  printf '%s' "(SELECT
+    strftime('%Y-%m-%dT%H:%M:%S', substr(stamp,1,19),
+      CASE WHEN substr(stamp,-1)='Z' THEN '+0 minutes' ELSE printf('%+d minutes',
+        (CASE substr(stamp,-6,1) WHEN '+' THEN -1 ELSE 1 END) *
+        (60*CAST(substr(stamp,-5,2) AS INTEGER)+CAST(substr(stamp,-2) AS INTEGER))) END)
+    ||'.'||substr(
+      (CASE WHEN substr(stamp,20,1)='.' THEN substr(stamp,21,length(stamp)-20-
+        CASE WHEN substr(stamp,-1)='Z' THEN 1 ELSE 6 END) ELSE '' END)
+      ||'00000000000000',1,14)
+    FROM (SELECT $1 AS stamp))"
+}
+
+# store_native_ask_create <asker> <to> <question> <tier> <default> <within-minutes> [<task-id>] [<card-file>]
 store_native_ask_create() {
   local asker="${1:-}" to="${2:-}" q="${3:-}" tier="${4:-}" def="${5:-}" within="${6:-}" tnum="" subject to_human=0 wj=null
+  local card_file="${8:-}" card=null deadline="" out rc=0
   [ -n "$asker" ] && [ -n "$to" ] && [ -n "$q" ] || return 2
   [ "$(_s3_bytes "$q")" -le 65536 ] || return 2
-  case "$tier" in
-    propose)
-      [ -n "$def" ] && _s3_int "$within" 1 10080 || return 2
-      [ "$(_s3_bytes "$def")" -le 65536 ] || return 2
-      wj="$((10#$within))"
-      ;;
-    human) [ -z "$def" ] && [ -z "$within" ] || return 2 ;;
-    *) return 2 ;;
-  esac
+  if _s3_human "$to"; then
+    to_human=1
+    if [ -z "$card_file" ]; then
+      printf '%s\n' "teamctl: Human requests need --card-file. Start action with a verb, for example ‘Approve a test email’." >&2
+      return 64
+    fi
+    if [ -n "$def" ] || [ -n "$within" ]; then
+      printf '%s\n' "teamctl: put deadline_at and fallback in the card" >&2
+      return 64
+    fi
+    [ "$tier" = human ] || return 2
+    if ! command -v python3 >/dev/null 2>&1; then
+      printf '%s\n' "teamctl: validating a human request card needs Python 3" >&2
+      return 69
+    fi
+    card="$(python3 -B "$WOLFMUX_HOME/map/request_card.py" "$card_file")" || return 64
+    deadline="$(printf '%s' "$card" | "$JQ_BIN" -r '.deadline_at // ""')" || return 2
+    def="$(printf '%s' "$card" | "$JQ_BIN" -r '.fallback // ""')" || return 2
+    [ -z "$deadline" ] || tier=propose
+  else
+    if [ -n "$card_file" ]; then
+      printf '%s\n' "teamctl: --card-file is for a question addressed to the human" >&2
+      return 64
+    fi
+    case "$tier" in
+      propose)
+        [ -n "$def" ] && _s3_int "$within" 1 10080 || return 2
+        [ "$(_s3_bytes "$def")" -le 65536 ] || return 2
+        wj="$((10#$within))"
+        ;;
+      human) [ -z "$def" ] && [ -z "$within" ] || return 2 ;;
+      *) return 2 ;;
+    esac
+  fi
   if [ -n "${7:-}" ]; then tnum="$(_store_native_num t "$7")" || return 2; fi
   subject="${q%%$'\n'*}"
   subject="${subject:0:120}"
-  ! _s3_human "$to" || to_human=1
-  _s3 "
-CREATE TEMP TABLE r AS SELECT CASE WHEN (SELECT j->>'tnum' FROM p)<>'' AND NOT EXISTS(SELECT 1 FROM task WHERE id=CAST((SELECT j->>'tnum' FROM p) AS INTEGER)) THEN 2 ELSE 0 END AS c;
+  # The filing event owns the immutable sender card. A schema 3 ask whose event has no card is legacy.
+  out="$(_s3 "
+CREATE TEMP TABLE r AS SELECT CASE
+  WHEN j->>'tnum'<>'' AND t.id IS NULL THEN 2
+  WHEN j->>'deadline'<>'' AND t.authority='human' THEN 77
+  WHEN j->>'deadline'<>'' AND COALESCE($(_s3_utc_key "j->>'deadline'")>$(_s3_utc_key "strftime('%Y-%m-%dT%H:%M:%fZ','now')"),0)=0 THEN 64
+  ELSE 0 END AS c FROM p LEFT JOIN task t ON t.id=CAST(j->>'tnum' AS INTEGER);
 INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id)
-  SELECT j->>'asker', j->>'to', j->>'subject', j->>'q', 'open', NULL, j->>'now', j->>'now', (CASE WHEN j->>'tnum'='' THEN NULL ELSE CAST(j->>'tnum' AS INTEGER) END) FROM p WHERE (SELECT c FROM r)=0;
+  SELECT j->>'asker', j->>'to', j->>'subject', COALESCE(j->>'$.card.body',j->>'q'), 'open', NULL, j->>'now', j->>'now', (CASE WHEN j->>'tnum'='' THEN NULL ELSE CAST(j->>'tnum' AS INTEGER) END) FROM p WHERE (SELECT c FROM r)=0;
 CREATE TEMP TABLE nm AS SELECT last_insert_rowid() AS id;
 INSERT INTO ask(msg_id,asker,recipient,task_id,tier,default_text,within_min,due_at)
   SELECT (SELECT id FROM nm), j->>'asker', j->>'to', (CASE WHEN j->>'tnum'='' THEN NULL ELSE CAST(j->>'tnum' AS INTEGER) END), j->>'tier', j->>'def', j->>'within',
-    (CASE WHEN j->>'tier'='propose' THEN strftime('%Y-%m-%dT%H:%M:%SZ', j->>'now', '+'||(j->>'within')||' minutes') ELSE '' END) FROM p WHERE (SELECT c FROM r)=0;
+    (CASE WHEN j->>'deadline'<>'' THEN j->>'deadline' WHEN j->>'tier'='propose' THEN strftime('%Y-%m-%dT%H:%M:%SZ', j->>'now', '+'||(j->>'within')||' minutes') ELSE '' END) FROM p WHERE (SELECT c FROM r)=0;
 SELECT 'm'||id FROM nm WHERE (SELECT c FROM r)=0;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'asker', 'msg_create', 'm'||(SELECT id FROM nm), '' FROM p WHERE (SELECT c FROM r)=0;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'asker', 'msg_human', 'm'||(SELECT id FROM nm), COALESCE('t'||NULLIF(j->>'tnum',''),'') FROM p WHERE (SELECT c FROM r)=0 AND j->>'to_human'='1';
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'asker', 'ask_create', 'm'||a.msg_id,
-  json_object('to',a.recipient,'tier',a.tier,'task',COALESCE('t'||a.task_id,''),'due_at',a.due_at) FROM p, ask a WHERE a.msg_id=(SELECT id FROM nm) AND (SELECT c FROM r)=0;" \
+  json_patch(json_object('to',a.recipient,'tier',a.tier,'task',COALESCE('t'||a.task_id,''),'due_at',a.due_at),json_object('card',json(j->'card'))) FROM p, ask a WHERE a.msg_id=(SELECT id FROM nm) AND (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg asker "$asker" --arg to "$to" --arg q "$q" --arg subject "$subject" --arg tier "$tier" --arg def "$def" --argjson within "$wj" \
-      --arg tnum "$tnum" --arg to_human "$to_human" --arg now "$(now_iso)" \
-      '{asker:$asker,to:$to,q:$q,subject:$subject,tier:$tier,def:$def,within:$within,tnum:$tnum,to_human:$to_human,now:$now}')"
+      --arg tnum "$tnum" --arg to_human "$to_human" --arg now "$(now_iso)" --arg deadline "$deadline" --argjson card "$card" \
+      '{asker:$asker,to:$to,q:$q,subject:$subject,tier:$tier,def:$def,within:$within,tnum:$tnum,to_human:$to_human,now:$now,deadline:$deadline,card:$card}')")" || rc=$?
+  case "$rc" in
+    64) printf '%s\n' "teamctl: deadline_at: a future RFC 3339 timestamp, up to 35 characters. Supply a deadline after the current time." >&2; return 64 ;;
+    77) printf '%s\n' "teamctl: task $7 needs a human decision. Omit deadline_at and fallback." >&2; return 77 ;;
+    0) printf '%s\n' "$out" ;;
+    *) return "$rc" ;;
+  esac
+}
+
+# store_native_ask_reply <m-id> <identity> <asker> <subject> — for an answer prepared on the map
+# (send --via map). Stores the reply only while the question is open, addressed to <identity> and
+# from <asker>, all in one transaction: of two answers at once one wins. The text comes on standard
+# input and never in an argument, where ps would show it. trg_ask_answer closes the question; its
+# event then says via map. Prints the reply's id. 5 no such question; 3 not open; 4 not addressed
+# to <identity>, or not from <asker>; 2 bad arguments or no text; 1 the store failed.
+# WOLFMUX_MAP_QUESTION_FILE, which map/confirm.py sets: the question as the human saw it, as asks.py
+# reads it (_SHOWN, the same expression as here). If the question is another one by now: 3 as well.
+store_native_ask_reply() {
+  local num json shown="${WOLFMUX_MAP_QUESTION_FILE:-/dev/null}"
+  num="$(_store_native_num m "$1")" || return 2
+  [ -n "${2:-}" ] && [ -n "${3:-}" ] && [ -n "${4:-}" ] || return 2
+  # Not -Rs: jq 1.7.1, which macOS has, breaks a long text there where a character spans two reads.
+  json="$("$JQ_BIN" -nc --rawfile body /dev/stdin --rawfile shown "$shown" --arg num "$num" --arg who "$2" \
+    --arg asker "$3" --arg subject "$4" --arg now "$(now_iso)" --arg check "${WOLFMUX_MAP_QUESTION_FILE:+1}" \
+    'select(($body|length>0) and ($check=="" or ($shown|length>0))) |
+      {num:$num,who:$who,asker:$asker,subject:$subject,now:$now,body:$body,check:$check,shown:$shown}')" && [ -n "$json" ] || return 2
+  _s3 "
+CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 5 WHEN a.recipient<>(SELECT j->>'who' FROM p) OR a.asker<>(SELECT j->>'asker' FROM p) THEN 4
+  WHEN a.state<>'open' THEN 3
+  WHEN (SELECT j->>'check' FROM p)<>'' AND (SELECT j->>'shown' FROM p) IS NOT (SELECT json_array(hex(CAST(a.asker AS BLOB)), hex(CAST(a.recipient AS BLOB)), hex(CAST(a.tier AS BLOB)),
+    hex(CAST(m.subject AS BLOB)), hex(CAST(m.body AS BLOB)), hex(CAST(m.created_at AS BLOB)), hex(CAST(a.task_id AS BLOB)),
+    hex(CAST((SELECT CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.card') END
+      FROM event e WHERE e.kind='ask_create' AND e.ref='m'||a.msg_id LIMIT 1) AS BLOB)),
+    hex(CAST(a.due_at AS BLOB)), hex(CAST(a.default_text AS BLOB))) FROM msg m WHERE m.id=a.msg_id) THEN 3
+  ELSE 0 END AS c ${_S3_A};
+INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id)
+  SELECT j->>'who', j->>'asker', j->>'subject', j->>'body', 'open', a.msg_id, j->>'now', j->>'now', a.task_id
+  FROM p JOIN ask a ON a.msg_id=CAST(j->>'num' AS INTEGER) WHERE (SELECT c FROM r)=0;
+CREATE TEMP TABLE nm AS SELECT answer_msg_id AS id FROM ask WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
+SELECT 'm'||id FROM nm;
+UPDATE event SET detail=CASE WHEN (SELECT j->>'check' FROM p)='1' THEN json_set(detail,'$.via','map','$.shown',1)
+  ELSE json_set(detail,'$.via','map') END
+  WHERE kind='ask_answer' AND ref=(SELECT 'm'||(j->>'num') FROM p) AND detail->>'reply'=(SELECT 'm'||id FROM nm);
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'msg_create', 'm'||nm.id, '' FROM p, nm;" "$json"
 }
 
 # store_native_ask_answer <m-id> <identity> <reply-m-id>
@@ -1393,7 +1534,7 @@ store_native_ask_default() {
   num="$(_store_native_num m "$1")" || return 2
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1
-  WHEN a.state<>'open' OR a.tier<>'propose' OR a.due_at='' OR a.due_at>(SELECT j->>'now' FROM p) THEN 3 ELSE 0 END AS c ${_S3_A};
+  WHEN a.state<>'open' OR a.tier<>'propose' OR NOT COALESCE($(_s3_utc_key a.due_at)<=$(_s3_utc_key "(SELECT j->>'now' FROM p)"),0) THEN 3 ELSE 0 END AS c ${_S3_A};
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', '', 'ask_default', 'm'||a.msg_id, json_object('default',a.default_text) FROM p, ask a
   WHERE a.msg_id=CAST(j->>'num' AS INTEGER) AND (SELECT c FROM r)=0;
 UPDATE ask SET state='defaulted', defaulted_at=(SELECT j->>'now' FROM p) WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
@@ -1401,16 +1542,27 @@ SELECT default_text FROM ask WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FRO
     "$("$JQ_BIN" -cn --arg num "$num" --arg now "$(now_iso)" '{num:$num,now:$now}')"
 }
 
-# store_native_ask_withdraw <m-id> <identity> — the asker only
+# store_native_ask_withdraw <m-id> <identity> <reason> — the asker only. Prints the question and
+# its clock messages for the inbox cache. 5 means no such question, 1 means the store failed.
 store_native_ask_withdraw() {
   local num
   num="$(_store_native_num m "$1")" || return 2
-  [ -n "${2:-}" ] || return 2
+  [ -n "${2:-}" ] && [[ "${3:-}" = *[![:space:]]* ]] || return 2
   _s3 "
-CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 1 WHEN a.asker<>(SELECT j->>'who' FROM p) THEN 4 WHEN a.state<>'open' THEN 3 ELSE 0 END AS c ${_S3_A};
-INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'ask_withdraw', 'm'||(j->>'num'), '{}' FROM p WHERE (SELECT c FROM r)=0;
-UPDATE ask SET state='withdrawn' WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;" \
-    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg now "$(now_iso)" '{num:$num,who:$who,now:$now}')"
+CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 5 WHEN a.asker<>(SELECT j->>'who' FROM p) THEN 4 WHEN a.state<>'open' THEN 3 ELSE 0 END AS c ${_S3_A};
+CREATE TEMP TABLE closed_mail AS
+  SELECT CAST(j->>'num' AS INTEGER) AS id FROM p WHERE (SELECT c FROM r)=0
+  UNION
+  SELECT m.id FROM p JOIN clock k ON k.kind='question' AND k.ref='m'||CAST(j->>'num' AS INTEGER)
+    JOIN event e ON e.kind='clock_fire_sent' AND e.ref='c'||k.id
+    JOIN msg m ON m.id=CAST(substr(e.detail->>'msg',2) AS INTEGER) AND 'm'||m.id=e.detail->>'msg'
+    WHERE (SELECT c FROM r)=0;
+INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'ask_withdraw', 'm'||CAST(j->>'num' AS INTEGER), json_object('reason',j->>'reason') FROM p WHERE (SELECT c FROM r)=0;
+UPDATE ask SET state='withdrawn' WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
+UPDATE msg SET status='closed', updated_at=(SELECT j->>'now' FROM p)
+  WHERE id IN (SELECT id FROM closed_mail) AND status='open';
+SELECT 'm'||id FROM closed_mail ORDER BY id;" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg who "$2" --arg reason "$3" --arg now "$(now_iso)" '{num:$num,who:$who,reason:$reason,now:$now}')"
 }
 
 # store_native_asks_json [<state>] [<identity>] — oldest first; identity is asker or recipient
@@ -1444,12 +1596,17 @@ _S3_CLOCK_JSON="json_object('id','c'||k.id,'kind',k.kind,'ref',k.ref,'owner',k.o
   'level',k.level,'fired1_at',k.fired1_at,'fired2_at',k.fired2_at,'stopped_at',k.stopped_at,'stop_why',k.stop_why)"
 
 # store_native_clock_set <kind> <ref> <owner> <stage1-min> [<stage2-min>] [<up>] [<started-at>]
+# A timed request card gets its first stage directly from its ask's absolute deadline.
 store_native_clock_set() {
   local kind="${1:-}" ref="${2:-}" owner="${3:-}" s1="${4:-}" s2="${5:-}" up="${6:-}" started="${7:-}" now
-  _s3_clock_ref "$kind" "$ref" && [ -n "$owner" ] && _s3_int "$s1" 1 10080 || return 2
+  _s3_clock_ref "$kind" "$ref" && [ -n "$owner" ] || return 2
+  if [ "$kind" != question ] || [ -n "$s1" ]; then
+    _s3_int "$s1" 1 10080 || return 2
+    s1="$((10#$s1))"
+  fi
   ref="$(_s3_ref_norm "$ref")" || return 2
   if [ -n "$s2" ]; then
-    _s3_int "$s2" 1 10080 && [ "$((10#$s2))" -gt "$((10#$s1))" ] || return 2
+    [ -n "$s1" ] && _s3_int "$s2" 1 10080 && [ "$((10#$s2))" -gt "$s1" ] || return 2
     s2="$((10#$s2))"
   fi
   now="$(now_iso)"
@@ -1459,19 +1616,23 @@ store_native_clock_set() {
     started="$now"
   fi
   _s3 "
+CREATE TEMP TABLE aq AS SELECT a.due_at FROM p JOIN ask a ON a.msg_id=CAST(substr(j->>'ref',2) AS INTEGER)
+  WHERE j->>'kind'='question' AND a.state='open' AND a.within_min IS NULL AND a.due_at<>'';
 CREATE TEMP TABLE r AS SELECT CASE
   WHEN (SELECT j->>'kind' FROM p)='question' AND NOT EXISTS(SELECT 1 FROM ask WHERE msg_id=CAST(substr((SELECT j->>'ref' FROM p),2) AS INTEGER) AND state='open') THEN 2
   WHEN (SELECT j->>'kind' FROM p)<>'question' AND NOT EXISTS(SELECT 1 FROM task WHERE id=CAST(substr((SELECT j->>'ref' FROM p),2) AS INTEGER)) THEN 2
+  WHEN (SELECT j->>'s1' FROM p)='' AND NOT EXISTS(SELECT 1 FROM aq) THEN 2
   WHEN EXISTS(SELECT 1 FROM clock WHERE kind=(SELECT j->>'kind' FROM p) AND ref=(SELECT j->>'ref' FROM p) AND stopped_at='') THEN 3 ELSE 0 END AS c;
 SELECT 'c'||id FROM clock WHERE kind=(SELECT j->>'kind' FROM p) AND ref=(SELECT j->>'ref' FROM p) AND stopped_at='' AND (SELECT c FROM r)=3;
 INSERT INTO clock(kind,ref,owner,up,started_at,stage1_at,stage2_at)
-  SELECT j->>'kind', j->>'ref', j->>'owner', j->>'up', j->>'started', strftime('%Y-%m-%dT%H:%M:%SZ', j->>'started', '+'||(j->>'s1')||' minutes'),
+  SELECT j->>'kind', j->>'ref', j->>'owner', j->>'up', j->>'started',
+    COALESCE((SELECT due_at FROM aq), strftime('%Y-%m-%dT%H:%M:%SZ', j->>'started', '+'||(j->>'s1')||' minutes')),
     (CASE WHEN j->>'s2'='' THEN '' ELSE strftime('%Y-%m-%dT%H:%M:%SZ', j->>'started', '+'||(j->>'s2')||' minutes') END) FROM p WHERE (SELECT c FROM r)=0;
 CREATE TEMP TABLE nc AS SELECT last_insert_rowid() AS id;
 SELECT 'c'||id FROM nc WHERE (SELECT c FROM r)=0;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'clock_start', 'c'||k.id,
   json_object('kind',k.kind,'ref',k.ref,'owner',k.owner,'stage1_at',k.stage1_at,'stage2_at',k.stage2_at) FROM clock k WHERE k.id=(SELECT id FROM nc) AND (SELECT c FROM r)=0;" \
-    "$("$JQ_BIN" -cn --arg kind "$kind" --arg ref "$ref" --arg owner "$owner" --arg up "$up" --arg started "$started" --arg s1 "$((10#$s1))" --arg s2 "$s2" --arg now "$now" \
+    "$("$JQ_BIN" -cn --arg kind "$kind" --arg ref "$ref" --arg owner "$owner" --arg up "$up" --arg started "$started" --arg s1 "$s1" --arg s2 "$s2" --arg now "$now" \
       '{kind:$kind,ref:$ref,owner:$owner,up:$up,started:$started,s1:$s1,s2:$s2,now:$now}')"
 }
 
@@ -1500,7 +1661,7 @@ store_native_clocks_due_json() {
 CREATE TEMP TABLE r AS SELECT 0 AS c;
 SELECT COALESCE((SELECT json_group_array(json(x)) FROM (
   SELECT json_object('id','c'||id,'kind',kind,'ref',ref,'owner',owner,'up',up,'stage',st,'due',CASE st WHEN 1 THEN stage1_at ELSE stage2_at END,'started_at',started_at) AS x
-  FROM (SELECT k.*, CASE WHEN k.fired1_at='' AND k.stage1_at<=(SELECT j->>'now' FROM p) THEN 1
+  FROM (SELECT k.*, CASE WHEN k.fired1_at='' AND $(_s3_utc_key k.stage1_at)<=$(_s3_utc_key "(SELECT j->>'now' FROM p)") THEN 1
       WHEN k.fired1_at<>'' AND k.fired2_at='' AND k.stage2_at<>'' AND k.stage2_at<=(SELECT j->>'now' FROM p) THEN 2 ELSE 0 END AS st
     FROM clock k WHERE k.stopped_at='')
   WHERE st>0 ORDER BY id)), '[]');" \
@@ -1519,7 +1680,7 @@ store_native_clock_dispatch() {
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN k.id IS NULL THEN 1
   WHEN k.stopped_at<>'' THEN 3
-  WHEN (SELECT j->>'stage' FROM p)='1' AND (k.fired1_at<>'' OR k.stage1_at>(SELECT j->>'now' FROM p)) THEN 3
+  WHEN (SELECT j->>'stage' FROM p)='1' AND (k.fired1_at<>'' OR NOT COALESCE($(_s3_utc_key k.stage1_at)<=$(_s3_utc_key "(SELECT j->>'now' FROM p)"),0)) THEN 3
   WHEN (SELECT j->>'stage' FROM p)='2' AND (k.fired1_at='' OR k.fired2_at<>'' OR k.stage2_at='' OR k.stage2_at>(SELECT j->>'now' FROM p)) THEN 3
   ELSE 0 END AS c,
   (CASE WHEN k.ref GLOB 't*' THEN CAST(substr(k.ref,2) AS INTEGER) ELSE (SELECT task_id FROM ask WHERE msg_id=CAST(substr(k.ref,2) AS INTEGER)) END) AS tid,
@@ -1544,10 +1705,10 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), ''
   json_object('stage',json((SELECT j->'st' FROM p)),'to',who,'msg','m'||id) FROM nm ORDER BY n;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT (SELECT j->>'now' FROM p), '', 'ask_default', 'm'||a.msg_id, json_object('default',a.default_text) FROM ask a
   WHERE (SELECT kind FROM r)='question' AND a.msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND a.state='open' AND a.tier='propose'
-    AND a.due_at<>'' AND a.due_at<=(SELECT j->>'now' FROM p) AND (SELECT c FROM r)=0;
+    AND $(_s3_utc_key a.due_at)<=$(_s3_utc_key "(SELECT j->>'now' FROM p)") AND (SELECT c FROM r)=0;
 UPDATE ask SET state='defaulted', defaulted_at=(SELECT j->>'now' FROM p)
   WHERE (SELECT kind FROM r)='question' AND msg_id=CAST(substr((SELECT ref FROM r),2) AS INTEGER) AND state='open' AND tier='propose'
-    AND due_at<>'' AND due_at<=(SELECT j->>'now' FROM p) AND (SELECT c FROM r)=0;" \
+    AND $(_s3_utc_key due_at)<=$(_s3_utc_key "(SELECT j->>'now' FROM p)") AND (SELECT c FROM r)=0;" \
     "$("$JQ_BIN" -cn --arg cnum "$cnum" --arg stage "$2" --argjson st "$2" --arg to "$3" --arg subject "$4" --arg body "${5:-}" --arg also "${6:-}" \
       --arg h1 "$h1" --arg h2 "$h2" --arg now "$(now_iso)" \
       '{cnum:$cnum,stage:$stage,st:$st,to:$to,subject:$subject,body:$body,also:$also,h1:$h1,h2:$h2,now:$now}')"

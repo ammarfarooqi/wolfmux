@@ -616,50 +616,133 @@ cmd_blocked() {
   say "blocked: $id"
 }
 
-# teamctl unblock [--task <id>|<id>] ["<why>"] — t105: a blocked task goes back to in_progress, its
-# assignee unchanged. Run by the task's assignee or by the lead; anyone else is refused (77). A task
-# that is not blocked is refused (64) and left alone. The blocked clock stops by itself: the status
-# trigger ends it when the status leaves blocked. The other side gets one message.
+# teamctl unblock [--task <id>|<id>] ["<why>" | --why-file <file>|-] [--if-mark <n>] [--via map] —
+# t105: a blocked task goes back to in_progress, its assignee unchanged. Run by the task's assignee or
+# by the lead; anyone else is refused (77). A task that is not blocked is refused (64) and left alone.
+# The blocked clock stops by itself: the status trigger ends it when the status leaves blocked. The
+# other side gets one message.
+# t691: also run by the human in their own terminal, for any task of the project. They name the task
+# and give a reason. --if-mark refuses (65) a task that was blocked again since that block event.
+_tasks_unblock_usage='usage: teamctl unblock [--task <bead-id> | <bead-id>] ["<why>" | --why-file <file>|-] [--if-mark <n>]'
+
+# _tasks_unblock_human_gate — dies (77) unless a person at their own terminal runs this. Always asked,
+# unlike caller_no_role_proven, which skips the proof while no CTO and no delivery policy exists.
+_tasks_unblock_human_gate() {
+  declare -F operator_refuse_in_check >/dev/null && declare -F operator_is_human >/dev/null ||
+    die "lib/operator.sh is not loaded, so the human cannot be told apart; nothing was changed" 77
+  operator_refuse_in_check unblock
+  operator_is_human ||
+    die "'teamctl unblock' with no agent role is the human's, from their own terminal window, and this does not look like one: ${OPERATOR_WHY:-unknown}. An agent runs it from its own pane, as itself. Nothing was changed." 77
+}
+
+# _tasks_unblock_beads <id> <me> <why> <title> <assignee> <lead 0|1> — the Beads store has no
+# transaction for this: status, note and message one after another, agents only
+_tasks_unblock_beads() {
+  local id="$1" me="$2" why="$3" title="$4" assignee="$5" lead="$6" to
+  store_task_status "$id" in_progress || die "could not unblock $id"
+  store_task_note "$id" "$me" "unblocked by $me${why:+: $why}" || true
+  if [ "$lead" = 1 ]; then to="$assignee"; else to="$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")"; fi
+  if [ -n "$to" ] && [ "$to" != "$me" ]; then
+    _tasks_reply "$me" "$to" "Unblocked: $title" "${why:-$me unblocked $id}" "$id" || die "could not send the unblocked message to $to"
+    say "sent: Unblocked: $title -> $to"
+  fi
+  say "unblocked: $id"
+}
+
+# _tasks_unblock_native <id> <me> <why> <title> <mark> <via> — the store does all of it in one
+# transaction; the notices follow the commit, so a failed one is a warning
+_tasks_unblock_native() {
+  local id="$1" me="$2" why="$3" title="$4" out rc=0 mid to
+  out="$(store_task_unblock "$id" "$me" "$why" "$5" "$6")" || rc=$?
+  case "$rc" in
+    0) ;;
+    2) die_usage "could not unblock $id: the reason is too long (at most 65536 bytes) or --if-mark is not a block event" ;;
+    5) die "$id is no longer blocked: nothing was changed" 64 ;;
+    6) die "$id was blocked again since you looked: nothing was changed. Read the new reason first: teamctl show $id" 65 ;;
+    *) die "could not unblock $id: the store refused the change, and nothing was changed" 1 ;;
+  esac
+  mail_announce update "$(store_item_json "$id")" "$me" || true
+  [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || warn "$id is unblocked, but its notice was not filed: $MAIL_ANNOUNCE_ERR"
+  while read -r mid to; do
+    [ -n "$mid" ] || continue
+    mail_announce create "$(store_item_json "$mid")" "$me" </dev/null || true
+    [ -z "${MAIL_ANNOUNCE_ERR:-}" ] || warn "$mid is stored for $to, but its notice was not filed: $MAIL_ANNOUNCE_ERR"
+    say "sent: Unblocked: $title -> $to"
+  done <<EOF
+$out
+EOF
+  say "unblocked: $id"
+}
+
 cmd_unblock() {
-  local id="" why="" args=() role me item lead=0 task_opt="" status assignee title lead_id to json
+  local id="" why="" args=() role me item lead=0 human=0 task_opt="" why_file="" mark="" via="" status assignee title json
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --task)
-        [ "$#" -ge 2 ] || die_usage "--task needs a task id"
-        task_opt="$2"
+      --task | --why-file | --if-mark | --via)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "$1 needs a value. $_tasks_unblock_usage"
+        case "$1" in
+          --task) task_opt="$2" ;;
+          --why-file) why_file="$2" ;;
+          --if-mark) mark="$2" ;;
+          --via) via="$2" ;;
+        esac
         shift
         ;;
-      -*) die_usage "unknown option for unblock: $1" ;;
+      -*) die_usage "unknown option for unblock: $1 (a reason that begins with '-' goes through --why-file)" ;;
       *) args+=("$1") ;;
     esac
     shift
   done
-  case "${#args[@]}" in
-    0) ;;
-    1)
-      # one word: a task id when it names one and --task was not given, else the note
-      if [ -z "$task_opt" ] && valid_bead_id "${args[0]}" && { load_project; store_backend_ready; store_item_json "${args[0]}" >/dev/null 2>&1; }; then
-        id="${args[0]}"
-      else
-        why="${args[0]}"
-      fi
-      ;;
-    2) id="${args[0]}" why="${args[1]}" ;;
-    *) die_usage 'usage: teamctl unblock [--task <bead-id> | <bead-id>] ["<why>"]' ;;
-  esac
+  case "$mark" in *[!0-9]*) die_usage "--if-mark takes the number of a block event" ;; esac
+  case "$via" in "" | map) ;; *) die_usage "--via takes only: map" ;; esac
+  caller_resolve
+  role="$(caller_role)"
+  if [ -z "$role" ]; then
+    _tasks_unblock_human_gate
+    human=1
+  fi
+  require_tools
+  # the human may name a task of any team, so several teams are no reason to ask for --team
+  if [ "$human" = 1 ]; then load_project any; else load_project; fi
+  store_backend_ready
+  if [ -n "$why_file" ]; then
+    [ "${#args[@]}" -le 1 ] || die_usage "give the reason once: as text or with --why-file"
+    [ "${#args[@]}" -eq 0 ] || id="${args[0]}"
+  else
+    case "${#args[@]}" in
+      0) ;;
+      1)
+        # one word: a task id when it names one and --task was not given, else the note
+        if [ -z "$task_opt" ] && valid_bead_id "${args[0]}" && store_item_json "${args[0]}" >/dev/null 2>&1; then
+          id="${args[0]}"
+        else
+          why="${args[0]}"
+        fi
+        ;;
+      2) id="${args[0]}" why="${args[1]}" ;;
+      *) die_usage "$_tasks_unblock_usage" ;;
+    esac
+  fi
   if [ -n "$task_opt" ]; then
     [ -z "$id" ] || [ "$id" = "$task_opt" ] || die_usage "give the task once: --task $task_opt or the id $id, not both"
     id="$task_opt"
   fi
-  require_tools
-  load_project
-  store_backend_ready
-  role="$(caller_role)"
-  [ -n "$role" ] || die_usage "run 'teamctl unblock' from inside your own agent pane (TEAM_ROLE is unset)"
-  me="$(team_identity "$TEAM" "$role")"
-  if [ -n "$id" ]; then
-    valid_bead_id "$id" || die_usage "invalid bead id '$id'"
+  [ -z "$id" ] || valid_bead_id "$id" || die_usage "invalid bead id '$id'"
+  case "$why_file" in
+    "") ;;
+    -) why="$(/bin/cat)" || die "cannot read the reason from standard input" ;;
+    *) why="$(/bin/cat -- "$why_file" 2>/dev/null)" || die_usage "cannot read --why-file: $why_file" ;;
+  esac
+  if [ "$human" = 1 ]; then
+    [ "$(store_kind)" = native ] || die "this project keeps its tasks in Beads, where unblocking as the human is not available yet; ask the team's lead to unblock it. Nothing was changed." 64
+    [ -n "$id" ] || die_usage 'name the task: teamctl unblock <id> "<why>"'
+    [ -n "$(printf '%s' "$why" | tr -d '[:space:]')" ] || die_usage "give a reason, the agent gets it: teamctl unblock $id \"<why>\""
+    me="${WOLFMUX_HUMAN:-human}"
+    lead=1
   else
+    me="$(team_identity "$TEAM" "$role")"
+  fi
+  if [ -z "$id" ]; then
     json="$(tasks_store_list "$me" blocked)" || die "could not read the store"
     case "$(printf '%s' "$json" | "$JQ_BIN" -r 'length' 2>/dev/null)" in
       1) id="$(printf '%s' "$json" | "$JQ_BIN" -r '.[0].id')" ;;
@@ -667,7 +750,7 @@ cmd_unblock() {
       *) die "no bead id given, and '$me' has more than one blocked task: $(printf '%s' "$json" | "$JQ_BIN" -r '[.[].id] | join(" ")'). Name one of them." 64 ;;
     esac
   fi
-  if _tasks_lead_exempt "$role"; then lead=1; fi
+  if [ "$human" != 1 ] && _tasks_lead_exempt "$role"; then lead=1; fi
   item="$(store_item_json "$id" 2>/dev/null)" || item=""
   [ -n "$item" ] || die "no such task: $id"
   [ "$(printf '%s' "$item" | "$JQ_BIN" -r '.issue_type // empty')" = task ] || die "$id is not a task; teamctl unblock takes a task id"
@@ -678,16 +761,12 @@ cmd_unblock() {
   status="$(printf '%s' "$item" | "$JQ_BIN" -r '.status // empty')"
   [ "$status" = blocked ] || die "$id is $status, not blocked: nothing to unblock" 64
   title="$(printf '%s' "$item" | "$JQ_BIN" -r '.title // empty')"
-  store_task_status "$id" in_progress || die "could not unblock $id"
-  store_task_note "$id" "$me" "unblocked by $me${why:+: $why}" || true
-  mail_announce update "$(store_item_json "$id")" "$me"
-  lead_id="$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")"
-  if [ "$lead" = 1 ]; then to="$assignee"; else to="$lead_id"; fi
-  if [ -n "$to" ] && [ "$to" != "$me" ]; then
-    _tasks_reply "$me" "$to" "Unblocked: $title" "${why:-$me unblocked $id}" "$id" || die "could not send the unblocked message to $to"
-    say "sent: Unblocked: $title -> $to"
+  if [ "$(store_kind)" = native ]; then
+    _tasks_unblock_native "$id" "$me" "$why" "$title" "$mark" "$via"
+  else
+    [ -z "$mark" ] || die_usage "--if-mark needs the native store (teamctl store native)"
+    _tasks_unblock_beads "$id" "$me" "$why" "$title" "$assignee" "$lead"
   fi
-  say "unblocked: $id"
 }
 
 # _tasks_default_open_id <identity> — that identity's only open task, when no bead id was
