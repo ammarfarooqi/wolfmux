@@ -225,6 +225,7 @@ export function createScene(canvasHost, config) {
 
   function setGithubMarks(value) {
     if (!islands) return;
+    if (!value.length && githubMarks.length) canvas.title = '';
     githubMarks = value;
     invalidate();
   }
@@ -309,7 +310,8 @@ export function createScene(canvasHost, config) {
     const task = seat && currentTask(seat.agent)?.title;
     const detail = seat?.agent.state == null && seat ? 'Live state not known'
       : seat?.activity === 'still' ? lastWrite(seat.agent, sampleAt) : '';
-    canvas.title = labels.markTooltip(point) ?? [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
+    const markTitle = githubMarks.length ? labels.markTooltip(point) : undefined;
+    canvas.title = markTitle ?? [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
   }
 
   function addRoom(room, snapshotTrouble) {

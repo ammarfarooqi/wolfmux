@@ -546,6 +546,7 @@ export function createThemedScene(host, {
   }
 
   function setGithubMarks(value) {
+    if (!value.length && githubMarks.length) canvas.title = '';
     githubMarks = value;
     invalidate();
   }
@@ -762,7 +763,7 @@ export function createThemedScene(host, {
     const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    canvas.title = labels.markTooltip({ x, y }) ?? '';
+    canvas.title = githubMarks.length ? labels.markTooltip({ x, y }) ?? '' : '';
     pointerAt(x, y);
     const target = figureAtPointer();
     hovered = target?.id ?? null;
