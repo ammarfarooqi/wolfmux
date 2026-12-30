@@ -8,7 +8,7 @@ import { createLabels } from './labels.js';
 
 function node(width = 96, height = 20) {
   return {
-    offsetWidth: width, offsetHeight: height, style: {}, children: [],
+    offsetWidth: width, offsetHeight: height, style: {}, dataset: {}, children: [],
     setAttribute() {}, append(child) { this.children.push(child); },
     prepend(child) { this.children.unshift(child); }, remove() {},
   };
@@ -76,10 +76,10 @@ test('GitHub marks leave eight pixels around controls and existing names and use
   const { labels } = setup(t);
   const anchored = item(188, 72, 93, { left: 174, right: 202, top: 72, bottom: 103 });
   anchored.skip = true;
-  const team = { node: node(), position: { x: 188, y: 150 }, priority: 84 };
+  const team = { node: node(), position: { x: 188, y: 180 }, priority: 84 };
   const control = { left: 100, top: 0, right: 245, bottom: 65 };
   const marker = { node: node(92, 33), anchor: anchored, kind: 'alert', island: {
-    min: { x: 110, y: 0, z: 0 }, max: { x: 285, y: 0, z: 0 },
+    min: { x: 140, y: 0, z: 0 }, max: { x: 240, y: 0, z: 0 },
   } };
   labels.draw([anchored, team], { marks: [marker], fallbackReserved: () => [control] });
   assert.ok(marker.rect);

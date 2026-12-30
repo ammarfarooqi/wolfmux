@@ -90,13 +90,20 @@ function pullRequestRow(pr, title) {
   return row;
 }
 
-function appendReadStatus(row, github, pr, checkedAt = pr.checked_at) {
+export function githubReadStatus(github, pr) {
   const repo = github.repos.find((entry) => entry.repo === pr.repo && entry.project === pr.project);
+  let problem = '';
   if (github.state !== 'ok' || (repo && repo.state !== 'ok')) {
     const state = github.state !== 'ok' ? FEATURE_STATES[github.state] : REPOSITORY_STATES[repo.state];
-    row.append(node('p', 'map-github-meta', state ?? 'GitHub status not known yet'));
+    problem = state ?? 'GitHub status not known yet';
   }
-  const lastChecked = checkedAt ?? repo?.checked_at;
+  return { problem, checkedAt: pr.checked_at ?? repo?.checked_at };
+}
+
+function appendReadStatus(row, github, pr, checkedAt) {
+  const status = githubReadStatus(github, pr);
+  if (status.problem) row.append(node('p', 'map-github-meta', status.problem));
+  const lastChecked = checkedAt ?? status.checkedAt;
   if (lastChecked) row.append(ageLine(lastChecked));
 }
 

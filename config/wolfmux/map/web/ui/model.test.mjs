@@ -209,7 +209,7 @@ test('GitHub PRs count once per row below approvals and stay out of the attentio
   assert.equal(workCount(snapshot), 3);
   assert.equal(alertCount(snapshot), 4);
   assert.deepEqual(drawerAlerts(snapshot), [approval, leadDown, ...prs]);
-  assert.deepEqual(attentionTargets(snapshot.trouble).map(({ item }) => item), [approval]);
+  assert.deepEqual(attentionTargets(snapshot.trouble).map(({ item }) => item), [approval, others[0]]);
   assert.equal(alertCount({ ...snapshot, github: off.github }), 2);
 });
 

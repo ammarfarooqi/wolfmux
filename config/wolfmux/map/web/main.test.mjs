@@ -8,6 +8,7 @@ const original = await readFile(new URL('./main.js', import.meta.url), 'utf8');
 const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const substitutes = {
   './scene/index.js': 'export const createScene = () => globalThis.mapTest.scene;',
+  './scene/github-marks.mjs': `export { sceneGithubMarks } from ${JSON.stringify(new URL('./scene/github-marks.mjs', import.meta.url).href)};`,
   './themes/islands.js': 'export const palette = {};',
   './themes/placeholder.js': 'export const palette = {};',
   './ui/index.js': 'export const createPanel = (_host, options) => { globalThis.mapTest.options = options; return globalThis.mapTest.panel; };',

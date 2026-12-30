@@ -8,7 +8,8 @@ import { createIslandEvents } from './island-events.js';
 import { createIslandLayout } from './island-layout.js';
 import { createIslandWorld } from './island-world.js';
 import { createLayout } from './layout.js';
-import { observeOverlay } from './overlay.js';
+import { observeOverlay, overlayObstacle } from './overlay.js';
+import { createGithubMarkNodes } from './github-marks.mjs';
 import { createThemedScene } from './themed-scene.js';
 import { createFigureReactions, tryReaction } from './figure-reactions.js';
 
@@ -72,6 +73,9 @@ export function createScene(canvasHost, config) {
   const layout = islands ? createIslandLayout(theme) : createLayout();
   const camera = createCamera(canvas, invalidate, click);
   const labels = createLabels(canvasHost, camera);
+  const markNodes = createGithubMarkNodes(labels.appendMark);
+  const islandBounds = new WeakMap();
+  let githubMarks = [];
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const couriers = islands
     ? createIslandEvents(world, labels, theme, reducedMotion, onInspectEvent, onOverflow)
@@ -164,7 +168,19 @@ export function createScene(canvasHost, config) {
     const eventLabels = couriers.update(now, view);
     if (islandView) islandView.tick(now, !reducedMotion.matches);
     viewportLabels();
-    labels.draw([...staticLabels, ...(islandView?.boardLabels ?? []), ...eventLabels]);
+    const marks = markNodes(githubMarks, (id) => {
+      const member = agents.get(id);
+      if (!member || !islandView?.actors.has(id)) return null;
+      const { room } = member.seat;
+      if (!islandBounds.has(room)) islandBounds.set(room, {
+        min: { x: room.x - room.width / 2, z: room.z - room.depth / 2 },
+        max: { x: room.x + room.width / 2, y: 0, z: room.z + room.depth / 2 },
+      });
+      return { anchor: member.label, island: islandBounds.get(room) };
+    });
+    labels.draw([...staticLabels, ...(islandView?.boardLabels ?? []), ...eventLabels], {
+      marks, fallbackReserved: markControls,
+    });
     const restoreReaction = reactions.moving()
       ? tryReaction(() => reactions.prepare(now, camera.camera), reactions.clear)
       : null;
@@ -193,7 +209,22 @@ export function createScene(canvasHost, config) {
       fitCurrent();
       invalidate();
     }
+    else if (githubMarks.length) invalidate();
   });
+
+  function markControls() {
+    const area = canvasHost.getBoundingClientRect();
+    const controls = overlay?.querySelectorAll(
+      '.wm-overview, .wm-controls, .wm-legend, .wm-activity, .wm-dock, .wm-directory, .wm-detail, .map-coming',
+    ) ?? [];
+    return [...controls].map((node) => overlayObstacle(node, area)).filter(Boolean);
+  }
+
+  function setGithubMarks(value) {
+    if (!islands) return;
+    githubMarks = value;
+    invalidate();
+  }
 
   function resize() {
     const width = canvasHost.clientWidth;
@@ -517,7 +548,7 @@ export function createScene(canvasHost, config) {
     canvas.remove();
   }
 
-  return { setSnapshot, playEvents, select, focusTeam, flyTo, zoom: camera.zoomBy, dispose,
+  return { setSnapshot, setGithubMarks, playEvents, select, focusTeam, flyTo, zoom: camera.zoomBy, dispose,
     react: (figure) => tryReaction(() => reactions.react(figure)) ?? false,
   };
 }

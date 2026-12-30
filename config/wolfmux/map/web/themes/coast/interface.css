@@ -274,6 +274,10 @@
 .bay-label.bay-agent,.bay-label.bay-human { padding:4px 9px; border-radius:9px; background:#0c263cee }
 .bay-label.bay-agent strong,.bay-label.bay-human strong { max-width:136px; font-size:13px; font-weight:650 }
 .bay-label.bay-agent::after,.bay-label.bay-human::after { position:absolute; content:""; top:100%; border:5px solid transparent; border-top-color:#0c263cee }
+.wm-map-github-mark {
+  --mark-fill:rgba(10,34,53,.955); --mark-ink:#fafffd; --mark-muted:#bad0db;
+  --mark-line:rgba(190,236,255,.17); --mark-alert:#ff8969; --mark-pass:#75f5c2;
+}
 .bay-label[data-activity="working"] strong::before { content:""; display:inline-block; height:7px; width:7px; background:var(--mint); border-radius:50%; margin-right:6px; vertical-align:2px }
 .bay-label[data-activity="review"] strong::before { content:"\2713"; color:#dabaff; margin-right:5px }
 .bay-label:is([data-activity="blocked"],[data-activity="urgent"],[data-activity="approval"],.bay-human) { --muted:#52361d; background:var(--warm); color:#3b2514; border-color:#ffe2a0 }

@@ -72,6 +72,16 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
   layer.className = 'wm-map-labels';
   if (!interactive) layer.setAttribute('aria-hidden', 'true');
   host.append(layer);
+  let markLayer;
+
+  function appendMark(node) {
+    if (!markLayer) {
+      markLayer = document.createElement('div');
+      markLayer.className = 'wm-map-labels';
+      host.append(markLayer);
+    }
+    markLayer.append(node);
+  }
 
   const cachedBounds = new WeakMap();
   const skinBounds = new WeakMap();
@@ -322,7 +332,7 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     return item;
   }
 
-  function draw(items, { tags = [], reserved = [], obstacles = [], fallbackReserved } = {}) {
+  function draw(items, { tags = [], marks = [], reserved = [], obstacles = [], fallbackReserved } = {}) {
     updateProjection();
     const occupied = new Map();
     const occupiedRects = [];
@@ -453,11 +463,16 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     // skipped names, reserve their pixels before any label takes a position.
     const sorted = [];
     const skipped = [];
+    const mapMarks = new Set(marks.map(({ anchor }) => anchor));
+    const markBodies = new Map();
     const focused = document.activeElement;
     for (const item of items) {
-      const screen = item.skip && !item.feet ? null : camera.screen(item.position);
+      const screen = item.skip && !item.feet && !mapMarks.has(item) ? null : camera.screen(item.position);
       const body = figureRect(item, screen);
       if (body) reserveVisible(body);
+      if (mapMarks.has(item) && screen && !screen.outside) markBodies.set(item, body ?? {
+        left: screen.x - 4, right: screen.x + 4, top: screen.y, bottom: screen.y + 8,
+      });
       if (item.avoid) {
         const { x, y, outside } = camera.screen(item.avoid);
         if (!outside) reserveVisible({ left: x - 9, right: x + 9, top: y - 9, bottom: y + 9 });
@@ -642,6 +657,53 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
       tag.node.style.visibility = tag.rect ? 'visible' : 'hidden';
     }
 
+    if (marks.length) reserveFallbackControls();
+    const islandSpans = new Map();
+    function islandSpan(island) {
+      if (!island) return [-Infinity, Infinity];
+      if (!islandSpans.has(island)) {
+        const projected = [];
+        for (const x of [island.min.x, island.max.x]) {
+          for (const z of [island.min.z, island.max.z]) {
+            projected.push(camera.screen(new Vector3(x, island.max.y, z)).x);
+          }
+        }
+        islandSpans.set(island, [Math.min(...projected), Math.max(...projected)]);
+      }
+      return islandSpans.get(island);
+    }
+
+    // Scene marks keep their agent's silhouette as the anchor. Place them only
+    // after the existing names, warnings and event tags have claimed space.
+    const orderedMarks = [...marks.filter(({ kind }) => kind === 'alert'), ...marks.filter(({ kind }) => kind !== 'alert')];
+    for (const mark of orderedMarks) {
+      mark.rect = null;
+      const body = markBodies.get(mark.anchor);
+      if (body) {
+        const { offsetWidth: w, offsetHeight: h } = mark.node;
+        const x = (body.left + body.right) / 2;
+        const y = (body.top + body.bottom) / 2;
+        const gap = 9;
+        const [islandLeft, islandRight] = islandSpan(mark.island);
+        const candidates = [
+          ['above', x - w / 2, body.top - h - gap],
+          ['right', body.right + gap, y - h / 2],
+          ['left', body.left - w - gap, y - h / 2],
+          ['below', x - w / 2, body.bottom + gap],
+        ];
+        for (const [side, rawLeft, rawTop] of candidates) {
+          const left = Math.round(rawLeft);
+          const top = Math.round(rawTop);
+          if (left + w / 2 < islandLeft || left + w / 2 > islandRight) continue;
+          const rect = { left, top, right: left + w, bottom: top + h };
+          if (!fits(rect, Infinity, 4)) continue;
+          show(mark, mark.node, rect);
+          if (mark.node.dataset.side !== side) mark.node.dataset.side = side;
+          break;
+        }
+      }
+      visibility(mark.node, Boolean(mark.rect));
+    }
   }
 
   function updateLeader(item, x, y, placedBeside = false) {
@@ -672,5 +734,5 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
     if (item.line.style.visibility !== 'visible') item.line.style.visibility = 'visible';
   }
 
-  return { make, makeThemed, draw, dispose: () => layer.remove() };
+  return { make, makeThemed, appendMark, draw, dispose() { layer.remove(); markLayer?.remove(); } };
 }
