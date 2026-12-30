@@ -66,6 +66,5 @@ struct SettingsLogins: View {
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .frame(maxWidth: SettingsLayout.textField)
-            .accessibilityLabel(label)
     }
 }

@@ -57,6 +57,9 @@ final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked Sendable 
         return try SettingsList.read(JSONSerialization.data(withJSONObject: answer), for: place)
     }
 
+    /// Somebody else changes a value while the window shows the old one.
+    func moves(_ id: String, to value: String) { lock.withLock { changed[id] = .init(value: value, source: .own) } }
+
     func canChange(_ row: SettingsRow) -> Bool { !isLocked }
     func canGoBack(_ row: SettingsRow) -> Bool { !isLocked }
 
@@ -69,7 +72,7 @@ final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked Sendable 
         }
         if row["proof"] as? Bool == true, touch == nil {
             return .needsTouch(SettingsTouch(
-                ticket: "made-up-ticket", from: row["value"] as? String ?? "", to: SettingsWindowChecks.word(of: change),
+                ticket: "made-up-ticket", from: lock.withLock { changed[change.id]?.value } ?? row["value"] as? String ?? "", to: SettingsWindowChecks.word(of: change),
                 forWhom: "team harbor of lighthouse", loosens: "A worker can then change files outside its own folder.",
                 command: "teamctl policy \(change.id) off --team harbor", hasSensor: behaviour != .noSensor,
                 list: madeUpList(behaviour)))

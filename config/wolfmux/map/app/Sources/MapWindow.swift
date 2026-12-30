@@ -8,6 +8,7 @@ final class MapWindow: NSObject, WKNavigationDelegate {
     let window: NSWindow
     let webView: WKWebView
     let loader: PageLoader
+    private let linkPress = LinkPress()
     /// How a pull request reaches the browser. Made up in the checks only.
     var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private static let maxCrashes = 3
@@ -26,6 +27,7 @@ final class MapWindow: NSObject, WKNavigationDelegate {
         loader = PageLoader(channel: channel)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()  // Nothing of the page reaches the disk.
+        linkPress.watch(configuration.userContentController)
         configuration.setURLSchemeHandler(loader, forURLScheme: PageLoader.scheme)
         webView = WKWebView(frame: NSRect(origin: .zero, size: MapWindow.size), configuration: configuration)
         webView.isInspectable = false
@@ -112,8 +114,9 @@ final class MapWindow: NSObject, WKNavigationDelegate {
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         if PageLoader.isOwnPage(action.request.url) && action.targetFrame?.isMainFrame == true { return decisionHandler(.allow) }
         decisionHandler(.cancel)
-        // The press is asked for last: only a link that would open uses it up.
-        guard PullRequestLink.isFollowed(action), let url = action.request.url, loader.presence?.takePress() == true else { return }
+        // The presses are asked for last: only a link that would open uses them up.
+        guard PullRequestLink.isFollowed(action), let url = action.request.url, linkPress.take(url),
+              loader.presence?.takePress() == true else { return }
         openInBrowser(url)
     }
 

@@ -101,6 +101,23 @@ enum GitHubChecks {
         said = await touched("the last one") { store.useActiveLogin(row(), logins(in: store), for: "made-up/new") }
         expect(said == "back to default" && logins(in: store).entries.isEmpty, said)
 
+        // A login added elsewhere must not get lost under the list on the screen.
+        made.moves(GitHubSettings.logins, to: "other/one=somebody")
+        store.loginDrafts["example-org/shop"] = "third"
+        store.saveLogin(row(), logins(in: store), for: "example-org/shop")
+        await store.settled()
+        expect(store.asking == nil && store.notes[GitHubSettings.logins] == .problem(SettingsWords.loginsMoved), "an old list asks for a finger")
+        said = await touched("again") { store.saveLogin(row(), logins(in: store), for: "example-org/shop") }
+        expect(said == "example-org/shop=third,other/one=somebody", said)
+
+        // A list that makes no sense is plain text, and emptying it takes it away.
+        made.moves(GitHubSettings.logins, to: "o/n=a,o/n=b")
+        await store.readAgain()
+        expect(row().control == .text, "a broken list is shown as a good one")
+        store.drafts[GitHubSettings.logins] = " "
+        said = await touched("an emptied text") { store.saveDraft(of: row()) }
+        expect(said == "back to default", said)
+
         let count = made.writes.count
         store.loginDrafts["example-org/shop"] = "x"
         store.useActiveLogin(row(), logins(in: store), for: "example-org/shop")

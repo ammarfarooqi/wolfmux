@@ -103,6 +103,7 @@ enum SettingsWords {
     static let add = "Add"
     static let badLogin = "A GitHub login has letters, digits and hyphens only."
     static let badRepository = "Write the repository as owner/name."
+    static let loginsMoved = "The logins have changed since they were shown. Choose the change again."
     static let tooManyLogins = "That is more than this setting can hold. Take a repository away first."
 
     static func realName(_ id: String) -> String { "Real name: \(id.plain)" }

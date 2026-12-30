@@ -133,6 +133,13 @@ extension SettingsStore {
         if logins.entries.isEmpty { goBack(row) } else { change(row, to: logins.value) }
     }
 
+    /// One change writes the whole list. Built on an older one, it would take away what came in meanwhile.
+    func isMoved(_ touch: SettingsTouch, _ row: SettingsRow) -> Bool {
+        guard case .logins(let shown) = row.control else { return false }
+        // Not a list: the question then says in words that nothing is set.
+        return (GitHubLogins(touch.from)?.entries ?? []) != shown.entries
+    }
+
     /// What was typed for another repository stays.
     func forgetLogins(savedIn value: String) {
         guard let saved = GitHubLogins(value) else { return }

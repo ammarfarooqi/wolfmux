@@ -218,6 +218,8 @@ final class SettingsStore: ObservableObject {
 
     func saveDraft(of row: SettingsRow) {
         guard let typed = drafts[row.id] else { return }
+        // Wolfmux knows no empty list of logins, only none.
+        if row.id == GitHubSettings.logins, typed.allSatisfy(\.isWhitespace) { return goBack(row) }
         guard row.kind == .int else { return change(row, to: typed) }
         guard let number = Int(typed.trimmingCharacters(in: .whitespaces)),
               number >= row.min ?? .min, number <= row.max ?? .max else {
@@ -309,6 +311,10 @@ final class SettingsStore: ObservableObject {
         case .unclear(let what):
             asking = nil
             tell(row, .problem(what))  // Also in a closed window: it stands there when it opens again.
+            if isOpen { await read() }
+        case .needsTouch(let touch) where isMoved(touch, row):
+            asking = nil
+            if isOpen, !wasStopped { tell(row, .problem(SettingsWords.loginsMoved)) }
             if isOpen { await read() }
         case .needsTouch(let touch):
             asking = isOpen && !wasStopped ? Asking(row: row, change: change, touch: touch) : nil

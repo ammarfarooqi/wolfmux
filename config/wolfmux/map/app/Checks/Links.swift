@@ -45,6 +45,12 @@ await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(do
 
 /// What a page can try without the person: none of it may reach the browser, even just after a press.
 private let scripts: [(String, String)] = [
+    ("link.click()", "const a = document.createElement('a'); a.href = href; document.body.append(a); a.click()"),
+    ("made-up click event", """
+        const a = document.createElement('a'); a.href = href; document.body.append(a);
+        a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
+        """),
+    ("asking the app", "window.webkit.messageHandlers.linkPress.postMessage(href); const a = document.createElement('a'); a.href = href; document.body.append(a); a.click()"),
     ("location", "location.href = href"),
     ("replace", "location.replace(href)"),
     ("window.open", "window.open(href)"),
@@ -85,14 +91,30 @@ func checkLinks(resources: String) async throws -> Never {
         }
         fail("the map did not appear")
     }
-    func click(_ href: String, target: String = "") async throws {
+    func click(_ href: String, target: String = "", doing script: String = "0") async throws {
         _ = try await map.webView.callAsyncJavaScript(placeLink, arguments: ["href": href, "target": target], contentWorld: .page)
+        _ = try await map.webView.evaluateJavaScript(script)
         for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(
                 with: kind, location: NSPoint(x: 400, y: 300), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: map.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { fail("no event") }
             if kind == .leftMouseDown { map.webView.mouseDown(with: event) } else { map.webView.mouseUp(with: event) }
         }
+        try await clicked(href)
+    }
+    func press(_ href: String) async throws {
+        _ = try await map.webView.callAsyncJavaScript(placeLink, arguments: ["href": href, "target": ""], contentWorld: .page)
+        _ = try await map.webView.evaluateJavaScript("document.getElementById('made-up-link').focus(); 0")
+        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: map.window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36) else { fail("no event") }
+            if kind == .keyDown { map.webView.keyDown(with: event) } else { map.webView.keyUp(with: event) }
+        }
+        try await clicked(href)
+    }
+    func clicked(_ href: String) async throws {
         for _ in 0..<100 {
             try await Task.sleep(for: .milliseconds(30))
             guard try await map.webView.evaluateJavaScript("window.madeUpClicks") as? Int == 1 else { continue }
@@ -132,6 +154,21 @@ func checkLinks(resources: String) async throws -> Never {
     try await Task.sleep(for: .milliseconds(300))
     expect([], "a script that clicks a link")
 
+    // A real click elsewhere, and what a script then makes of it.
+    let other = "https://github.com/example-org/other/pull/7"
+    for script in ["document.getElementById('made-up-link').onclick = (e) => { e.preventDefault(); const a = document.createElement('a'); a.href = '\(other)'; document.body.append(a); a.click(); }; 0",
+                   "document.getElementById('made-up-link').onclick = (e) => { e.currentTarget.href = '\(other)'; }; 0"] {
+        presence.isPressed = true
+        try await click(allowedLinks[0], doing: script)
+        expect([], "a click turned to another address")
+    }
+
+    // The keyboard: Return on the link that has the focus.
+    presence.isPressed = true
+    map.window.makeFirstResponder(map.webView)
+    try await press(allowedLinks[1])
+    expect([allowedLinks[1]], "Return on a link")
+
     for (what, script) in scripts {
         try await freshPage()
         presence.isPressed = true
@@ -142,7 +179,7 @@ func checkLinks(resources: String) async throws -> Never {
     }
     try await Task.sleep(for: .seconds(1))
     expect([], "something late")
-    print("scripts \(scripts.count + 1)")
+    print("scripts \(scripts.count + 3)")
     server.endAndWait()
     exit(0)
 }
