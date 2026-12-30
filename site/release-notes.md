@@ -15,7 +15,9 @@ The Map toolbar, **Activity**, and **Approvals and alerts** buttons now stay in 
 
 ### Known in this version
 
-Some steps in the Mac app still take you to a terminal: setting up Touch ID, using the confirm word instead of touch, and changing locked settings when the app offers a command to copy. On a Mac without a Touch ID sensor, a protected change needs a terminal. After a failed touch, the app offers the terminal as another way. Work to bring these steps into the app is planned for 1.32.0.
+Some steps in the Mac app still take you to a terminal: setting up Touch ID, using the confirm word instead of touch, and changing locked settings when the app offers a command to copy. On a Mac without a Touch ID sensor, a protected change needs a terminal. After a failed touch, the app offers the terminal as another way. Work to bring these steps into the app is planned for a later version.
+
+[Release v1.31.0 on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.31.0)
 
 ## v1.30.1 · December 30, 2026
 
@@ -26,7 +28,7 @@ Some steps in the Mac app still take you to a terminal: setting up Touch ID, usi
 - **Shared dependencies.** The worktree guard blocks dependency commands that would write to a linked `node_modules` outside the worktree.
 - **Owner commands.** With a CTO team on this Mac, or a delivery policy, start and restore teams from Terminal, iTerm2, Ghostty or Alacritty, outside tmux. The owner-only team memory commands always need this. Anywhere else, they stop and tell you how to continue.
 
-**Known issue.** A click on a button in the Map panel can be lost if the Map updates at that moment. Click again. The next release fixes this.
+**Known issue.** A click on a button in the Map panel can be lost if the Map updates at that moment. Click again. Version 1.31.0 fixes this.
 
 [Release v1.30.1 on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.30.1)
 

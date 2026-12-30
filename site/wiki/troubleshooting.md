@@ -14,7 +14,7 @@ The app is not notarized by Apple. If macOS blocks it when you first open it or 
 
 ### A click in the Map panel does nothing
 
-In 1.30.1, a click on a button in the Map panel can be lost if the Map updates at that moment. Click again. The next release fixes this.
+In 1.30.1, a click on a button in the Map panel can be lost if the Map updates at that moment. Click again, or update to 1.31.0, which fixes this.
 
 ### Wolfmux Map asks for a compatible Wolfmux
 
