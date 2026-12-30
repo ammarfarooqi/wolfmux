@@ -548,6 +548,37 @@ The address holds an access key that is new at each start; the map's data cannot
 it, so open the full address and do not share it. The map makes no change to store content
 (SQLite may leave `-wal` and `-shm` files next to a store or change their time stamp).
 
+### Pull requests from GitHub (since v1.32.0)
+
+The map can ask GitHub about the pull requests your agents made. This is off until you turn it on, and it only reads:
+nothing is written to GitHub.
+
+```bash
+teamctl config set WOLFMUX_MAP_GITHUB on       # off again: teamctl config set WOLFMUX_MAP_GITHUB off
+teamctl config set WOLFMUX_MAP_GITHUB_LOGINS 'example-org/shop=some-login,example-org/site=other-login'
+```
+
+Both are yours alone: from your own terminal outside tmux, or with a touch in the Mac app (Settings, section GitHub).
+An agent cannot change them, and neither can the settings page in the browser. A running map takes a change at once.
+
+- **What you see.** On an agent: its pull requests with checks, review and merge conflict. In **Approvals and alerts**: a
+  pull request with failed checks, requested changes or a conflict, counted once. In **Activity**: opened, checks
+  failed or passed, review asked, changes requested, conflict and merged. **Open pull request** opens it in your browser.
+- **When it asks.** About once a minute for each repository, and only while a map page is open and visible. Off means no
+  request at all. A failed read keeps the last facts with their age; it never turns into "all good".
+- **Which login.** The one that is active in `gh`, and only that one. `WOLFMUX_MAP_GITHUB_LOGINS` names another login for
+  single repositories. The map never switches the active login and never tries another one by itself.
+- **What it needs.** `gh`, logged in, and an `origin` on github.com. GitHub Enterprise and forks are not covered. At most 20
+  repositories are asked, and in each the 50 open pull requests that changed last.
+- **Which agent.** A pull request belongs to the agent whose worktree had its newest commit; the branch name does not count.
+  One that this clone pushed in the last 7 days without such an agent shows under its project. Others are not shown. When a
+  worktree is removed, or somebody adds a commit on github.com itself, the link to the agent is lost. A worker's commit
+  that the lead pushes stays with the worker.
+- **When it cannot read.** Behind a proxy, or with a `gh` login kept in another folder, the map says that it cannot reach
+  GitHub or finds no login: those environment variables are not passed on.
+- **VoiceOver.** In the Mac app, VoiceOver's own press on **Open pull request** opens nothing. Move the keyboard focus to the
+  link and press Return.
+
 ## Several teams in one project
 
 ```bash
