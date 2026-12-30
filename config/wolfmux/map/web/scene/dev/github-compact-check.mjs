@@ -81,6 +81,14 @@ const server = createServer(async (req, res) => {
     }
 
 
+    if (file.endsWith('/scene/activity.js')) {
+      // Hold the sample's age still, like Date.now below. After 60 s the agents would stop
+      // counting as working, their island names get shorter, and the marks find other places.
+      const running = 'origin + Math.max(0, clock - received)';
+      const source = data.toString();
+      if (!source.includes(running)) errors.push('The sample clock was not held still');
+      data = source.replace(running, 'origin');
+    }
     if (file.endsWith('/scene/labels.js')) {
       data = data.toString().replace(/^(  function draw\(items,.+\) \{)$/m, '$1\n    const measuredAt = performance.now();')
         .replace('    const sorted = [];', '    if (marks.length) window.fixtureRobots = [];\n    const sorted = [];')
@@ -194,7 +202,13 @@ try {
         median: values[17], p95: values[32], robotBounds: await evaluate('window.fixtureRobots.length') }));
       const cameraMoves = compactViews[theme + '-' + width];
       if (!process.env.MAP_WEB_ROOT && cameraMoves) {
+        // A walking agent's name can stop under the pointer. It takes the wheel or drag
+        // from the canvas, and the scripted camera then ends somewhere else.
+        await evaluate(`document.head.append(Object.assign(document.createElement('style'), {
+          textContent: '.wm-map-label, .wm-map-themed-label { pointer-events: none !important; }' })) ?? true`);
         for (const move of cameraMoves) await moveCamera(width, move);
+        // Agents keep walking, so the room for a mark can open just after the camera stops.
+        await waitFor(waitForMarks + '.some(e=>e.dataset.form==="compact")');
         const narrow = await checkGeometry();
         assert.deepEqual(narrow.errors, []);
         const compact = narrow.marks.find(({ form }) => form === 'compact');
