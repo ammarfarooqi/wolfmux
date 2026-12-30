@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createWorkList, reasonIsValid, taskStatus, workCount } from './commands.mjs';
+import { githubAgentCard, githubAlertRow, githubDirectory, githubEventDetails, updateGithubAges } from './github.mjs';
 
 test('reason accepts multiline plain text and counts Unicode code points', () => {
   assert.equal(reasonIsValid('  -First line\nSecond line  '), true);
@@ -41,18 +43,25 @@ function workListDocument(t) {
       addEventListener(event, callback) { listeners[event] = callback; },
       send(event) { listeners[event](); },
       contains() { return false; },
-      querySelector() { return null; },
+      querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
+      querySelectorAll(selector) {
+        const match = selector === '[data-github-age]' ? (node) => 'githubAge' in node.dataset :
+          (node) => node.tag === selector;
+        return descendants(this).filter(match);
+      },
+      set innerHTML(_) { throw new Error('The renderer must set plain text'); },
       setAttribute(name, value) { this.attrs[name] = value; },
+      toggleAttribute(name, force) {
+        if (force) this.attrs[name] = '';
+        else delete this.attrs[name];
+      },
       remove() {},
     };
   }
-  function find(node, predicate) {
-    if (predicate(node)) return node;
-    for (const child of node.children) {
-      const found = find(child, predicate);
-      if (found) return found;
-    }
+  function descendants(node) {
+    return node.children.filter((child) => typeof child !== 'string').flatMap((child) => [child, ...descendants(child)]);
   }
+  const find = (node, predicate) => [node, ...descendants(node)].find(predicate);
   const doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', {
     configurable: true, value: { activeElement: null, head: element('head'), createElement: element },
@@ -63,6 +72,91 @@ function workListDocument(t) {
   });
   return { element, find };
 }
+
+const { on: githubFixture } = JSON.parse(readFileSync(new URL('../../../../../tests/map/github-snapshot.json', import.meta.url)));
+const hostileTitle = '<img src="https://example.invalid/image" onerror="alert(1)"> & text';
+const githubPR = { ...githubFixture.prs[0], title: hostileTitle };
+const githubAlert = { ...githubFixture.trouble[0], text: hostileTitle };
+const githubEvent = { ...githubFixture.recent_events.find((event) => event.number === githubPR.number), subject: hostileTitle };
+const githubSnapshot = { ...githubFixture, prs: [githubPR], trouble: [githubAlert], projects: [] };
+
+test('all GitHub rows keep hostile titles as text and require their own exact PR URL', (t) => {
+  const { find } = workListDocument(t);
+  const renders = (url) => [
+    githubAgentCard(githubSnapshot.github, [{ ...githubPR, url }]),
+    githubDirectory({ ...githubSnapshot, prs: [{ ...githubPR, url }] }),
+    githubAlertRow({ ...githubAlert, url }, githubSnapshot),
+    githubEventDetails({ ...githubEvent, url }, (id) => id),
+  ];
+  for (const view of renders(githubPR.url)) {
+    assert.ok(find(view, (node) => node.textContent.includes(hostileTitle)));
+    assert.equal(view.querySelector('img'), null);
+    const link = view.querySelector('a');
+    assert.equal(link?.href, githubPR.url);
+    assert.equal(link?.target, '_blank');
+    assert.equal(link?.rel, 'noopener');
+  }
+  for (const url of [undefined, githubPR.url.replace('github.com', 'example.invalid'),
+    githubPR.url.replace('https:', 'http:'), githubPR.url.replace('github.com', 'user@github.com'),
+    githubPR.url.replace('github.com', 'github.com:443'), githubPR.url + '?x=1', githubPR.url + '#x',
+    githubPR.url.replace('/101', '/102'), githubPR.url.replace('/shop/', '/site/')]) {
+    for (const view of renders(url)) assert.equal(view.querySelector('a'), null, String(url));
+  }
+});
+
+test('the directory keeps a PR under its project when the linked agent is absent', (t) => {
+  const { find } = workListDocument(t);
+  const projects = [{ id: githubPR.project, name: 'Shop', teams: [] }];
+  const directory = githubDirectory({ ...githubSnapshot, projects });
+  const project = find(directory, (node) => node.className === 'map-github-project');
+  assert.ok(find(project, (node) => node.tag === 'h4' && node.textContent === 'Shop'));
+  assert.ok(find(project, (node) => node.textContent === 'Pull requests · no agent linked'));
+  assert.ok(find(project, (node) => node.textContent === hostileTitle));
+  projects[0].teams = [{ agents: [{ id: githubPR.agent }] }];
+  assert.equal(find(githubDirectory({ ...githubSnapshot, projects }), (node) => node.textContent === hostileTitle), undefined);
+});
+
+test('the drawer renders approvals before PR alerts and updates retained data when a read fails', (t) => {
+  const { element, find } = workListDocument(t);
+  if (!globalThis.ResizeObserver) {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    t.after(() => { delete globalThis.ResizeObserver; });
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(githubPR.checked_at) });
+  const view = createWorkList({ read: async () => ({ recent: [] }), readAsks: async () => ({ asks: [] }) });
+  t.after(() => view.dispose());
+  const host = element('main');
+  view.mount(host);
+  const approval = { kind: 'approval', text: 'Waiting for a person' };
+  const snapshot = { ...githubSnapshot, trouble: [githubAlert, approval] };
+  view.snapshot(snapshot);
+  const cards = () => host.children[0].children.filter((node) => node.className === 'map-commands-task');
+  assert.equal(cards().length, 2);
+  assert.ok(find(cards()[0], (node) => node.textContent === approval.text));
+  assert.ok(find(cards()[1], (node) => node.textContent === hostileTitle));
+  const aged = () => cards()[1].querySelector('[data-github-age]');
+  assert.equal(aged()?.hidden, true);
+  updateGithubAges(host, Date.parse(githubPR.checked_at) + 181_000);
+  assert.equal(aged().textContent, 'Last checked 3 min ago');
+  assert.equal(aged().hidden, false);
+
+  for (const [state, expected] of [['unreachable', 'Could not reach GitHub'], ['limited', 'GitHub rate limit reached'],
+    ['no_gh', 'GitHub CLI (gh) is unavailable'], ['no_login', 'GitHub login is unavailable']]) {
+    const github = state.startsWith('no_') ? { ...snapshot.github, state, repos: [] } : {
+      ...snapshot.github, repos: [{ ...snapshot.github.repos[0], state }],
+    };
+    view.snapshot({ ...snapshot, github });
+    assert.ok(find(cards()[1], (node) => node.textContent === expected));
+    assert.ok(find(cards()[1], (node) => node.textContent.includes('Checks failed · Merge conflict')));
+    const card = githubAgentCard(github, [githubPR]);
+    assert.ok(find(card, (node) => node.textContent === expected));
+    updateGithubAges(card, Date.parse(githubPR.checked_at) + 480_000);
+    assert.equal(card.querySelector('[data-github-age]')?.textContent, 'Last checked 8 min ago');
+  }
+});
 
 const blockedTask = { project: 'north', team: 'north/default', agent: 'north/default/panel',
   task: 't12', since: '2026-12-29T09:30:00Z', title: 'Review the chart', agent_running: false };

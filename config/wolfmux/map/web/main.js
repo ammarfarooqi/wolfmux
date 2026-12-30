@@ -1,4 +1,5 @@
 import { createScene } from './scene/index.js';
+import { sceneGithubMarks } from './scene/github-marks.mjs';
 import * as islands from './themes/islands.js';
 import * as placeholder from './themes/placeholder.js';
 import { createPanel as createDefaultPanel } from './ui/index.js';
@@ -124,6 +125,8 @@ let cursor = null;
 let polling = null;
 let lastSnapshotAt = null;
 let lastSnapshotData = null;
+let githubSnapshot;
+let lastGithubMarks = '[]';
 let ageTimer = null;
 let denied = false;
 const SNAPSHOT_POLL_MS = 2_000;
@@ -291,9 +294,26 @@ async function pollSnapshot(signal) {
   const serialized = JSON.stringify({ ...snapshot, served_at: undefined, stale_seconds: undefined });
   if (serialized === lastSnapshotData) return;
   displayMode?.setMachineStatus(snapshot.machine_status);
-  scene.setSnapshot(snapshot);
+  // Keep PRs out of the existing trouble marks and courier stream. GitHub
+  // scene labels use only the approved per-agent facts.
+  scene.setSnapshot({
+    ...snapshot,
+    trouble: snapshot.trouble?.filter(({ kind }) => kind !== 'github_pr'),
+    recent_events: snapshot.recent_events?.filter(({ kind }) => kind !== 'github_pr'),
+  });
   panel.setSnapshot(snapshot);
+  githubSnapshot = snapshot.github?.on ? snapshot : undefined;
+  updateGithubMarks();
   lastSnapshotData = serialized;
+}
+
+function updateGithubMarks() {
+  if (!scene.setGithubMarks) return;
+  const marks = sceneGithubMarks(githubSnapshot);
+  const signature = JSON.stringify(marks);
+  if (signature === lastGithubMarks) return;
+  lastGithubMarks = signature;
+  scene.setGithubMarks(marks);
 }
 
 async function pollEvents(signal, session) {
@@ -322,8 +342,9 @@ async function pollEvents(signal, session) {
   }
   if (earlier.length) panel.addEvents(earlier, { highlight: false });
   if (!live.length) return;
-  const accepted = scene.playEvents(live) ?? live;
-  panel.addEvents(accepted);
+  const sceneEvents = live.filter(({ kind }) => kind !== 'github_pr');
+  const accepted = sceneEvents.length ? scene.playEvents(sceneEvents) ?? sceneEvents : [];
+  panel.addEvents([...accepted, ...live.filter(({ kind }) => kind === 'github_pr')]);
 }
 
 function repeat(session, poll, interval) {
@@ -408,8 +429,10 @@ function syncVisibility() {
   }
   if (ageTimer === null && panel.updateAge) {
     panel.updateAge();
+    updateGithubMarks();
     ageTimer = setInterval(() => {
       panel.updateAge();
+      updateGithubMarks();
       syncReplayAvailability();
     }, 1_000);
   }

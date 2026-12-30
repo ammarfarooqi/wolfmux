@@ -1,4 +1,5 @@
 import { answerKey, createQuestions, questionTitle, unseenAnswer } from './questions.mjs';
+import { githubAlertRow } from './github.mjs';
 
 const MAX_ITEMS = 20;
 const POST_LIMIT = 10_000;
@@ -17,11 +18,21 @@ export function workCount(snapshot) {
 }
 
 export function needsAlert(item) {
-  return needsHuman(item) && item.kind !== 'human_ask';
+  return (needsHuman(item) && item.kind !== 'human_ask') || item.kind === 'github_pr';
+}
+
+export function drawerAlerts(snapshot) {
+  const people = [];
+  const pullRequests = [];
+  for (const item of snapshot.trouble.filter(needsAlert)) {
+    if (item.kind !== 'github_pr') people.push(item);
+    else if (snapshot.github?.on) pullRequests.push(item);
+  }
+  return people.concat(pullRequests);
 }
 
 export function alertCount(snapshot) {
-  return snapshot.trouble.filter(needsAlert).length;
+  return drawerAlerts(snapshot).length;
 }
 
 export function reasonIsValid(reason) {
@@ -436,9 +447,16 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
   }
 
   function otherWork() {
-    return snapshot.trouble.filter(questions ? needsAlert : needsHuman).map((item) => {
+    const items = questions ? drawerAlerts(snapshot) : snapshot.trouble.filter(needsHuman);
+    return items.map((item) => {
       const card = element('section', 'task');
       card.dataset.workKey = JSON.stringify([item.kind, item.key ?? item.id ?? item.text, item.agent, item.team]);
+      if (item.kind === 'github_pr') {
+        card.append(githubAlertRow(item, snapshot));
+        const link = card.querySelector('a');
+        if (link) track(link, 'github:' + item.key);
+        return card;
+      }
       card.append(element('strong', 'title', humanWorkKinds[item.kind]));
       if (item.subject || item.text) card.append(element('p', 'text', item.subject || item.text));
       for (const detail of [item.asker, item.agent || item.team, item.since && time(item.since)]) {
@@ -634,7 +652,9 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
   }
 
   function renderIfChanged({ background = true } = {}) {
-    const selected = surface === 'answer' ? [questions.signature(), blocked, alertCount(snapshot)] : [blocked, snapshot.trouble];
+    const selected = surface === 'answer' ? [questions.signature(), blocked, alertCount(snapshot)] :
+      [blocked, snapshot.trouble, snapshot.github, snapshot.prs?.map(({ project, repo, number, checked_at }) =>
+        [project, repo, number, checked_at])];
     const data = JSON.stringify([surface, selected, waiting, confirmCommand, recent, result,
       result?.kind !== 'answer' && result?.items.map((item) => item.state === 'unknown' && taskStatus(snapshot, item)),
       loaded, posting, updateText, requestText, readError, [...problems]]);

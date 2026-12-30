@@ -8,9 +8,14 @@ export const TROUBLE_TYPES = {
   approval: { label: 'Approval pending', icon: '?' },
   human_ask: { label: 'Question', icon: '?' },
   human_mail: { label: 'Unread mail', icon: '✉' },
+  github_pr: { label: 'Pull request alert', icon: '!' },
 };
 
 const NEED_ORDER = ['approval', 'human_ask', 'blocked', 'lead_down', 'human_mail'];
+const GITHUB_EVENTS = {
+  opened: 'Opened', checks_failed: 'Checks failed', checks_passed: 'Checks passed',
+  review_asked: 'Review asked', changes_requested: 'Changes requested', conflict: 'Merge conflict', merged: 'Merged',
+};
 
 function timestamp(iso) {
   return typeof iso === 'string' ? Date.parse(iso) : NaN;
@@ -170,6 +175,11 @@ export function attentionTargets(trouble) {
 }
 
 export function describeEvent(event, label) {
+  if (event.kind === 'github_pr') {
+    const change = GITHUB_EVENTS[event.what] ?? 'Pull request updated';
+    return `${change} · ${event.repo} #${event.number} · ${event.subject || UNKNOWN}` +
+      (event.seen ? ' · seen' : '');
+  }
   const who = label(event.by ?? event.from);
   const subject = event.subject || UNKNOWN;
   if (event.kind === 'message') return label(event.from) + ' sent a message: ' + subject;
