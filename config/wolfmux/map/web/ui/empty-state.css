@@ -8,6 +8,12 @@
 
 .bay-ui > .wm-map-empty-center { inset-block: min(72px, 15%); }
 
+.wm-ui > .wm-map-empty-center {
+  grid-row: 2 / 3;
+  grid-column: 1 / -1;
+  inset: 0 8px;
+}
+
 .wm-map-empty {
   --empty-surface: var(--wm-surface);
   --empty-foreground: var(--wm-foreground);
@@ -80,6 +86,13 @@
   margin-top: 10px;
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .wm-ui > .wm-map-empty-center { grid-row: 3 / 4; }
+
+  /* Keep the mobile map key out of the way until there are teams to explain. */
+  .wm-ui:has(.wm-map-empty:not([hidden])) > .wm-legend { display: none; }
 }
 
 @media (max-width: 520px) {
