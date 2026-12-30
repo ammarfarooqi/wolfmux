@@ -117,11 +117,14 @@ export function createGithubMarkNodes(append) {
       for (const mark of marks) {
         retained.add(mark.id);
         const key = JSON.stringify(mark);
-        if (nodes.get(mark.id)?.key === key) continue;
-        remove(nodes.get(mark.id));
+        const previous = nodes.get(mark.id);
+        if (previous?.key === key) continue;
+        remove(previous);
         const node = markNode(mark);
         append(node);
-        nodes.set(mark.id, { node, key, kind: mark.kind });
+        const item = previous ?? {};
+        Object.assign(item, { node, key, kind: mark.kind, arrow: undefined, line: undefined, linePosition: undefined });
+        nodes.set(mark.id, item);
       }
       for (const [id, mark] of nodes) {
         if (retained.has(id)) continue;
