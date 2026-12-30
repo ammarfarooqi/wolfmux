@@ -177,19 +177,35 @@ test('updated mark text keeps its slot until the new width will no longer fit', 
   assert.equal(returned[0].node.dataset.side, 'above', 'a removed mark leaves no previous slot');
 });
 
-test('a compact GitHub mark avoids crowded geometry and grows again when the space returns', (t) => {
+function compactFixture(t) {
   const { labels } = setup(t, 200, 180);
   const anchor = item(100, 90, 93, { left: 88, right: 112, top: 85, bottom: 125 });
   anchor.skip = true;
-  const mark = { node: node(), full: node(92, 54), compact: node(58, 20), anchor, kind: 'alert' };
-  labels.draw([anchor], { marks: [mark] });
+  const neighbour = item(178, 77, 90, { left: 162, right: 194, top: 64, bottom: 108 });
+  neighbour.skip = true;
+  const control = { left: 0, top: 0, right: 200, bottom: 41 };
+  const footer = { left: 0, top: 144, right: 200, bottom: 180 };
+  const place = createGithubMarkNodes(labels.appendMark);
+  function update(reasons, height) {
+    const [mark] = place([{ id: 'agent', role: 'agent', kind: 'alert', number: 52, reasons }], () => ({ anchor }));
+    Object.assign(mark.full, { offsetWidth: 92, offsetHeight: height });
+    Object.assign(mark.compact, { offsetWidth: 58, offsetHeight: 20 });
+    return mark;
+  }
+  function draw(mark, bottom) {
+    labels.draw([anchor, neighbour], { marks: [mark], reserved: [footer, { ...control, bottom }] });
+  }
+  return { update, draw, anchor, neighbour, control };
+}
+
+test('a compact GitHub mark stays in its slot when replaced with text that still needs it', (t) => {
+  const { update, draw, anchor, neighbour, control } = compactFixture(t);
+  const mark = update(['Checks failed', 'Merge conflict'], 54);
+  draw(mark, 0);
   assert.equal(mark.node.dataset.form, 'full');
   assert.equal(mark.node.dataset.side, 'above');
 
-  const control = { left: 0, top: 0, right: 200, bottom: 41 };
-  const neighbour = item(178, 77, 90, { left: 162, right: 194, top: 64, bottom: 108 });
-  neighbour.skip = true;
-  labels.draw([anchor, neighbour], { marks: [mark], reserved: [control] });
+  draw(mark, 41);
   assert.equal(mark.node.dataset.form, 'compact');
   assert.equal(mark.node.dataset.side, 'above');
   assert.equal(mark.line.style.visibility, 'hidden');
@@ -198,29 +214,56 @@ test('a compact GitHub mark avoids crowded geometry and grows again when the spa
     assert.ok(!overlaps(mark.rect, rect));
   }
 
-  const compact = { ...mark.rect };
-  for (let frame = 0; frame < 16; frame += 1) {
-    const bottom = 40 + frame % 2 * 2;
-    labels.draw([anchor, neighbour], { marks: [mark], reserved: [{ ...control, bottom }] });
-    assert.equal(mark.node.dataset.form, 'compact');
-    assert.deepEqual(mark.rect, compact);
-  }
+  const compactRect = { ...mark.rect };
+  const originalNode = mark.node;
+  const updated = update(['Checks failed', 'Changes requested'], 54);
+  assert.notEqual(updated.node, originalNode);
+  draw(updated, 41);
+  assert.equal(updated.node.dataset.form, 'compact');
+  assert.deepEqual(updated.rect, compactRect);
+  draw(updated, 180);
+  assert.equal(updated.rect, null);
+  assert.equal(updated.node.style.visibility, 'hidden');
+});
 
-  mark.node = node();
-  mark.full = node(92, 18);
+test('a compact GitHub mark expands as soon as an updated full form fits in its slot', (t) => {
+  const { update, draw } = compactFixture(t);
+  const mark = update(['Checks failed', 'Merge conflict'], 54);
+  draw(mark, 41);
+  assert.equal(mark.node.dataset.form, 'compact');
+
+  const originalNode = mark.node;
+  const updated = update(['Checks failed'], 18);
+  assert.notEqual(updated.node, originalNode);
+  draw(updated, 41);
+  draw(updated, 41);
+  assert.equal(updated.node.dataset.form, 'full');
+  assert.equal(updated.node.dataset.side, 'above');
+  const fullRect = { ...updated.rect };
   for (let frame = 0; frame < 3; frame += 1) {
-    labels.draw([anchor, neighbour], { marks: [mark], reserved: [control] });
-    assert.equal(mark.node.dataset.form, 'compact', 'updated text alone must not expand the mark');
-    assert.deepEqual(mark.rect, compact);
+    draw(updated, 41);
+    assert.equal(updated.node.dataset.form, 'full');
+    assert.deepEqual(updated.rect, fullRect);
+  }
+});
+
+test('two-pixel movement at the expansion threshold does not alternate the form', (t) => {
+  const { update, draw } = compactFixture(t);
+  const mark = update(['Checks failed'], 28);
+  draw(mark, 37);
+  assert.equal(mark.node.dataset.form, 'compact');
+  for (let frame = 0; frame < 16; frame += 1) {
+    draw(mark, 34 + frame % 2 * 2);
+    assert.equal(mark.node.dataset.form, 'compact');
   }
 
-  labels.draw([anchor, neighbour], { marks: [mark], reserved: [{ ...control, bottom: 44 }] });
-  labels.draw([anchor, neighbour], { marks: [mark] });
+  draw(mark, 33);
   assert.equal(mark.node.dataset.form, 'full');
   assert.equal(mark.node.dataset.side, 'above');
-  labels.draw([anchor, neighbour], { marks: [mark], reserved: [{ ...control, bottom: 180 }] });
-  assert.equal(mark.rect, null);
-  assert.equal(mark.node.style.visibility, 'hidden');
+  for (let frame = 0; frame < 16; frame += 1) {
+    draw(mark, 33 + frame % 2 * 2);
+    assert.equal(mark.node.dataset.form, 'full');
+  }
 });
 
 test('a GitHub mark measures both forms once and avoids the projected lighthouse', (t) => {

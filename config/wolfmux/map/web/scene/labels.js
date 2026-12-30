@@ -807,14 +807,12 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
         const gaps = gapCache.get(mark.island);
         let location = fitMark(body, sizes[state.form], state.slot, gaps, markClearance);
         if (location && state.form === 'compact') {
-          // Expand in place only when space opens up with room to spare. A
-          // replacement node can change size while the surroundings stay put.
+          // Require extra clearance to expand, including after text changes.
           const larger = fitMark(body, sizes.full, state.slot, gaps, growMarkClearance);
-          if (larger && !state.canGrow && state.content === mark.node) {
+          if (larger) {
             state.form = 'full';
             location = larger;
           }
-          state.canGrow = Boolean(larger);
         }
         if (!location) {
           state.slot = null;
@@ -838,7 +836,6 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
               state.slot = found.slot;
               state.form = full ? 'full' : 'compact';
               state.miss = null;
-              state.canGrow = false;
               location = found.location;
             }
           }
@@ -865,7 +862,6 @@ export function createLabels(host, camera, { createLabel, interactive = false } 
           updateLeader(mark, fromX, fromY, state.form === 'full');
         }
       } else state.miss = null;
-      state.content = mark.node;
       if (!mark.rect) updateLeader(mark, 0, 0);
       visibility(mark.node, Boolean(mark.rect));
     }
