@@ -55,6 +55,8 @@ class LoginPageTests(Case):
         self.settings("one")
 
     def github_says(self, login, what):
+        if what == "expired":
+            return self.gives(login, json.dumps({"message": "Bad credentials", "status": "401"}), 1)
         if what == "none":
             return self.gives(login, json.dumps({"data": {"repository": None}, "errors": [{"type": "NOT_FOUND"}]}), 1)
         facts = {"quiet": {}, "failed": {"checks": rollup({"FAILURE": 1})},

@@ -113,7 +113,7 @@ def read_answer(code, output) -> tuple[dict, bool, dict]:
         if "RATE_LIMITED" in kinds or "RATE_LIMIT" in kinds or "rate limit" in said:
             raise _Unread("limited")
         if status == "401":  # The token is expired or revoked: that says nothing about the repository.
-            raise _Unread("unreachable")
+            raise _Unread("expired")
         if status in ("403", "404") or kinds & {"NOT_FOUND", "FORBIDDEN", "INSUFFICIENT_SCOPES"}:
             raise _Unread("no_access")
         if code or errors:

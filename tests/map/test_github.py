@@ -806,7 +806,7 @@ class WaitTests(Case):
             (error("NOT_FOUND", {"repository": None}), 1, "no_account"), (error("FORBIDDEN"), 1, "no_account"),
             (error("RATE_LIMITED"), 1, "limited"), (error("SOMETHING"), 1, "unreachable"),
             ('{"message":"You have exceeded a secondary rate limit","status":"403"}', 1, "limited"),
-            ('{"message":"Bad credentials","status":"401"}', 1, "unreachable"),
+            ('{"message":"Bad credentials","status":"401"}', 1, "expired"),
             ('{"data":{"repository":null,"rateLimit":{}}}', 0, "no_account"),
             ("{broken", 0, "unreachable"), ("[]", 0, "unreachable"), ("null", 0, "unreachable"),
             ('{"data":{}}', 0, "unreachable"), ("[" * 100000, 0, "unreachable"), ("<html>", 1, "unreachable"),
@@ -981,6 +981,7 @@ class LoginTests(Case):
 
 
 NO = json.dumps({"data": {"repository": None}, "errors": [{"type": "NOT_FOUND"}]})
+EXPIRED = '{"message":"Bad credentials","status":"401"}'
 THIRD_TOKEN = "gho_THIRDTOKEN5555555555"
 
 
@@ -1074,7 +1075,7 @@ class DetectedLoginTests(Case):
     def test_only_a_real_no_goes_on_to_the_next_account(self):
         self.gives("two", answer())
         for out, state in (('{"errors":[{"type":"RATE_LIMITED"}]}', "limited"), ("", "unreachable"),
-                           ('{"message":"Bad credentials","status":"401"}', "unreachable")):
+                           ('{"message":"Bad credentials","status":"401"}', "expired")):
             with self.subTest(out):
                 self.gives("one", out, code=1)
                 self.assertEqual(self.row(1000), (state, None, None))
@@ -1146,15 +1147,41 @@ class DetectedLoginTests(Case):
                 self.assertEqual(self.row(1000), ("ok", "two", "detected"))
                 self.assertEqual(self.asked(), ["one", "two", "two"] if state == "ok" else ["one", "two"])
 
-    def test_a_token_that_is_back_does_not_wait(self):
+    def test_looks_for_a_missing_token_get_rarer(self):
         self.logins({"two": OTHER_TOKEN})
         self.hosts(["one", "two"])
-        self.gives("two", NO)
-        for _ in range(5):
-            self.row()
+        self.gives("two", answer())
+        looks = lambda: sum("one" in call["args"] for call in self.calls("auth"))
+        for _ in range(16):
+            self.assertEqual(self.row(), ("ok", "two", "detected"))
+        self.assertEqual(looks(), 5)  # After 0, 60, 180, 420 and 900 seconds.
         self.gives("one", answer())
         self.logins({"one": TOKEN, "two": OTHER_TOKEN})
-        self.assertEqual(self.row(60), ("ok", "one", "detected"))  # Its next turn was due later.
+        self.assertEqual(self.row(900), ("ok", "one", "detected"))
+        self.assertEqual(looks(), 6)
+
+    def test_an_expired_sign_in_is_named_until_there_is_a_new_one(self):
+        def shown():
+            row = self.round(1000)["github"]["repos"][0]
+            return row["state"], row["login"], row["refused_login"]
+
+        self.gives("two", answer())
+        self.gives("one", EXPIRED, code=1)
+        self.assertEqual(shown(), ("expired", None, "one"))  # No earlier facts.
+        self.gives("one", answer([pull(1, self.oid)]))
+        self.assertEqual(shown(), ("ok", "one", None))
+        before = self.hub.view()
+        self.gives("one", EXPIRED, code=1)
+        self.assertEqual(shown(), ("expired", "one", "one"))
+        after = self.hub.view()
+        self.assertEqual((after["prs"], after["github"]["checked_at"], after["github"]["events_id"]),
+                         (before["prs"], before["github"]["checked_at"], before["github"]["events_id"]))
+        self.gives("one", answer([pull(1, self.oid)]))
+        self.assertEqual(shown(), ("ok", "one", None))
+        self.on(f"{SHOP}=two")
+        self.gives("two", EXPIRED, code=1)
+        self.assertEqual(shown(), ("expired", None, "two"))
+        self.assertNotIn("one", self.asked()[-1:])
 
     def test_the_chosen_one_without_a_token_is_kept(self):
         self.gives("one", NO)

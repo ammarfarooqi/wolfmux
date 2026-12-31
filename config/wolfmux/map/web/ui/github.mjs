@@ -26,7 +26,7 @@ const CHECK_STATES = {
   cancelled: 'Checks cancelled', passed: 'Checks passed', none: 'No checks',
 };
 const ALERT_REASONS = { checks: 'Checks failed', changes: 'Changes requested', conflict: 'Merge conflict' };
-const RETAINED_STATES = new Set(['unreachable', 'limited', 'no_account', 'no_access', 'not_checked', 'not_known_yet']);
+const RETAINED_STATES = new Set(['unreachable', 'limited', 'no_account', 'no_access', 'expired', 'not_checked', 'not_known_yet']);
 const ALERT_EVENTS = new Set(['checks_failed', 'changes_requested', 'conflict']);
 const nameIndexes = new WeakMap();
 
@@ -148,7 +148,17 @@ function pullRequestRow(pr, title, alert = false) {
   return row;
 }
 
+function expiredSignIn({ refused_login: login }) {
+  const whose = typeof login === 'string' && login ? `The GitHub sign-in of ${login}` : 'A GitHub sign-in';
+  return `${whose} has expired. Run gh auth login on this Mac.`;
+}
+
+function repositoryState(repo) {
+  return repo.state === 'expired' ? expiredSignIn(repo) : REPOSITORY_STATES[repo.state];
+}
+
 function repositoryAlert(repo) {
+  if (repo?.state === 'expired') return expiredSignIn(repo);
   if (typeof repo?.repo !== 'string' || !repo.repo) return null;
   if (repo.state === 'no_account') return `No GitHub account signed in on this Mac can see ${repo.repo}.`;
   if (repo.state === 'no_access') return `The GitHub account you chose cannot see ${repo.repo}.`;
@@ -164,7 +174,8 @@ export function githubSetupAlerts(github) {
   for (const repo of github.repos ?? []) {
     const text = repositoryAlert(repo);
     if (!text) continue;
-    const key = repo.repo.toLowerCase();
+    // One sign-in reads many repositories, and one new sign-in helps them all.
+    const key = repo.state === 'expired' ? `sign-in ${repo.refused_login ?? ''}`.toLowerCase() : repo.repo.toLowerCase();
     if (!notices.has(key)) notices.set(key, { kind: 'github_status', key, text });
   }
   return [...notices.values()];
@@ -177,7 +188,7 @@ export function githubReadStatus(github, pr, { inAlerts = false } = {}) {
   if (featureProblem || (repo && repo.state !== 'ok')) {
     const inSeparateRow = featureProblem ? Object.hasOwn(FEATURE_ALERTS, github.state) : repositoryAlert(repo);
     if (!inAlerts || !inSeparateRow) {
-      const text = featureProblem ? FEATURE_STATES[github.state] : REPOSITORY_STATES[repo.state];
+      const text = featureProblem ? FEATURE_STATES[github.state] : repositoryState(repo);
       problem = text ?? 'GitHub status not known yet';
     }
   }
@@ -293,7 +304,7 @@ export function githubDirectory(snapshot, search = '') {
       if (repo.repo) status.append(node('bdi', 'map-github-title', repo.repo));
       if (!featureProblem) {
         const note = node('p', 'map-github-meta map-github-inline-age',
-          REPOSITORY_STATES[repo.state] ?? 'Repository status not known yet');
+          repositoryState(repo) ?? 'Repository status not known yet');
         if (repo.checked_at) note.append(' · ', ageLine(repo.checked_at));
         status.append(note);
       }

@@ -326,6 +326,7 @@ class _Repo:
         self.capped = False
         self.checked = None
         self.login = self.source = None  # What the last good answer came through, "detected" or "set".
+        self.refused = None  # The login whose token GitHub refused, in the state "expired".
         self.passed = frozenset()  # Accounts without a token when it was their turn.
         self.start = None  # Nothing from before the first good read makes an Activity line.
         self.fails = 0
@@ -452,6 +453,7 @@ class GitHub:
         self._generation = object()  # A round of an earlier one may not write any more.
         self._repos = {}
         self._paused = {}
+        self._tokenless = {}
         self._next_round = float("-inf")
         self._state = "ok"
         self._rows, self._prs, self._trouble = [], [], []
@@ -486,7 +488,7 @@ class GitHub:
 
         self._repos = {key: repo for key, repo in self._repos.items() if key not in keys}
         self._rows = [row if stays(row) else {
-            **row, "capped": False, "checked_at": None, "login": None, "login_source": None,
+            **row, "capped": False, "checked_at": None, "login": None, "login_source": None, "refused_login": None,
             "state": "not_checked" if row["state"] == "not_checked" else "not_known_yet"} for row in self._rows]
         self._prs, self._trouble = [list(filter(stays, items)) for items in (self._prs, self._trouble)]
         self._drop_events(stays)
@@ -616,11 +618,11 @@ class GitHub:
             return True
         back = set()
         for login in () if override else repo.passed.intersection(accounts):
-            if login not in tokens:
-                tokens[login] = self._token(generation, gh, login)
+            if login not in tokens and self._now() >= self._tokenless.get(login, (0, float("-inf")))[1]:
+                self._get_token(generation, gh, login, tokens)
             if generation is not self._generation:
                 return False
-            if tokens[login]:
+            if tokens.get(login):
                 back.add(login)
         if back:
             order = repo.candidates(accounts, afresh=True)
@@ -632,7 +634,7 @@ class GitHub:
                 state = "limited"
                 break
             if login not in tokens:
-                tokens[login] = self._token(generation, gh, login)
+                self._get_token(generation, gh, login, tokens)
             if generation is not self._generation:
                 return False  # Stopped by a change of the settings: that says nothing about the login.
             if tokens[login] == "" and not override:
@@ -654,7 +656,7 @@ class GitHub:
             self._follow_settings()
             if generation is not self._generation:
                 return False
-            repo.passed = passed
+            repo.passed, repo.refused = passed, login if state == "expired" else None
             if state != "ok":
                 repo.failed(state, self._now())
         repo.link(self._wall())
@@ -691,7 +693,7 @@ class GitHub:
                 self._repos = dict(found)
         order = [repo for _, repo in found]
         rows = [{"repo": None, "project": project, "state": "no_github", "capped": False, "checked_at": None,
-                 "login": None, "login_source": None}
+                 "login": None, "login_source": None, "refused_login": None}
                 for project, has_one in sorted(projects.items()) if not has_one]
         return order[:MAX_REPOS], order[MAX_REPOS:], rows
 
@@ -733,6 +735,15 @@ class GitHub:
 
     def _pause(self, login, seconds):
         self._paused = {**self._paused, login: self._now() + seconds}
+
+    def _get_token(self, generation, gh, login, tokens):
+        """Put the login's token into `tokens`. Each miss makes the next look for a skipped account wait
+        longer: a look can touch the Keychain."""
+        tokens[login] = self._token(generation, gh, login)
+        misses = self._tokenless.get(login, (0, 0))[0]
+        others = {name: entry for name, entry in self._tokenless.items() if name != login}
+        self._tokenless = others if tokens[login] else {
+            **others, login: (misses + 1, self._now() + WAITS[min(misses, len(WAITS) - 1)])}
 
     def _token(self, generation, gh, login):
         """The login's token, "" when gh has none, None when gh did not answer."""
@@ -799,6 +810,7 @@ class GitHub:
                 "repo": repo.name, "project": project, "capped": repo.capped, "checked_at": repo.checked,
                 "state": "not_checked" if repo in skipped else repo.state,
                 "login": repo.login, "login_source": repo.source,
+                "refused_login": repo.refused if repo.state == "expired" else None,
             } for project in dict.fromkeys(place.project for place in repo.places))
             prs.extend(_shown(repo, fact, *repo.links[number])
                        for number, fact in sorted(repo.facts.items(), reverse=True) if number in repo.links)

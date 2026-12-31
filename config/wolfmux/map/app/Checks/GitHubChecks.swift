@@ -50,14 +50,18 @@ enum GitHubChecks {
           {"repo":"o/private","state":"no_account","login":null,"login_source":null},
           {"repo":"o/limited","state":"no_access","login":null,"login_source":null},
           {"repo":"o/older"},
+          {"repo":"o/expired","state":"expired","login":"sample-reader","login_source":"detected","refused_login":"old-reader"},
+          {"repo":"o/unnamed","state":"expired","refused_login":"invalid name"},
           {"repo":"o/invalid","login":"invalid name","login_source":"detected"},
           {"repo":null},{"repo":"o/../n"},{"repo":"o/n=l"}
         ]},"projects":[]}
         """#
         let accounts = MapRepositories.accounts(in: Data(example.utf8))
-        expect(accounts.map(\.name) == ["o/n", "o/m", "o/private", "o/limited", "o/older", "o/invalid"], "repository names")
+        expect(accounts.map(\.name) == ["o/n", "o/m", "o/private", "o/limited", "o/older", "o/expired", "o/unnamed", "o/invalid"], "repository names")
         expect(accounts.map(\.accountDescription) == ["sample-reader, found automatically", "chosen-reader, set by you",
-               "No signed-in account can see this repository.", "The account you chose cannot see this repository.", nil, nil],
+               "No signed-in account can see this repository.", "The account you chose cannot see this repository.", nil,
+               "The GitHub sign-in of old-reader has expired. Run gh auth login on this Mac.",
+               "A GitHub sign-in has expired. Run gh auth login on this Mac.", nil],
                "repository account descriptions")
         for other in ["{}", #"{"github":{"on":false}}"#, #"{"github":7}"#, "no"] {
             expect(MapRepositories.accounts(in: Data(other.utf8)).isEmpty, "names from \(other)")

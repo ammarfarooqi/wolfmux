@@ -570,9 +570,10 @@ An agent cannot change them, and neither can the settings page in the browser. A
 - **Which login.** The map finds it. Of the accounts signed in to `gh` for github.com (at most 10) it tries the one named
   like the owner of the repository, then the active one, then the rest, and keeps the first that can read the repository
   for as long as the map runs. Two things make it go on to the next account: a clear "cannot read", and an account that
-  `gh` gives no token for; when that one has a token again, the map searches once more from the start. A timeout, a rate
-  limit, an expired login or no network does not, and neither does a missing token for the account it already found for
-  that repository. When no account can read it, the map says so and tries again later, and at once when you sign in to
+  `gh` gives no token for; the map looks for that token again, at most 15 minutes apart, and once it is there searches
+  once more from the start. A timeout, a rate limit or no network does not, and neither does a missing token for the
+  account it already found for that repository. An expired sign-in ends the search too: the map names the account and
+  says to run `gh auth login`. When no account can read it, the map says so and tries again later, and at once when you sign in to
   another account. It never switches the active login of `gh`.
 - **Your own choice.** `WOLFMUX_MAP_GITHUB_LOGINS` names the login for single repositories. That login is used alone, with
   no other account in its place.

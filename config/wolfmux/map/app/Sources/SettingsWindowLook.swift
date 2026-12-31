@@ -98,6 +98,9 @@ enum SettingsWords {
     static let otherLogin = "Use another account"
     static let noGitHubAccount = "No signed-in account can see this repository."
     static let noGitHubAccess = "The account you chose cannot see this repository."
+    static func expiredGitHubSignIn(_ login: String?) -> String {
+        (login.map { "The GitHub sign-in of \($0)" } ?? "A GitHub sign-in") + " has expired. Run gh auth login on this Mac."
+    }
     static func githubAccount(_ login: String, source: GitHubRepository.LoginSource) -> String {
         source == .detected ? "\(login), found automatically" : "\(login), set by you"
     }

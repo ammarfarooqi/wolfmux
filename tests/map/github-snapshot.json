@@ -14,7 +14,8 @@
      "capped": true,
      "checked_at": "2026-01-15T10:00:00Z",
      "login": "example-org",
-     "login_source": "detected"
+     "login_source": "detected",
+     "refused_login": null
     },
     {
      "repo": "example-org/site",
@@ -23,7 +24,8 @@
      "capped": false,
      "checked_at": "2026-01-15T09:52:00Z",
      "login": "some-login",
-     "login_source": "set"
+     "login_source": "set",
+     "refused_login": null
     },
     {
      "repo": "example-org/new",
@@ -32,7 +34,8 @@
      "capped": false,
      "checked_at": null,
      "login": null,
-     "login_source": null
+     "login_source": null,
+     "refused_login": null
     },
     {
      "repo": "example-org/private",
@@ -41,7 +44,8 @@
      "capped": false,
      "checked_at": null,
      "login": null,
-     "login_source": null
+     "login_source": null,
+     "refused_login": null
     },
     {
      "repo": "example-org/busy",
@@ -50,7 +54,8 @@
      "capped": false,
      "checked_at": "2026-01-15T09:52:00Z",
      "login": "example-org",
-     "login_source": "detected"
+     "login_source": "detected",
+     "refused_login": null
     },
     {
      "repo": "example-org/twenty-first",
@@ -59,7 +64,8 @@
      "capped": false,
      "checked_at": null,
      "login": null,
-     "login_source": null
+     "login_source": null,
+     "refused_login": null
     },
     {
      "repo": null,
@@ -68,7 +74,8 @@
      "capped": false,
      "checked_at": null,
      "login": null,
-     "login_source": null
+     "login_source": null,
+     "refused_login": null
     }
    ]
   },
@@ -489,7 +496,8 @@
      "capped": false,
      "checked_at": null,
      "login": null,
-     "login_source": null
+     "login_source": null,
+     "refused_login": null
     }
    ]
   },

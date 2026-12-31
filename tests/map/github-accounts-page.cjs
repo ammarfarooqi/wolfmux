@@ -68,6 +68,14 @@ async function main() {
     await served(false, 'bad_settings', undefined, undefined, undefined);
     await warned('GitHub alerts are off because the settings are invalid. Check GitHub settings on this Mac.');
 
+    await ask('says one expired');
+    await ask('settings default');
+    await served(true, 'ok', 'expired', null, null);
+    await warned('The GitHub sign-in of one has expired. Run gh auth login on this Mac.');
+
+    await ask('settings broken');
+    await served(false, 'bad_settings', undefined, undefined, undefined);
+    await ask('says one none');
     await ask('accounts none');
     await ask('settings default');
     await served(true, 'no_login', 'not_known_yet', null, null);

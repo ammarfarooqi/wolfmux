@@ -217,6 +217,17 @@ test('the directory states each read problem once and keeps dated last-known fac
   }
 });
 
+test('an expired sign-in is named in the directory and the last facts keep their age', (t) => {
+  const { find } = workListDocument(t);
+  const repo = { ...githubFixture.github.repos[0], state: 'expired', refused_login: 'old-reader' };
+  const prs = githubFixture.prs.filter((pr) => pr.repo === repo.repo && pr.project === repo.project);
+  assert.ok(prs.length);
+  const directory = githubDirectory({ ...githubFixture, projects: [], prs, github: { ...githubFixture.github, repos: [repo] } });
+  assert.ok(find(directory, (node) =>
+    node.textContent.startsWith('The GitHub sign-in of old-reader has expired. Run gh auth login on this Mac.')));
+  assert.ok(find(directory, (node) => node.textContent.startsWith('Last known · ')));
+});
+
 test('GitHub setup problems have one plain alert per cause and no human-work count', (t) => {
   const { element, find } = workListDocument(t);
   const view = createWorkList({ read: async () => ({ recent: [] }), readAsks: async () => ({ asks: [] }) });
@@ -227,11 +238,18 @@ test('GitHub setup problems have one plain alert per cause and no human-work cou
     { repo: 'example-org/shop', state: 'no_account' },
     { repo: 'Example-Org/Shop', state: 'no_account' },
     { repo: 'example-org/site', state: 'no_access' },
+    { repo: 'example-org/docs', state: 'expired', refused_login: 'old-reader' },
+    { repo: 'example-org/tools', state: 'expired', refused_login: 'old-reader' },
+    { repo: 'example-org/api', state: 'expired', refused_login: '<b>x</b>' },
+    { repo: 'example-org/web', state: 'expired' },
   ];
   for (const [github, expected] of [
     [{ on: true, state: 'ok', repos: misses }, [
       'No GitHub account signed in on this Mac can see example-org/shop.',
       'The GitHub account you chose cannot see example-org/site.',
+      'The GitHub sign-in of old-reader has expired. Run gh auth login on this Mac.',
+      'The GitHub sign-in of <b>x</b> has expired. Run gh auth login on this Mac.',
+      'A GitHub sign-in has expired. Run gh auth login on this Mac.',
     ]],
     [{ on: true, state: 'no_login', repos: misses }, [
       'No GitHub account is signed in on this Mac. Sign in with gh auth login.',

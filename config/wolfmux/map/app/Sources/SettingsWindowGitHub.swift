@@ -68,8 +68,11 @@ struct GitHubRepository: Equatable, Sendable {
     let state: String?
     let login: String?
     let source: LoginSource?
+    /// The login whose token GitHub refused, in the state "expired".
+    var refused: String?
 
     var accountDescription: String? {
+        if state == "expired" { return SettingsWords.expiredGitHubSignIn(refused) }
         if let login, let source {
             return SettingsWords.githubAccount(login, source: source)
         }
@@ -112,6 +115,7 @@ struct MapRepositories: GitHubRepositories {
                 let state: String?
                 let login: String?
                 let login_source: String?
+                let refused_login: String?
             }
             let github: GitHub?
         }
@@ -120,7 +124,8 @@ struct MapRepositories: GitHubRepositories {
             guard let name = row.repo, GitHubName.isRepository(name) else { return nil }
             let login = row.login.flatMap { GitHubName.isLogin($0) ? $0 : nil }
             let source = login == nil ? nil : row.login_source.flatMap(GitHubRepository.LoginSource.init(rawValue:))
-            return GitHubRepository(name: name, state: row.state, login: source == nil ? nil : login, source: source)
+            return GitHubRepository(name: name, state: row.state, login: source == nil ? nil : login, source: source,
+                                    refused: row.refused_login.flatMap { GitHubName.isLogin($0) ? $0 : nil })
         }
     }
 }
