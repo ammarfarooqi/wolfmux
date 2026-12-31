@@ -13,6 +13,7 @@ const web = resolve('config/wolfmux/map/web');
 const output = process.env.MAP_SCREENSHOTS ? resolve(process.env.MAP_SCREENSHOTS) :
   await mkdtemp(join(tmpdir(), 'map-github-page-'));
 const displayNoteOnly = process.env.MAP_DISPLAY_NOTE_ONLY;
+const accountChecksOnly = process.env.MAP_GITHUB_ACCOUNTS_ONLY;
 await mkdir(output, { recursive: true });
 const data = JSON.parse(await readFile('tests/map/github-snapshot.json'));
 const sampled = data.on.github.checked_at;
@@ -282,18 +283,77 @@ async function checkNeedsMeApproval(theme) {
   console.log(theme, 'waiting approval badge, dialog, handoff, and count after removal passed');
 }
 
+async function checkGitHubAccounts() {
+  const shop = { repo: 'example-org/shop', project: projects[0].id, state: 'ok', checked_at: sampled,
+    login: 'example-reader', login_source: 'detected' };
+  const healthy = { ...snapshots.off, github: { on: true, state: 'ok', repos: [shop] }, trouble: [], prs: [] };
+  const cases = [
+    ['repository', { on: true, state: 'ok', repos: [
+      { ...shop, state: 'no_account', login: null, login_source: null },
+      { repo: 'Example-Org/Shop', project: projects[2].id, state: 'no_account' },
+      { repo: 'example-org/site', project: projects[1].id, state: 'no_access' },
+    ] }, [
+      'No GitHub account signed in on this Mac can see example-org/shop.',
+      'The GitHub account you chose cannot see example-org/site.',
+    ]],
+    ['no_login', { on: true, state: 'no_login', repos: [] }, [
+      'No GitHub account is signed in on this Mac. Sign in with gh auth login.',
+    ]],
+    ['no_gh', { on: true, state: 'no_gh', repos: [] }, ['GitHub CLI (gh) is unavailable on this Mac.']],
+    ['bad_settings', { on: false, state: 'bad_settings', repos: [] }, [
+      'GitHub alerts are off because the settings are invalid. Check GitHub settings on this Mac.',
+    ]],
+  ];
+  for (const color of ['light', 'dark']) {
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: color }] });
+    for (const theme of Object.keys(targets)) {
+      const label = `${theme}-${color}`;
+      const islands = theme === 'islands';
+      const entry = visible(islands ? '.map-alerts-entry' : '.bay-alerts-entry');
+      const close = visible(islands ? '.wm-alert-drawer .wm-clear' : '.bay-drawer button[aria-label="Close"]');
+      const directory = visible(islands ? '.wm-drawer-button' : 'button[aria-label="Find teams and agents"]');
+      const needs = visible('.map-questions-entry[aria-label="What needs me 0"]:not([data-has-requests])');
+      servedSnapshot = { ...healthy, github: cases[0][1] };
+      await navigate(theme, 1440);
+      await assertPage('matchMedia(' + JSON.stringify(`(prefers-color-scheme: ${color})`) + ').matches', label);
+      await waitFor(entry + '.length===1');
+      await evaluate(entry + '[0].click()');
+      for (const [state, github, texts] of cases) {
+        servedSnapshot = { ...healthy, github };
+        await setSnapshot(servedSnapshot);
+        const actual = visible('.map-commands-task .map-github-row') + '.map(node=>node.textContent)';
+        await waitFor('JSON.stringify(' + actual + ')===' + JSON.stringify(JSON.stringify(texts)));
+        await waitFor(entry + '.some(node=>node.textContent.endsWith(' + JSON.stringify(`(${texts.length})`) + '))');
+        await waitFor(needs + '.length===1');
+        if (process.env.MAP_SCREENSHOTS) await screenshot(label + '-github-' + state);
+      }
+      await evaluate(close + '[0].click()');
+      servedSnapshot = healthy;
+      await setSnapshot(healthy);
+      await waitFor(entry + '.length===0');
+      await evaluate(directory + '[0].click()');
+      const line = visible('.map-github-directory p') +
+        '.filter(node=>node.textContent==="No agent branch has an open pull request.")';
+      await waitFor(line + '.length===1');
+      if (process.env.MAP_SCREENSHOTS) await screenshot(label + '-github-no-open-prs');
+      console.log(label, 'GitHub setup alerts and a healthy empty directory passed');
+    }
+  }
+  await send('Emulation.setEmulatedMedia', { features: [] });
+}
+
 async function capturePage(theme, width) {
   servedSnapshot = snapshots.on;
   await navigate(theme, width);
   const isIsland = theme === 'islands';
   const alerts = isIsland ? '.map-alerts-entry' : '.bay-alerts-entry';
   const directory = isIsland ? '.wm-drawer-button' : 'button[aria-label="Find teams and agents"]';
-  await waitFor(visible(alerts) + '.some(e=>e.textContent.includes("(4)"))');
+  await waitFor(visible(alerts) + '.some(e=>e.textContent.includes("(5)"))');
   await evaluate('window.panelProof.select(' + JSON.stringify(agentId) + ')');
   await waitFor(visible(linkSelector) + '.length===1');
   await screenshot(theme + '-' + width + '-card');
   await evaluate(visible(alerts) + '[0].click()');
-  await waitFor(visible('.map-commands-task') + '.length===4');
+  await waitFor(visible('.map-commands-task') + '.length===5');
   await waitFor('!document.body.innerText.includes("Reading prepared lists")');
   await screenshot(theme + '-' + width + '-alerts');
   if (!isIsland) {
@@ -324,8 +384,9 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: 'window.proofNow = ' + Date.parse(sampled) + '; Date.now = () => window.proofNow;',
   });
-  await checkDisplayNote();
-  if (!displayNoteOnly) {
+  if (!accountChecksOnly) await checkDisplayNote();
+  if (!displayNoteOnly) await checkGitHubAccounts();
+  if (!displayNoteOnly && !accountChecksOnly) {
     for (const theme of Object.keys(targets)) {
       for (const name of Object.keys(expectedFailures)) await checkWiring(theme, name);
       await checkLoginChange(theme);

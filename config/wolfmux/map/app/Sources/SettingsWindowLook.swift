@@ -93,10 +93,16 @@ enum SettingsWords {
     static let copy = "Copy Command"
 
     // The logins of GitHub's repositories.
-    static let activeLogin = "Active login"
-    static let otherLogin = "Another login"
+    static let automaticLogin = "Choose automatically"
+    static let lookingForLogin = "Finds a signed-in GitHub account automatically."
+    static let otherLogin = "Use another account"
+    static let noGitHubAccount = "No signed-in account can see this repository."
+    static let noGitHubAccess = "The account you chose cannot see this repository."
+    static func githubAccount(_ login: String, source: GitHubRepository.LoginSource) -> String {
+        source == .detected ? "\(login), found automatically" : "\(login), set by you"
+    }
     static let login = "Login name"
-    static let addRepository = "Add a repository"
+    static let addRepository = "Add a repository override"
     static let repositoryToAdd = "Repository to add"
     static let loginToAdd = "Login name for the added repository"
     static let repository = "owner/name"

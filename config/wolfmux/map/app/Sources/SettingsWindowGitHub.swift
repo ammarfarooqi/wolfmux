@@ -1,7 +1,6 @@
 import Foundation
 
-// GitHub's part of the settings: which login reads which repository. The app never lists the logins of
-// this Mac and never runs gh; a login is a name the person types.
+// The Map reports which GitHub account read each repository. Settings can save an optional override.
 
 enum GitHubSettings {
     static let alerts = "WOLFMUX_MAP_GITHUB"
@@ -9,7 +8,7 @@ enum GitHubSettings {
     static let ids: Set<String> = [alerts, logins]
 }
 
-/// The value `owner/name=login,…`. A repository that is not in it uses the active login.
+/// Optional overrides in the form `owner/name=login,…`.
 struct GitHubLogins: Equatable, Sendable {
     /// Wolfmux takes no longer value.
     static let longest = 1000
@@ -48,7 +47,7 @@ struct GitHubLogins: Equatable, Sendable {
         entries.first { $0.repository.lowercased() == repository.lowercased() }?.login
     }
 
-    /// No login: the active one.
+    /// No override means choosing an account automatically.
     func with(_ login: String?, for repository: String) -> GitHubLogins {
         let others = entries.filter { $0.repository.lowercased() != repository.lowercased() }
         return GitHubLogins(entries: others + (login.map { [Entry(repository: repository, login: $0)] } ?? []))
@@ -62,14 +61,33 @@ struct GitHubLogins: Equatable, Sendable {
     }
 }
 
-/// Where the names of the repositories come from, so the person need not type those the map knows.
+struct GitHubRepository: Equatable, Sendable {
+    enum LoginSource: String, Sendable { case detected, set }
+
+    let name: String
+    let state: String?
+    let login: String?
+    let source: LoginSource?
+
+    var accountDescription: String? {
+        if let login, let source {
+            return SettingsWords.githubAccount(login, source: source)
+        }
+        switch state {
+        case "no_account": return SettingsWords.noGitHubAccount
+        case "no_access": return SettingsWords.noGitHubAccess
+        default: return nil
+        }
+    }
+}
+
+/// Repository names and the last login that read each of them.
 protocol GitHubRepositories: Sendable {
-    /// Empty when nothing is known: the person can still type a name.
-    func known() async -> [String]
+    func known() async -> [GitHubRepository]
 }
 
 struct NoRepositories: GitHubRepositories {
-    func known() async -> [String] { [] }
+    func known() async -> [GitHubRepository] { [] }
 }
 
 /// The repositories in the map's own snapshot. An older server, or one with the alerts off, names none.
@@ -77,23 +95,33 @@ struct MapRepositories: GitHubRepositories {
     private static let target = "/api/snapshot"
     let channel: Channel
 
-    func known() async -> [String] {
+    func known() async -> [GitHubRepository] {
         await withCheckedContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
                 let reply = try? channel.send(method: "GET", target: MapRepositories.target, headers: [], body: Data(), asker: .app)
-                done.resume(returning: reply.map { $0.status == 200 ? MapRepositories.names(in: $0.body) : [] } ?? [])
+                done.resume(returning: reply.map { $0.status == 200 ? MapRepositories.accounts(in: $0.body) : [] } ?? [])
             }
         }
     }
 
-    static func names(in snapshot: Data) -> [String] {
+    static func accounts(in snapshot: Data) -> [GitHubRepository] {
         struct Snapshot: Decodable {
             struct GitHub: Decodable { let repos: [Repository]? }
-            struct Repository: Decodable { let repo: String? }
+            struct Repository: Decodable {
+                let repo: String?
+                let state: String?
+                let login: String?
+                let login_source: String?
+            }
             let github: GitHub?
         }
         let repositories = (try? JSONDecoder().decode(Snapshot.self, from: snapshot))?.github?.repos ?? []
-        return repositories.compactMap(\.repo).filter(GitHubName.isRepository)
+        return repositories.compactMap { row in
+            guard let name = row.repo, GitHubName.isRepository(name) else { return nil }
+            let login = row.login.flatMap { GitHubName.isLogin($0) ? $0 : nil }
+            let source = login == nil ? nil : row.login_source.flatMap(GitHubRepository.LoginSource.init(rawValue:))
+            return GitHubRepository(name: name, state: row.state, login: source == nil ? nil : login, source: source)
+        }
     }
 }
 
@@ -104,8 +132,8 @@ struct NewLogin: Equatable {
 }
 
 extension SettingsStore {
-    /// The person chose the active login: at once, unless it already was.
-    func useActiveLogin(_ row: SettingsRow, _ logins: GitHubLogins, for repository: String) {
+    /// The person removed the override.
+    func useAutomaticLogin(_ row: SettingsRow, _ logins: GitHubLogins, for repository: String) {
         loginDrafts[repository] = nil
         if logins.login(for: repository) != nil { save(logins.with(nil, for: repository), of: row) }
     }

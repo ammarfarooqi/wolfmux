@@ -147,7 +147,7 @@ enum SettingsWindowChecks {
             ("worker-permissions", .choice(["skip", "lead", "ask"])), ("context-budget", .number),
             ("branch-template", .text), ("glm-key", .key(isStored: true)), ("kimi-key", .key(isStored: false)),
             ("claude", .shown), ("disk-min-gb", .shown), ("WOLFMUX_STORE", .shown), ("map-scene", .shown),
-            (GitHubSettings.alerts, .onOff(isOn: false))]
+            (GitHubSettings.alerts, .onOff(isOn: true))]
         for (id, control) in controls { expect(row(id, in: store).control == control, "\(id): \(row(id, in: store).control)") }
 
         let sections = SettingsSection.allCases.flatMap { section in store.groups(of: section).flatMap(\.rows) }

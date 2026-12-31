@@ -270,7 +270,8 @@ test('the drawer renders approvals before PR alerts and updates retained data wh
   const host = element('main');
   view.mount(host);
   const approval = { kind: 'approval', text: 'Waiting for a person' };
-  const snapshot = { ...githubSnapshot, trouble: [githubAlert, approval] };
+  const snapshot = { ...githubSnapshot, trouble: [githubAlert, approval],
+    github: { ...githubSnapshot.github, repos: githubSnapshot.github.repos.slice(0, 1) } };
   view.snapshot(snapshot);
   const cards = () => host.children[0].children.filter((node) => node.className === 'map-commands-task');
   assert.equal(cards().length, 2);
@@ -281,13 +282,17 @@ test('the drawer renders approvals before PR alerts and updates retained data wh
   updateGithubAges(host, Date.parse(githubPR.checked_at) + 181_000);
   assert.equal(aged().textContent, 'Last checked 3 min ago');
 
-  for (const [state, expected] of [['unreachable', 'Could not reach GitHub'], ['limited', 'GitHub rate limit reached'],
-    ['no_gh', 'GitHub CLI (gh) is unavailable'], ['no_login', 'GitHub login is unavailable']]) {
-    const github = state.startsWith('no_') ? { ...snapshot.github, state, repos: [] } : {
+  for (const [state, expected, notice] of [
+    ['unreachable', 'Could not reach GitHub'], ['limited', 'GitHub rate limit reached'],
+    ['no_gh', 'GitHub CLI (gh) is unavailable', 'GitHub CLI (gh) is unavailable on this Mac.'],
+    ['no_login', 'GitHub login is unavailable', 'No GitHub account is signed in on this Mac. Sign in with gh auth login.'],
+  ]) {
+    const github = notice ? { ...snapshot.github, state, repos: [] } : {
       ...snapshot.github, repos: [{ ...snapshot.github.repos[0], state }],
     };
     view.snapshot({ ...snapshot, github });
-    assert.ok(find(cards()[1], (node) => node.textContent.includes(expected)));
+    assert.equal(Boolean(find(cards()[1], (node) => node.textContent.includes(expected))), !notice);
+    if (notice) assert.ok(find(cards()[2], (node) => node.textContent === notice));
     assert.ok(find(cards()[1], (node) => node.textContent.includes('2 checks failed · Merge conflict')));
     const card = githubAgentCard(github, [githubPR]);
     assert.ok(find(card, (node) => node.textContent === expected));
