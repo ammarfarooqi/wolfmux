@@ -550,11 +550,12 @@ it, so open the full address and do not share it. The map makes no change to sto
 
 ### Pull requests from GitHub (since v1.32.0)
 
-The map can ask GitHub about the pull requests your agents made. This is off until you turn it on, and it only reads:
-nothing is written to GitHub.
+The map can ask GitHub about the pull requests your agents made. This is on until you turn it off, and it
+only reads: nothing is written to GitHub. With `gh` signed in there is nothing to set up.
 
 ```bash
-teamctl config set WOLFMUX_MAP_GITHUB on       # off again: teamctl config set WOLFMUX_MAP_GITHUB off
+teamctl config set WOLFMUX_MAP_GITHUB off      # on again: teamctl config unset WOLFMUX_MAP_GITHUB
+# Only to override the login that the map finds:
 teamctl config set WOLFMUX_MAP_GITHUB_LOGINS 'example-org/shop=some-login,example-org/site=other-login'
 ```
 
@@ -566,13 +567,20 @@ An agent cannot change them, and neither can the settings page in the browser. A
   failed or passed, review asked, changes requested, conflict and merged. **Open pull request** opens it in your browser.
 - **When it asks.** About once a minute for each repository, and only while a map page is open and visible. Off means no
   request at all. A failed read keeps the last facts with their age; it never turns into "all good".
-- **Which login.** The one that is active in `gh`, and only that one. `WOLFMUX_MAP_GITHUB_LOGINS` names another login for
-  single repositories. The map never switches the active login and never tries another one by itself.
-- **What goes away.** Turning it off, or naming another login for a repository, removes what was read before, also its lines
-  in **Activity**. For the page, `/api/snapshot` and `/api/events` both carry `github.events_id`: a random value that is new
+- **Which login.** The map finds it. Of the accounts signed in to `gh` for github.com (at most 10) it tries the one named
+  like the owner of the repository, then the active one, then the rest, and keeps the first that can read the repository
+  for as long as the map runs. Only a clear "cannot read" goes on to the next account; a timeout, a rate limit or no
+  network does not. When no account can read it, the map says so and tries again later, and at once when you sign in to
+  another account. It never switches the active login of `gh`.
+- **Your own choice.** `WOLFMUX_MAP_GITHUB_LOGINS` names the login for single repositories. That login is used alone, with
+  no other account in its place.
+- **A mistake in the file.** A value other than `on` or `off`, or a login list that cannot be read, turns it off, and the
+  map says that the settings are wrong.
+- **What goes away.** Turning it off, or another login for a repository (named by you or found by the map), removes what
+  was read before, also its lines in **Activity**. For the page, `/api/snapshot` and `/api/events` both carry `github.events_id`: a random value that is new
   each time the server drops such lines and at each start. When it changes, the page drops its GitHub lines too. A changed
   `origin` keeps them: that is history.
-- **What it needs.** `gh`, logged in, and an `origin` on github.com. GitHub Enterprise and forks are not covered. At most 20
+- **What it needs.** `gh` 2.40 or newer, logged in, and an `origin` on github.com. GitHub Enterprise and forks are not covered. At most 20
   repositories are asked, and in each the 50 open pull requests that changed last.
 - **Which agent.** A pull request belongs to the agent whose worktree had its newest commit; the branch name does not count.
   One that this clone pushed in the last 7 days without such an agent shows under its project. Others are not shown. When a

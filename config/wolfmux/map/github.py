@@ -1,7 +1,8 @@
-"""Read the pull requests of the agents from GitHub, and only read. Off until the person turns it on.
+"""Read the pull requests of the agents from GitHub, and only read. On until the person turns it off.
 
 gh does the asking, one call at a time, on a thread of its own. The login's token lives in memory
 and in the environment of one call; gh's error output is thrown away, because it can repeat one.
+Which signed-in account can read a repository is found by asking, and kept in memory only.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ WAITS = (60, 120, 240, 480, 900)
 POINTS_KEPT = 500
 MAX_PAUSE_SECONDS = 3600 + 60
 MAX_REPOS = 20
+MAX_LOGINS = 10
 PUSHED_SECONDS = 7 * 86400
 OUTPUT_LIMIT = 4 * 1024 * 1024
 LOG_LIMIT = 8 * 1024 * 1024
@@ -70,6 +72,7 @@ query($owner: String!, $name: String!) {
 """
 
 _OWNER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
+_HOSTS_LINE = re.compile(r"( *)[\"']?([A-Za-z0-9_.-]+)[\"']?:(?: +[\"']?([A-Za-z0-9_-]+)[\"']?)? *")
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 _TOKEN = re.compile(r"[A-Za-z0-9_.-]{10,1000}")
 _CREATED = re.compile(rb"commit\b|(?:cherry-pick|revert|am|merge|pull|rebase)\b"
@@ -89,26 +92,68 @@ def _home() -> str:
     return os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir
 
 
-def read_settings(path) -> tuple[bool, dict]:
-    """(on, {repository in small letters: login}), by the rules of lib/config-read.sh: first line wins.
+class Settings(NamedTuple):
+    on: bool
+    logins: dict  # {repository in small letters: login}
+    bad: bool = False  # Off, because the file says something that cannot be followed.
+
+
+def read_settings(path) -> Settings:
+    """The two settings, by the rules of lib/config-read.sh: first line wins.
 
     Never from the environment: it is a copy from when the Map started, and an agent can set one.
     """
     found = {}
     # The shell reader follows a link too: this file is the person's own, and may live elsewhere.
-    for line in (_read_file(os.path.realpath(path), 1024 * 1024) or b"").decode("utf-8", "replace").split("\n"):
+    data = _read_file(os.path.realpath(path), 1024 * 1024)
+    if data is None and os.path.lexists(path):
+        return Settings(False, {}, True)  # It may say "off": what cannot be read is not the default.
+    for line in (data or b"").decode("utf-8", "replace").split("\n"):
         key, equals, value = line.partition("=")
         key = "".join(key.split())
         if equals and not line.startswith("#") and key in (SETTING, LOGINS_SETTING):
             found.setdefault(key, value.strip())
+    switch = found.get(SETTING) or "on"
+    if switch != "on":
+        return Settings(False, {}, switch != "off")
     logins = {}
     for pair in filter(None, found.get(LOGINS_SETTING, "").split(",")):
         repo, _, login = pair.partition("=")
         if not _split_repo(repo) or not _OWNER.fullmatch(login) or repo.lower() in logins:
             # Half a list could read a repository with a login the person did not pick for it.
-            return False, {}
+            return Settings(False, {}, True)
         logins[repo.lower()] = login
-    return found.get(SETTING) == "on", logins
+    return Settings(True, logins)
+
+
+def signed_in() -> tuple:
+    """The accounts signed in to gh for github.com, the active one first.
+
+    From gh's own hosts file: `gh auth status` has no output for programs in 2.76, asks GitHub once for
+    each account, and so also fails without a network. Only names are taken: a line with a token in it
+    (gh writes one when there is no Keychain) is passed over. The path fits the calls: they get HOME only.
+    """
+    data = _read_file(os.path.realpath(os.path.join(_home(), ".config/gh/hosts.yml")), 1024 * 1024) or b""
+    active, names = [], []
+    host, inner, users, deeper = None, None, False, None
+    for line in data.decode("utf-8", "replace").splitlines():
+        match = _HOSTS_LINE.fullmatch(line)
+        if not match or match[2] == "oauth_token":
+            continue
+        depth, key, value = len(match[1]), match[2], match[3]
+        if depth == 0:
+            host, inner, users, deeper = key, None, False, None
+        elif host == "github.com":
+            inner = inner or depth
+            if depth == inner:
+                users, deeper = key == "users", None
+                if key == "user" and value:
+                    active.append(value)
+            elif users:
+                deeper = deeper or depth
+                if depth == deeper:
+                    names.append(key)
+    return tuple(name for name in dict.fromkeys((*active, *names)) if _OWNER.fullmatch(name))[:MAX_LOGINS]
 
 
 def _split_repo(repo):
@@ -266,6 +311,7 @@ class _Repo:
         self.state = "not_known_yet"
         self.capped = False
         self.checked = None
+        self.login = self.source = None  # What the last good answer came through, "detected" or "set".
         self.start = None  # Nothing from before the first good read makes an Activity line.
         self.fails = 0
         self.wait_until = float("-inf")
@@ -275,6 +321,17 @@ class _Repo:
         self.places = []
         self.links = {}
         self.untold = []  # Changes that no published round has told yet.
+
+    def forget(self):
+        """Another login reads it from now on: nothing the one before it read may stay."""
+        places = self.places
+        self.__init__(self.name)
+        self.places = places
+
+    def candidates(self, accounts) -> list:
+        """The accounts in the order to try: the one that could read it, the owner's own, the active one, the rest."""
+        owner = self.name.partition("/")[0].lower()
+        return sorted(accounts, key=lambda login: (login != self.login, login.lower() != owner))
 
     def failed(self, state, now):
         self.state = state
@@ -368,7 +425,8 @@ class GitHub:
         self._thread = None
         self._process = None
         self._closed = False
-        self._settings = (False, {})
+        self._settings = Settings(False, {})
+        self._accounts = ()
         self._wanted_at = float("-inf")
         self._sequence = 0
         self._events = ()
@@ -394,9 +452,9 @@ class GitHub:
         settings = read_settings(self._config or config_file())
         if settings == self._settings:
             return
-        if settings[0] and self._settings[0]:
+        if settings.on and self._settings.on:
             self._generation, self._next_round = object(), float("-inf")
-            before, after = self._settings[1], settings[1]
+            before, after = self._settings.logins, settings.logins
             self._forget({key for key in {*before, *after} if before.get(key) != after.get(key)})
             for repo in self._repos.values():
                 repo.fails, repo.wait_until = 0, float("-inf")
@@ -412,7 +470,7 @@ class GitHub:
 
         self._repos = {key: repo for key, repo in self._repos.items() if key not in keys}
         self._rows = [row if stays(row) else {
-            **row, "capped": False, "checked_at": None,
+            **row, "capped": False, "checked_at": None, "login": None, "login_source": None,
             "state": "not_checked" if row["state"] == "not_checked" else "not_known_yet"} for row in self._rows]
         self._prs, self._trouble = [list(filter(stays, items)) for items in (self._prs, self._trouble)]
         self._drop_events(stays)
@@ -423,8 +481,9 @@ class GitHub:
         """What the snapshot shows. Asking for it is also what keeps the reading going."""
         with self._lock:
             self._follow_settings()
-            if not self._settings[0] or self._closed:
-                return {"github": {"on": False, "state": "off", "checked_at": None, "repos": [],
+            if not self._settings.on or self._closed:
+                state = "bad_settings" if self._settings.bad else "off"
+                return {"github": {"on": False, "state": state, "checked_at": None, "repos": [],
                                    "events_id": self._events_id},
                         "prs": [], "trouble": [], "events": []}
             self._wanted_at = self._now()
@@ -440,7 +499,7 @@ class GitHub:
         """The lines later than `after`; none while it is off."""
         with self._lock:
             self._follow_settings()
-            return Lines(self._settings[0], self._events_id, self._sequence,
+            return Lines(self._settings.on, self._events_id, self._sequence,
                          [entry for entry in self._events if entry[0] > after])
 
     def close(self, timeout=1.5):
@@ -467,7 +526,7 @@ class GitHub:
             self._wake.wait(1)
 
     def _is_wanted(self):
-        return not self._closed and self._settings[0] and self._now() - self._wanted_at <= WANTED_SECONDS
+        return not self._closed and self._settings.on and self._now() - self._wanted_at <= WANTED_SECONDS
 
     def step(self):
         """One round, if one is due."""
@@ -475,7 +534,7 @@ class GitHub:
             self._follow_settings()
             if not self._is_wanted() or self._now() < self._next_round:
                 return
-            generation, logins = self._generation, self._settings[1]
+            generation, logins = self._generation, self._settings.logins
         try:
             self._round(generation, logins)
         except Exception:
@@ -498,7 +557,7 @@ class GitHub:
         if gh is None:
             return self._not_current(generation, "no_gh")
         asked, skipped, rows = self._found(generation)
-        tokens = {}
+        accounts, tokens = self._signed_in(generation, logins), {}
         for repo in (*asked, *skipped):
             repo.link(self._wall())
         self._publish(generation, asked, skipped, rows, self._state)
@@ -507,23 +566,73 @@ class GitHub:
             with self._lock:
                 if generation is not self._generation or not self._is_wanted():
                     return
-            login = logins.get(repo.name.lower())
-            if self._now() < self._paused.get(login, float("-inf")):
-                repo.state = "limited"
-            elif self._now() >= repo.wait_until:
-                if login not in tokens:
-                    tokens[login] = self._token(generation, gh, login)
-                if generation is not self._generation:
-                    return  # Stopped by a change of the settings: that says nothing about the login.
-                if tokens[login] == "" and login is None:
-                    whole = "no_login"
-                    repo.state = "no_access" if repo.checked else repo.state
-                    continue
-                if not self._ask(generation, gh, repo, login, tokens[login]):
-                    return
-                repo.link(self._wall())
+            override = logins.get(repo.name.lower())
+            if override is None and not accounts:
+                whole = "no_login"
+                repo.state = "no_account" if repo.checked else repo.state
+                continue
+            if not self._read(generation, gh, repo, override, accounts, tokens):
+                return
             self._publish(generation, asked, skipped, rows, whole)
         self._publish(generation, asked, skipped, rows, whole)
+
+    def _signed_in(self, generation, logins):
+        """The accounts now. Another list is another answer: who waits after a failure is asked again."""
+        accounts = signed_in()
+        with self._lock:
+            if generation is self._generation and set(accounts) != set(self._accounts):
+                for key, repo in self._repos.items():
+                    if key not in logins:
+                        repo.fails, repo.wait_until = 0, float("-inf")
+            self._accounts = accounts
+        return accounts
+
+    def _read(self, generation, gh, repo, override, accounts, tokens) -> bool:
+        """Read one repository, if it is due, through the first account that can. False: the settings changed.
+
+        Only "this account cannot read it" goes on to the next one. No answer, or a limit, says nothing
+        about the account, so it ends the search until the next try.
+        """
+        order = [override] if override else repo.candidates(accounts)
+        if self._is_paused(order[0]):
+            repo.state = "limited"
+            return True
+        if self._now() < repo.wait_until:
+            return True
+        state = "no_account"
+        for login in order:
+            if self._is_paused(login):
+                state = "limited"
+                break
+            if login not in tokens:
+                tokens[login] = self._token(generation, gh, login)
+            if generation is not self._generation:
+                return False  # Stopped by a change of the settings: that says nothing about the login.
+            if tokens[login] == "" and not override:
+                # gh gives none for an account it lists: a locked Keychain looks like this too.
+                state = "unreachable"
+                if login == repo.login:
+                    break
+                continue
+            answer = self._ask(generation, gh, repo, login, "set" if override else "detected", tokens[login])
+            if answer is None:
+                return False
+            if answer != "no_access":
+                state = answer
+                break
+            if override:
+                state = answer
+        with self._lock:
+            self._follow_settings()
+            if generation is not self._generation:
+                return False
+            if state != "ok":
+                repo.failed(state, self._now())
+        repo.link(self._wall())
+        return True
+
+    def _is_paused(self, login):
+        return self._now() < self._paused.get(login, float("-inf"))
 
     def _found(self, generation):
         """(repositories to ask, the ones over the limit, rows of projects without one)."""
@@ -552,12 +661,14 @@ class GitHub:
             if generation is self._generation:
                 self._repos = dict(found)
         order = [repo for _, repo in found]
-        rows = [{"repo": None, "project": project, "state": "no_github", "capped": False, "checked_at": None}
+        rows = [{"repo": None, "project": project, "state": "no_github", "capped": False, "checked_at": None,
+                 "login": None, "login_source": None}
                 for project, has_one in sorted(projects.items()) if not has_one]
         return order[:MAX_REPOS], order[MAX_REPOS:], rows
 
-    def _ask(self, generation, gh, repo, login, token) -> bool:
-        """Read one repository; a failure keeps the last facts and their age. False: the settings changed."""
+    def _ask(self, generation, gh, repo, login, source, token) -> str | None:
+        """Ask for one repository through one login, and store a good answer. A failure keeps the last facts
+        and their age. The state, or None: the settings changed."""
         asked_at, state = self._wall(), "ok"
         try:
             if not token:
@@ -573,24 +684,30 @@ class GitHub:
         with self._lock:  # One lock for the look at the settings and the storing: nothing comes between them.
             self._follow_settings()
             if generation is not self._generation:
-                return False  # An answer for the login of before, or a stopped call: it says nothing now.
+                return None  # An answer for the login of before, or a stopped call: it says nothing now.
+            if state == "limited":  # The limit is the login's, not the repository's.
+                self._pause(login, WAITS[min(repo.fails, len(WAITS) - 1)])
             if state != "ok":
-                repo.failed(state, self._now())
-                if state == "limited":  # The limit is the login's, not the repository's.
-                    self._paused = {**self._paused, login: repo.wait_until}
-                return True
+                return state
+            if repo.login not in (None, login):
+                key = repo.name.lower()
+                self._forget({key})
+                repo.forget()
+                self._repos = {**self._repos, key: repo}
             repo.state, repo.fails, repo.wait_until = "ok", 0, float("-inf")
             repo.capped, repo.checked = capped, _iso(self._wall())
+            repo.login, repo.source = login, source
             if limit["remaining"] < POINTS_KEPT:
-                pause = min(max(limit["reset"] - self._wall(), ROUND_SECONDS), MAX_PAUSE_SECONDS)
-                self._paused = {**self._paused, login: self._now() + pause}
+                self._pause(login, min(max(limit["reset"] - self._wall(), ROUND_SECONDS), MAX_PAUSE_SECONDS))
             repo.take(facts, asked_at)
-            return True
+            return state
+
+    def _pause(self, login, seconds):
+        self._paused = {**self._paused, login: self._now() + seconds}
 
     def _token(self, generation, gh, login):
         """The login's token, "" when gh has none, None when gh did not answer."""
-        result = self._call(generation, [gh, "auth", "token", "--hostname", "github.com",
-                             *(("--user", login) if login else ())], {})
+        result = self._call(generation, [gh, "auth", "token", "--hostname", "github.com", "--user", login], {})
         if result is None:
             return None
         token = result[1].decode("ascii", "replace").strip()
@@ -652,6 +769,7 @@ class GitHub:
             shown_rows.extend({
                 "repo": repo.name, "project": project, "capped": repo.capped, "checked_at": repo.checked,
                 "state": "not_checked" if repo in skipped else repo.state,
+                "login": repo.login, "login_source": repo.source,
             } for project in dict.fromkeys(place.project for place in repo.places))
             prs.extend(_shown(repo, fact, *repo.links[number])
                        for number, fact in sorted(repo.facts.items(), reverse=True) if number in repo.links)

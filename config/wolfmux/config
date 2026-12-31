@@ -310,8 +310,8 @@
 
 # --- map ---
 # Only you can set these, from your own terminal outside tmux or in the Mac app.
-# Read pull request status from GitHub. Off by default.
-#WOLFMUX_MAP_GITHUB=off
-# Override the active gh login for specific repositories. Unset by default.
+# Read pull request status from GitHub. On by default; "off" turns it off.
+#WOLFMUX_MAP_GITHUB=on
+# The map finds the gh login for each repository by itself. Name one here only to override that.
 # Example: example-org/shop=some-login,example-org/site=other-login
 #WOLFMUX_MAP_GITHUB_LOGINS=

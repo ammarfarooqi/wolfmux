@@ -1,5 +1,5 @@
 {
- "about": "Invented example of the GitHub part of /api/snapshot. 'on' holds only the added keys; trouble and recent_events also hold their other kinds. 'off', 'no_gh' and 'no_login' are the whole-feature states. github.events_id is opaque and random: a new value means that the server dropped GitHub events (switched off, another login, a new start), so a page drops its github_pr lines and takes recent_events. /api/events has the same value as github.events_id; GitHub events in an answer with another value are ignored. Another origin keeps the events and the value.",
+ "about": "Invented example of the GitHub part of /api/snapshot. 'on' holds only the added keys; trouble and recent_events also hold their other kinds. 'off', 'no_gh', 'no_login' and 'bad_settings' are the whole-feature states. github.events_id is opaque and random: a new value means that the server dropped GitHub events (switched off, another login, a new start), so a page drops its github_pr lines and takes recent_events. /api/events has the same value as github.events_id; GitHub events in an answer with another value are ignored. Another origin keeps the events and the value.",
  "on": {
   "github": {
    "on": true,
@@ -12,49 +12,63 @@
      "project": "shop-1a2b3c",
      "state": "ok",
      "capped": true,
-     "checked_at": "2026-01-15T10:00:00Z"
+     "checked_at": "2026-01-15T10:00:00Z",
+     "login": "example-org",
+     "login_source": "detected"
     },
     {
      "repo": "example-org/site",
      "project": "site-4d5e6f",
      "state": "unreachable",
      "capped": false,
-     "checked_at": "2026-01-15T09:52:00Z"
+     "checked_at": "2026-01-15T09:52:00Z",
+     "login": "some-login",
+     "login_source": "set"
     },
     {
      "repo": "example-org/new",
      "project": "shop-1a2b3c",
      "state": "not_known_yet",
      "capped": false,
-     "checked_at": null
+     "checked_at": null,
+     "login": null,
+     "login_source": null
     },
     {
      "repo": "example-org/private",
      "project": "shop-1a2b3c",
      "state": "no_access",
      "capped": false,
-     "checked_at": null
+     "checked_at": null,
+     "login": null,
+     "login_source": null
     },
     {
      "repo": "example-org/busy",
      "project": "shop-1a2b3c",
      "state": "limited",
      "capped": false,
-     "checked_at": "2026-01-15T09:52:00Z"
+     "checked_at": "2026-01-15T09:52:00Z",
+     "login": "example-org",
+     "login_source": "detected"
     },
     {
      "repo": "example-org/twenty-first",
      "project": "shop-1a2b3c",
      "state": "not_checked",
      "capped": false,
-     "checked_at": null
+     "checked_at": null,
+     "login": null,
+     "login_source": null
     },
     {
      "repo": null,
      "project": "notes-7a8b9c",
      "state": "no_github",
      "capped": false,
-     "checked_at": null
+     "checked_at": null,
+     "login": null,
+     "login_source": null
     }
    ]
   },
@@ -473,9 +487,21 @@
      "project": "shop-1a2b3c",
      "state": "not_known_yet",
      "capped": false,
-     "checked_at": null
+     "checked_at": null,
+     "login": null,
+     "login_source": null
     }
    ]
+  },
+  "prs": []
+ },
+ "bad_settings": {
+  "github": {
+   "on": false,
+   "state": "bad_settings",
+   "events_id": "5c8e13f7a90b26d4",
+   "checked_at": null,
+   "repos": []
   },
   "prs": []
  }

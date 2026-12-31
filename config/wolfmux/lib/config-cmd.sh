@@ -56,7 +56,7 @@ config_spec() {
   fi
   case "$1" in
     WOLFMUX_METERED) _config_spec_is words "on|off" off ;;
-    WOLFMUX_MAP_GITHUB) _config_spec_is words "on|off" off "$CONFIG_MAP_NOW" ;;
+    WOLFMUX_MAP_GITHUB) _config_spec_is words "on|off" on "$CONFIG_MAP_NOW" ;;
     WOLFMUX_MAP_GITHUB_LOGINS) _config_spec_is logins "" "" "$CONFIG_MAP_NOW" ;;
     WOLFMUX_MODEL_POLICY) _config_spec_is words "latest|pinned" latest ;;
     WOLFMUX_FABLE_MODEL | WOLFMUX_OPUS_MODEL | WOLFMUX_SONNET_MODEL | WOLFMUX_HAIKU_MODEL | WOLFMUX_ASTRA_MODEL)

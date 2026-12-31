@@ -107,6 +107,9 @@ class Case(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
+        home = patch.dict(os.environ, {"HOME": str(self.root)})  # Never the real accounts of this Mac.
+        home.start()
+        self.addCleanup(home.stop)
         (self.root / "answers").mkdir()
         self.gh = self.root / "gh"
         self.gh.write_text(FAKE_GH.format(python=sys.executable, root=str(self.root)))
@@ -125,6 +128,15 @@ class Case(unittest.TestCase):
 
     def logins(self, tokens, active="one", **more):
         (self.root / "logins").write_text(json.dumps({"active": active, "tokens": tokens, **more}))
+        self.hosts(sorted(tokens), active)
+
+    def hosts(self, names, active="one"):
+        """gh's own list of accounts, as gh 2.76 writes it when it has no Keychain."""
+        path = self.root / ".config/gh/hosts.yml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rows = "".join(f"        {name}:\n            oauth_token: {TOKEN}\n" for name in names)
+        path.write_text(f"github.com:\n    git_protocol: https\n    users:\n{rows}    user: {active}\n"
+                        f"    oauth_token: {TOKEN}\n" if names else "{}\n")
 
     def on(self, logins=None):
         self.config.write_text("WOLFMUX_MAP_GITHUB=on\n" + (f"WOLFMUX_MAP_GITHUB_LOGINS={logins}\n" if logins else ""))
@@ -190,19 +202,39 @@ class Case(unittest.TestCase):
 class OffTests(Case):
     def test_off_never_starts_gh_and_shows_nothing(self):
         self.agent("alpha", self.clone())
-        for text in (None, "", "WOLFMUX_MAP_GITHUB=off\n", "#WOLFMUX_MAP_GITHUB=on\n", "WOLFMUX_MAP_GITHUB=yes\n",
-                     "WOLFMUX_MAP_GITHUB=off\nWOLFMUX_MAP_GITHUB=on\n",
-                     "WOLFMUX_MAP_GITHUB=on\nWOLFMUX_MAP_GITHUB_LOGINS=broken\n"):
-            if text is not None:
-                self.config.write_text(text)
+        for text, state in (
+            ("WOLFMUX_MAP_GITHUB=off\n", "off"), ("WOLFMUX_MAP_GITHUB=off\nWOLFMUX_MAP_GITHUB=on\n", "off"),
+            ("WOLFMUX_MAP_GITHUB=off\nWOLFMUX_MAP_GITHUB_LOGINS=broken\n", "off"),
+            ("WOLFMUX_MAP_GITHUB=yes\n", "bad_settings"), ("WOLFMUX_MAP_GITHUB_LOGINS=broken\n", "bad_settings"),
+            ("WOLFMUX_MAP_GITHUB=on\nWOLFMUX_MAP_GITHUB_LOGINS=broken\n", "bad_settings"),
+        ):
+            self.config.write_text(text)
             with self.subTest(text), patch.dict(os.environ, {"WOLFMUX_MAP_GITHUB": "on"}):
                 self.assertEqual(self.round(), {
-                    "github": {"on": False, "state": "off", "checked_at": None, "repos": [],
+                    "github": {"on": False, "state": state, "checked_at": None, "repos": [],
                                "events_id": self.hub.events().events_id},
                     "prs": [], "trouble": [], "events": []})
         self.assertEqual(self.calls(), [])
 
+    def test_a_settings_file_that_cannot_be_read_is_not_the_default(self):
+        self.agent("alpha", self.clone())
+        self.config.mkdir()
+        self.assertEqual(self.round()["github"]["state"], "bad_settings")
+        self.assertEqual(self.calls(), [])
+
+    def test_without_the_setting_it_is_on(self):
+        self.agent("alpha", self.clone())
+        self.says(answer())
+        for text in (None, "", "#WOLFMUX_MAP_GITHUB=off\n", "WOLFMUX_MAP_GITHUB=\n"):
+            if text is not None:
+                self.config.write_text(text)
+            # The environment is a copy that an agent can set: it turns nothing off.
+            with self.subTest(text), patch.dict(os.environ, {"WOLFMUX_MAP_GITHUB": "off"}):
+                shown = self.round()["github"]
+                self.assertEqual((shown["on"], shown["state"], shown["repos"][0]["state"]), (True, "ok", "ok"))
+
     def test_off_starts_no_thread(self):
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
         hub = self.reader(threaded=True)
         hub.view()
         self.assertIsNone(hub._thread)
@@ -226,7 +258,7 @@ class OffTests(Case):
         thread.start()
         while not self.calls("api"):
             sleep(0.01)
-        self.config.write_text("")
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
         self.hub.view()
         thread.join(5)
         self.assertFalse(thread.is_alive())
@@ -459,7 +491,7 @@ class ReadOnlyTests(Case):
         with patch.dict(os.environ, noise):
             self.round()
         token, api = self.calls()
-        self.assertEqual(token["args"], ["auth", "token", "--hostname", "github.com"])
+        self.assertEqual(token["args"], ["auth", "token", "--hostname", "github.com", "--user", "one"])
         self.assertEqual(api["args"], ["api", "graphql", "--hostname", "github.com", "-f", "query=" + github.QUERY,
                                        "-f", "owner=example-org", "-f", "name=shop"])
         names = {"HOME", "PATH", "GH_PROMPT_DISABLED", "NO_COLOR", "GH_NO_UPDATE_NOTIFIER",
@@ -717,7 +749,7 @@ class WaitTests(Case):
         self.assertEqual(self.round()["github"]["repos"][0]["state"], "ok")
         self.logins({})
         shown = self.round()["github"]
-        self.assertEqual((shown["state"], shown["repos"][0]["state"]), ("no_login", "no_access"))
+        self.assertEqual((shown["state"], shown["repos"][0]["state"]), ("no_login", "no_account"))
         with patch.object(self.hub, "_token", side_effect=lambda *_: self.assertEqual(self.hub._state, "no_login")):
             self.round()
 
@@ -755,14 +787,14 @@ class WaitTests(Case):
         self.one_agent()
         error = lambda kind, data=None: json.dumps({"data": data, "errors": [{"type": kind, "message": "No"}]})
         for out, code, state in (
-            (error("NOT_FOUND", {"repository": None}), 1, "no_access"), (error("FORBIDDEN"), 1, "no_access"),
+            (error("NOT_FOUND", {"repository": None}), 1, "no_account"), (error("FORBIDDEN"), 1, "no_account"),
             (error("RATE_LIMITED"), 1, "limited"), (error("SOMETHING"), 1, "unreachable"),
             ('{"message":"You have exceeded a secondary rate limit","status":"403"}', 1, "limited"),
-            ('{"message":"Bad credentials","status":"401"}', 1, "no_access"),
-            ('{"data":{"repository":null,"rateLimit":{}}}', 0, "no_access"),
+            ('{"message":"Bad credentials","status":"401"}', 1, "no_account"),
+            ('{"data":{"repository":null,"rateLimit":{}}}', 0, "no_account"),
             ("{broken", 0, "unreachable"), ("[]", 0, "unreachable"), ("null", 0, "unreachable"),
             ('{"data":{}}', 0, "unreachable"), ("[" * 100000, 0, "unreachable"), ("<html>", 1, "unreachable"),
-            (json.dumps({**json.loads(answer()), "errors": [{"type": "FORBIDDEN"}]}), 1, "no_access"),
+            (json.dumps({**json.loads(answer()), "errors": [{"type": "FORBIDDEN"}]}), 1, "no_account"),
         ):
             with self.subTest(out[:60]):
                 self.says(out, code=code)
@@ -886,18 +918,10 @@ class LoginTests(Case):
         texts = [json.dumps([view, failed, self.hub.events().entries]), output.getvalue(), repr(vars(self.hub)),
                  *(json.dumps(call["args"]) for call in self.calls())]
         for path in self.root.rglob("*"):
-            if path.is_file() and path.name not in ("logins", "calls"):
+            if path.is_file() and path.name not in ("logins", "calls", "hosts.yml"):
                 texts.append(path.read_bytes().decode("utf-8", "replace"))
         self.assertFalse([text[:80] for text in texts if "MARKEDTOKEN" in text])
         self.assertEqual((self.root / "logins").read_bytes(), before)
-
-    def test_another_login_is_never_tried_by_itself(self):
-        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
-        self.one_agent()
-        self.says('{"data":{"repository":null},"errors":[{"type":"NOT_FOUND"}]}', code=1)
-        self.assertEqual(self.round()["github"]["repos"][0]["state"], "no_access")
-        self.assertNotIn("--user", json.dumps([call["args"] for call in self.calls()]))
-        self.assertNotIn(OTHER_TOKEN, json.dumps(self.calls()))
 
     def test_a_picked_login_reads_only_its_repository_and_does_not_fall_back(self):
         self.logins({"one": TOKEN, "two": OTHER_TOKEN})
@@ -938,6 +962,216 @@ class LoginTests(Case):
         self.on(f"{SHOP}=two")
         self.round(1)
         self.assertEqual([call["env"]["GH_TOKEN"] for call in self.calls("api")], [TOKEN, OTHER_TOKEN])
+
+
+NO = json.dumps({"data": {"repository": None}, "errors": [{"type": "NOT_FOUND"}]})
+THIRD_TOKEN = "gho_THIRDTOKEN5555555555"
+
+
+class DetectedLoginTests(Case):
+    """Nobody names a login: the first signed-in account that can read the repository is used."""
+
+    def setUp(self):
+        super().setUp()
+        # Each login gets its own answer, as GitHub would give it.
+        self.gh.write_text(FAKE_GH.replace('"answers" /', '"answers" / os.environ["GH_TOKEN"] /').format(
+            python=sys.executable, root=str(self.root)))
+        self.tokens = {"one": TOKEN, "two": OTHER_TOKEN, "example-org": THIRD_TOKEN}
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.oid = self.one_agent()
+        self.config.unlink()
+
+    def gives(self, login, out, repo=SHOP, code=None, **more):
+        path = self.root / "answers" / self.tokens[login] / repo.replace("/", "+")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"out": out, "code": int(out == NO) if code is None else code, **more}))
+
+    def row(self, seconds=60):
+        row = self.round(seconds)["github"]["repos"][0]
+        return row["state"], row["login"], row["login_source"]
+
+    def asked(self):
+        """The logins asked since the last look."""
+        names = {token: name for name, token in self.tokens.items()}
+        used = [names[call["env"]["GH_TOKEN"]] for call in self.calls("api")]
+        (self.root / "calls").unlink(missing_ok=True)
+        return used
+
+    def test_the_second_account_is_found_and_kept(self):
+        self.gives("one", NO)
+        self.gives("two", answer([pull(1, self.oid)]))
+        self.assertEqual(self.row(), ("ok", "two", "detected"))
+        self.assertEqual(self.asked(), ["one", "two"])
+        self.assertEqual(self.row(), ("ok", "two", "detected"))
+        self.assertEqual(self.asked(), ["two"])
+
+    def test_the_owner_goes_first_then_the_active_one_then_the_rest(self):
+        self.logins(self.tokens, active="two")
+        for login in self.tokens:
+            self.gives(login, NO)
+        self.assertEqual(self.row(), ("no_account", None, None))
+        self.assertEqual(self.asked(), ["example-org", "two", "one"])
+
+    def test_none_can_read_it_and_the_next_try_waits_longer(self):
+        self.gives("one", NO)
+        self.gives("two", NO)
+        for _ in range(8):
+            self.assertEqual(self.row(), ("no_account", None, None))
+        self.assertEqual(self.asked(), ["one", "two"] * 4)  # After 0, 60, 180 and 420 seconds.
+
+    def test_a_new_account_is_tried_at_once(self):
+        self.gives("one", NO)
+        self.gives("two", NO)
+        for _ in range(5):
+            self.row()
+        self.asked()
+        self.gives("example-org", answer())
+        self.logins(self.tokens)
+        self.assertEqual(self.row(60), ("ok", "example-org", "detected"))
+        self.assertEqual(self.asked(), ["example-org"])
+
+    def test_the_chosen_one_loses_access(self):
+        self.gives("one", answer([pull(1, self.oid)]))
+        self.gives("two", NO)
+        self.row()
+        self.gives("one", answer([pull(1, self.oid, rollup({"FAILURE": 1}))]))
+        self.assertEqual(len(self.round()["events"]), 1)
+        before = self.hub.events().events_id
+        self.gives("one", NO)
+        shown = self.round()
+        self.assertEqual((shown["github"]["repos"][0]["state"], len(shown["prs"])), ("no_account", 1))
+        self.gives("two", answer([pull(2, self.oid)]))
+        shown = self.round()
+        self.assertEqual((shown["github"]["repos"][0]["login"], [row["number"] for row in shown["prs"]],
+                          shown["trouble"], shown["events"]), ("two", [2], [], []))
+        self.assertNotEqual(shown["github"]["events_id"], before)
+        self.gives("two", answer([pull(2, self.oid, rollup({"FAILURE": 1}))]))
+        self.assertEqual([event["number"] for event in self.round()["events"]], [2])
+
+    def test_the_chosen_one_is_signed_out(self):
+        self.gives("one", answer([pull(1, self.oid)]))
+        self.gives("two", answer([pull(2, self.oid)]))
+        self.assertEqual(self.row(), ("ok", "one", "detected"))
+        self.logins({"two": OTHER_TOKEN}, active="two")
+        self.assertEqual(self.row(), ("ok", "two", "detected"))
+
+    def test_only_a_real_no_goes_on_to_the_next_account(self):
+        self.gives("two", answer())
+        for out, state in (('{"errors":[{"type":"RATE_LIMITED"}]}', "limited"), ("", "unreachable")):
+            with self.subTest(state):
+                self.gives("one", out, code=1)
+                self.assertEqual(self.row(1000), (state, None, None))
+                self.assertEqual(self.asked(), ["one"])
+
+    def test_a_timeout_switches_nothing(self):
+        real = self.hub._call
+
+        def late(generation, command, more):
+            result = real(generation, command, more)
+            return None if command[1] == "api" else result  # What _call gives for a call that took too long.
+
+        for login in ("one", "two"):
+            self.gives(login, answer())
+        with patch.object(self.hub, "_call", side_effect=late):
+            self.assertEqual(self.row(), ("unreachable", None, None))
+        self.assertEqual(self.asked(), ["one"])
+        self.assertEqual(self.row(1000), ("ok", "one", "detected"))
+        with patch.object(self.hub, "_call", side_effect=late):
+            self.assertEqual(self.row(), ("unreachable", "one", "detected"))
+        self.assertEqual(self.asked(), ["one", "one"])
+
+    def test_a_no_and_then_no_answer_is_not_no_account(self):
+        self.gives("one", NO)
+        self.gives("two", "", code=1)
+        self.assertEqual(self.row(), ("unreachable", None, None))
+        self.assertEqual(self.asked(), ["one", "two"])
+
+    def test_a_limited_account_after_a_no_is_not_asked_and_the_first_one_not_every_round(self):
+        self.agent("bravo", self.clone("site", "https://github.com/two/site.git"))
+        self.gives("two", '{"errors":[{"type":"RATE_LIMITED"}]}', repo="two/site", code=1)
+        self.gives("one", NO)
+        os.utime(self.root / "site/.git/logs/HEAD", (NOW * 2, NOW * 2))  # Asked first.
+        rows = {row["repo"]: row["state"] for row in self.round()["github"]["repos"]}
+        self.assertEqual(rows, {SHOP: "limited", "two/site": "limited"})
+        self.assertEqual(self.asked(), ["two", "one"])
+        self.round(30)
+        self.assertEqual(self.asked(), [])
+
+    def test_an_account_without_a_token_is_passed_over_but_a_chosen_one_is_kept(self):
+        self.logins({"two": OTHER_TOKEN})
+        self.hosts(["one", "two"])
+        self.gives("two", NO)
+        self.assertEqual(self.row(), ("unreachable", None, None))
+        self.gives("two", answer())
+        self.assertEqual(self.row(), ("ok", "two", "detected"))
+        self.asked()
+        self.logins({"one": TOKEN})
+        self.hosts(["one", "two"])
+        self.gives("one", answer())
+        self.assertEqual(self.row(), ("unreachable", "two", "detected"))
+        self.assertEqual(self.asked(), [])
+
+    def test_a_named_login_is_used_alone(self):
+        self.on(f"{SHOP}=two")
+        self.gives("one", answer())
+        self.gives("two", NO)
+        self.assertEqual(self.row(), ("no_access", None, None))
+        self.gives("two", answer())
+        self.assertEqual(self.row(), ("ok", "two", "set"))
+        self.assertEqual(self.asked(), ["two", "two"])
+        self.config.unlink()
+        self.assertEqual(self.row(), ("ok", "one", "detected"))
+
+    def test_off_during_the_search_ends_it(self):
+        self.gives("one", NO)
+        self.gives("two", answer())
+        real = self.hub._call
+
+        def call(generation, command, more):
+            result = real(generation, command, more)
+            if command[1] == "api":
+                self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
+            return result
+
+        with patch.object(self.hub, "_call", side_effect=call):
+            self.assertEqual(self.round()["github"]["state"], "off")
+        self.assertEqual(self.asked(), ["one"])
+
+    def test_no_token_shows_up_anywhere(self):
+        self.gives("one", NO)
+        self.gives("two", answer([pull(1, self.oid)]))
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            shown = self.round()
+        texts = [json.dumps(shown), output.getvalue(), repr(vars(self.hub)), repr(github.signed_in()),
+                 *(json.dumps(call["args"]) for call in self.calls())]
+        self.assertFalse([number for number, text in enumerate(texts) if "TOKEN" in text])
+
+
+class AccountListTests(Case):
+    def read(self, text):
+        (self.root / ".config/gh/hosts.yml").write_text(text)
+        return github.signed_in()
+
+    def test_the_shapes_gh_writes(self):
+        for text, names in (
+            ("github.com:\n    users:\n        b:\n        a:\n    user: a\n    git_protocol: ssh\n", ("a", "b")),
+            ("github.com:\n    user: a\n    oauth_token: gho_x\n", ("a",)),
+            ('github.com:\n  users:\n    "123":\n      oauth_token: gho_x\n  user: "123"\n', ("123",)),
+            ("other.invalid:\n    users:\n        x:\n    user: x\ngithub.com:\n    user: a\n", ("a",)),
+            ("github.com:\n    user: a\nother.invalid:\n    users:\n        x:\n    user: x\n", ("a",)),
+            ("github.com:\n    users:\n        -bad:\n        _bad:\n        a.b:\n        good:\n", ("good",)),
+            ("", ()), ("{}\n", ()), ("\0\xff[[[", ()), ("users:\n    a:\n", ()),
+        ):
+            with self.subTest(text):
+                self.assertEqual(self.read(text), names)
+
+    def test_a_missing_file_is_no_account_and_the_number_has_an_end(self):
+        rows = "".join(f"        n{number}:\n" for number in range(50))
+        names = self.read(f"github.com:\n    users:\n{rows}    user: n49\n")
+        self.assertEqual((names[0], len(names)), ("n49", github.MAX_LOGINS))
+        (self.root / ".config/gh/hosts.yml").unlink()
+        self.assertEqual(github.signed_in(), ())
 
 
 class EventsIdTests(Case):
@@ -1058,7 +1292,7 @@ class HostileTests(Case):
         self.on()
         link = self.root / "link"
         link.symlink_to(self.config)
-        self.assertEqual(github.read_settings(link), (True, {}))
+        self.assertEqual(github.read_settings(link), (True, {}, False))
 
     def test_links_and_pipes_are_not_read(self):
         os.mkfifo(self.root / "pipe")
@@ -1154,7 +1388,7 @@ class FeedTests(Case):
             self.assertNotIn(private, text)
 
     def test_off_leaves_the_snapshot_without_github(self):
-        self.config.write_text("")
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
         shown = self.feed_round()
         self.assertEqual((shown["github"]["on"], shown["prs"]), (False, []))
         self.assertEqual(self.feed.events(self.feed.events(None)["cursor"])["events"], [])
@@ -1171,7 +1405,7 @@ class FeedTests(Case):
             self.assertEqual((len(shown["recent_events"]), len(after["events"])), (1, 1))
             first = shown["github"]["events_id"]
             self.assertEqual((start["github"], after["github"]), ({"events_id": first}, {"events_id": first}))
-            self.config.write_text("")
+            self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
             for cursor in (None, start["cursor"]):
                 with self.subTest(cursor=cursor):
                     off = self.feed.events(cursor)
@@ -1218,11 +1452,11 @@ class FeedTests(Case):
         self.assertEqual(keys(on["github"]["repos"]), keys(real["github"]["repos"]))
         self.assertEqual(keys([on["github"]]), keys([real["github"]]))
         self.assertEqual(keys([on["prs"][0]["checks"]]), keys([real["trouble"] and real["prs"][-1]["checks"]]))
-        self.config.write_text("")
+        self.config.write_text("WOLFMUX_MAP_GITHUB=off\n")
         off = self.feed.snapshot()
         self.assertEqual({**example["off"]["github"], "events_id": off["github"]["events_id"]}, off["github"])
         self.assertEqual(example["off"]["prs"], off["prs"])
-        for name in ("on", "off", "no_gh", "no_login"):
+        for name in ("on", "off", "no_gh", "no_login", "bad_settings"):
             self.assertIsInstance(example[name]["github"]["events_id"], str, name)
 
 
