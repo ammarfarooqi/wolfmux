@@ -72,7 +72,7 @@ query($owner: String!, $name: String!) {
 """
 
 _OWNER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
-_HOSTS_LINE = re.compile(r"( *)[\"']?([A-Za-z0-9_.-]+)[\"']?:(?: +[\"']?([A-Za-z0-9_-]+)[\"']?)? *")
+_HOSTS_LINE = re.compile(r"( *)[\"']?([A-Za-z0-9_.-]+)[\"']?:(?: +(?:\"\"|''|\{\}|[\"']?([A-Za-z0-9_-]+)[\"']?))? *")
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 _TOKEN = re.compile(r"[A-Za-z0-9_.-]{10,1000}")
 _CREATED = re.compile(rb"commit\b|(?:cherry-pick|revert|am|merge|pull|rebase)\b"

@@ -577,11 +577,11 @@ An agent cannot change them, and neither can the settings page in the browser. A
 - **A mistake in the file.** A value other than `on` or `off`, or a login list that cannot be read, turns it off, and the
   map says that the settings are wrong.
 - **What goes away.** Turning it off, or another login for a repository (named by you or found by the map), removes what
-  was read before, also its lines in **Activity**. For the page, `/api/snapshot` and `/api/events` both carry `github.events_id`: a random value that is new
-  each time the server drops such lines and at each start. When it changes, the page drops its GitHub lines too. A changed
-  `origin` keeps them: that is history.
-- **What it needs.** `gh` 2.40 or newer, logged in, and an `origin` on github.com. GitHub Enterprise and forks are not covered. At most 20
-  repositories are asked, and in each the 50 open pull requests that changed last.
+  was read before, also its lines in **Activity**. For the page, `/api/snapshot` and `/api/events` both carry
+  `github.events_id`: a random value that is new each time the server drops such lines and at each start. When it
+  changes, the page drops its GitHub lines too. A changed `origin` keeps them: that is history.
+- **What it needs.** `gh` 2.40 or newer, logged in, and an `origin` on github.com. GitHub Enterprise and forks are not
+  covered. At most 20 repositories are asked, and in each the 50 open pull requests that changed last.
 - **Which agent.** A pull request belongs to the agent whose worktree had its newest commit; the branch name does not count.
   One that this clone pushed in the last 7 days without such an agent shows under its project. Others are not shown. When a
   worktree is removed, or somebody adds a commit on github.com itself, the link to the agent is lost. A worker's commit

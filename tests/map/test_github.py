@@ -1161,6 +1161,7 @@ class AccountListTests(Case):
             ("other.invalid:\n    users:\n        x:\n    user: x\ngithub.com:\n    user: a\n", ("a",)),
             ("github.com:\n    user: a\nother.invalid:\n    users:\n        x:\n    user: x\n", ("a",)),
             ("github.com:\n    users:\n        -bad:\n        _bad:\n        a.b:\n        good:\n", ("good",)),
+            ('github.com:\n    users:\n        a: ""\n        b: {}\n        c: null\n', ("a", "b", "c")),
             ("", ()), ("{}\n", ()), ("\0\xff[[[", ()), ("users:\n    a:\n", ()),
         ):
             with self.subTest(text):
