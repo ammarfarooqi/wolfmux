@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createWorkList, reasonIsValid, taskStatus, workCount } from './commands.mjs';
+import { alertCount, createWorkList, reasonIsValid, taskStatus, workCount } from './commands.mjs';
 import { githubAgentCard, githubAlertRow, githubDirectory, githubEventDetails, updateGithubAges } from './github.mjs';
 
 test('reason accepts multiline plain text and counts Unicode code points', () => {
@@ -215,6 +215,51 @@ test('the directory states each read problem once and keeps dated last-known fac
     assert.equal(feature.querySelectorAll('p').length, 1);
     assert.equal(feature.querySelector('p').textContent, expected);
   }
+});
+
+test('GitHub setup problems have one plain alert per cause and no human-work count', (t) => {
+  const { element, find } = workListDocument(t);
+  const view = createWorkList({ read: async () => ({ recent: [] }), readAsks: async () => ({ asks: [] }) });
+  t.after(() => view.dispose());
+  const host = element('main');
+  view.mount(host);
+  const misses = [
+    { repo: 'example-org/shop', state: 'no_account' },
+    { repo: 'Example-Org/Shop', state: 'no_account' },
+    { repo: 'example-org/site', state: 'no_access' },
+  ];
+  for (const [github, expected] of [
+    [{ on: true, state: 'ok', repos: misses }, [
+      'No GitHub account signed in on this Mac can see example-org/shop.',
+      'The GitHub account you chose cannot see example-org/site.',
+    ]],
+    [{ on: true, state: 'no_login', repos: misses }, [
+      'No GitHub account is signed in on this Mac. Sign in with gh auth login.',
+    ]],
+    [{ on: true, state: 'no_gh', repos: [] }, ['GitHub CLI (gh) is unavailable on this Mac.']],
+    [{ on: false, state: 'bad_settings', repos: [] }, [
+      'GitHub alerts are off because the settings are invalid. Check GitHub settings on this Mac.',
+    ]],
+    [{ on: false, state: 'off', repos: misses }, []],
+  ]) {
+    const snapshot = { trouble: [], projects: [], prs: [], github };
+    view.snapshot(snapshot);
+    const cards = host.children[0].children.filter((node) => node.className === 'map-commands-task');
+    assert.equal(workCount(snapshot), 0, github.state);
+    assert.equal(alertCount(snapshot), expected.length, github.state);
+    assert.equal(cards.length, expected.length, github.state);
+    expected.forEach((text, index) => assert.ok(find(cards[index], (node) => node.textContent === text), text));
+  }
+});
+
+test('GitHub Directory distinguishes a healthy read with no agent pull requests from an access failure', (t) => {
+  const { find } = workListDocument(t);
+  const snapshot = { ...githubSnapshot, prs: [], github: { ...githubSnapshot.github,
+    repos: [{ ...githubSnapshot.github.repos[0], state: 'ok' }] } };
+  const empty = (github) => find(githubDirectory({ ...snapshot, github }),
+    (node) => node.textContent === 'No agent branch has an open pull request.');
+  assert.ok(empty(snapshot.github));
+  assert.equal(empty({ ...snapshot.github, repos: [{ ...snapshot.github.repos[0], state: 'no_account' }] }), undefined);
 });
 
 test('the drawer renders approvals before PR alerts and updates retained data when a read fails', (t) => {
