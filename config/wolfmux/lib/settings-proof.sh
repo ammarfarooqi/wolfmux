@@ -9,6 +9,7 @@
 #   teamctl setting touch ask key <add|replace|remove> <provider> [<sum>]   a provider's key (lib/settings-key.sh)
 #   teamctl setting touch answer <id>      the signature on stdin: checks it and makes the change
 #   teamctl setting touch log              every change made this way
+#   teamctl map touch list|answer|log      the same for an answer list of the map (lib/map-touch.sh)
 #   teamctl map touch enroll               the key of the Mac app, from your own terminal and with the word
 #
 # "ask" changes nothing. Before a key is set up it still prints the change, with "key": "" and no question:
@@ -342,7 +343,8 @@ cmd_setting() {
 cmd_map_touch() {
   local name before
   _settings_no_plants
-  [ "$#" -eq 1 ] && [ "$1" = enroll ] || die_usage "usage: teamctl map touch enroll"
+  case "${1:-}" in list | answer | item | log) _map_touch_lists "$@"; return ;; esac
+  [ "$#" -eq 1 ] && [ "$1" = enroll ] || die_usage "usage: teamctl map touch enroll | list | answer <list> | log"
   _map_confirm_gate "map touch enroll"
   name="$(_touch_py offered)" || die "There is no key to set up. Open the settings of the Mac app first. Nothing was changed."
   before="$(_touch_py enrolled 2>/dev/null)" || before=""

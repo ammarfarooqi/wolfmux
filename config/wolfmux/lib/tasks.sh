@@ -649,11 +649,11 @@ _tasks_unblock_beads() {
   say "unblocked: $id"
 }
 
-# _tasks_unblock_native <id> <me> <why> <title> <mark> <via> — the store does all of it in one
+# _tasks_unblock_native <id> <me> <why> <title> <mark> <via> [<touch code>] — the store does all of it in one
 # transaction; the notices follow the commit, so a failed one is a warning
 _tasks_unblock_native() {
   local id="$1" me="$2" why="$3" title="$4" out rc=0 mid to
-  out="$(store_task_unblock "$id" "$me" "$why" "$5" "$6")" || rc=$?
+  out="$(store_task_unblock "$id" "$me" "$why" "$5" "$6" "${7:-}")" || rc=$?
   case "$rc" in
     0) ;;
     2) die_usage "could not unblock $id: the reason is too long (at most 65536 bytes) or --if-mark is not a block event" ;;

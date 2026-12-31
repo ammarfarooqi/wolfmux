@@ -172,8 +172,12 @@ def take_file(folder, list_id):
         os.rename(f"{list_id}.json", taken, src_dir_fd=folder, dst_dir_fd=folder)
     except FileNotFoundError:
         return None
+    return read_file(folder, taken)
+
+
+def read_file(folder, name):
     try:
-        fd = os.open(taken, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     except OSError as error:
         raise Refused("it is not a plain file") from error
     try:  # os.fdopen refuses a directory and leaves it open, so the check comes first.
@@ -451,6 +455,14 @@ def take(data, list_id, pid):
         except OSError as error:
             raise Refused(f"{refusal}. Its file {name} could not be removed: {error.strerror}") from error
         raise
+    plan = checked_now(folder, data, plan, pid)
+    print(sum(item["state"] == "waiting" for item in plan["items"]))
+    print(json.dumps(plan))
+    return 0
+
+
+def checked_now(folder, data, plan, pid):
+    """The taken list with what the store says now, and its first result file."""
     plan = {**plan, "state": "taken", "pid": pid, "pid_start": process_start(pid)}
     if expired(plan):
         finish(folder, plan, "expired")
@@ -458,16 +470,19 @@ def take(data, list_id, pid):
     if not all(known_project(data, item) for item in plan["items"]):
         finish(folder, plan, "refused")
         raise Refused("it names a project that this Mac's Wolfmux does not know")
+    plan = with_store(data, plan)
+    write_result(folder, plan)
+    return plan
+
+
+def with_store(data, plan):
+    """Every item with its task or question as stored now, and with the outcome that stops it, if any."""
     items = []
     for item in plan["items"]:
         task, problem = problem_of(plan["kind"], data, item)
         fresh = with_outcome(item, *problem) if problem else item
         items.append({**fresh, "_task": task})
-    plan = {**plan, "items": items}
-    write_result(folder, plan)
-    print(sum(item["state"] == "waiting" for item in items))
-    print(json.dumps(plan))
-    return 0
+    return {**plan, "items": items}
 
 
 def show_answers(plan, columns, rows):
@@ -531,7 +546,11 @@ def run_unblock(teamctl, data, item):
     """Returns (state, code, text)."""
     code, problem = run_command(item, item["reason"], "task", [
         teamctl, "unblock", "--task", item["task"], "--if-mark", str(item["mark"]), "--why-file", "-", "--via", "map"])
-    return problem or {
+    return problem or unblock_outcome(code)
+
+
+def unblock_outcome(code):
+    return {
         0: ("done", 0, f"Unblocked. {datetime.now().strftime('%H:%M')}, by you."),
         64: ("skipped", 64, "No longer blocked. Nothing was changed."),
         65: ("skipped", 65, "Blocked again since you looked. Nothing was changed."),
@@ -560,7 +579,11 @@ def send_answer(teamctl, item, env):
     team = [] if "." in item["asker"] else ["--team", "default"]
     code, problem = run_command(item, item["answer"], "question", [
         teamctl, *team, "send", item["asker"], "Answer", "--re", item["id"], "--body-file", "-", "--via", "map"], env)
-    return problem or {
+    return problem or answer_outcome(code)
+
+
+def answer_outcome(code):
+    return {
         0: ("done", 0, f"Answered. {datetime.now().strftime('%H:%M')}, by you."),
         64: ("failed", 64, "The asker cannot be reached any more. Nothing was sent."),
         65: ("skipped", 65, "Not open any more. Nothing was sent."),
@@ -595,9 +618,10 @@ def run_command(item, text, noun, command, more_env=None):
     return code, None
 
 
-def run(data, teamctl, plan):
+def run(data, teamctl, plan, run_item=None):
+    """`run_item`: another way to run one item than the commands of the terminal (touch_lists.py)."""
     kind = plan["kind"]
-    run_item = run_answer if kind == "answer" else run_unblock
+    run_item = run_item or (run_answer if kind == "answer" else run_unblock)
     stopped = []
     signal.signal(signal.SIGINT, lambda *_: stopped.append(True))
     folder = open_folder(data)

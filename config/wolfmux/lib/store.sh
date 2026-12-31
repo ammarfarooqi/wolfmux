@@ -1278,7 +1278,7 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task
     "$("$JQ_BIN" -cn --arg num "$num" --arg actor "$2" --arg why "$3" --arg now "$(now_iso)" '{num:$num,actor:$actor,why:$why,now:$now}')"
 }
 
-# store_native_task_unblock <id> <actor> <why> [<mark>] [<via>] — blocked to in_progress, with the note,
+# store_native_task_unblock <id> <actor> <why> [<mark>] [<via>] [<touch code>] — blocked to in_progress, with the note,
 # the event and the message(s) in ONE transaction: a task that was closed, accepted or sent to review
 # since the caller looked stays as it is, and no unblocked task is left whose worker was not told.
 #   1 no such task; 2 usage; 5 not blocked; 6 blocked again since <mark>.
@@ -1287,13 +1287,13 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task
 # Told: the assignee, unless it is the actor. The lead of the assignee's team, when the actor is the
 # assignee or the human. Prints one "m<id> <recipient>" line per message.
 store_native_task_unblock() {
-  local num mark="${4:-}" via="${5:-}" human=0 hname="${WOLFMUX_HUMAN:-human}"
+  local num mark="${4:-}" via="${5:-}" touch="${6:-}" human=0 hname="${WOLFMUX_HUMAN:-human}"
   num="$(_store_native_num t "${1:-}")" || return 2
   [ -n "${2:-}" ] || return 2
   [ "$(_s3_bytes "${3:-}")" -le 65536 ] || return 2
   case "$mark" in *[!0-9]*) return 2 ;; esac
   [ "${#mark}" -le 18 ] || return 2
-  case "$via" in "" | map) ;; *) return 2 ;; esac
+  case "$via" in "" | map) ;; touch) [ -n "$mark" ] && [ -n "$touch" ] || return 2 ;; *) return 2 ;; esac
   case "$hname" in "" | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._-]* | -*) hname="human" ;; esac
   ! _s3_human "$2" || human=1
   _s3 "
@@ -1311,7 +1311,8 @@ UPDATE task SET status='in_progress', updated_at=(SELECT j->>'now' FROM p),
   notes=(CASE WHEN notes='' THEN '' ELSE notes||char(10) END)||(SELECT j->>'line' FROM p)
   WHERE id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'actor', 'task_unblock', 't'||(j->>'num'),
-  CASE WHEN j->>'via'='' THEN json_object('why',j->>'why') ELSE json_object('why',j->>'why','via',j->>'via') END FROM p WHERE (SELECT c FROM r)=0;
+  CASE WHEN j->>'via'='' THEN json_object('why',j->>'why') WHEN j->>'touch'='' THEN json_object('why',j->>'why','via',j->>'via')
+    ELSE json_object('why',j->>'why','via',j->>'via','touch',j->>'touch') END FROM p WHERE (SELECT c FROM r)=0;
 CREATE TEMP TABLE was AS SELECT COALESCE(MAX(id),0) AS id FROM msg;
 INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated_at,task_id)
   SELECT p.j->>'actor', tell.name, 'Unblocked: '||t.title, CASE WHEN p.j->>'why'='' THEN (p.j->>'actor')||' unblocked t'||t.id ELSE p.j->>'why' END,
@@ -1319,9 +1320,9 @@ INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated
 INSERT INTO event(at,actor,kind,ref,detail) SELECT created_at, sender, 'msg_create', 'm'||id, '' FROM msg WHERE id>(SELECT id FROM was) ORDER BY id;
 INSERT INTO event(at,actor,kind,ref,detail) SELECT created_at, sender, 'msg_human', 'm'||id, 't'||task_id FROM msg WHERE id>(SELECT id FROM was) AND recipient=(SELECT j->>'hname' FROM p) ORDER BY id;
 SELECT 'm'||id||' '||recipient FROM msg WHERE id>(SELECT id FROM was) ORDER BY id;" \
-    "$("$JQ_BIN" -cn --arg num "$num" --arg actor "$2" --arg why "${3:-}" --arg mark "$mark" --arg via "$via" --arg human "$human" --arg hname "$hname" \
+    "$("$JQ_BIN" -cn --arg num "$num" --arg actor "$2" --arg why "${3:-}" --arg mark "$mark" --arg via "$via" --arg touch "$touch" --arg human "$human" --arg hname "$hname" \
       --arg lead "$WOLFMUX_LEAD_ROLE" --arg dteam "$WOLFMUX_DEFAULT_TEAM" --arg now "$(now_iso)" \
-      '{num:$num,actor:$actor,why:$why,mark:$mark,via:$via,human:$human,hname:$hname,lead:$lead,dteam:$dteam,now:$now,
+      '{num:$num,actor:$actor,why:$why,mark:$mark,via:$via,touch:$touch,human:$human,hname:$hname,lead:$lead,dteam:$dteam,now:$now,
         line:($actor+" "+$now+": unblocked by "+$actor+(if $why=="" then "" else ": "+$why end))}')"
 }
 
@@ -1443,7 +1444,7 @@ INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'asker', 'ask_
   esac
 }
 
-# store_native_ask_reply <m-id> <identity> <asker> <subject> — for an answer prepared on the map
+# store_native_ask_reply <m-id> <identity> <asker> <subject> [<touch code>] — for an answer prepared on the map
 # (send --via map). Stores the reply only while the question is open, addressed to <identity> and
 # from <asker>, all in one transaction: of two answers at once one wins. The text comes on standard
 # input and never in an argument, where ps would show it. trg_ask_answer closes the question; its
@@ -1457,9 +1458,9 @@ store_native_ask_reply() {
   [ -n "${2:-}" ] && [ -n "${3:-}" ] && [ -n "${4:-}" ] || return 2
   # Not -Rs: jq 1.7.1, which macOS has, breaks a long text there where a character spans two reads.
   json="$("$JQ_BIN" -nc --rawfile body /dev/stdin --rawfile shown "$shown" --arg num "$num" --arg who "$2" \
-    --arg asker "$3" --arg subject "$4" --arg now "$(now_iso)" --arg check "${WOLFMUX_MAP_QUESTION_FILE:+1}" \
-    'select(($body|length>0) and ($check=="" or ($shown|length>0))) |
-      {num:$num,who:$who,asker:$asker,subject:$subject,now:$now,body:$body,check:$check,shown:$shown}')" && [ -n "$json" ] || return 2
+    --arg asker "$3" --arg subject "$4" --arg now "$(now_iso)" --arg check "${WOLFMUX_MAP_QUESTION_FILE:+1}" --arg touch "${5:-}" \
+    'select(($body|length>0) and ($touch=="" or $check=="1") and ($check=="" or ($shown|length>0))) |
+      {num:$num,who:$who,asker:$asker,subject:$subject,now:$now,body:$body,check:$check,shown:$shown,touch:$touch}')" && [ -n "$json" ] || return 2
   _s3 "
 CREATE TEMP TABLE r AS SELECT CASE WHEN a.msg_id IS NULL THEN 5 WHEN a.recipient<>(SELECT j->>'who' FROM p) OR a.asker<>(SELECT j->>'asker' FROM p) THEN 4
   WHEN a.state<>'open' THEN 3
@@ -1474,7 +1475,8 @@ INSERT INTO msg(sender,recipient,subject,body,status,reply_to,created_at,updated
   FROM p JOIN ask a ON a.msg_id=CAST(j->>'num' AS INTEGER) WHERE (SELECT c FROM r)=0;
 CREATE TEMP TABLE nm AS SELECT answer_msg_id AS id FROM ask WHERE msg_id=(SELECT CAST(j->>'num' AS INTEGER) FROM p) AND (SELECT c FROM r)=0;
 SELECT 'm'||id FROM nm;
-UPDATE event SET detail=CASE WHEN (SELECT j->>'check' FROM p)='1' THEN json_set(detail,'$.via','map','$.shown',1)
+UPDATE event SET detail=CASE WHEN (SELECT j->>'touch' FROM p)<>'' THEN json_set(detail,'$.via','map','$.shown',1,'$.touch',(SELECT j->>'touch' FROM p))
+  WHEN (SELECT j->>'check' FROM p)='1' THEN json_set(detail,'$.via','map','$.shown',1)
   ELSE json_set(detail,'$.via','map') END
   WHERE kind='ask_answer' AND ref=(SELECT 'm'||(j->>'num') FROM p) AND detail->>'reply'=(SELECT 'm'||id FROM nm);
 INSERT INTO event(at,actor,kind,ref,detail) SELECT j->>'now', j->>'who', 'msg_create', 'm'||nm.id, '' FROM p, nm;" "$json"
