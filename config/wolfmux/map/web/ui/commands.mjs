@@ -545,7 +545,7 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     const count = list.items.length;
     const answering = list.kind === 'answer';
     const description = list.state === 'taken' ?
-      (touch === 'ready' ? 'This list is being sent.' : 'The terminal is handling this list.') :
+      (touch === 'ready' ? 'This list is being handled.' : 'The terminal is handling this list.') :
       answering ? 'Ready to send ' + count + (count === 1 ? ' answer' : ' answers') + ' after you confirm:' :
         'This will unblock ' + count + (count === 1 ? ' task as you:' : ' tasks as you:');
     const heading = track(element('h3', 'heading', description), 'prepared');

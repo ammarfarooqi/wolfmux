@@ -485,6 +485,19 @@ def with_store(data, plan):
     return {**plan, "items": items}
 
 
+def _about(ask):
+    """What the question is about, as (name, text): the card says it, or the subject when there is no card."""
+    card = ask.get("card") or {}
+    parts = [("to decide", card.get("action")), ("why", card.get("why"))] if card else [("subject", ask.get("subject"))]
+    return [(name, clean(text)) for name, text in parts if isinstance(text, str) and text.strip()]
+
+
+def _effect(ask, answer):
+    """What the chosen option of the card does, or "" for an answer in own words."""
+    options = (ask.get("card") or {}).get("options") or []
+    return next((clean(option["effect"]) for option in options if option["label"] == answer), "")
+
+
 def show_answers(plan, columns, rows):
     def put(first, text):
         lines.extend(wrapped(first, text, columns).split("\n"))
@@ -498,10 +511,15 @@ def show_answers(plan, columns, rows):
         first = len(lines)
         if ask:
             about = f', about {clean(ask["task"])}' if ask["task"] else ""
+            for name, text in _about(ask):
+                put("    ", f'{name}: "{text}"')
             put("    ", f'asked {clock_text(ask["at"])}{about}: "{clean(ask["body"], newlines=True)}"')
         length = len(lines) - first
         if item["state"] == "waiting":
             put("    ", f'answer with: "{clean(item["answer"], newlines=True)}"')
+            effect = _effect(ask, item["answer"]) if ask else ""
+            if effect:
+                put("    ", f'this means: "{effect}"')
             what = f'answer with: "{clean(item["answer"])}"'
         else:
             put("    ", f'will be skipped: {item["text"]}')
