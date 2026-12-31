@@ -154,7 +154,7 @@ unset _wm_home_given _wm_data_given
 # and `teamctl policy` still set them.
 unset WOLFMUX_ORPHAN_STEWARD
 
-for module in provider-env config-cmd common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard map map-confirm map-terminal restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator owner-proof settings-table settings-proof settings-list settings-preset settings-agent settings-key cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+for module in provider-env config-cmd common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard map map-confirm map-touch map-terminal restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator owner-proof settings-table settings-proof settings-list settings-preset settings-agent settings-key cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78

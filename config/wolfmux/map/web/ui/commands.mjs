@@ -135,6 +135,15 @@ function requestMessage(error) {
   return 'Could not read the command list. Try again.';
 }
 
+// The app gives each risky answer a list of its own. Its id is the id of the first list and an ending.
+function familyOf(id) {
+  return id.replace(/-[0-9a-f]{12}$/, '');
+}
+
+function isDone(list) {
+  return list.items.every(({ state }) => state === 'done' || state === 'sent');
+}
+
 function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0')).join('');
@@ -161,6 +170,10 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
   let recent = [];
   let result = null;
   let ownId = null;
+  const ended = new Set();
+  // Only the Mac app has this. It shows the list itself and asks for the finger; the page can only ask it to.
+  const app = globalThis.webkit?.messageHandlers?.confirmAnswers;
+  let touch = null;
   let attempt = null;
   let preparedAnswers = null;
   let posting = false;
@@ -504,12 +517,35 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     return rows;
   }
 
+  function isOwn(id) {
+    return Boolean(ownId && id) && familyOf(id) === ownId;
+  }
+
+  async function askApp(question) {
+    try {
+      return await app.postMessage(question);
+    } catch {
+      return 'failed';
+    }
+  }
+
+  function touchActions() {
+    const hint = element('p', 'hint');
+    hint.setAttribute('role', 'status');
+    const confirm = track(button('Confirm with Touch ID', async () => {
+      const answer = await askApp('open');
+      if (answer !== 'ready') hint.textContent = 'The app could not open the list. Try again.';
+    }, true), 'touch');
+    return [element('p', 'text', 'Nothing is sent until you confirm it with your finger.'), confirm, hint];
+  }
+
   function preparedView(list) {
     const nodes = [];
-    if (list.id !== ownId) nodes.push(element('p', 'hint', 'Another list is waiting. Confirm only if you ticked this list.'));
+    if (!isOwn(list.id)) nodes.push(element('p', 'hint', 'Another list is waiting. Confirm only if you ticked this list.'));
     const count = list.items.length;
     const answering = list.kind === 'answer';
-    const description = list.state === 'taken' ? 'The terminal is handling this list.' :
+    const description = list.state === 'taken' ?
+      (touch === 'ready' ? 'This list is being handled.' : 'The terminal is handling this list.') :
       answering ? 'Ready to send ' + count + (count === 1 ? ' answer' : ' answers') + ' after you confirm:' :
         'This will unblock ' + count + (count === 1 ? ' task as you:' : ' tasks as you:');
     const heading = track(element('h3', 'heading', description), 'prepared');
@@ -519,6 +555,13 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
       element('p', 'meta', 'Expires ' + time(list.expires)));
     if (list.state === 'waiting') {
       const actions = element('div', 'actions');
+      const discard = track(button('Discard list', () => discardList(list.id)), 'discard');
+      discard.disabled = posting;
+      if (touch === 'ready') {
+        actions.append(...touchActions(), discard);
+        nodes.push(actions);
+        return nodes;
+      }
       const text = confirmCommand;
       const command = element('code', 'command', text);
       const copyInfo = element('p', 'hint');
@@ -535,8 +578,8 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
           copyInfo.textContent = 'Command selected. Copy it with your keyboard.';
         }
       }, true), 'copy');
-      const discard = track(button('Discard list', () => discardList(list.id)), 'discard');
-      discard.disabled = posting;
+      if (touch === 'setup') actions.append(element('p', 'text',
+        'To confirm with Touch ID instead, choose Set Up Touch ID in the Wolfmux Map menu.'));
       if (answering) actions.append(element('p', 'text', 'Nothing is sent until you confirm in your own Terminal.'));
       actions.append(element('p', 'text', 'Open a new Terminal window. Paste the command and press Return. '
         + 'Check the list and check number, then type the word you see in Terminal.'), command, copy, copyInfo, discard);
@@ -550,10 +593,11 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
       expired: ' · Expired', unknown: ' · Terminal stopped' };
     const heading = track(element('h3', 'heading', 'Results' + (suffix[list.state] ?? '')), 'results');
     heading.tabIndex = -1;
+    const others = recent.filter((part) => part.id !== list.id && familyOf(part.id) === familyOf(list.id) && !isDone(part));
     return [
       heading,
       element('div', 'meta', 'Check number ' + list.check),
-      listItems(list, false),
+      ...[list, ...others].map((part) => listItems(part, false)),
       track(button(surface === 'answer' ? 'Back to questions' : 'Back to tasks', () => {
         result = null;
         requestText = '';
@@ -626,26 +670,33 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
   }
 
   function finishList(completed) {
-    const ownAnswers = preparedAnswers?.id === completed.id ? preparedAnswers.picks : null;
+    const ownAnswers = preparedAnswers && isOwn(completed.id) ? preparedAnswers.picks : null;
+    ended.add(completed.id);
     let allSent = false;
     if (completed.kind === 'answer' && completed.state === 'finished') {
       if (ownAnswers) allSent = questions?.settleAnswers(ownAnswers, completed.items);
       questions?.refresh();
     }
-    result = allSent ? null : completed;
+    // What went wrong in one part of a list stays in view; resultsView() adds the other parts to it.
+    const keepsResult = result && familyOf(result.id) === familyOf(completed.id) && !isDone(result);
+    if (!keepsResult) result = allSent ? null : completed;
     if (result && surface === 'answer' && (root.contains(document.activeElement) || savedFocus?.key === 'prepared')) {
       savedFocus = { key: 'results' };
     }
-    if (ownAnswers) preparedAnswers = null;
-    if (completed.id === ownId) ownId = null;
   }
 
   function receive(data) {
     confirmCommand = terminalCommand(data.confirm_command);
     const next = data.waiting ?? null;
     const nextRecent = data.recent ?? [];
-    const completed = nextRecent.find(({ id }) => id === (waiting?.id ?? ownId));
-    if (completed && completed.id !== result?.id) finishList(completed);
+    // The newest comes first there. More than one part can have ended since the last look.
+    for (const list of nextRecent.toReversed()) {
+      if (!ended.has(list.id) && (list.id === waiting?.id || isOwn(list.id))) finishList(list);
+    }
+    if (ended.has(ownId) && !isOwn(next?.id)) {
+      ownId = null;
+      preparedAnswers = null;
+    }
     if (result) result = nextRecent.find(({ id }) => id === result.id) ?? result;
     if (next && next.id === attempt?.id) keepPrepared(next);
     waiting = next;
@@ -660,7 +711,7 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
       [blocked, snapshot.trouble, snapshot.github, snapshot.prs?.map(({ project, repo, number, state, draft, checked_at, checks }) =>
         [project, repo, number, state, draft, checked_at, checks?.failed]),
       snapshot.trouble.filter(needsAlert).map((item) => mapWorkActor(snapshot, item, item.kind === 'github_pr'))];
-    const data = JSON.stringify([surface, selected, waiting, confirmCommand, recent, result,
+    const data = JSON.stringify([surface, selected, waiting, confirmCommand, touch, recent, result,
       result?.kind !== 'answer' && result?.items.map((item) => item.state === 'unknown' && taskStatus(snapshot, item)),
       loaded, posting, updateText, requestText, readError, [...problems]]);
     if (data === lastContent) return;
@@ -678,7 +729,9 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     reading = new AbortController();
     const { signal } = reading;
     try {
+      const asked = app && askApp('state');
       const data = await read(signal);
+      if (app) touch = await asked;
       if (!signal.aborted) receive(data);
     } catch (error) {
       if (!signal.aborted) {
@@ -698,7 +751,7 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     ownId = list.id;
     if (list.kind === 'answer') {
       const picks = attempt?.picks ?? [];
-      preparedAnswers = { id: list.id, picks };
+      preparedAnswers = { picks };
       questions?.keepPrepared(picks);
     }
     else {

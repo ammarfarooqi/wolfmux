@@ -287,7 +287,7 @@ def check_the_rules_and_the_page(root):
     done = subprocess.run([check, build / "Wolfmux Map.app/Contents/Resources", source / "app/Checks/frames.js", "0",
                            root / "map.png"], capture_output=True, text=True, timeout=90)
     assert done.returncode == 0 and "person decides about keys\n" in done.stdout, done
-    assert "the page can only ask\n" in done.stdout, done
+    assert "the page can only ask\n" in done.stdout and "the page can only ask for the list\n" in done.stdout, done
     passed("the page can only ask: one press is one prompt, never two at once, and one screen opens after a slow yes")
     passed("in the app's page: no way to the switch, no key without the person, and no output behind a locked screen")
 

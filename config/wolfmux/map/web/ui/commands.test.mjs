@@ -386,3 +386,113 @@ test('a hung POST aborts, restores polling, and retries with the same list id', 
   assert.deepEqual(sent[1].payload, sent[0].payload);
   assert.ok(find(host, (node) => node.textContent === 'Check number 4821'));
 });
+
+async function preparedInTheApp(t, answers) {
+  const { element, find } = workListDocument(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const asked = [];
+  globalThis.webkit = { messageHandlers: { confirmAnswers: { async postMessage(body) {
+    asked.push(body);
+    return answers[body];
+  } } } };
+  t.after(() => { delete globalThis.webkit; });
+  const settle = async () => { for (let turn = 0; turn < 12; turn += 1) await Promise.resolve(); };
+  const row = { ...blockedTask, agent_running: true };
+  const store = { waiting: null, recent: [] };
+  const list = (id, state, itemState = state) => ({ id, state, check: '4821',
+    items: [{ ...row, reason: 'Go on.', state: itemState }] });
+  const view = createWorkList({
+    async read() { return { ...store }; },
+    async submit(payload) {
+      store.id = payload.id;
+      store.waiting = list(payload.id, 'waiting');
+      return { list: store.waiting };
+    },
+  });
+  t.after(() => view.dispose());
+  const host = element('main');
+  const shows = (text) => find(host, (node) => node.textContent.includes(text));
+  const press = (text) => find(host, (node) => node.tag === 'button' && node.textContent === text).send('click');
+  const poll = async () => { t.mock.timers.tick(2500); await settle(); };
+  view.mount(host);
+  view.snapshot({ blocked: [row], projects: [], trouble: [] });
+  view.afterDrawer(true);
+  await settle();
+  find(host, (node) => node.textContent === 'Waiting on others (1)').send('click');
+  const tick = find(host, (node) => node.type === 'checkbox');
+  tick.checked = true;
+  tick.send('change');
+  const reason = find(host, (node) => node.tag === 'textarea');
+  reason.value = 'Go on.';
+  reason.send('input');
+  press('Prepare');
+  await settle();
+  return { asked, list, poll, press, settle, shows, store };
+}
+
+test('with a key set up, the app confirms a list and the page names no Terminal', async (t) => {
+  const page = await preparedInTheApp(t, { state: 'ready', open: 'ready' });
+  for (const text of ['Terminal', 'Copy command', 'map confirm']) assert.equal(page.shows(text), undefined, text);
+  assert.equal(page.asked.includes('open'), false);
+  page.press('Confirm with Touch ID');
+  await page.settle();
+  assert.equal(page.asked.at(-1), 'open');
+});
+
+test('without a key the page says how to set up Touch ID and keeps the word in the terminal', async (t) => {
+  const page = await preparedInTheApp(t, { state: 'setup' });
+  assert.ok(page.shows('choose Set Up Touch ID'));
+  assert.ok(page.shows('Copy command'));
+  assert.equal(page.shows('Confirm with Touch ID'), undefined);
+});
+
+test('an app that gives no answer leaves the terminal way', async (t) => {
+  const page = await preparedInTheApp(t, {});
+  assert.ok(page.shows('Copy command'));
+  assert.equal(page.shows('Touch ID'), undefined);
+});
+
+test('the parts of a split list stay the own list, and a failed part stays in view', async (t) => {
+  const page = await preparedInTheApp(t, { state: 'ready', open: 'ready' });
+  const { list, store } = page;
+  const [one, two] = [store.id + '-0a0a0a0a0a0a', store.id + '-0b0b0b0b0b0b'];
+  store.recent = [list(store.id, 'finished', 'done')];
+  store.waiting = list(one, 'waiting');
+  await page.poll();
+  assert.ok(page.shows('Confirm with Touch ID'));
+  assert.equal(page.shows('Another list is waiting'), undefined);
+
+  // Both ended between two looks: the newest comes first.
+  store.recent = [list(two, 'finished', 'done'), list(one, 'finished', 'failed'), ...store.recent];
+  store.waiting = null;
+  await page.poll();
+  assert.ok(page.shows('Results'));
+  assert.ok(page.shows('Failed'));
+
+  // A second part that went wrong stands beside the first.
+  store.recent = [list(two, 'refused', 'not_run'), ...store.recent.slice(1)];
+  await page.poll();
+  assert.ok(page.shows('Failed'));
+  assert.ok(page.shows('Did not run'));
+
+  store.waiting = list('f'.repeat(32), 'waiting');
+  await page.poll();
+  assert.ok(page.shows('Another list is waiting'));
+});
+
+test('a page that did not prepare the split list keeps its failed part in view too', async (t) => {
+  const page = await preparedInTheApp(t, { state: 'ready' });
+  const { list, store } = page;
+  const [first, part] = ['e'.repeat(32), 'e'.repeat(32) + '-0a0a0a0a0a0a'];
+  store.recent = [list(store.id, 'finished', 'done')];
+  store.waiting = list(first, 'waiting');
+  await page.poll();
+  assert.ok(page.shows('Another list is waiting'));
+  store.recent = [list(first, 'finished', 'failed'), ...store.recent];
+  store.waiting = list(part, 'waiting');
+  await page.poll();
+  store.recent = [list(part, 'finished', 'done'), ...store.recent];
+  store.waiting = null;
+  await page.poll();
+  assert.ok(page.shows('Failed'));
+});

@@ -7,6 +7,7 @@ is worth nothing, because any program of the same user can say it.
 
     challenge()  the list, its text and a one-time number, for the app to show and sign
     accept()     raises Refused unless the signature is good; a number works for one try only
+    signed_item()   checks the same signature once more, for one answer, just before it is sent
     enroll()     stores the public key; the caller has proven the person at a terminal and the word
     ask_change(), take_change(), spend()   the same for one settings change (lib/settings-proof.sh)
 
@@ -37,6 +38,7 @@ SETTINGS_PURPOSE = "wolfmux settings: change this one setting as the human"
 KEY_PURPOSE = "wolfmux settings: this key of this provider"
 LIFE = 120
 CLOCK_SLACK = 5
+SENDING = 600  # How long after its end a signed list may still be sent, one answer after another.
 FILE_LIMIT = 2 * 1024 * 1024
 LOG_LIMIT = 64 * 1024 * 1024
 MAX_ITEMS = 20
@@ -130,7 +132,7 @@ def _mixes_alphabets(text):
 
 
 # Where an ask comes from says nothing about what it asks: a team may be called "release".
-_PLACES = {"id", "root", "project", "team", "agent", "role", "task", "mark", "since"}
+_PLACES = {"id", "root", "project", "team", "agent", "asker", "role", "task", "mark", "since"}
 
 
 def _texts(value):
@@ -347,14 +349,15 @@ def _place(data):
     return place
 
 
-def challenge(data, plan, text, now):
+def challenge(data, plan, text, now, human="human", seen=()):
     """What the app gets. `plan` is the whole list as stored, `text` what the person will read:
-    the signature covers both. A new challenge for a list ends the one before it."""
+    the signature covers both, the name that the answers are sent under, and `seen`: for each question
+    the digest of all that the store compares when it takes the answer. A new challenge for a list ends the one before it."""
     items = _checked(plan)
     if not _is_showable(text):
         raise Refused("the text of the list has characters that cannot be shown")
     asked = {"v": 1, "id": plan["id"], "data": _place(data), "number": secrets.token_hex(32),
-             "ends": int(now) + LIFE, "body": _canonical({"count": len(items), "list": plan, "text": text})}
+             "ends": int(now) + LIFE, "body": _canonical({"count": len(items), "human": human, "list": plan, "seen": list(seen), "text": text})}
     with _folder(data) as folder:
         public = _enrolled(folder)
         asked = {**asked, "key": key_name(public)}
@@ -364,6 +367,7 @@ def challenge(data, plan, text, now):
 
 def accept(data, plan, signature, now):
     """Return only when the enrolled key signed exactly this list, in time and for the first time.
+    What comes back is the proof for signed_item(): the signed parts and the signature, no "yes".
     `plan` is the list the caller holds and will send. Whatever comes out, the number is used up."""
     items = _checked(plan)
     with _folder(data) as folder:
@@ -383,6 +387,28 @@ def accept(data, plan, signature, now):
             raise Refused("the signature does not fit this list and the key that was set up")
         _write_down(folder, {"v": 1, "at": int(now), "id": plan["id"], "code": short_code(signed),
                              "count": len(items), "key": asked["key"], "text": body["text"]})
+    return {**{name: asked[name] for name in ("id", "body", "number", "ends", "key")}, "signature": signature.strip()}
+
+
+def signed_item(data, proof, place, now):
+    """Answer number `place` of a signed list, with the signature checked again: whoever sends it takes
+    everything from here. Whether it was sent before is for the store to say, in the change itself."""
+    kinds = {"id": str, "body": str, "number": str, "ends": int, "key": str, "signature": str}
+    proof = _parsed(proof, "the proof", kinds)
+    with _folder(data) as folder:
+        public = _enrolled(folder)
+    if not proof["ends"] - LIFE - CLOCK_SLACK <= now <= proof["ends"] + SENDING:
+        raise Refused("the touch is too old: prepare the list again")
+    signed = message(_place(data), proof["id"], digest(proof["body"]), proof["number"], proof["ends"])
+    if not hmac.compare_digest(proof["key"], key_name(public)) or not _is_signed(public, signed, proof["signature"]):
+        raise Refused("the signature does not fit this list and the key that was set up")
+    body = _parsed(proof["body"], "the list", {"count": int, "human": str, "list": dict, "seen": list, "text": str})
+    items = _checked(body["list"])
+    if body["list"]["id"] != proof["id"] or not re.fullmatch(r"[0-9]{1,2}", place) or int(place) >= len(items):
+        raise Refused("the list has no such answer")
+    seen = body["seen"][int(place)] if len(body["seen"]) == len(items) else ""
+    return {"kind": body["list"].get("kind"), "human": body["human"], "code": short_code(signed), "seen": seen,
+            "item": items[int(place)]}
 
 
 # --- the record ---------------------------------------------------------------------------------
@@ -625,6 +651,8 @@ COMMANDS = {
     "spend": lambda data, now: spend(data, json.loads(sys.stdin.read(FILE_LIMIT)), now),
     "note": lambda data, now, number, text: note(data, number, text, now),
     "log": lambda data, now: "\n".join(_canonical(line) for line in changes(data)),
+    "item": lambda data, now, place: _canonical(signed_item(data, sys.stdin.read(FILE_LIMIT), place, now)),
+    "answers": lambda data, now: "\n".join(_canonical(line) for line in answers(data)),
     "offered": lambda data, now: key_name(offered(data)),
     "enrolled": lambda data, now: _enrolled_name(data),
     "enroll": lambda data, now, name: _enroll_offered(data, name, now),

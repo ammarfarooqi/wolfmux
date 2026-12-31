@@ -42,14 +42,14 @@ private final class MadeUpRight: TypingRight {
 }
 
 private let askTheApp = """
-try { return await window.webkit.messageHandlers.askTyping.postMessage(body); } catch (error) { return 'threw ' + error; }
+try { return await window.webkit.messageHandlers.[name].postMessage(body); } catch (error) { return 'threw ' + error; }
 """
 
 private let askFromFrame = """
 const frame = document.createElement('iframe');
 document.body.append(frame);
 try {
-  const app = frame.contentWindow.webkit?.messageHandlers?.askTyping;
+  const app = frame.contentWindow.webkit?.messageHandlers?.[name];
   return app ? await app.postMessage(null) : 'nothing there';
 } catch (error) { return 'threw ' + error; } finally { frame.remove(); }
 """
@@ -72,7 +72,7 @@ func checkAsk(on map: MapWindow, _ presence: MadeUpPresence) async throws {
     func run(_ script: String, _ arguments: [String: Any] = [:]) async throws -> String {
         try await map.webView.callAsyncJavaScript(script, arguments: arguments, contentWorld: .page) as? String ?? "nothing"
     }
-    func ask(_ body: Any = NSNull()) async throws -> String { try await run(askTheApp, ["body": body]) }
+    func ask(_ body: Any = NSNull()) async throws -> String { try await run(askTheApp, ["name": TypingAsk.name, "body": body]) }
     func expect(_ answer: String, _ wanted: String, prompts: Int, _ what: String) {
         if answer != wanted || right.prompts != prompts { fail("\(what): \(answer), \(right.prompts) prompts") }
     }
@@ -81,7 +81,7 @@ func checkAsk(on map: MapWindow, _ presence: MadeUpPresence) async throws {
     presence.isPressed = true
     expect(try await ask("yes"), "failed", prompts: 0, "a question with words in it")
     expect(try await ask(["on": true]), "failed", prompts: 0, "a question that brings its own answer")
-    let framed = try await run(askFromFrame)
+    let framed = try await run(askFromFrame, ["name": TypingAsk.name])
     if framed == "on" || right.prompts != 0 { fail("another frame: \(framed)") }
 
     presence.isPressed = true
@@ -137,6 +137,32 @@ func checkAsk(on map: MapWindow, _ presence: MadeUpPresence) async throws {
     presence.isActing = true
     presence.isPressed = false
     print("the page can only ask")
+}
+
+/// The page's button for a prepared list. The page hears whether a touch can be used, and never decides anything.
+@MainActor
+func checkAnswerAsk(on map: MapWindow, _ presence: MadeUpPresence) async throws {
+    var isEnrolled = false, openings: [Bool] = []
+    AnswerAsk.listen(on: map, isEnrolled: { isEnrolled }, open: { openings.append($0) })
+    func run(_ script: String, _ body: Any = NSNull()) async throws -> String {
+        try await map.webView.callAsyncJavaScript(
+            script, arguments: ["name": AnswerAsk.name, "body": body], contentWorld: .page) as? String ?? "nothing"
+    }
+    func expect(_ body: Any, _ wanted: String, _ opened: [Bool], _ what: String) async throws {
+        let answer = try await run(askTheApp, body)
+        if answer != wanted || openings != opened { fail("\(what): \(answer), opened \(openings)") }
+    }
+    try await expect("state", "setup", [], "without a key")
+    try await expect("open", "setup", [], "open without a key")
+    isEnrolled = true
+    try await expect("state", "ready", [], "with a key")
+    try await expect(["open": "a list"], "failed", [], "a question that brings a list")
+    try await expect("answer", "failed", [], "a word the app does not know")
+    if try await run(askFromFrame) == "ready" { fail("another frame may ask for the list") }
+    presence.isPressed = true
+    try await expect("open", "ready", [true], "a press")
+    try await expect("open", "ready", [true, false], "a script without a press")
+    print("the page can only ask for the list")
 }
 
 /// The settings and the map at the same time: one prompt, in either order.

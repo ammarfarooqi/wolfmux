@@ -865,11 +865,11 @@ _mail_map_answer_gate() {
     die "'teamctl send --via map' is the human's, from their own terminal. Nothing was sent." 77
 }
 
-# _mail_map_answer <re> <recipient> <subject> <sender-state> — the answer on standard input, stored
+# _mail_map_answer <re> <recipient> <subject> <sender-state> [<touch code>] — the answer on standard input, stored
 # only if it answers the question (exit 65 otherwise); prints its id
 _mail_map_answer() {
   local id rc=0
-  id="$(store_ask_reply "$1" "$WOLFMUX_HUMAN" "$2" "$3")" || rc=$?
+  id="$(store_ask_reply "$1" "$WOLFMUX_HUMAN" "$2" "$3" "${5:-}")" || rc=$?
   case "$rc" in
     0) [ -n "$id" ] || die "could not store the answer to $1" ;;
     3 | 4 | 5) die "$1 is not an open question from $2 to you any more. Nothing was sent." 65 ;;

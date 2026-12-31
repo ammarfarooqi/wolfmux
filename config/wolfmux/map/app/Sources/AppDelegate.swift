@@ -116,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         touch = TouchSheet(commands: commands)
         touchSetup = TouchSetup(commands: commands)
         map.loader.onPrepared = { [weak self] in self?.touch?.open(over: self?.map?.window, quietly: true) }
+        AnswerAsk.listen(on: map, isEnrolled: { commands.isEnrolled }, open: { [weak self] isPressed in
+            self?.touch?.openFromPage(over: self?.map?.window, isPressed: isPressed)
+        })
     }
 
     @objc private func openAnswers(_ sender: Any?) {

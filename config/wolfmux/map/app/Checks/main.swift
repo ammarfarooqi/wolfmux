@@ -241,6 +241,7 @@ func run() async throws {
     print("checks \(checks as? String ?? "none")")
     try await checkPerson(on: map, presence, server.channel)
     try await checkAsk(on: map, presence)
+    try await checkAnswerAsk(on: map, presence)
     if seconds > 0 {
         let source = try String(contentsOfFile: arguments[2], encoding: .utf8)
         let frames = try await map.webView.callAsyncJavaScript(source, arguments: ["seconds": seconds], contentWorld: .page)

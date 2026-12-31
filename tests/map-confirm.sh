@@ -5,10 +5,10 @@
 # (as in tests/tasks.sh); the refusals use the real one.
 set -u
 
-# bash tests/map-confirm.sh [lists|answers|right]: one part, or all side by side, each in its own folder.
+# bash tests/map-confirm.sh [lists|answers|right|proof|split]: one part, or all side by side, each in its own folder.
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 case "${1:-}" in
-  lists | answers | right) PART="$1" ;;
+  lists | answers | right | proof | split) PART="$1" ;;
   "")
     logs="$(mktemp -d "${TMPDIR:-/tmp}/wolfmux-map-confirm-logs.XXXXXX")" || exit 1
     trap '/bin/rm -rf "$logs"' EXIT
@@ -18,14 +18,20 @@ case "${1:-}" in
     answers=$!
     /bin/bash "$0" right >"$logs/right" 2>&1 &
     right=$!
+    /bin/bash "$0" proof >"$logs/proof" 2>&1 &
+    proof=$!
+    /bin/bash "$0" split >"$logs/split" 2>&1 &
+    split=$!
     rc=0
     wait "$lists" || rc=1
     wait "$answers" || rc=1
     wait "$right" || rc=1
-    /bin/cat "$logs/lists" "$logs/answers" "$logs/right"
+    wait "$proof" || rc=1
+    wait "$split" || rc=1
+    /bin/cat "$logs/lists" "$logs/answers" "$logs/right" "$logs/proof" "$logs/split"
     exit "$rc"
     ;;
-  *) echo "usage: map-confirm.sh [lists|answers|right]" >&2; exit 64 ;;
+  *) echo "usage: map-confirm.sh [lists|answers|right|proof|split]" >&2; exit 64 ;;
 esac
 # A short path: the name of the map's socket has at most 103 characters.
 WORK="$(mktemp -d /tmp/map-confirm.XXXXXX)" || exit 1
@@ -541,8 +547,8 @@ done = subprocess.run([tree / "bin/teamctl", "map", "confirm", "x"], env=environ
 check("an unknown word: 64", done.returncode == 64, done)
 PY
 
-cat >"$WORK/answers.py" <<'PY'
-print("== answers to questions")
+# What the parts "answers", "proof" and "split" need
+cat >"$WORK/questions.py" <<'PY'
 sys.path.insert(0, str(tree / "config/wolfmux/map"))
 import asks
 
@@ -563,6 +569,16 @@ def question(root, text="Ship it?\nThe tests pass.", asker="fe", to="human"):
         "context": ["The tests pass.", "The change is ready."], "reply_label": "Your reply", "body": text,
     }))
     return store(root, "store_ask_create", asker, to, text, "human", "", "", "", card)
+
+
+def choice(root, action, effect, body="Which one do you want?"):
+    card = work / "choice-card.json"
+    card.write_text(json.dumps({
+        "kind": "decision", "action": action, "why": "You own the release.",
+        "context": ["The tests pass.", "The change is ready."], "body": body,
+        "options": [{"label": "Option A", "effect": effect}, {"label": "Option B", "effect": "nothing changes"}],
+    }))
+    return store(root, "store_ask_create", "fe", "human", body, "human", "", "", "", card)
 
 
 def legacy_question(root, text):
@@ -595,7 +611,10 @@ def replies(root, ask):
 def by_map(root, ask):
     return rows(root, "SELECT actor, detail ->> '$.via' FROM event WHERE kind='ask_answer' AND ref=?", ask)
 
+PY
 
+cat >"$WORK/answers.py" <<'PY'
+print("== answers to questions")
 # Every program that gets the answer writes down its arguments, and ps is asked all the time.
 MARKER = "ANSWER-MARKER-5519"
 shims, seen = work / "shims", work / "seen"
@@ -1002,10 +1021,343 @@ done = without_a_person(tree / "bin/teamctl", "send", "fe", "Answer", "Yes", whe
 check("with the proof of the person the same message is sent", done.returncode == 0 and dump(web) != before, done)
 PY
 
+cat >"$WORK/touch-base.py" <<'PY'
+print("== one touch in place of the word")
+import base64
+import threading
+
+import test_touch
+import touch
+
+# Nothing here may lean on the proof of a terminal, and the refusals for agents are switched off too:
+# they are no proof, so a call without a good signature must fail by itself.
+with (tree / "config/wolfmux/lib/operator.sh").open("a") as library:
+    library.write("\noperator_is_human() { OPERATOR_WHY=test; return 1; }\noperator_is_human_reader() { return 1; }\n"
+                  "operator_under_agent() { return 1; }\n")
+os.environ["TMPDIR"] = str(work / "tmp")
+(work / "tmp").mkdir()
+made = work / "keys"
+made.mkdir()
+key, foreign = test_touch.Key(made), test_touch.Key(made, "foreign")
+touch.enroll(data, key.public, time.time())
+CODE = r"[A-Z2-7]{3}-[A-Z2-7]{3}"
+
+
+def teamctl(*arguments, given="", where=tree, **env):
+    return subprocess.run([where / "bin/teamctl", "map", "touch", *arguments], input=given, env=environment(where, **env),
+                          capture_output=True, text=True, start_new_session=True, timeout=120)
+
+
+def ask_list():
+    done = teamctl("list")
+    assert done.returncode == 0, done
+    return json.loads(done.stdout)
+
+
+def sign(asked, by=key):
+    return by.sign(test_touch.message_of(asked))
+
+
+def send_list(asked, by=key, **env):
+    return teamctl("answer", asked["id"], given=sign(asked, by), **env)
+
+
+def proof_of(asked, by=key, **changes):
+    return json.dumps({**{name: asked[name] for name in ("id", "body", "number", "ends", "key")},
+                       "signature": sign(asked, by), **changes})
+
+
+def send_item(proof, place="0", **env):
+    return teamctl("item", place, given=proof, **env)
+
+
+def events(root, kind, ref):
+    return [json.loads(row[0]) for row in rows(root, "SELECT detail FROM event WHERE kind=? AND ref=?", kind, ref)]
+
+
+def signed_text(**changes):
+    """A list as "list" gives it, with fields of its signed text changed before the key signs it."""
+    asked = ask_list()
+    body = json.loads(asked["body"])
+    return {**asked, "body": json.dumps(changes["change"](body) or body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))}
+
+
+def clear():
+    for file in folder.iterdir():
+        file.unlink()
+
+
+PY
+
+cat >"$WORK/proof.py" <<'PY'
+check("nothing waits: the app hears it", ask_list() == {"none": True})
+
+task, other = blocked(web, "Fix the form", "which font?\nInter or not"), blocked(api, "Fix the footer")
+first = prepare(item(web, task, "Use Inter.\nBoth weights."), item(api, other, "Yes."))
+asked = ask_list()
+shown = json.loads(asked["body"])["text"]
+check("the text has what the store says, not what the file says",
+      "Fix the form" in shown and "FROM THE FILE" not in shown and "      | Inter or not" in shown, shown)
+check("no line of it is wider than 60 columns", max(map(len, shown.split("\n"))) <= 60, shown)
+before = dump(web), dump(api)
+done = send_list(asked, foreign)
+check("the signature of another key: 77, nothing changed", done.returncode == 77 and before == (dump(web), dump(api)), done)
+check("and the number is used up", send_list(asked).returncode == 77 and before == (dump(web), dump(api)))
+asked = ask_list()
+done = send_list(asked)
+check("one touch, two projects: both are unblocked", done.returncode == 0 and status(web, task) == status(api, other) == "in_progress",
+      (done, result(first)))
+check("the result file says done", result(first)["state"] == "finished" and states(first) == ["done", "done"], result(first))
+event = events(web, "task_unblock", task)
+code = touch.answers(data)[-1]["code"]
+check("the event says via touch, the code and the signed reason",
+      event == [{"why": "Use Inter.\nBoth weights.", "via": "touch", "touch": code}] and re.fullmatch(CODE, code), event)
+check("teamctl lists what was confirmed", json.loads(teamctl("log").stdout.splitlines()[-1])["code"] == code)
+check("the same touch again: 77", send_list(asked).returncode == 77)
+
+print("== the proof of one answer")
+proof = proof_of(asked)
+before = dump(web)
+done = send_item(proof)
+check("a replay finds the task not blocked: 64", done.returncode == 64 and dump(web) == before, done)
+block(web, task, "again")
+before = dump(web)
+done = send_item(proof)
+check("a replay after a new block: 65", done.returncode == 65 and dump(web) == before, done)
+clear()
+
+task = blocked(web, "Fix the header")
+prepare(item(web, task))
+asked = ask_list()
+good = json.loads(proof_of(asked))
+body = json.loads(good["body"])
+
+
+def changed(**fields):
+    entry = {**body["list"]["items"][0], **fields}
+    text = json.dumps({**body, "list": {**body["list"], "items": [entry]}}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps({**good, "body": text})
+
+
+second = blocked(web, "Another task")
+mark = body["list"]["items"][0]["mark"]
+before = dump(web), dump(api)
+wrong = {
+    "no proof": "", "not a proof": "{}", "no signature": json.dumps({**good, "signature": ""}),
+    "another reason": changed(reason="Do something else."), "another task": changed(task=second),
+    "another mark": changed(mark=mark + 1), "another project": changed(root=str(api), project=keys[api]),
+    "another human": json.dumps({**good, "body": json.dumps({**body, "human": "lead"})}),
+    "another end": json.dumps({**good, "ends": good["ends"] + 1}),
+    "another number": json.dumps({**good, "number": "0" * 64}),
+    "a foreign key": proof_of(asked, foreign), "a foreign key by name": proof_of(asked, foreign, key=touch.key_name(foreign.public)),
+}
+codes = {name: send_item(text).returncode for name, text in wrong.items()}
+check("every changed proof: 77, both stores untouched", set(codes.values()) == {77} and before == (dump(web), dump(api)), codes)
+check("a place that is not in the list: 77", all(send_item(json.dumps(good), place).returncode == 77 for place in ("1", "-1", "x", "00000")))
+late = {**asked, "ends": int(time.time()) - 601}
+check("later than 10 minutes after the signed end: 77", send_item(proof_of(late)).returncode == 77)
+elsewhere = work / "data2"
+(elsewhere / "map").mkdir(parents=True, mode=0o700)
+touch.enroll(elsewhere, key.public, time.time())
+check("another data folder: 77", send_item(json.dumps(good), WOLFMUX_DATA=str(elsewhere)).returncode == 77)
+check("a caller with a role: 77", all(teamctl(*words, given=json.dumps(good), TEAM_ROLE="lead").returncode == 77
+                                      for words in (["list"], ["answer", asked["id"]], ["item", "0"])))
+check("the real tree under this test: 77", teamctl("item", "0", given=json.dumps(good), where=repo, WOLFMUX_IN_CHECK="1").returncode == 77)
+plants = work / "plants"
+plants.mkdir()
+for name in ("python3", "openssl"):
+    (plants / name).write_text('#!/bin/sh\necho "Verified OK"\nexit 0\n')
+    (plants / name).chmod(0o755)
+for name in ("json", "hashlib", "touch", "subprocess"):
+    (plants / f"{name}.py").write_text("raise SystemExit(0)\n")
+planted = {"PATH": f'{plants}:{os.environ["PATH"]}', "PYTHONPATH": str(plants), "PYTHONSTARTUP": str(plants / "json.py")}
+check("a planted python3, PYTHONPATH and openssl change nothing: 77",
+      send_item(proof_of(asked, foreign), **planted).returncode == 77 and before == (dump(web), dump(api)))
+done = send_item(json.dumps(good), WOLFMUX_HUMAN="lead", **planted)
+check("the good proof works, under the signed name and not the caller's",
+      done.returncode == 0 and rows(web, "SELECT actor FROM event WHERE kind='task_unblock' AND ref=?", task) == [("human",)], done)
+clear()
+
+print("== answers to questions")
+ask, plain = question(web, "Which font?\nInter or not?"), question(api, "Blue or green?")
+first = prepare(answer(web, ask, "Inter.\nBoth weights."), answer(api, plain, "Green"), kind="answer")
+asked = ask_list()
+proof = proof_of(asked)
+done = send_list(asked)
+check("one touch answers both", done.returncode == 0 and states(first) == ["done", "done"], (done, result(first)))
+check("the reply has the signed text", replies(web, ask) == [("human", "fe", "Inter.\nBoth weights.")], replies(web, ask))
+event = events(web, "ask_answer", ask)[0]
+check("its event has the code, and the page still knows it as the map's",
+      (event["via"], event["shown"], event["touch"]) == ("map", 1, touch.answers(data)[-1]["code"]), event)
+before = dump(web)
+done = send_item(proof)
+check("a replay finds the question not open: nothing is sent", done.returncode in (64, 65) and dump(web) == before, done)
+clear()
+
+for name, change in (
+    ("the default", "UPDATE ask SET default_text='Take it', due_at='2030-01-01T00:00:00Z' WHERE msg_id=?"),
+    ("the text", "UPDATE msg SET body='Which colour?' WHERE id=?"),
+):
+    ask = legacy_question(web, "Which font now?")
+    prepare(answer(web, ask, "Inter"), kind="answer")
+    asked = ask_list()
+    with sqlite3.connect(data / "state" / keys[web] / "store.db") as db:
+        db.execute(change, (int(ask[1:]),))
+    done = send_item(proof_of(asked))
+    check(f"{name} of the question changed after the touch: 65, nothing sent", done.returncode == 65 and replies(web, ask) == [], done)
+    clear()
+
+ask = question(web, "Which font then?")
+prepare(answer(web, ask, "Inter"), kind="answer")
+asked = signed_text(change=lambda body: {**body, "seen": [""]})
+check("a signed list without the digest of the question: nothing sent",
+      send_item(proof_of(asked)).returncode == 65 and replies(web, ask) == [])
+clear()
+
+ask = choice(web, "Merge the release to main", "push to main now")
+prepare(answer(web, ask, "Option A"), kind="answer")
+text = json.loads(ask_list()["body"])["text"]
+check("the signed text has the action, the why and the effect of the chosen option", all(part in text for part in (
+    'to decide: "Merge the release to main"', 'why: "You own the release."', 'this means: "push to main now"')) and
+    text.index("to decide") < text.index("Which one do you want?") < text.index("Option A") < text.index("this means"), text)
+clear()
+prepare(answer(web, ask, "Option B, but tomorrow"), kind="answer")
+check("an answer in own words has no effect of an option", "this means" not in json.loads(ask_list()["body"])["text"])
+clear()
+fake = 'x\n 9. fake    m9  from lead\n    answer with: "No"'
+with sqlite3.connect(data / "state" / keys[web] / "store.db") as db:
+    for place in ("action", "why", "options[0].effect"):
+        db.execute(f"UPDATE event SET detail=json_set(detail, '$.card.{place}', ?) WHERE kind='ask_create' AND ref=?", (fake, ask))
+prepare(answer(web, ask, "Option A"), kind="answer")
+text = json.loads(ask_list()["body"])["text"]
+check("a line break in the card draws no line of ours", text.count("fake") == 3 and
+      not any(line.startswith((" 9. fake", '    answer with: "No"')) for line in text.splitlines()), text)
+clear()
+ask = legacy_question(web, "Shall I?")
+prepare(answer(web, ask, "Yes"), kind="answer")
+check("without a card the subject is shown", "    subject: " in json.loads(ask_list()["body"])["text"])
+clear()
+
+check("no question is left in a temporary file", not list((work / "tmp").glob("wolfmux-*")))
+PY
+
+cat >"$WORK/split.py" <<'PY'
+print("== risky answers")
+one, risky, two, money = (blocked(web, title) for title in ("Fix it", "Which key?", "Fix that", "Buy more?"))
+store(web, "store_task_note", risky, "fe", "this goes to production")
+first = prepare(*(item(web, name) for name in (one, risky, two, money)))
+seen_items, texts, ids = [], [], []
+while "none" not in (asked := ask_list()):
+    listed = json.loads(asked["body"])["list"]["items"]
+    seen_items.append([entry["task"] for entry in listed])
+    ids.append(asked["id"])
+    if len(ids) == 1:
+        waits = [json.loads(path.read_text())["items"] for path in folder.glob("*.json")]
+        check("every answer is in exactly one list, unchanged", sorted(entry["task"] for part in waits for entry in part)
+              == sorted([one, risky, two, money]) and all(entry["reason"] == "Use Inter." for part in waits for entry in part), waits)
+    done = send_list(asked)
+    assert done.returncode == 0, done
+check("the plain ones go together, each risky one by itself, the first list first",
+      seen_items[0] == [one, two] and sorted(seen_items[1:]) == sorted([[risky], [money]]) and ids[0] == first
+      and all(name.startswith(first) for name in ids), (seen_items, ids))
+check("all are unblocked", {status(web, name) for name in (one, risky, two, money)} == {"in_progress"})
+clear()
+
+one, two = blocked(web, "Fix the form"), blocked(web, "Fix the list")
+prepare(item(web, one), item(web, two))
+asked = ask_list()
+store(web, "store_task_note", two, "fe", "it deletes the database")
+before = dump(web)
+check("an answer that became risky after it was shown: 77, nothing sent", send_list(asked).returncode == 77 and dump(web) == before)
+clear()
+
+sys.path.insert(0, str(tree / "config/wolfmux/map"))
+import touch_lists
+
+one, two, three = blocked(web, "Fix it"), blocked(web, "Delete it"), blocked(web, "Pay it")
+first = prepare(*(item(web, name) for name in (one, two, three)))
+handle = touch_lists.confirm.open_folder(data)
+raw = json.loads((folder / f"{first}.json").read_text())
+swap = touch_lists._swap
+
+
+def taken_before(*arguments):
+    assert touch_lists.confirm.take_file(handle, first) is not None
+    return swap(*arguments)
+
+
+touch_lists._swap = taken_before
+try:
+    touch_lists._split(handle, raw, [False, True, True])
+    outcome = "split"
+except FileNotFoundError:
+    outcome = "taken"
+left = sorted(path.name for path in folder.iterdir())
+check("map confirm takes the list while it is split: the list is not brought back, and no copy stays",
+      outcome == "taken" and left == [f"{first}.taken"], (outcome, left))
+clear()
+
+
+def stopped(*_):
+    raise KeyboardInterrupt
+
+
+first = prepare(*(item(web, name) for name in (one, two, three)))
+touch_lists._swap, removing = stopped, touch_lists.confirm.remove
+touch_lists.confirm.remove = lambda *_: None  # As if the process was killed.
+try:
+    touch_lists._split(handle, raw | {"id": first}, [False, True, True])
+except KeyboardInterrupt:
+    pass
+touch_lists._swap, touch_lists.confirm.remove = swap, removing
+found = {entry["task"] for path in folder.glob("[!.]*.json") for entry in json.loads(path.read_text())["items"]}
+check("a stop in the middle of it leaves every answer in a list", found == {one, two, three}, found)
+while "none" not in (asked := ask_list()):
+    assert send_list(asked).returncode == 0
+check("and all of them can still be sent, once", all(len(events(web, "task_unblock", name)) == 1 for name in (one, two, three)))
+clear()
+
+print("== a list that stops half way, and two at once")
+one, two = blocked(web, "Fix the form"), blocked(web, "Fix the list")
+first = prepare(item(web, one), item(web, two))
+asked = ask_list()
+web_store = data / "state" / keys[web] / "store.db"
+with sqlite3.connect(web_store) as db:
+    db.execute(f"CREATE TRIGGER no_two BEFORE UPDATE OF status ON task WHEN NEW.id={int(one[1:])} AND NEW.status='in_progress'"
+               " BEGIN SELECT RAISE(ABORT, 'no'); END")
+done = send_list(asked)
+with sqlite3.connect(web_store) as db:
+    db.execute("DROP TRIGGER no_two")
+check("one answer fails: exit 1, the other is sent, and the result names both",
+      done.returncode == 1 and states(first) == ["failed", "done"] and status(web, two) == "in_progress", (done, result(first)))
+clear()
+
+for turn in range(4):
+    task = blocked(web, "Fix it")
+    first = prepare(item(web, task))
+    asked = ask_list()
+    got = []
+    ways = [threading.Thread(target=lambda: got.append(send_list(asked).returncode)),
+            threading.Thread(target=lambda: got.append("word" if touch_lists.confirm.take_file(handle, first) else "lost"))]
+    for way in ways if turn % 2 else reversed(ways):
+        way.start()
+        time.sleep(0.1 * turn)
+    for way in ways:
+        way.join()
+    check(f"map confirm and a touch at once, {turn + 1}: exactly one gets the list", sorted(map(str, got)) in (["0", "lost"], ["77", "word"]), got)
+    clear()
+os.close(handle)
+PY
+
 cat >"$WORK/end.py" <<'PY'
 print(f"map-confirm: {failed} failed")
 sys.exit(1 if failed else 0)
 PY
 
-/bin/cat "$WORK/base.py" "$WORK/$PART.py" "$WORK/end.py" >"$WORK/$PART-run.py" || exit 1
+before=()
+case "$PART" in
+  answers) before=("$WORK/questions.py") ;;
+  proof | split) before=("$WORK/questions.py" "$WORK/touch-base.py") ;; # one touch in place of the word
+esac
+/bin/cat "$WORK/base.py" ${before[@]+"${before[@]}"} "$WORK/$PART.py" "$WORK/end.py" >"$WORK/$PART-run.py" || exit 1
 python3 -B "$WORK/$PART-run.py" "$REPO" "$WORK" "$TREE"
