@@ -25,11 +25,17 @@ if (!SourceTextModule) {
   process.exit(child.status ?? 1);
 }
 
+// Node 20 can crash (SIGSEGV in SyntheticModuleEvaluationStepsCallback) while it evaluates
+// synthetic modules. Keeping every module referenced stops the crash.
+const liveModules = [];
+
 function syntheticModule(context, specifier, bindings) {
   assert.ok(bindings, `Unexpected module: ${specifier}`);
-  return new SyntheticModule(Object.keys(bindings), function () {
+  const module = new SyntheticModule(Object.keys(bindings), function () {
     for (const [name, value] of Object.entries(bindings)) this.setExport(name, value);
   }, { context, identifier: specifier });
+  liveModules.push(module);
+  return module;
 }
 
 const script = await readFile(new URL('../main.js', import.meta.url), 'utf8');
