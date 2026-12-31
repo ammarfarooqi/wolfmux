@@ -1,13 +1,20 @@
 import { ageText, githubEventHeading, timeSince } from './model.mjs';
 
+const FEATURE_ALERTS = {
+  no_gh: 'GitHub CLI (gh) is unavailable on this Mac.',
+  no_login: 'No GitHub account is signed in on this Mac. Sign in with gh auth login.',
+  bad_settings: 'GitHub alerts are off because the settings are invalid. Check GitHub settings on this Mac.',
+};
 const FEATURE_STATES = {
   ok: 'GitHub checks are on',
   no_gh: 'GitHub CLI (gh) is unavailable',
   no_login: 'GitHub login is unavailable',
+  bad_settings: FEATURE_ALERTS.bad_settings,
 };
 const REPOSITORY_STATES = {
   ok: 'Checked',
   not_known_yet: 'Repository status not known yet',
+  no_account: 'No signed-in account can see this repository',
   no_access: 'No access to this repository',
   unreachable: 'Could not reach GitHub',
   limited: 'GitHub rate limit reached',
@@ -19,7 +26,7 @@ const CHECK_STATES = {
   cancelled: 'Checks cancelled', passed: 'Checks passed', none: 'No checks',
 };
 const ALERT_REASONS = { checks: 'Checks failed', changes: 'Changes requested', conflict: 'Merge conflict' };
-const RETAINED_STATES = new Set(['unreachable', 'limited', 'no_access', 'not_checked', 'not_known_yet']);
+const RETAINED_STATES = new Set(['unreachable', 'limited', 'no_account', 'no_access', 'not_checked', 'not_known_yet']);
 const ALERT_EVENTS = new Set(['checks_failed', 'changes_requested', 'conflict']);
 const nameIndexes = new WeakMap();
 
@@ -141,12 +148,38 @@ function pullRequestRow(pr, title, alert = false) {
   return row;
 }
 
-export function githubReadStatus(github, pr) {
-  const repo = github.repos.find((entry) => entry.repo === pr.repo && entry.project === pr.project);
+function repositoryAlert(repo) {
+  if (typeof repo?.repo !== 'string' || !repo.repo) return null;
+  if (repo.state === 'no_account') return `No GitHub account signed in on this Mac can see ${repo.repo}.`;
+  if (repo.state === 'no_access') return `The GitHub account you chose cannot see ${repo.repo}.`;
+  return null;
+}
+
+export function githubSetupAlerts(github) {
+  if (Object.hasOwn(FEATURE_ALERTS, github?.state)) {
+    return [{ kind: 'github_status', key: github.state, text: FEATURE_ALERTS[github.state] }];
+  }
+  if (!github?.on || github.state !== 'ok') return [];
+  const notices = new Map();
+  for (const repo of github.repos ?? []) {
+    const text = repositoryAlert(repo);
+    if (!text) continue;
+    const key = repo.repo.toLowerCase();
+    if (!notices.has(key)) notices.set(key, { kind: 'github_status', key, text });
+  }
+  return [...notices.values()];
+}
+
+export function githubReadStatus(github, pr, { inAlerts = false } = {}) {
+  const repo = github.repos?.find((entry) => entry.repo === pr.repo && entry.project === pr.project);
   let problem = '';
-  if (github.state !== 'ok' || (repo && repo.state !== 'ok')) {
-    const state = github.state !== 'ok' ? FEATURE_STATES[github.state] : REPOSITORY_STATES[repo.state];
-    problem = state ?? 'GitHub status not known yet';
+  const featureProblem = github.state !== 'ok';
+  if (featureProblem || (repo && repo.state !== 'ok')) {
+    const inSeparateRow = featureProblem ? Object.hasOwn(FEATURE_ALERTS, github.state) : repositoryAlert(repo);
+    if (!inAlerts || !inSeparateRow) {
+      const text = featureProblem ? FEATURE_STATES[github.state] : REPOSITORY_STATES[repo.state];
+      problem = text ?? 'GitHub status not known yet';
+    }
   }
   return { problem, checkedAt: pr.checked_at ?? repo?.checked_at };
 }
@@ -226,20 +259,26 @@ export function githubAgentCard(github, prs) {
 
 export function githubDirectory(snapshot, search = '') {
   const github = snapshot?.github;
-  if (!github?.on) return null;
+  if (!github?.on && github?.state !== 'bad_settings') return null;
   const section = node('section', 'map-github-section map-github-directory');
   const featureProblem = github.state !== 'ok';
+  const repositories = github.repos ?? [];
   section.append(node('h3', '', 'GitHub'));
-  if (featureProblem || !github.repos.length) {
+  if (featureProblem || !repositories.length) {
     section.append(node('p', 'map-github-meta', FEATURE_STATES[github.state] ?? 'GitHub status not known yet'));
   }
   const agents = names(snapshot).agents;
-  const prs = snapshot.prs ?? [];
-  const projects = new Set([...github.repos, ...prs].map(({ project }) => project));
+  const prs = github.on ? snapshot.prs ?? [] : [];
+  const checked = repositories.some(({ state }) => state === 'ok') &&
+    repositories.every(({ state }) => state === 'ok' || state === 'no_github');
+  if (!featureProblem && checked && !prs.some((pr) => pr.state !== 'merged' && agents.has(pr.agent))) {
+    section.append(node('p', 'map-github-meta', 'No agent branch has an open pull request.'));
+  }
+  const projects = new Set([...repositories, ...prs].map(({ project }) => project));
   const query = search.trim().toLowerCase();
   for (const project of projects) {
     const localPRs = prs.filter((pr) => pr.project === project);
-    const repos = github.repos.filter((entry) => entry.project === project &&
+    const repos = repositories.filter((entry) => entry.project === project &&
       (!featureProblem || localPRs.some((pr) => pr.repo === entry.repo)));
     if (!repos.length && !localPRs.length) continue;
     const name = projectName(snapshot, project, repos[0]?.repo ?? localPRs[0]?.repo);
@@ -302,10 +341,11 @@ function directoryPullRequest(pr, github, retained = false, unlinked = false, di
 }
 
 export function githubAlertRow(item, snapshot) {
+  if (item.kind === 'github_status') return node('p', 'map-github-row', item.text);
   const { github, prs = [] } = snapshot;
   const row = pullRequestRow(item, item.text, true);
   const pr = prs.find((pr) => pr.repo === item.repo && pr.project === item.project && pr.number === item.number);
-  const { problem, checkedAt } = githubReadStatus(github, pr ?? item);
+  const { problem, checkedAt } = githubReadStatus(github, pr ?? item, { inAlerts: true });
   const status = node('p', 'map-github-meta map-github-inline-age',
     [pullRequestState(pr ?? item), problem].filter(Boolean).join(' · ') + ' · ');
   status.append(ageLine(checkedAt));

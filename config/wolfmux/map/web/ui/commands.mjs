@@ -1,5 +1,5 @@
 import { answerKey, createQuestions, questionTitle, unseenAnswer } from './questions.mjs';
-import { githubAlertRow, mapWorkActor } from './github.mjs';
+import { githubAlertRow, githubSetupAlerts, mapWorkActor } from './github.mjs';
 
 const MAX_ITEMS = 20;
 const POST_LIMIT = 10_000;
@@ -32,7 +32,7 @@ export function drawerAlerts(snapshot) {
     if (item.kind !== 'github_pr') people.push(item);
     else if (snapshot.github?.on) pullRequests.push(item);
   }
-  return people.concat(pullRequests);
+  return people.concat(pullRequests, githubSetupAlerts(snapshot.github));
 }
 
 export function alertCount(snapshot) {
@@ -455,7 +455,7 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     return items.map((item) => {
       const card = element('section', 'task');
       card.dataset.workKey = JSON.stringify([item.kind, item.key ?? item.id ?? item.text, item.agent, item.team]);
-      if (item.kind === 'github_pr') {
+      if (item.kind === 'github_pr' || item.kind === 'github_status') {
         card.append(githubAlertRow(item, snapshot));
         const link = card.querySelector('a');
         if (link) track(link, 'github:' + item.key);

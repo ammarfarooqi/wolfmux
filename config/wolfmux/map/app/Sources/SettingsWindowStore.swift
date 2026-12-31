@@ -49,8 +49,8 @@ final class SettingsStore: ObservableObject {
     @Published var search = "" { didSet { if search != oldValue { forgetKeys() } } }
     @Published var drafts: [String: String] = [:]
     @Published var typedKeys: [String: String] = [:]
-    /// The repositories the map knows, for the list of logins.
-    @Published private(set) var repositories: [String] = []
+    /// The repositories and account information from the Map snapshot.
+    @Published private(set) var repositories: [GitHubRepository] = []
     /// Logins typed and not saved yet, by repository.
     @Published var loginDrafts: [String: String] = [:]
     @Published var newLogin = NewLogin()
@@ -61,6 +61,7 @@ final class SettingsStore: ObservableObject {
     private var isOpen = false
     private var reading = 0
     private var readingTeams = 0
+    private var readingRepositories = false
     /// For VoiceOver: what a change led to appears far from the control. Made up in the checks.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     private var sending: Task<Void, Never>?
@@ -79,7 +80,22 @@ final class SettingsStore: ObservableObject {
         isOpen = true
         await readTeams()
         await read()
-        repositories = await github.known()
+        await readRepositories()
+    }
+
+    func readRepositories() async {
+        guard isOpen, !readingRepositories else { return }
+        readingRepositories = true
+        defer { readingRepositories = false }
+        let updated = await github.known()
+        if isOpen, !Task.isCancelled, repositories != updated { repositories = updated }
+    }
+
+    func watchRepositories() async {
+        while isOpen, !Task.isCancelled {
+            await readRepositories()
+            try? await Task.sleep(for: .seconds(5))
+        }
     }
 
     /// Nothing typed outlives the window, and no question stays open behind it.
@@ -103,6 +119,7 @@ final class SettingsStore: ObservableObject {
     func readAgain() async {
         await readTeams()
         await read()
+        await readRepositories()
     }
 
     private func readTeams() async {

@@ -164,9 +164,9 @@ word that does not come from `teamctl` is in `SettingsWindowLook.swift`, so a de
   store both wait until its end was on screen: by scrolling, with Page Down or End, or with the VoiceOver action "Go to the
   end of the changes".
 - **A typed key** leaves its field when it is sent, and when the section, the search or the window changes.
-- **GitHub.** The two rows `WOLFMUX_MAP_GITHUB` and `WOLFMUX_MAP_GITHUB_LOGINS` come in section 7; the app shows them in a
-  section of their own (`SettingsWindowGitHub.swift`). The list names the repositories of the map's snapshot and those that
-  have a login of their own. A login is a name the person types: the app does not look which ones this Mac has.
+- **GitHub.** GitHub alerts are on by default. Settings shows the account reported by the Map for each repository as
+  read-only text. **Use another account** sets an optional override for that repository. **Choose automatically** removes
+  that override. Only you can change `WOLFMUX_MAP_GITHUB` and `WOLFMUX_MAP_GITHUB_LOGINS`.
 - **The page** cannot open, read or drive this window.
 - **Checks:** `tests/map-app-settings.sh`. `SETTINGS_PICTURES=<folder>` keeps the pictures, light and dark.
 

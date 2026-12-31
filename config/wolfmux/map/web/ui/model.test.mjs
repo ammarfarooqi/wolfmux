@@ -207,8 +207,11 @@ test('GitHub PRs count once per row below approvals and stay out of the attentio
   const prs = on.trouble.slice(0, 2);
   const snapshot = { ...on, trouble: [...prs, approval, leadDown, ...others] };
   assert.equal(workCount(snapshot), 3);
-  assert.equal(alertCount(snapshot), 4);
-  assert.deepEqual(drawerAlerts(snapshot), [approval, leadDown, ...prs]);
+  const denied = on.github.repos.find(({ state }) => state === 'no_access').repo;
+  assert.equal(alertCount(snapshot), 5);
+  assert.deepEqual(drawerAlerts(snapshot), [approval, leadDown, ...prs, {
+    kind: 'github_status', key: denied.toLowerCase(), text: `The GitHub account you chose cannot see ${denied}.`,
+  }]);
   assert.deepEqual(attentionTargets(snapshot.trouble).map(({ item }) => item), [approval, others[0]]);
   assert.equal(alertCount({ ...snapshot, github: off.github }), 2);
 });
