@@ -42,7 +42,7 @@ private final class MadeUpRight: TypingRight {
 }
 
 private let askTheApp = """
-try { return await window.webkit.messageHandlers.[name].postMessage(body); } catch (error) { return 'threw ' + error; }
+try { return await window.webkit.messageHandlers[name].postMessage(body); } catch (error) { return 'threw ' + error; }
 """
 
 private let askFromFrame = """

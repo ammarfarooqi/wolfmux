@@ -45,7 +45,7 @@ TREE="$WORK/tree"
 /bin/mkdir -p "$TREE"
 # Without the Mac app's build folder: it is not in the repository and can be large.
 tar -C "$REPO" --exclude config/wolfmux/map/app/build -cf - bin config | tar -C "$TREE" -xf - || exit 1
-printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\noperator_refuse_in_check() { return 0; }\n' >>"$TREE/config/wolfmux/lib/operator.sh"
+printf '\noperator_is_human() { return 0; }\noperator_is_human_reader() { return 0; }\noperator_refuse_in_check() { return 0; }\noperator_in_check_run() { return 1; }\n' >>"$TREE/config/wolfmux/lib/operator.sh"
 
 # store-do <project> <function> <args...> — one store call on a made-up project
 cat >"$WORK/store-do" <<'SH'
