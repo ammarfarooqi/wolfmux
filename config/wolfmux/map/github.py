@@ -38,6 +38,7 @@ PUSHED_SECONDS = 7 * 86400
 OUTPUT_LIMIT = 4 * 1024 * 1024
 LOG_LIMIT = 8 * 1024 * 1024
 PUSH_LOG_LIMIT = 256 * 1024
+CONFIG_LIMIT = 1024 * 1024
 MAX_PUSH_LOGS = 20_000
 MAX_TIME_DIGITS = 12
 EVENT_LIMIT = 500
@@ -98,6 +99,17 @@ class Settings(NamedTuple):
     bad: bool = False  # Off, because the file says something that cannot be followed.
 
 
+def _is_missing(path) -> bool:
+    """Surely no such file. A folder that cannot be entered says nothing about what is in it."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
 def read_settings(path) -> Settings:
     """The two settings, by the rules of lib/config-read.sh: first line wins.
 
@@ -105,10 +117,12 @@ def read_settings(path) -> Settings:
     """
     found = {}
     # The shell reader follows a link too: this file is the person's own, and may live elsewhere.
-    data = _read_file(os.path.realpath(path), 1024 * 1024)
-    if data is None and os.path.lexists(path):
-        return Settings(False, {}, True)  # It may say "off": what cannot be read is not the default.
-    for line in (data or b"").decode("utf-8", "replace").split("\n"):
+    data = _read_file(os.path.realpath(path), CONFIG_LIMIT + 1)
+    if data is None and _is_missing(path):
+        data = b""
+    if data is None or len(data) > CONFIG_LIMIT:
+        return Settings(False, {}, True)  # It may say "off": what cannot be read whole is not the default.
+    for line in data.decode("utf-8", "replace").split("\n"):
         key, equals, value = line.partition("=")
         key = "".join(key.split())
         if equals and not line.startswith("#") and key in (SETTING, LOGINS_SETTING):
@@ -312,6 +326,7 @@ class _Repo:
         self.capped = False
         self.checked = None
         self.login = self.source = None  # What the last good answer came through, "detected" or "set".
+        self.passed = frozenset()  # Accounts without a token when it was their turn.
         self.start = None  # Nothing from before the first good read makes an Activity line.
         self.fails = 0
         self.wait_until = float("-inf")
@@ -328,10 +343,11 @@ class _Repo:
         self.__init__(self.name)
         self.places = places
 
-    def candidates(self, accounts) -> list:
-        """The accounts in the order to try: the one that could read it, the owner's own, the active one, the rest."""
+    def candidates(self, accounts, afresh=False) -> list:
+        """The accounts in the order to try: the one that could read it (not `afresh`), the owner's own, the
+        active one, the rest."""
         owner = self.name.partition("/")[0].lower()
-        return sorted(accounts, key=lambda login: (login != self.login, login.lower() != owner))
+        return sorted(accounts, key=lambda login: (afresh or login != self.login, login.lower() != owner))
 
     def failed(self, state, now):
         self.state = state
@@ -590,16 +606,27 @@ class GitHub:
     def _read(self, generation, gh, repo, override, accounts, tokens) -> bool:
         """Read one repository, if it is due, through the first account that can. False: the settings changed.
 
-        Only "this account cannot read it" goes on to the next one. No answer, or a limit, says nothing
-        about the account, so it ends the search until the next try.
+        "This account cannot read it" goes on to the next one, and so does an account without a token. No
+        answer, a refused token or a limit says nothing about the account, so it ends the search until the
+        next try. When an account without a token has one again, there is one search from the start.
         """
         order = [override] if override else repo.candidates(accounts)
         if self._is_paused(order[0]):
             repo.state = "limited"
             return True
-        if self._now() < repo.wait_until:
+        back = set()
+        for login in () if override else repo.passed.intersection(accounts):
+            if login not in tokens:
+                tokens[login] = self._token(generation, gh, login)
+            if generation is not self._generation:
+                return False
+            if tokens[login]:
+                back.add(login)
+        if back:
+            order = repo.candidates(accounts, afresh=True)
+        elif self._now() < repo.wait_until:
             return True
-        state = "no_account"
+        passed, state = repo.passed - back, "no_account"
         for login in order:
             if self._is_paused(login):
                 state = "limited"
@@ -613,6 +640,7 @@ class GitHub:
                 state = "unreachable"
                 if login == repo.login:
                     break
+                passed |= {login}
                 continue
             answer = self._ask(generation, gh, repo, login, "set" if override else "detected", tokens[login])
             if answer is None:
@@ -626,6 +654,7 @@ class GitHub:
             self._follow_settings()
             if generation is not self._generation:
                 return False
+            repo.passed = passed
             if state != "ok":
                 repo.failed(state, self._now())
         repo.link(self._wall())

@@ -222,6 +222,22 @@ class OffTests(Case):
         self.assertEqual(self.round()["github"]["state"], "bad_settings")
         self.assertEqual(self.calls(), [])
 
+    def test_an_off_that_cannot_be_reached_is_not_the_default(self):
+        folder = self.root / "closed"
+        folder.mkdir()
+        file, link, long = folder / "config", self.root / "link", self.root / "long"
+        file.write_text("WOLFMUX_MAP_GITHUB=off\n")
+        link.symlink_to(self.root / "nowhere")
+        long.write_text("WOLFMUX_MAP_GITHUB=off\n" + "#\n" * 1024 * 1024)
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        for path in (file, link, long, long / "config"):
+            with self.subTest(path.name):
+                self.assertEqual(github.read_settings(path), (False, {}, True))
+        for path in (self.root / "none", self.root / "no-folder/config"):
+            with self.subTest(path.name):
+                self.assertEqual(github.read_settings(path), (True, {}, False))
+
     def test_without_the_setting_it_is_on(self):
         self.agent("alpha", self.clone())
         self.says(answer())
@@ -790,7 +806,7 @@ class WaitTests(Case):
             (error("NOT_FOUND", {"repository": None}), 1, "no_account"), (error("FORBIDDEN"), 1, "no_account"),
             (error("RATE_LIMITED"), 1, "limited"), (error("SOMETHING"), 1, "unreachable"),
             ('{"message":"You have exceeded a secondary rate limit","status":"403"}', 1, "limited"),
-            ('{"message":"Bad credentials","status":"401"}', 1, "no_account"),
+            ('{"message":"Bad credentials","status":"401"}', 1, "unreachable"),
             ('{"data":{"repository":null,"rateLimit":{}}}', 0, "no_account"),
             ("{broken", 0, "unreachable"), ("[]", 0, "unreachable"), ("null", 0, "unreachable"),
             ('{"data":{}}', 0, "unreachable"), ("[" * 100000, 0, "unreachable"), ("<html>", 1, "unreachable"),
@@ -1057,8 +1073,9 @@ class DetectedLoginTests(Case):
 
     def test_only_a_real_no_goes_on_to_the_next_account(self):
         self.gives("two", answer())
-        for out, state in (('{"errors":[{"type":"RATE_LIMITED"}]}', "limited"), ("", "unreachable")):
-            with self.subTest(state):
+        for out, state in (('{"errors":[{"type":"RATE_LIMITED"}]}', "limited"), ("", "unreachable"),
+                           ('{"message":"Bad credentials","status":"401"}', "unreachable")):
+            with self.subTest(out):
                 self.gives("one", out, code=1)
                 self.assertEqual(self.row(1000), (state, None, None))
                 self.assertEqual(self.asked(), ["one"])
@@ -1097,17 +1114,56 @@ class DetectedLoginTests(Case):
         self.round(30)
         self.assertEqual(self.asked(), [])
 
-    def test_an_account_without_a_token_is_passed_over_but_a_chosen_one_is_kept(self):
+    def test_an_account_without_a_token_is_passed_over_until_it_has_one(self):
         self.logins({"two": OTHER_TOKEN})
         self.hosts(["one", "two"])
         self.gives("two", NO)
         self.assertEqual(self.row(), ("unreachable", None, None))
         self.gives("two", answer())
         self.assertEqual(self.row(), ("ok", "two", "detected"))
+        self.assertEqual(self.row(), ("ok", "two", "detected"))
         self.asked()
+        self.gives("one", answer())
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.assertEqual(self.row(), ("ok", "one", "detected"))
+        self.assertEqual(self.row(), ("ok", "one", "detected"))
+        self.assertEqual(self.asked(), ["one", "one"])
+
+    def test_a_token_that_is_back_starts_one_search_and_no_more(self):
+        self.logins({"two": OTHER_TOKEN})
+        self.hosts(["one", "two"])
+        self.gives("two", answer())
+        self.row()
+        for out, state in ((NO, "ok"), ("", "unreachable")):
+            with self.subTest(state):
+                self.logins({"two": OTHER_TOKEN})
+                self.hosts(["one", "two"])
+                self.hub._repos[SHOP].passed = frozenset({"one"})
+                self.asked()
+                self.gives("one", out, code=1)
+                self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+                self.assertEqual(self.row(), (state, "two", "detected"))
+                self.assertEqual(self.row(1000), ("ok", "two", "detected"))
+                self.assertEqual(self.asked(), ["one", "two", "two"] if state == "ok" else ["one", "two"])
+
+    def test_a_token_that_is_back_does_not_wait(self):
+        self.logins({"two": OTHER_TOKEN})
+        self.hosts(["one", "two"])
+        self.gives("two", NO)
+        for _ in range(5):
+            self.row()
+        self.gives("one", answer())
+        self.logins({"one": TOKEN, "two": OTHER_TOKEN})
+        self.assertEqual(self.row(60), ("ok", "one", "detected"))  # Its next turn was due later.
+
+    def test_the_chosen_one_without_a_token_is_kept(self):
+        self.gives("one", NO)
+        self.gives("two", answer())
+        self.assertEqual(self.row(), ("ok", "two", "detected"))
+        self.asked()
+        self.gives("one", answer())
         self.logins({"one": TOKEN})
         self.hosts(["one", "two"])
-        self.gives("one", answer())
         self.assertEqual(self.row(), ("unreachable", "two", "detected"))
         self.assertEqual(self.asked(), [])
 

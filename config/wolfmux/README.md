@@ -570,13 +570,14 @@ An agent cannot change them, and neither can the settings page in the browser. A
 - **Which login.** The map finds it. Of the accounts signed in to `gh` for github.com (at most 10) it tries the one named
   like the owner of the repository, then the active one, then the rest, and keeps the first that can read the repository
   for as long as the map runs. Two things make it go on to the next account: a clear "cannot read", and an account that
-  `gh` gives no token for. A timeout, a rate limit or no network does not, and neither does a missing token for the
-  account it already found for that repository. When no account can read it, the map says so and tries again later, and at once when you sign in to
+  `gh` gives no token for; when that one has a token again, the map searches once more from the start. A timeout, a rate
+  limit, an expired login or no network does not, and neither does a missing token for the account it already found for
+  that repository. When no account can read it, the map says so and tries again later, and at once when you sign in to
   another account. It never switches the active login of `gh`.
 - **Your own choice.** `WOLFMUX_MAP_GITHUB_LOGINS` names the login for single repositories. That login is used alone, with
   no other account in its place.
-- **A mistake in the file.** A value other than `on` or `off`, or a login list that cannot be read, turns it off, and the
-  map says that the settings are wrong.
+- **A mistake in the file.** A value other than `on` or `off`, or a login list that cannot be read, turns it off, and so
+  does a file that is there but cannot be read or is over 1 MB. The map says that the settings are wrong.
 - **What goes away.** Turning it off, or another login for a repository (named by you or found by the map), removes what
   was read before, also its lines in **Activity**. For the page, `/api/snapshot` and `/api/events` both carry
   `github.events_id`: a random value that is new each time the server drops such lines and at each start. When it
