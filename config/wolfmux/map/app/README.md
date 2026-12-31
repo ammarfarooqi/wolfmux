@@ -83,8 +83,8 @@ installed `teamctl` does not know what the map asks for.
 
 ## Touch ID in place of the word
 
-**Not joined yet:** `teamctl map touch list`, `answer <id>` and `enroll` do not exist. Until then the sheet does not open
-by itself, and the menu commands say what `teamctl` answered. The check (`../touch.py`) and the app's side are tested.
+With a key set up, preparing a list on the map opens the sheet, and the page shows "Confirm with Touch ID" in place of the
+Terminal text. Without one, the page keeps the command and names **Set Up Touch ID…**. The word in a terminal always works.
 
 - **Who decides.** `teamctl` makes the list, its text, a one-time number and its end (2 minutes), and checks a signature over all
   of them and the data folder with the enrolled public key. The app only shows the text and carries the signature. A
@@ -97,6 +97,11 @@ by itself, and the menu commands say what `teamctl` answered. The check (`../tou
 - **The list** (`TouchSheet.swift`) is native text from `teamctl`. When the page has prepared a list the app only looks whether one
   waits. It asks for the finger only after a click on the button, which has no shortcut key. The button works only once the end of
   the list has been on screen, and the page can change nothing on an open sheet.
+- **The page** (`AnswerAsk.swift`) may ask two things: can a touch be used, and please show the list. It names no list and no
+  answer, and it hears nothing about the touch. After a press on its button the app also says why there is nothing to show.
+- **Each answer is checked again.** `teamctl map touch answer` starts one process per answer and gives it the signed list and the
+  signature on stdin. That process checks the signature itself and takes the project, the task or question and the text only
+  from the signed list. So when a send stops in the middle, the rest can still be sent for about 10 minutes, and nothing else.
 - **One touch, one setting.** The settings window asks `teamctl setting touch ask` for the change as text: the value before and
   after, for whom, and what it allows. The same key signs it, under a first line of its own, so a signature for a list is none for
   a setting. `teamctl setting touch answer` takes the setting, the values and the place from the signed text only, refuses when
@@ -107,7 +112,7 @@ by itself, and the menu commands say what `teamctl` answered. The check (`../tou
   there to `/usr/bin/security` on standard input: it is in no argument, file, log or message. Another key than the confirmed one
   is refused, and so is an item that changed since it was shown. teamctl reads the item back before it says that it is stored.
 - **One touch, one list.** Production, money, deleting and credentials stand alone. The words of an ask can raise its risk,
-  never lower it.
+  never lower it. `teamctl` splits a list with such answers before it shows it, and the page follows the parts.
 - **Not protected:** a program of the same user can copy the key's file and raise a prompt of its own, or change the enrolled
   key or the store. It cannot sign without your finger. So the prompt and the list show the same code: never touch for a prompt
   you did not just ask for. Every list accepted by touch is kept in `answers.jsonl` with its code and text,

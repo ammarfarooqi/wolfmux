@@ -51,6 +51,7 @@ func checkTouch(home: String, keyFile: String, picture: String) -> Never {
                 }
                 // What the page can cause while a list is on screen: nothing.
                 sheet.open(over: nil, quietly: true)
+                sheet.openFromPage(over: nil, isPressed: true)
                 guard sheet.state == .waiting else { fail("the page changed a list on screen") }
                 if !sheet.sawTheEnd {
                     try await Task.sleep(nanoseconds: 2_500_000_000)
@@ -67,6 +68,7 @@ func checkTouch(home: String, keyFile: String, picture: String) -> Never {
             print("end \(sheet.status.debugDescription)")
             let last = sheet.status
             sheet.open(over: nil, quietly: true)
+            sheet.openFromPage(over: nil, isPressed: true)
             try await Task.sleep(nanoseconds: 1_000_000_000)
             guard sheet.status == last, sheet.state == .ended else { fail("the page cleared: \(last)") }
             print("after a page look: still there")
