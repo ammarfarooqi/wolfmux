@@ -80,7 +80,10 @@ async function main() {
     await alerts.first().waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await page.locator(DIRECTORY).filter({ visible: true }).first().click();
-    await page.locator('.map-github-directory').getByText('New login title').first().waitFor();
+    // The pull request has an agent, so it is on the agent's card; the directory says that the repository was read.
+    const directory = page.locator('.map-github-directory').filter({ visible: true });
+    await directory.locator('.map-github-row').filter({ hasText: SHOP }).filter({ hasText: 'Checked' }).waitFor();
+    assert.equal(await directory.getByText('No agent branch has an open pull request.').count(), 0);
 
     assert.deepEqual(errors, []);
     console.log('passed');
