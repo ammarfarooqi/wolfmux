@@ -419,7 +419,30 @@ test('the parts of a split list stay the own list, and a failed part stays in vi
   assert.ok(page.shows('Results'));
   assert.ok(page.shows('Failed'));
 
+  // A second part that went wrong stands beside the first.
+  store.recent = [list(two, 'refused', 'not_run'), ...store.recent.slice(1)];
+  await page.poll();
+  assert.ok(page.shows('Failed'));
+  assert.ok(page.shows('Did not run'));
+
   store.waiting = list('f'.repeat(32), 'waiting');
   await page.poll();
   assert.ok(page.shows('Another list is waiting'));
+});
+
+test('a page that did not prepare the split list keeps its failed part in view too', async (t) => {
+  const page = await preparedInTheApp(t, { state: 'ready' });
+  const { list, store } = page;
+  const [first, part] = ['e'.repeat(32), 'e'.repeat(32) + '-0a0a0a0a0a0a'];
+  store.recent = [list(store.id, 'finished', 'done')];
+  store.waiting = list(first, 'waiting');
+  await page.poll();
+  assert.ok(page.shows('Another list is waiting'));
+  store.recent = [list(first, 'finished', 'failed'), ...store.recent];
+  store.waiting = list(part, 'waiting');
+  await page.poll();
+  store.recent = [list(part, 'finished', 'done'), ...store.recent];
+  store.waiting = null;
+  await page.poll();
+  assert.ok(page.shows('Failed'));
 });

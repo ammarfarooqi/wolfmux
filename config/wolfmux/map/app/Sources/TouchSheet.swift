@@ -71,7 +71,7 @@ final class TouchSheet: NSObject {
             switch result {
             case .success(let found?): self.show(found, note: "")
             case .success(nil): if quietly { return self.set(.empty, note: "") }; self.end("No answer list waits. Prepare one on the map first.")
-            case .failure(let problem): if quietly { return self.set(.empty, note: "") }; self.end(problem.text)
+            case .failure(let problem): if quietly { return self.set(.empty, note: "") }; self.end(problem.text + "\n" + TouchSheet.wordStillWorks)
             }
             if let parent, self.window.sheetParent == nil { parent.beginSheet(self.window) }
         }
@@ -95,7 +95,7 @@ final class TouchSheet: NSObject {
                 self.askForTouch(fresh)
             case .success(let fresh?): self.show(fresh, note: "The list has changed. Read it again.")
             case .success(nil): self.end("This list is no longer waiting. Nothing was sent.")
-            case .failure(let problem): self.end(problem.text)
+            case .failure(let problem): self.end(problem.text + "\n" + TouchSheet.wordStillWorks)
             }
         }
     }

@@ -135,6 +135,15 @@ function requestMessage(error) {
   return 'Could not read the command list. Try again.';
 }
 
+// The app gives each risky answer a list of its own. Its id is the id of the first list and an ending.
+function familyOf(id) {
+  return id.replace(/-[0-9a-f]{12}$/, '');
+}
+
+function isDone(list) {
+  return list.items.every(({ state }) => state === 'done' || state === 'sent');
+}
+
 function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0')).join('');
@@ -508,9 +517,8 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     return rows;
   }
 
-  // The app gives each risky answer a list of its own. Its id is the id of the first list and an ending.
   function isOwn(id) {
-    return Boolean(ownId && id) && (id === ownId || id.startsWith(ownId + '-'));
+    return Boolean(ownId && id) && familyOf(id) === ownId;
   }
 
   async function askApp(question) {
@@ -585,10 +593,11 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
       expired: ' · Expired', unknown: ' · Terminal stopped' };
     const heading = track(element('h3', 'heading', 'Results' + (suffix[list.state] ?? '')), 'results');
     heading.tabIndex = -1;
+    const others = recent.filter((part) => part.id !== list.id && familyOf(part.id) === familyOf(list.id) && !isDone(part));
     return [
       heading,
       element('div', 'meta', 'Check number ' + list.check),
-      listItems(list, false),
+      ...[list, ...others].map((part) => listItems(part, false)),
       track(button(surface === 'answer' ? 'Back to questions' : 'Back to tasks', () => {
         result = null;
         requestText = '';
@@ -668,9 +677,8 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
       if (ownAnswers) allSent = questions?.settleAnswers(ownAnswers, completed.items);
       questions?.refresh();
     }
-    // The good end of one part must not hide what went wrong in another part of the same list.
-    const isDone = (list) => list.items.every(({ state }) => state === 'done' || state === 'sent');
-    const keepsResult = result && isOwn(result.id) && isOwn(completed.id) && !isDone(result) && isDone(completed);
+    // What went wrong in one part of a list stays in view; resultsView() adds the other parts to it.
+    const keepsResult = result && familyOf(result.id) === familyOf(completed.id) && !isDone(result);
     if (!keepsResult) result = allSent ? null : completed;
     if (result && surface === 'answer' && (root.contains(document.activeElement) || savedFocus?.key === 'prepared')) {
       savedFocus = { key: 'results' };
