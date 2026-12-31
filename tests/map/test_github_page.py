@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The real map server and the real page after a login change: what the old login read leaves Activity.
+"""The real map server and the real page: after a login change what the old login read leaves Activity, and the page
+says in words what the server found out about the accounts.
 
-github-login-page.cjs works the page; this side changes the settings and what GitHub "says". Only gh is a
+github-login-page.cjs and github-accounts-page.cjs work the page; this side changes the settings and what GitHub "says". Only gh is a
 stand-in, and a round of questions comes every second instead of every minute.
 """
 
@@ -54,20 +55,30 @@ class LoginPageTests(Case):
         self.settings("one")
 
     def github_says(self, login, what):
+        if what == "none":
+            return self.gives(login, json.dumps({"data": {"repository": None}, "errors": [{"type": "NOT_FOUND"}]}), 1)
         facts = {"quiet": {}, "failed": {"checks": rollup({"FAILURE": 1})},
                  "conflict": {"checks": rollup({"FAILURE": 1}), "mergeable": "CONFLICTING"}}[what]
         out = answer([pull(NUMBERS[login], self.oid, title=TITLES[login], **facts)], reset=int(time()) + 1800)
+        self.gives(login, out, 0)
+
+    def gives(self, login, out, code):
         path = self.root / "answers" / TOKENS[login] / SHOP.replace("/", "+")
         path.parent.mkdir(exist_ok=True)
         # In one step: the stand-in may be reading it.
-        path.with_suffix(".new").write_text(json.dumps({"out": out, "code": 0}))
+        path.with_suffix(".new").write_text(json.dumps({"out": out, "code": code}))
         path.with_suffix(".new").replace(path)
 
     def settings(self, login):
-        text = "WOLFMUX_MAP_GITHUB=" + ("off\n" if login == "off" else f"on\nWOLFMUX_MAP_GITHUB_LOGINS={SHOP}={login}\n")
+        text = {"off": "WOLFMUX_MAP_GITHUB=off\n", "default": "#WOLFMUX_MAP_GITHUB=on\n",
+                "broken": "WOLFMUX_MAP_GITHUB=yes\n"}.get(
+                    login, f"WOLFMUX_MAP_GITHUB=on\nWOLFMUX_MAP_GITHUB_LOGINS={SHOP}={login}\n")
         new = self.root / "config.new"
         new.write_text(text)
         new.replace(self.config)
+
+    def accounts(self, which):
+        self.logins(TOKENS if which == "all" else {})
 
     def line(self, process, seconds):
         self.assertTrue(select.select([process.stdout], [], [], seconds)[0], "no answer in time")
@@ -84,7 +95,7 @@ class LoginPageTests(Case):
         self.addCleanup(end)
         return process
 
-    def trial(self, theme):
+    def trial(self, theme, script="github-login-page.cjs"):
         server = self.start(
             sys.executable, "-B", "-c", SERVER.format(gh=str(self.gh)), "--no-open", "--socket", "wolfmux-map-test-none",
             "--", str(self.root / "data"), str(self.root / "teamctl"),
@@ -92,10 +103,10 @@ class LoginPageTests(Case):
                  "PYTHONPATH": os.environ["PYTHONPATH"]})
         url = self.line(server, 20)
         self.assertTrue(url.startswith("http://127.0.0.1:"), url)
-        page = self.start(BROWSER, str(HERE / "github-login-page.cjs"), url, theme, stdin=subprocess.PIPE)
+        page = self.start(BROWSER, str(HERE / script), url, theme, stdin=subprocess.PIPE)
         while (said := self.line(page, 60)).startswith("do "):
             _, what, *words = said.split()
-            {"says": self.github_says, "settings": self.settings}[what](*words)
+            {"says": self.github_says, "settings": self.settings, "accounts": self.accounts}[what](*words)
             page.stdin.write("done\n")
             page.stdin.flush()
         self.assertEqual(said, "passed", "" if said else page.stderr.read())
@@ -105,6 +116,17 @@ class LoginPageTests(Case):
 
     def test_islands(self):
         self.trial("islands")
+
+    def accounts_trial(self, theme):
+        self.github_says("one", "none")
+        self.settings("default")
+        self.trial(theme, "github-accounts-page.cjs")
+
+    def test_accounts_archipelago(self):
+        self.accounts_trial("archipelago")
+
+    def test_accounts_islands(self):
+        self.accounts_trial("islands")
 
 
 if __name__ == "__main__":
