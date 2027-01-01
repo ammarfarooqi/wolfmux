@@ -561,20 +561,25 @@ probe_stop() {
   tmux -L "$PROBE_SOCKET" kill-server 2>/dev/null
   /bin/rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$PROBE_SOCKET"
 }
+probe_wait() {
+  local marker="$1" attempt
+  tmux -L "$PROBE_SOCKET" refresh-client -S 2>/dev/null
+  for attempt in $(seq 1 60); do
+    [ -e "$marker" ] && break
+    sleep 0.5
+  done
+}
 probe_run
+probe_wait "$PROBE/by-path"
 check "with the option unset, tmux.conf's fallback runs the bare teamctl on PATH" \
   'test -e "$PROBE/by-path" && test ! -e "$PROBE/by-option"'
 /bin/rm -f "$PROBE/by-path" "$PROBE/by-option"
 tmux -L "$PROBE_SOCKET" set-option -g @wolfmux_teamctl "$PROBE/stub" 2>/dev/null
-tmux -L "$PROBE_SOCKET" refresh-client -S 2>/dev/null
 # tmux lets the #() job of the OLD command string run once or twice more after the format changes,
 # so a by-path file can appear right after the switch (4 runs in 5, t111). That is the old job
 # draining, not the new format using PATH. So: wait until the option's job has run, let the old job
 # drain, clear both files, and judge the steady state: the option's job runs again and PATH's does not.
-for _w in $(seq 1 60); do
-  [ -e "$PROBE/by-option" ] && break
-  sleep 0.5
-done
+probe_wait "$PROBE/by-option"
 sleep 4
 /bin/rm -f "$PROBE/by-path" "$PROBE/by-option"
 for _w in $(seq 1 60); do
