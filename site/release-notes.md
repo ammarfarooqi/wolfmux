@@ -5,6 +5,8 @@ draft: false
 
 ## v1.34.0 · January 2, 2027
 
+**Touch ID in this version:** adding an agent and sending a note each ask for your finger every time. One touch for a whole session comes in the next version.
+
 ### Map
 
 - **Find your work.** The Map has one toolbar across its themes. Search shows task texts and shared notes as written, alongside teams and agents. Use the Monitor for a view of all agents, Focus for one agent, and Schedules to see upcoming work.
@@ -19,7 +21,7 @@ draft: false
 
 ### Known in this version
 
-- Touch ID asks for a new touch for each confirmation list. The reusable ten-minute unlock is deferred.
+- Each answer list and each protected setting also asks for its own touch.
 - The Map action rollout currently covers **Add agent** and **Capture text**. New team, End team, Stop, Restart, Delete, pictures, and dictation are deferred.
 - Removing an agent (`teamctl remove`) or the automatic cleanup of finished agents can miss new files inside a checked-out submodule that is set to `ignore=all`, and remove can delete them without asking. Look into those submodules first.
 - macOS may warn the first time you open Wolfmux Map because Apple has not checked the app. See [opening the app for the first time](/wiki/installation/#first-open-on-macos).
