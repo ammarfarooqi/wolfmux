@@ -1,0 +1,56 @@
+.mini {
+  position: absolute;
+  top: var(--mini-top, 0px);
+  right: 0;
+  bottom: var(--mini-bottom, 0px);
+  left: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 8px max(12px, min(var(--mini-right, 0px), 40%)) 12px max(12px, min(var(--mini-left, 0px), 40%));
+  background: var(--map-ui-background, #f5f5f5);
+  color: var(--map-ui-foreground, #242424);
+  font: 14px/1.4 system-ui, sans-serif;
+}
+/* The map key describes islands and figures, which this view does not have. */
+.wm-ui .wm-legend { display: none; }
+.mini-heading { margin: 0; font-size: 1.25rem; }
+.mini-sampled, .mini-about { margin: 2px 0 8px; color: var(--map-ui-muted, #555); }
+.mini ul { list-style: none; margin: 0; padding: 0; }
+.mini-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; align-items: start; }
+.mini-team {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--map-ui-border, #a0a0a0);
+  border-radius: 8px;
+  background: var(--map-ui-surface, #ededed);
+}
+.mini-team h2 { margin: 0; font-size: 1rem; }
+.mini button { font: inherit; color: inherit; cursor: pointer; text-align: start; }
+.mini-team-name { border: 0; background: none; padding: 2px 0; font-weight: 700; overflow-wrap: anywhere; }
+.mini-agents { display: grid; gap: 6px; }
+.mini-agent {
+  display: grid;
+  grid-template-columns: 1.2em minmax(0, 1fr);
+  gap: 1px 6px;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid var(--map-ui-border, #a0a0a0);
+  border-radius: 6px;
+  background: transparent;
+}
+.mini-agent[aria-pressed='true'] { border-width: 3px; padding: 4px; }
+.mini-agent > :not(.mini-glyph) { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+.mini-glyph { grid-column: 1; grid-row: 1; font-weight: 700; }
+.mini-who { font-weight: 600; }
+.mini-signal, .mini-context { color: var(--map-ui-muted, #555); }
+.mini-context { display: flex; align-items: center; gap: 8px; }
+.mini-bar { flex: 1; max-width: 140px; height: 6px; border: 1px solid currentColor; border-radius: 3px; overflow: hidden; }
+.mini-bar > span { display: block; height: 100%; background: var(--map-ui-accent, #235b70); }
+.mini button:focus-visible { outline: 3px solid var(--map-ui-accent, #235b70); outline-offset: 2px; }
+/* Who waits on a person and who works are seen at a glance: a mark, weight and an edge, then colour. */
+.mini-agent.mini-working { border-inline-start: 5px solid var(--map-ui-accent, #235b70); }
+.mini-agent.mini-working .mini-who, .mini-agent.mini-working .mini-signal { color: var(--map-ui-foreground, #242424); font-weight: 700; }
+.mini-agent.mini-person { border: 3px double var(--map-ui-danger, #9c2b1f); border-inline-start: 8px solid var(--map-ui-danger, #9c2b1f); }
+.mini-agent.mini-person strong, .mini-agent.mini-person .mini-glyph { color: var(--map-ui-danger, #9c2b1f); font-weight: 800; }
+.mini-agent.mini-brief { border-color: transparent; padding-block: 0; color: var(--map-ui-muted, #555); }
+.mini-line > span { margin-inline-end: 8px; }

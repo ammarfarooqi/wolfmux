@@ -7,8 +7,11 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import threading
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
+import key_place
 import touch
 
 NOW = 1_800_000_000
@@ -53,9 +56,10 @@ class TouchCase(unittest.TestCase):
         (self.data / "map").mkdir(parents=True, mode=0o700)
         self.folder = self.data / "map" / "touch"
         self.key = Key(self.temp.name)
+        self.place = key_place.KeyPlace(self.temp.name).use()
 
     def enroll(self, key=None):
-        return touch.enroll(self.data, (key or self.key).public, NOW)
+        return self.place.store((key or self.key).public)
 
     def ask(self, asked=None, now=NOW, text="1. shop / web: \"Fix it\""):
         return touch.challenge(self.data, asked or plan("Fix it"), text, now)
@@ -151,10 +155,11 @@ class Accept(TouchCase):
 
     def test_a_new_key_ends_what_was_open(self):
         other = Key(self.temp.name, "other")
-        asked = self.ask()
-        self.enroll(other)
         for key in (self.key, other):
-            self.refused("no open", touch.accept, self.data, plan("Fix it"), key.sign(message_of(asked)), NOW)
+            self.enroll()
+            asked = self.ask()
+            self.enroll(other)
+            self.refused("does not fit", touch.accept, self.data, plan("Fix it"), key.sign(message_of(asked)), NOW)
 
     def test_a_torn_record_hides_no_other(self):
         for _ in range(2):
@@ -167,6 +172,24 @@ class Accept(TouchCase):
         signature = self.key.sign(message_of(self.ask()))
         (self.folder / "answers.jsonl").mkdir()
         self.refused("written down", touch.accept, self.data, plan("Fix it"), signature, NOW)
+
+    def test_openssl_gets_no_file_that_another_program_can_swap(self):
+        """The key comes from a place of root. A copy of it in a folder of the user would undo that."""
+        calls, run = [], touch.subprocess.run
+
+        def seen(command, **named):
+            calls.append(command)
+            return run(command, **named)
+
+        signature = self.key.sign(message_of(self.ask()))
+        before = len(os.listdir("/dev/fd"))
+        with mock.patch.object(touch.subprocess, "run", seen):
+            touch.accept(self.data, plan("Fix it"), signature, NOW)
+        [command] = calls
+        for name in ("-verify", "-signature"):
+            self.assertRegex(command[command.index(name) + 1], r"^/dev/fd/[0-9]+$")
+        self.assertEqual(len(command), 7)  # What is signed comes on standard input, not from a file.
+        self.assertEqual(len(os.listdir("/dev/fd")), before)
 
     def test_openssl_from_the_path_or_environment_is_not_used(self):
         fake = Path(self.temp.name) / "openssl"
@@ -216,40 +239,149 @@ class Files(TouchCase):
         self.ask()
         self.assertEqual(self.folder.stat().st_mode & 0o777, 0o700)
         files = list(self.folder.iterdir())
-        self.assertGreaterEqual(len(files), 3)
+        self.assertGreaterEqual(len(files), 2)
         self.assertEqual({file.stat().st_mode & 0o777 for file in files}, {0o600})
 
-    def test_a_folder_or_key_others_can_reach(self):
+    def test_a_data_folder_others_can_reach(self):
         self.enroll()
-        (self.folder / "key.json").chmod(0o644)
-        self.refused("private", self.ask)
-        (self.folder / "key.json").chmod(0o600)
+        self.ask()
         self.folder.chmod(0o755)
         self.refused("private", self.ask)
 
-    def test_a_link_in_place_of_the_key(self):
+
+class Place(TouchCase):
+    """The key counts only from the place that an administrator alone can write."""
+
+    def setUp(self):
+        super().setUp()
         self.enroll()
-        moved = Path(self.temp.name) / "moved"
-        (self.folder / "key.json").rename(moved)
-        (self.folder / "key.json").symlink_to(moved)
-        self.refused("plain file", self.ask)
 
+    def owned(self, *mine):
+        """For the length of a test: root owns everything here except `mine`."""
+        mine, real = {path.lstat().st_ino for path in mine}, os.fstat
 
-class Enroll(TouchCase):
-    def test_what_is_no_p256_key(self):
-        off_curve = base64.b64encode(base64.b64decode(self.key.public)[:-1] + b"\0").decode()
-        for bad in ("", "x", self.key.public[:-8], off_curve, Key(self.temp.name, "k", "secp384r1").public):
-            self.refused("key", touch.enroll, self.data, bad, NOW)
-        self.assertFalse((self.folder / "key.json").exists())
+        def fstat(fd):
+            info = real(fd)
+            owner = os.getuid() if info.st_ino in mine else 0
+            return SimpleNamespace(st_mode=info.st_mode, st_uid=owner, st_nlink=info.st_nlink, st_mtime=info.st_mtime)
+        touch.KEY_OWNER = 0
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(touch.os, "fstat", fstat).start()
 
-    def test_the_offered_key_and_its_name(self):
-        self.refused("no key", touch.offered, self.data)
-        self.folder.mkdir(mode=0o700, exist_ok=True)
-        offer = self.folder / "offered.pub"
-        offer.write_text(self.key.public + "\n")
-        offer.chmod(0o600)
-        self.assertEqual(touch.offered(self.data), self.key.public)
+    def test_the_product_has_one_fixed_place_of_root(self):
+        source = Path(touch.__file__).read_text()
+        self.assertIn('\nKEY_PARENT = "/Library/Application Support"\nKEY_FOLDER = "Wolfmux"\nKEY_OWNER = 0\n', source)
+        self.assertEqual(source.count("KEY_PARENT"), 2)
+        self.assertEqual(source.count("KEY_OWNER"), 2)
+        self.assertNotRegex(source, r"os\.environ|getenv|expanduser")
+
+    def test_the_key_its_name_and_its_date(self):
+        os.utime(self.place.file, (NOW, NOW))
+        self.assertEqual(touch.stored_key(), {"key": self.key.public, "name": touch.key_name(self.key.public), "since": NOW})
         self.assertRegex(touch.key_name(self.key.public), r"\A[A-Z2-7]{4}(-[A-Z2-7]{4}){3}\Z")
+
+    def test_everything_of_root_is_taken(self):
+        self.owned()
+        self.assertEqual(touch.stored_key()["key"], self.key.public)
+
+    def test_a_file_or_folder_of_the_user(self):
+        for path in (self.place.file, self.place.folder, self.place.parent):
+            with self.subTest(path.name):
+                self.owned(path)
+                self.refused("without an administrator", touch.stored_key)
+                mock.patch.stopall()
+
+    def test_a_file_or_folder_that_others_can_write(self):
+        for path in (self.place.file, self.place.folder, self.place.parent):
+            right = path.stat().st_mode & 0o777
+            for more in (0o020, 0o002):
+                with self.subTest(path.name, more=more):
+                    path.chmod(right | more)
+                    self.refused("without an administrator", touch.stored_key)
+            path.chmod(right)
+        self.assertIsNotNone(touch.stored_key())
+
+    def test_a_link_in_place_of_the_file_or_a_folder(self):
+        for path in (self.place.file, self.place.folder, self.place.parent):
+            with self.subTest(path.name):
+                moved = path.with_name("moved")
+                path.rename(moved)
+                path.symlink_to(moved)
+                self.refused("not a plain", touch.stored_key)
+                path.unlink()
+                moved.rename(path)
+        os.link(self.place.file, self.place.folder / "second")
+        self.refused("without an administrator", touch.stored_key)
+
+    def test_a_folder_or_pipe_in_place_of_the_file(self):
+        self.place.file.unlink()
+        self.place.file.mkdir()
+        self.refused("without an administrator", touch.stored_key)
+        self.place.file.rmdir()
+        os.mkfifo(self.place.file, 0o644)
+        self.refused("without an administrator", touch.stored_key)
+
+    def test_the_key_of_another_user(self):
+        self.place.file.rename(self.place.folder / f"touch-{os.getuid() + 1}.json")
+        self.assertIsNone(touch.stored_key())
+        self.refused("not set up", self.ask)
+
+    def test_the_old_file_of_the_user_counts_for_nothing(self):
+        self.place.file.unlink()
+        self.folder.mkdir(mode=0o700, exist_ok=True)
+        old = self.folder / "key.json"
+        old.write_text(json.dumps({"v": 1, "key": self.key.public, "enrolled": NOW}))
+        old.chmod(0o600)
+        self.assertIsNone(touch.stored_key())
+        self.refused("not set up", self.ask)
+        for missing in (self.place.folder, self.place.parent):
+            missing.rmdir()
+            self.assertIsNone(touch.stored_key())
+
+    def test_a_bad_place_answers_no_open_question(self):
+        asked = self.ask()
+        self.place.file.chmod(0o666)
+        self.refused("without an administrator", touch.accept, self.data, plan("Fix it"), self.key.sign(message_of(asked)), NOW)
+        self.assertEqual(self.answers(), [])
+
+    def test_what_is_no_p256_key(self):
+        for bad in ("", "x", self.key.public[:-8], self.key.public + "\n", Key(self.temp.name, "k", "secp384r1").public):
+            self.place.store(bad)
+            self.refused("not a key", touch.stored_key)
+        for text in (b"", b"{", b"[]", b'{"v":1}', b'{"v":1,"key":7}', b"\xff", b" " * 5000):
+            self.place.file.write_bytes(text)
+            self.refused("cannot be read", touch.stored_key)
+
+
+class TestTouch(TouchCase):
+    """The one touch after the key was set up."""
+
+    def signed(self, asked, key=None):
+        return (key or self.key).sign(touch.test_message(asked["data"], asked["number"], asked["ends"]))
+
+    def test_it_works_once_and_in_time(self):
+        self.refused("not set up", touch.ask_test, self.data, NOW)
+        self.enroll()
+        asked = touch.ask_test(self.data, NOW)
+        self.assertEqual(asked["key"], touch.key_name(self.key.public))
+        self.assertEqual(touch.take_test(self.data, self.signed(asked), NOW + 1), "the key works")
+        self.refused("no open test", touch.take_test, self.data, self.signed(asked), NOW + 1)
+        late = touch.ask_test(self.data, NOW)
+        self.refused("too old", touch.take_test, self.data, self.signed(late), NOW + touch.LIFE + 1)
+        self.assertEqual((self.answers(), touch.changes(self.data)), ([], []))
+
+    def test_a_foreign_or_replaced_key(self):
+        self.enroll()
+        other = Key(self.temp.name, "other")
+        self.refused("does not fit", touch.take_test, self.data, self.signed(touch.ask_test(self.data, NOW), other), NOW)
+        asked = touch.ask_test(self.data, NOW)
+        self.enroll(other)
+        self.refused("does not fit", touch.take_test, self.data, self.signed(asked, other), NOW)
+
+    def test_its_signature_fits_no_list(self):
+        self.enroll()
+        asked = self.ask()
+        self.refused("does not fit", touch.accept, self.data, plan("Fix it"), self.signed(asked), NOW)
 
 
 class Risk(unittest.TestCase):

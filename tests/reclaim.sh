@@ -199,7 +199,7 @@ lib_eval() {
     cd "$PROJECT" || exit 1
     bash -c '
       set -euo pipefail
-      for m in provider-env common registry tmuxctl worktree disk reclaim beads policy approvals agents views dashboard doctor brand notify layout guard store; do
+      for m in provider-env common registry tmuxctl worktree disk reclaim destroy-plan beads policy approvals agents views dashboard doctor brand notify layout guard store; do
         . "$WOLFMUX_HOME/lib/$m.sh"
       done
       load_project
@@ -454,6 +454,14 @@ check "a lane the lead protects with teamctl keep is kept, whatever else is true
   '[ "$(verdict kept)" = "no: teamctl keep protects this lane" ]'
 check "a running lane is never touched" \
   'verdict running | grep -q "^no: it is still running"'
+REC="$(ls "$WOLFMUX_DATA"/state/*/agents/done1.json)"; /bin/cp "$REC" "$WORK/done1.keep"
+(trap "" HUP; exec sleep 600) &
+DEAF=$!
+sleep 0.3
+jq --arg p "$DEAF" --arg u "$(TZ=UTC LC_ALL=C ps -o lstart= -p "$DEAF" | xargs)" '.pane_pid = $p | .pane_started_utc = $u' "$REC" >"$WORK/rec" && cat "$WORK/rec" >"$REC"
+check "nor is a parked one whose process outlived its pane, and the line names the process" \
+  'verdict done1 | grep -q "^no: it is still running: its process $DEAF "'
+kill "$DEAF"; wait "$DEAF" 2>/dev/null; cat "$WORK/done1.keep" >"$REC"
 check "the lead is not a lane: it works in your own checkout" \
   'verdict lead | grep -q "^no: it works in your own checkout"'
 
@@ -886,6 +894,7 @@ check "the ledger names the team the lane belonged to" \
   'jq -se "[.[] | select(.event == \"lane-removed\" and .role == \"far\" and .team == \"second\" and .tip == \"$FAR_TIP\")] | length == 1" "$LEDGER" >/dev/null'
 
 echo "== destroy --purge: the path that lost work, and what it prints now"
+teamctl destroy --team second --yes >/dev/null 2>&1 # only a stopped team is purged
 PURGE="$(teamctl destroy --purge --force --team second 2>&1)"
 check "purge prints the branch and the full sha of every lane it deletes, unmerged ones above all" \
   'printf "%s" "$PURGE" | grep -q "lost: branch $LOST_BR was at $LOST_TIP" && ! git -C "$PROJECT" show-ref --verify -q "refs/heads/$LOST_BR"'

@@ -425,3 +425,46 @@ lock_release() {
     LOCK_HELD=""
   fi
 }
+
+_lock_recoverable() {
+  local lock="$1" holder="" changed now
+  [ -d "$lock" ] || return 1
+  if [ -f "$lock/pid" ]; then
+    [ -r "$lock/pid" ] || return 1
+    IFS= read -r holder <"$lock/pid" || true
+  fi
+  if [ -n "$holder" ]; then
+    case "$holder" in 0 | *[!0-9]*) return 1 ;; esac
+    ! kill -0 "$holder" 2>/dev/null
+    return
+  fi
+  # Give a new holder time to write its PID. The grace period also covers a
+  # process killed before it could finish creating the lock.
+  changed="$(stat -f %m "$lock" 2>/dev/null)" || changed="$(stat -c %Y "$lock" 2>/dev/null)" || return 1
+  now="$(now_epoch)"
+  case "$changed" in '' | *[!0-9]*) return 1 ;; esac
+  case "$now" in '' | *[!0-9]*) return 1 ;; esac
+  [ "$((now - changed))" -ge 3 ]
+}
+
+_lock_reap_stale() (
+  # Serialize the dead-holder recheck and removal. The kernel releases this
+  # guard if a reaper dies. A busy guard is skipped just like a busy team lock.
+  umask 077
+  [ ! -L "$1.reap" ] && { exec 8>>"$1.reap"; } || return 1
+  /usr/bin/env -i /usr/bin/perl -MFcntl=:flock \
+    -e 'open(my $guard, ">>&=", 8) or exit 1; flock($guard, LOCK_EX | LOCK_NB) or exit 1' || return 1
+  _lock_recoverable "$1" || return 1
+  /bin/rm -rf "$1"
+)
+
+lock_try_acquire() {
+  local lock="$STATE_DIR/.lock"
+  if ! /bin/mkdir "$lock" 2>/dev/null; then
+    _lock_recoverable "$lock" && _lock_reap_stale "$lock" || return 1
+    /bin/mkdir "$lock" 2>/dev/null || return 1
+  fi
+  LOCK_HELD="$lock"
+  if ! printf '%s\n' "$$" >"$LOCK_HELD/pid"; then lock_release; return 1; fi
+  trap 'teamctl_on_exit' EXIT # releases the lock, reports a crash (common.sh)
+}

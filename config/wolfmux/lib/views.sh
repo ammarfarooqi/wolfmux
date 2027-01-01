@@ -89,7 +89,7 @@ agent_view_hint() {
 }
 
 _status_rows() { # emits one JSON object per agent
-  local role kind pane state branch ahead dirty workdir model cctx repo session_id recorded_id label view_roles=" " continued shown_id shown_continued held_n held_oldest wake
+  local role kind pane state branch ahead dirty workdir model cctx repo session_id recorded_id label view_roles=" " continued shown_id shown_continued held_n held_oldest wake start_stall
   # Which panes run Claude's agent view: asked once for the whole team, not once per agent.
   if [ -n "$SESSION_LIVE" ]; then view_roles=" $(agent_view_roles "$SESSION" | tr '\n' ' ')"; fi
   for role in $(reg_list | awk -v lead="$WOLFMUX_LEAD_ROLE" '$0 == lead { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }'); do
@@ -113,6 +113,8 @@ _status_rows() { # emits one JSON object per agent
     dirty="$(wt_dirty_count "$workdir")"
     model="$(reg_field "$role" model)"
     session_id="$(reg_field "$role" session_id)" # its own conversation: what --continue reopens, and what CONTEXT reads
+    start_stall=""
+    if [ "$kind" = worker ]; then start_stall="$(rotate_worker_start_stall "$role" "$session_id" "$workdir")"; fi
     # A live pane whose process is Claude's agent view: backgrounded, and where the chat went.
     continued=""
     if [ "$state" = "running" ]; then
@@ -175,8 +177,10 @@ _status_rows() { # emits one JSON object per agent
       --arg model_source "$(reg_field "$role" model_source)" --arg route_why "$(reg_field "$role" route_why)" \
       --arg hw "$(reg_field "$role" hold_why)" --arg hk "$(reg_field "$role" hold_kb)" --arg ha "$(reg_field "$role" hold_at)" \
       --arg held_n "$held_n" --arg held_oldest "$held_oldest" --arg wake "$wake" --arg wake_since "$WAKE_SINCE" \
+      --arg start_stall "$start_stall" \
       --arg continued "$shown_continued" --arg hint "$(if [ "$state" = "backgrounded" ]; then agent_view_hint "$shown_continued"; fi)" \
       '{role: $role, kind: $kind, model: $model, label: $label, label_mark: $mark, family: $family, billing: $billing, state: $state, pane: $pane,
+        rotation_start_stall: (if $start_stall == "" then null else {task: (if $start_stall == "-" then null else $start_stall end)} end),
         route_why: (if $route_why == "" then null else $route_why end),
         keep_build: (if $keep == "on" then "on" else "off" end),
         holding: (if $kind == "worker" and $state != "running" and $state != "backgrounded" and $hw != "" then
@@ -291,7 +295,7 @@ _status_team_text() {
   fi
   say "TEAM $TEAM · $SESSION · $state"
   if team_orphaned; then
-    say "  $(team_orphaned_note) Bring it back: teamctl restart lead$hint --continue · delete it: teamctl destroy$hint --purge"
+    say "  $(team_orphaned_note) Bring it back: teamctl restart lead$hint --continue · delete it: teamctl destroy$hint, then teamctl destroy$hint --purge"
   fi
   say "  policy  $(policy_summary) · approvals pending: $(approvals_pending_count)"
   # Free disk is a df call; the lane total is whatever the last command that changed the
@@ -330,8 +334,8 @@ _status_team_text() {
   printf '%s\n' "$rows" | "$JQ_BIN" -r '[.kind, .role, (.label + .label_mark + (if .billing == "metered" then "$" else "" end)), .state, (if .pane == "" then "-" else .pane end), .permissions, .spawned_by, .branch, .commits_ahead, .uncommitted, .context, .workdir, (.repo // ""), (.continued_in // ""),
       (.held.count | tostring), ((.held.oldest_epoch // "") | tostring), (.held.wake // ""), ((.held.wake_since // "") | tostring),
       ((.holding.kb // "") | tostring), ((.holding.checked_epoch // "") | tostring),
-      ((.route_why // "") | @json | gsub("\\|"; "\\u007c")), (.holding.reason // "")] | join("|")' |
-    while IFS='|' read -r kind role label state pane permissions spawned_by branch ahead dirty cctx workdir repo continued held_n held_oldest wake wake_since hold_kb hold_epoch route_why hold_why; do
+      ((.route_why // "") | @json | gsub("\\|"; "\\u007c")), (if .rotation_start_stall then (.rotation_start_stall.task // "-") else "" end), (.holding.reason // "")] | join("|")' |
+    while IFS='|' read -r kind role label state pane permissions spawned_by branch ahead dirty cctx workdir repo continued held_n held_oldest wake wake_since hold_kb hold_epoch route_why start_stall hold_why; do
       if [ "$kind" = "lead" ]; then
         printf '  %s %-*s' "$WOLFMUX_LEAD_MARK" "$((width + 2))" "$role"
       else
@@ -344,6 +348,10 @@ _status_team_text() {
       fi
       if [ "$route_why" != '""' ]; then
         printf '        model override %s\n' "$route_why"
+      fi
+      if [ -n "$start_stall" ]; then
+        printf '        rotation start stalled · %s · open the pane to continue from the hand-over\n' \
+          "$([ "$start_stall" = - ] && printf 'no task in progress' || printf 'task %s' "$start_stall")"
       fi
       # A parked lane that could not be taken off the books says what it holds and why, right
       # under its own row: space nobody can see is the complaint this line answers. A parked
@@ -516,7 +524,7 @@ cmd_teams() {
     if [ "$TEAMS_STATE" = "orphaned" ]; then
       hint=""
       if [ "$team" != "$WOLFMUX_DEFAULT_TEAM" ]; then hint=" --team $team"; fi
-      orphans="$orphans$team is $(team_orphaned_note) Bring it back: teamctl restart lead$hint --continue · finish it: teamctl finish$hint · delete it: teamctl destroy$hint --purge
+      orphans="$orphans$team is $(team_orphaned_note) Bring it back: teamctl restart lead$hint --continue · finish it: teamctl finish$hint · delete it: teamctl destroy$hint, then teamctl destroy$hint --purge
   holding $(human_size "$TEAMS_KB"): $TEAMS_WHY
 "
     fi

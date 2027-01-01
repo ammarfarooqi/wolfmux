@@ -85,7 +85,7 @@ command: destroy
 usage: teamctl destroy [--worktrees] [--purge [--force] [--keep-transcripts] [--memory]] [--yes|-y]
 summary: end the team; --purge deletes it from disk
 option: --worktrees | also remove workers that hold nothing
-option: --purge | delete the team: session, worktrees, branches, records, transcripts
+option: --purge | delete a stopped team: worktrees, branches, records, transcripts
 option: --force | with --purge: delete even uncommitted or unmerged work
 option: --keep-transcripts | with --purge: keep the conversation transcripts
 option: --memory | with --purge: also the lead's memory folder (yours alone; you type the team's name)
@@ -327,7 +327,7 @@ text: It never runs du: lane totals are what teamctl teams left behind, and the
 text: view says so when the number is stale.
 
 command: map
-usage: teamctl map [--port <number>] [--no-open] | teamctl map --stop | teamctl map confirm [--once] | teamctl map terminal | teamctl map touch enroll
+usage: teamctl map [--port <number>] [--no-open] | teamctl map --stop | teamctl map confirm [--once] | teamctl map terminal | teamctl map touch log|key
 summary: open the local read-only 3D map of teams and agents
 option: --port <number> | listen on this loopback port (default: choose a free port)
 option: --no-open | print the address without opening the default browser
@@ -354,9 +354,9 @@ text: teamctl map terminal asks for the code that the map shows, and lets that o
 text: browser tab open live terminals on agents' panes. Only you can run it, as
 text: above. It ends after 30 minutes without a typed key, after 8 hours, when the
 text: Mac sleeps, when the map ends, and with Lock on the map.
-text: teamctl map touch enroll sets up the key that the Mac app made, so that one touch
-text: on the sensor confirms one answer list or one change of a setting. It shows the
-text: name of the key and asks for one word. Only you can run it, as above.
+text: The Mac app sets up a Touch ID key (Settings, Safety, Touch ID), so that one touch
+text: on the sensor confirms one answer list or one change of a setting. teamctl map
+text: touch key shows that key; teamctl map touch log shows what it confirmed.
 
 command: setting
 usage: teamctl setting touch ask <team|project|owner> <name> <value>|--unset | teamctl setting touch ask preset <delivery|classic> | teamctl setting touch ask agent <role> <model> <next|now> | teamctl setting touch ask key <add|replace> <provider> <sum> | teamctl setting touch ask key remove <provider> | teamctl setting touch answer <id> | teamctl setting touch log
@@ -364,7 +364,7 @@ summary: the Mac app's way to change one setting with one touch on the sensor
 option: --unset | with ask owner: take the value away, so that the default counts again
 text: The settings window of the Mac app runs this. ask prints the change as you see
 text: it and changes nothing. answer reads the signature on standard input, checks it
-text: with the key that you set up (teamctl map touch enroll), and makes that one
+text: with the key that you set up in the Mac app, and makes that one
 text: change: nothing in its arguments can choose another one. An agent cannot run ask
 text: or answer (exit 77). log lists every change that was made this way.
 text: ask key is for the key of a provider in your login Keychain. It takes a sum over

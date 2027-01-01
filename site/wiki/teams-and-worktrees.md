@@ -90,7 +90,8 @@ A founded team whose lead is gone (a session restart, a reboot, a finished lead)
 teamctl teams                                            # review: orphaned; may act: you, lead (its founder)
 teamctl restart lead --team review --continue            # bring the lead back in its last conversation
 teamctl stop lead --team review                          # or park it
-teamctl destroy --team review --purge --force            # or delete the whole team
+teamctl destroy --team review --yes                      # or delete the whole team: stop it,
+teamctl destroy --team review --purge --force            # then delete the whole team
 ```
 
 The founder may use `restart`, `model`, `stop`, `remove` and `destroy`, never `policy`, `approve` or `deny`. Its authority ends the moment that team's lead runs again, and you are told each time it acts. A team you started yourself has no founder, but you can name an orphan steward with `teamctl policy orphan-steward <team>`.

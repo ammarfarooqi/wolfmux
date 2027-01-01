@@ -7,14 +7,27 @@ const START = Date.parse('2026-01-05T12:00:00Z');
 const original = await readFile(new URL('./main.js', import.meta.url), 'utf8');
 const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const substitutes = {
+  './map-sounds.mjs': `export { createMapSounds } from ${JSON.stringify(new URL('./map-sounds.mjs', import.meta.url).href)};`,
+  './ui/map-bar.mjs': 'export const createMapBar = () => ({}), unavailableMapDetail = () => ({});',
+  './ui/search.mjs': 'export const createSearchView = () => ({});',
+  './ui/rules-view.mjs': 'export const createRulesView = () => ({});',
+  './ui/schedules.mjs': 'export const createSchedulesView = () => ({});',
+  './themes/choice.mjs': `export { addPicker, dressPage, loadChoice, ownLook } from ${JSON.stringify(new URL('./themes/choice.mjs', import.meta.url).href)};`,
+  './themes/custom.mjs': `export { renameSnapshot } from ${JSON.stringify(new URL('./themes/custom.mjs', import.meta.url).href)};`,
   './scene/index.js': 'export const createScene = () => globalThis.mapTest.scene;',
   './scene/github-marks.mjs': `export { sceneGithubMarks } from ${JSON.stringify(new URL('./scene/github-marks.mjs', import.meta.url).href)};`,
   './themes/islands.js': 'export const palette = {};',
   './themes/placeholder.js': 'export const palette = {};',
+  './themes/plain-palette.mjs': 'export const palette = {};',
   './ui/index.js': 'export const createPanel = (_host, options) => { globalThis.mapTest.options = options; return globalThis.mapTest.panel; };',
+  './ui/monitor-view.mjs': 'export const mountMonitor = () => ({ setSnapshot() {}, setConnection() {} });',
   './ui/coming.mjs': 'export const createComingView = () => ({ start() {}, pause() {} });',
+  './ui/threads.mjs': 'export const createMessagesView = () => ({ hasUnsentText: () => false });',
+  './ui/parcel-line.mjs': 'export const createParcelLine = () => ({ restore() {} });',
   './ui/empty-state.mjs': `export { createMapStatus } from ${JSON.stringify(new URL('./ui/empty-state.mjs', import.meta.url).href)};`,
+  './ui/act.mjs': 'export const canAct = () => false; export const act = async () => "off";',
   './ui/terminal-access.mjs': 'export const createTerminalAccess = () => ({ start() {}, pause() {}, pageExit() {} });',
+  './ui/breaker.mjs': 'export const createBreakerView = () => {};',
 };
 // Run the real entry point and its timers with observable rendering boundaries.
 const entry = Object.entries(substitutes).reduce((source, [specifier, substitute]) =>
@@ -23,9 +36,10 @@ const at = (offset) => new Date(START + offset).toISOString();
 const event = (key, offset) => ({ key, at: at(offset) });
 let instance = 0;
 
-async function harness(t, snapshot = { at: at(0), projects: [] }) {
+async function harness(t, snapshot = { at: at(0), projects: [] }, hasUnsentText) {
   const log = [];
   const couriers = [];
+  const connections = [];
   const githubMarks = [];
   const batches = [];
   const scenes = [];
@@ -42,16 +56,25 @@ async function harness(t, snapshot = { at: at(0), projects: [] }) {
     body: { append: (element) => notices.push(element.textContent) },
     documentElement: { style: { setProperty() {} } },
   });
+  if (hasUnsentText) {
+    window.webkit = { messageHandlers: { mapDetailChoice: {} } };
+    document.querySelectorAll = () => { throw new Error('Drafts do not have to be in the document'); };
+  }
   panelRoot.ownerDocument = document;
   const scene = {
     canvas: new EventTarget(),
     setSnapshot(value) { scenes.push(value); },
     setGithubMarks(value) { githubMarks.push(value); },
-    playEvents(events) { couriers.push(...events); },
+    playEvents(events) {
+      const accepted = events.slice(0, 3);
+      couriers.push(...accepted);
+      return accepted;
+    },
   };
   const panel = {
+    hasUnsentText,
     setSnapshot(value) { panels.push(value); },
-    setConnection() {},
+    setConnection(state, _snapshotAt, _snapshotState, lastUpdate) { connections.push({ state, lastUpdate }); },
     addEvents(events, { highlight = true, githubEventsId } = {}) {
       batches.push({ events, highlight, githubEventsId });
       for (const event of events) log.push({ event, highlight });
@@ -85,9 +108,19 @@ async function harness(t, snapshot = { at: at(0), projects: [] }) {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   await import(`${moduleUrl(entry)}#test-${++instance}`);
-  return { log, batches, couriers, githubMarks, scenes, panels, pending, reply, tick, visible, notices,
+  return { log, batches, couriers, connections, githubMarks, scenes, panels, pending, reply, tick, visible, notices,
     requestChat: globalThis.mapTest.options.requestChat };
 }
+
+test('the native scene guard asks the panel about drafts outside the document', async (t) => {
+  let draft = '';
+  await harness(t, undefined, () => Boolean(draft));
+  assert.equal(window.wolfmuxMapHasUnsentText(), false);
+  draft = 'An unfinished message to the agent I just left.';
+  assert.equal(window.wolfmuxMapHasUnsentText(), true);
+  draft = '';
+  assert.equal(window.wolfmuxMapHasUnsentText(), false);
+});
 
 test('chat distinguishes a private thread from a dead page key and stops requests with a dead key', async (t) => {
   const { notices, pending, requestChat } = await harness(t);
@@ -148,6 +181,19 @@ test('GitHub alerts and events reach the panel without triggering scene activity
   assert.deepEqual(map.scenes, [{ ...snapshot, trouble: [trouble[1]], recent_events: [message] }]);
   assert.deepEqual(map.panels, [snapshot]);
   assert.deepEqual(map.log, [message, github].map((event) => ({ event, highlight: true })));
+});
+
+test('bursts enter the Activity list even when the scene limits couriers', async (t) => {
+  const map = await harness(t);
+  const burst = Array.from({ length: 40 }, (_, index) => event(String(index), 100));
+  await map.reply('/api/events', { cursor: 'next', received_at: at(0), events: burst });
+  assert.deepEqual(map.couriers, burst.slice(0, 3));
+  assert.deepEqual(map.log.map(({event}) => event), burst);
+  assert.deepEqual(map.connections.at(-1), { state: 'live', lastUpdate: START });
+
+  await map.tick(1_000);
+  await map.reply('/api/events?after=next', { status: 503 });
+  assert.deepEqual(map.connections.at(-1), { state: 'lost', lastUpdate: START });
 });
 
 test('both sides of an Activity poll carry the response GitHub events ID to the panel', async (t) => {
@@ -244,4 +290,19 @@ test('a response without either server clock still animates later events', async
   await map.reply('/api/events?after=initial', { cursor: 'next', events: [live] });
   assert.deepEqual(map.log, [{ event: live, highlight: true }]);
   assert.deepEqual(map.couriers, [live]);
+});
+
+test('Minimal loads no 3D code', async () => {
+  const seen = new Set();
+  async function walk(url) {
+    if (seen.has(url.href)) return;
+    seen.add(url.href);
+    const source = await readFile(url, 'utf8');
+    for (const [, specifier] of source.matchAll(/^(?:import|export)\b[^;]*?from\s+'(\.[^']+)'/gm)) {
+      await walk(new URL(specifier, url));
+    }
+  }
+  await walk(new URL('./main.js', import.meta.url));
+  await walk(new URL('./themes/minimal.js', import.meta.url));
+  assert.deepEqual([...seen].filter((href) => href.includes('three')), []);
 });

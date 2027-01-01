@@ -184,6 +184,7 @@ cmd_hook() {
   fi
   HOOK_SOURCE="$(hook_input .source)"
   HOOK_TRANSCRIPT="$(hook_input .transcript_path)"
+  case "$HOOK_EVENT" in PostToolUse | Stop) rotate_worker_start_hook ;; esac
   store_ensure_project 2>/dev/null || true # cheap (no tmux call): mail/tasks/memory read or write the store below
   case "$HOOK_EVENT" in
     SessionStart)
@@ -191,7 +192,7 @@ cmd_hook() {
       if [ "$HOOK_SOURCE" = "startup" ] || [ "$HOOK_SOURCE" = "clear" ]; then printf '0\n' >"$HOOK_RUN/calls" 2>/dev/null || true; fi
       _hook_state idle
       ;;
-    UserPromptSubmit) _hook_state busy ;;
+    UserPromptSubmit) rotate_worker_prompt_watched || _hook_state busy ;;
     PreCompact)
       # What a summary drops first is what a teammate needs most: who it is and what it was doing.
       hook_context "$WOLFMUX_HOOK_COMPACT_NOTE"
@@ -219,6 +220,8 @@ cmd_hook() {
     if [ -n "$HOOK_CONTEXT" ]; then _hook_state busy; else _hook_state idle; fi
   fi
   _hook_emit
+  if declare -F breaker_hook >/dev/null; then breaker_hook "$HOOK_EVENT" || true; fi
+  if [ "$HOOK_EVENT" = SessionStart ]; then rotate_worker_start_hook; fi
   # release 4 (t40 #10): the notice of a Stop the gate did not turn back; the file exists only when
   # the settings were written with the gate on (lib/agents.sh), so a gate-off team never gets here.
   if [ "$HOOK_EVENT" = "Stop" ] && [ -e "$HOOK_RUN/notify-inproc" ] && ! { [ -n "${STOPGATE_SPOKE:-}" ] && [ -n "$HOOK_CONTEXT" ]; }; then

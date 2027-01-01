@@ -25,6 +25,9 @@ struct SettingsRowView: View {
             if case .logins(let logins) = row.control {
                 SettingsLogins(store: store, row: row, logins: logins, hint: hint, canChange: isChangeable).disabled(store.isBusy)
             }
+            if case .agentModels(let agents) = row.control, isChangeable {
+                SettingsAgentModels(store: store, row: row, agents: agents, hint: hint).id(store.place)
+            }
             facts
             if store.canGoBack(row) {
                 Button(SettingsWords.backToDefault) { store.goBack(row) }
@@ -39,8 +42,9 @@ struct SettingsRowView: View {
     }
 
     /// Something a person could change in principle, but not with this build.
-    /// Something a person could change in principle, but not with this build.
-    private var isLocked: Bool { !isChangeable && !row.isShownOnly && row.section != .fixed && row.kind != .info }
+    private var isLocked: Bool {
+        !isChangeable && !row.isShownOnly && row.section != .fixed && row.kind != .info && row.id != AgentModel.rowID
+    }
 
     private var asksForTouch: Bool { isChangeable && row.needsTouch }
 
@@ -61,7 +65,9 @@ struct SettingsRowView: View {
         guard !row.isShownOnly, row.section != .fixed else { return [] }
         let isKey = row.kind == .key
         let source = isKey || row.value == nil ? nil : SettingsWords.source(row, at: store.place)
-        let other = isKey || row.id == GitHubSettings.logins || row.source == .default ? nil : row.defaultValue.map(SettingsWords.defaultIs)
+        let defaultValue = row.defaultValue.map { SettingsMapPreferences.Option(rawValue: row.id)?.label(for: $0) ?? $0 }
+        let other = isKey || row.id == GitHubSettings.logins || row.id == AgentModel.rowID || row.source == .default
+            ? nil : defaultValue.map(SettingsWords.defaultIs)
         return [
             [SettingsWords.forWhom(row, at: store.place), source, other].compactMap { $0 }.joined(separator: " · "),
             effect,
@@ -93,9 +99,16 @@ struct SettingsRowView: View {
             Text(SettingsWords.saving).font(SettingsLayout.help).foregroundStyle(.secondary)
         } else if let note = store.notes[row.id] {
             Label { Text(verbatim: note.text.plain) } icon: {
-                Image(systemName: note == .saved ? "checkmark.circle" : "exclamationmark.triangle")
+                Image(systemName: note.isSaved ? "checkmark.circle" : "exclamationmark.triangle")
             }
             .font(SettingsLayout.help)
+        }
+        if SettingsMapPreferences.option(for: row) == .scene, store.pendingScene != nil {
+            Text("Changing the scene discards unsent text.").font(SettingsLayout.help)
+            Button("Change anyway", role: .destructive) { store.changeSceneAnyway(row) }
+                .controlSize(.small)
+                .disabled(store.isBusy)
+                .accessibilityHint("Discards unsent text on the Map.")
         }
         if let error = row.error {
             Label { Text(verbatim: error.plain) } icon: { Image(systemName: "exclamationmark.triangle") }
@@ -107,6 +120,7 @@ struct SettingsRowView: View {
 /// The control that fits the kind of the row. It always shows the value Wolfmux gave, so a refused
 /// change falls back by itself.
 struct SettingsControl: View {
+    @FocusState private var isKeyFocused: Bool
     @ObservedObject var store: SettingsStore
     let row: SettingsRow
     let hint: String
@@ -131,6 +145,9 @@ struct SettingsControl: View {
     private var shownValue: String {
         guard let value = row.value else { return row.place == .app && row.error == nil ? "" : SettingsWords.unknownValue }
         if row.kind == .key { return value == SettingsRow.keyWords.stored ? SettingsWords.keyStored : SettingsWords.noKey }
+        if row.id == AgentModel.rowID, value.isEmpty {
+            return store.place.team == nil ? "Choose a team first." : "No agents to change."
+        }
         if value.isEmpty { return row.source == .unset ? SettingsWords.noValue : SettingsWords.emptyValue }
         return value.plain
     }
@@ -144,11 +161,14 @@ struct SettingsControl: View {
                 .accessibilityLabel(name)
         case .choice(let words):
             Picker(name, selection: Binding(get: { row.value ?? "" }, set: { store.change(row, to: $0) })) {
-                ForEach(words, id: \.self) { Text(verbatim: $0.isEmpty ? SettingsWords.emptyValue : $0.plain).tag($0) }
+                ForEach(words, id: \.self) { word in
+                    Text(verbatim: SettingsMapPreferences.Option(rawValue: row.id)?.label(for: word)
+                         ?? (word.isEmpty ? SettingsWords.emptyValue : word.plain)).tag(word)
+                }
             }
             .labelsHidden()
             .fixedSize()
-        case .logins: EmptyView()  // A list needs the whole width: it stands below.
+        case .logins, .agentModels: EmptyView()  // The controls take the whole width below the heading.
         case .number: typed(width: SettingsLayout.numberField)
         case .text: typed(width: SettingsLayout.textField)
         case .key(let isStored): key(isStored: isStored)
@@ -174,6 +194,10 @@ struct SettingsControl: View {
             Text(isStored ? SettingsWords.keyStored : SettingsWords.noKey).foregroundStyle(.secondary)
             SecureField(SettingsWords.of(SettingsWords.newKey, name), text: Binding(
                 get: { store.typedKeys[row.id] ?? "" }, set: { store.typedKeys[row.id] = $0 }), prompt: Text(SettingsWords.newKey))
+                .focused($isKeyFocused)
+                .onChange(of: isKeyFocused) { _, focused in
+                    if focused { store.startTypingKey(in: row) }
+                }
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .frame(width: SettingsLayout.textField)

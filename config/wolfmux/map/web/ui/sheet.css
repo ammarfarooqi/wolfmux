@@ -1,0 +1,69 @@
+/* The shared sheet. Colours follow the Map's theme; the look follows design/map-teams. */
+.wm-sheet {
+  --sheet-surface: var(--wm-surface, var(--glass, #0c263b));
+  --sheet-ink: var(--wm-foreground, var(--paper, #f4efe2));
+  --sheet-muted: var(--wm-muted, var(--muted, #9fb3c2));
+  --sheet-line: var(--wm-border, var(--line, #38566c));
+  --sheet-accent: var(--wm-accent, var(--mint, #8fd6c2));
+  --sheet-well: var(--wm-background, #071c2d);
+  --sheet-alert: var(--wm-danger, var(--danger, #ff9b8a));
+  box-sizing: border-box;
+  width: min(540px, 94vw);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  color: var(--sheet-ink);
+  background: var(--sheet-surface);
+  border: 1px solid var(--sheet-line);
+  border-radius: 18px;
+  box-shadow: 0 18px 75px #02162860;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.44;
+  pointer-events: auto;
+}
+
+.wm-sheet *, .wm-sheet *::before { box-sizing: border-box; }
+.wm-sheet[open] { display: flex; flex-direction: column; }
+.wm-sheet::backdrop { background: #03162170; backdrop-filter: blur(5px); }
+.wm-sheet h2, .wm-sheet h3, .wm-sheet p { margin: 0; overflow-wrap: anywhere; }
+
+.wm-sheet-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 20px 24px 8px; }
+.wm-sheet-names { min-width: 0; }
+.wm-sheet-title { font-size: 20px; }
+.wm-sheet-subtitle { color: var(--sheet-muted); font-size: 13px; }
+.wm-sheet-body { min-height: 0; overflow: auto; padding: 8px 24px 16px; display: grid; gap: 14px; align-content: start; }
+.wm-sheet-error { padding: 0 24px; color: var(--sheet-alert); font-weight: 650; }
+.wm-sheet-error:not(:empty) { padding-bottom: 8px; }
+.wm-sheet-error:not(:empty)::before { content: "Not done: "; }
+.wm-sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 12px 24px 16px; border-top: 1px solid var(--sheet-line); }
+.wm-sheet-actions:empty { display: none; }
+
+.wm-sheet :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid var(--sheet-line);
+  border-radius: 10px;
+  background: var(--sheet-well);
+}
+.wm-sheet button { cursor: pointer; font-weight: 600; font-size: 14px; }
+.wm-sheet button:hover:not(:disabled) { filter: brightness(1.12); }
+.wm-sheet button:disabled { cursor: default; opacity: .58; }
+.wm-sheet button.primary { background: var(--sheet-accent); color: var(--sheet-well); border-color: transparent; }
+.wm-sheet textarea { width: 100%; min-height: 110px; resize: vertical; }
+.wm-sheet :is(input:not([type="checkbox"]):not([type="radio"]), select) { width: 100%; }
+.wm-sheet :focus-visible { outline: 3px solid var(--sheet-accent); outline-offset: 2px; }
+
+.wm-field { display: grid; gap: 5px; min-width: 0; }
+.wm-field > label, .wm-field > legend { font-weight: 650; font-size: 13px; }
+.wm-hint { color: var(--sheet-muted); font-size: 13px; }
+
+@media (max-width: 480px) {
+  .wm-sheet-head, .wm-sheet-body, .wm-sheet-actions { padding-left: 16px; padding-right: 16px; }
+  .wm-sheet-error { padding-left: 16px; padding-right: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wm-sheet, .wm-sheet * { transition: none; animation: none; }
+}

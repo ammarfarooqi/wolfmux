@@ -197,8 +197,11 @@ test('the text survives while the panel shows something else', () => {
   page.type(TEXT);
   page.boxes.follow(null);
   assert.equal(page.boxes.section, null);
+  assert.equal(page.boxes.hasUnsentText(), true);
   page.boxes.follow(worker);
   assert.equal(page.part('text').value, TEXT);
+  page.type('');
+  assert.equal(page.boxes.hasUnsentText(), false);
 });
 
 test('a late answer goes to the box it was sent from', async () => {
@@ -215,9 +218,11 @@ test('a stored message shows its ids and empties the box', async () => {
   const page = harness();
   await page.submit(TEXT);
   assert.equal(page.part('result').textContent, 'Sending…');
+  assert.equal(page.boxes.hasUnsentText(), true);
   await page.answer(stored('m123', 'm124'));
   assert.equal(page.part('result').textContent, 'Stored as m123 (copy m124)');
   assert.equal(page.part('text').value, '');
+  assert.equal(page.boxes.hasUnsentText(), false);
   assert.equal(page.part('preview').textContent, '');
 });
 

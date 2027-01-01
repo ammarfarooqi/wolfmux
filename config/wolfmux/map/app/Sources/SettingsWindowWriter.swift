@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 
 /// The one way from the window to a setting. Nothing else in the app may change one, apart from the
 /// typing switch, which has its own proof (`TypingRight`).
@@ -18,7 +20,8 @@ protocol SettingsWriter: Sendable {
 struct SettingsChange: Sendable {
     enum Value: Sendable {
         case word(String)
-        case key(SettingsKey)
+        case model(AgentModelChange)
+        case key(SettingsKey, replacing: Bool)
         /// For a key: remove it.
         case backToDefault
     }
@@ -27,6 +30,28 @@ struct SettingsChange: Sendable {
     /// Only as much as counts for this row: no team for an option of the whole project or Mac.
     let place: SettingsPlace
     let value: Value
+    let keyAttempt = KeyAttempt()
+
+    var key: SettingsKey? {
+        if case .key(let key, _) = value { return key }
+        return nil
+    }
+
+    var keyProvider: SettingsKeyProvider? { SettingsKeyProvider(rowID: id) }
+
+    /// One attempt even for removal, which has no key bytes to consume.
+    final class KeyAttempt: @unchecked Sendable {
+        private let lock = NSLock()
+        private var used = false
+
+        func begin() -> Bool {
+            lock.withLock {
+                guard !used else { return false }
+                used = true
+                return true
+            }
+        }
+    }
 }
 
 enum SettingsOutcome: Sendable {
@@ -58,29 +83,114 @@ struct SettingsTouch: Equatable, Sendable {
     /// The system's prompt names the same one.
     var code: String?
     let hasSensor: Bool
+    var canConfirm: Bool { hasSensor && code != nil }
+    var unavailableReason: String? {
+        if !hasSensor { return command == nil ? SettingsWords.sensorUnavailable : SettingsWords.noSensor }
+        return code == nil ? SettingsWords.touchNotSetUp : nil
+    }
     /// The whole signed text, where it is too much for a few lines: a preset, or a very long value. The
     /// finger then counts only after its end was on screen.
     var list: String?
+    var keyDeadline: Date? = nil
 }
 
-/// A key on its way to the Keychain. Printing, logging or inspecting it shows no part of it.
-struct SettingsKey: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    private let secret: String
+/// The editable provider rows and the Keychain services named by lib/providers.sh.
+enum SettingsKeyProvider: String, CaseIterable, Sendable {
+    case glm, kimi, moonshot, deepseek, byteplus, minimax, qwen, openrouter
+
+    private var rowID: String { rawValue + "-key-change" }
+    var service: String { self == .glm ? "zai-coding-plan" : "wolfmux-" + rawValue }
+
+    init?(rowID: String) {
+        guard let provider = Self.allCases.first(where: { $0.rowID == rowID }) else { return nil }
+        self = provider
+    }
+}
+
+/// A single pending save. The sheet can hold the same object while the writer uses it off the main thread.
+final class SettingsKey: @unchecked Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    private struct Proof {
+        let provider: SettingsKeyProvider
+        let random: String
+        let commit: String
+    }
+
+    let expires = Date() + 120
+    private let lock = NSLock()
+    private var secret: String?
+    private var proof: Proof?
 
     init?(typed: String) {
-        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        let trimmed = typed.trimmingCharacters(in: CharacterSet(charactersIn: " "))
+        let bytes = trimmed.utf8
+        guard (8...512).contains(bytes.count),
+              let first = bytes.first, Self.isWordStart(first),
+              bytes.allSatisfy({ Self.isWordStart($0) || ".~+/=:-".utf8.contains($0) }) else { return nil }
         secret = trimmed
     }
 
-    var description: String { "(a key)" }
+    private static func isWordStart(_ byte: UInt8) -> Bool {
+        switch byte {
+        case 48...57, 65...90, 95, 97...122: true
+        default: false
+        }
+    }
+
+    var description: String { "(key)" }
     var debugDescription: String { description }
-    var customMirror: Mirror { Mirror(self, children: []) }
+    var customMirror: Mirror { Mirror(self, unlabeledChildren: [description]) }
 
-    /// For the writer only: hand it on through a pipe, never as an argument.
-    func withSecret<Result>(_ use: (String) throws -> Result) rethrows -> Result { try use(secret) }
+    /// Generate fresh material for exactly one ask. The hash framing matches key_commit in touch.py.
+    func prepare(for provider: SettingsKeyProvider) throws -> String {
+        try lock.withLock {
+            guard let secret, proof == nil, Date() < expires else {
+                throw SettingsProblem(SettingsWords.questionTooOld)
+            }
+            var bytes = [UInt8](repeating: 0, count: 32)
+            let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+            guard status == errSecSuccess else { throw SettingsProblem(SettingsWords.cannotBeSet) }
+            let random = bytes.map { String(format: "%02x", $0) }.joined()
+            var hash = SHA256()
+            for part in ["wolfmux settings: this key of this provider", provider.rawValue, random, secret] {
+                hash.update(data: Data("\(part.utf8.count):".utf8))
+                hash.update(data: Data(part.utf8))
+            }
+            let commit = hash.finalize().map { String(format: "%02x", $0) }.joined()
+            proof = Proof(provider: provider, random: random, commit: commit)
+            return commit
+        }
+    }
 
-    func isIn(_ text: String) -> Bool { text.contains(secret) }
+    func matches(_ commit: String?, for provider: SettingsKeyProvider) -> Bool {
+        lock.withLock {
+            guard let proof else { return false }
+            return proof.provider == provider && proof.commit == commit
+        }
+    }
+
+    func isIn(_ text: String) -> Bool {
+        lock.withLock {
+            secret.map { text.contains($0) } == true || proof.map { text.contains($0.random) } == true
+        }
+    }
+
+    /// Called when opening the stdin pipe. The payload has no other destination.
+    func takeInput(signature: String, before deadline: Date) throws -> Data {
+        try lock.withLock {
+            defer { (secret, proof) = (nil, nil) }
+            guard let secret, let proof, Date() < min(expires, deadline) else {
+                throw SettingsProblem(SettingsWords.questionTooOld)
+            }
+            var payload = Data(signature.utf8)
+            payload.append(contentsOf: proof.random.utf8)
+            payload.append(10)
+            payload.append(contentsOf: secret.utf8)
+            payload.append(10)
+            return payload
+        }
+    }
+
+    func discard() { lock.withLock { (secret, proof) = (nil, nil) } }
 }
 
 /// For a build without a teamctl: it changes nothing.

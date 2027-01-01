@@ -457,6 +457,16 @@ wolfmux writes itself (`run/<role>/memory/handover.md`; ADR-0039). `WOLFMUX_WORK
 where a worker's own CLI compacts (default: the window `teamctl status` counts that
 model with; `off` leaves it to the CLI).
 
+`teamctl rotate` reports when it has restarted a worker. A detached process confirms the
+rotation once the new conversation takes its first prompt. A manager's command returns after
+15 seconds if the restart is still pending. The lead gets a message if that restart later
+fails. Wolfmux can retry a first prompt twice when it recognizes an empty Claude composer
+and nobody is using the pane.
+After three minutes without a first prompt, the lead gets one message and `teamctl status`
+shows `rotation start stalled`. The JSON agent row reports `rotation_start_stall` with the
+task ID, when there is one. A first prompt or an explicit stop clears the mark. A manual
+fresh restart replaces the watched conversation and clears its mark at replacement.
+
 ## Choosing the store
 
 ```bash
@@ -624,7 +634,7 @@ When the lead of a founded team is not running (a session restart, a reboot, a l
 finished), `teamctl teams` marks the team `orphaned` and says who may act on it: you, and its
 founder. The founder may then bring it back or clean it up without you:
 `teamctl restart lead --team <name> --continue`, `teamctl model`, `teamctl stop`, `teamctl remove` and
-`teamctl destroy --team <name> --purge`, or `teamctl start <model> --team <name> --continue`.
+`teamctl destroy --team <name>` followed by `teamctl destroy --team <name> --purge` (only a stopped team is deleted), or `teamctl start <model> --team <name> --continue`.
 You are told each time, and the event log records it with the founder's name in the store. It never
 includes `policy`, `approve` or `deny`, and it ends the moment that team's lead runs again.
 
@@ -674,6 +684,7 @@ have not set the policy.
 
 ```bash
 teamctl teams                              # DISK shows what each team takes
+teamctl destroy --team review              # first: only a stopped team is deleted
 teamctl destroy --team review --purge      # shows what would be lost, asks, then deletes the whole team
 teamctl destroy --team review --purge --force    # …even with uncommitted or unmerged work
 teamctl destroy --team review --purge --memory   # …and the lead's memory folder (yours alone; you type the team's name)
@@ -1086,6 +1097,12 @@ model, `memory-tidy` off|daily, `check-path` none or absolute folders joined by 
 project: searched after the fixed check PATH `/usr/bin:/bin:/usr/sbin:/sbin`, e.g. nvm's node folder;
 never where a worker can write: the project, a worktree, `~/.wolfmux`, `~/.claude`, home itself, a
 temporary folder; links inside a folder are not checked). The others are the team's lead's or yours.
+
+In the Mac app's Settings, `breaker-check` defaults to `off` and can be turned on to warn the team
+lead when an agent reaches a runaway threshold. `breaker-token-limit` sets the team's limit on
+new tokens per agent session. The default is `0` (off), and the maximum is `1000000000000`.
+Use `breaker-agent-limits` with comma-separated `role=limit` pairs to override the team limit.
+Use `0` for a role to disable its limit or `off` to clear all overrides.
 
 Environment variables (the config file does not read these two): `WOLFMUX_CHECK_TIMEOUT` (600 s) and
 `WOLFMUX_STOP_GATE=off`. Config settings: the clock minutes

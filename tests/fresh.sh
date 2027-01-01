@@ -234,7 +234,7 @@ real_rotate() { # sources rotate.sh in this subshell and stubs only what cmd_rot
   . "$WOLFMUX_HOME/lib/rotate.sh"
   require_role_arg() { ROLE_ARG="${1%%.*}"; case "$1" in *.*) ROLE_ARG_TEAM="${1%%.*}" ROLE_ARG="${1#*.}" ;; *) ROLE_ARG_TEAM="" ROLE_ARG="$1" ;; esac; ROLE_ARG_WORD="$1"; } # as common.sh sets them
   require_tools() { :; }
-  load_project() { :; }
+  load_project() { ROOT="$WORK/project"; }
   reg_exists() { :; }
   caller_require_proven() { :; }
   require_manager() { die "not a manager" 77; }
@@ -242,7 +242,7 @@ real_rotate() { # sources rotate.sh in this subshell and stubs only what cmd_rot
   short_path() { printf '%s\n' "$1"; }
   die_usage() { die "$1" 64; }
   run_dir_ensure() { /bin/mkdir -p "$(run_dir "$1")/memory"; run_dir "$1"; }
-  _rotate_detach() { shift; printf '%s\n' "$*" >>"$WORK/detach.calls"; }
+  _rotate_detach() { shift; printf '%s %s\n' "$WOLFMUX_ROOT" "$*" >>"$WORK/detach.calls"; }
   now_epoch() { /bin/date +%s; }
   TEAMCTL_SELF=teamctl TEAM=default
   /bin/rm -f "$WORK/detach.calls"
@@ -253,7 +253,7 @@ check "first rotation for a new task: detached, told to end the turn" '
   setup; real_rotate
   fresh_after_claim w1 t1 >/dev/null
   out="$(fresh_after_claim w1 t2)"
-  [ "$(detached)" = 1 ] && /usr/bin/grep -q "_rotate-run w1 new task t2" "$WORK/detach.calls" &&
+  [ "$(detached)" = 1 ] && /usr/bin/grep -Fq "$WORK/project teamctl --team default _rotate-run w1 new task t2" "$WORK/detach.calls" &&
   [ "$out" = "End your turn now: a fresh conversation takes t2." ]'
 
 check "a conversation a rotation started, seen under its threshold, rotates again for the next task" '

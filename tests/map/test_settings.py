@@ -9,7 +9,8 @@ import time
 import unittest
 from unittest import mock
 
-from settings_case import SettingsCase
+from key_place import KeyPlace
+from settings_case import REPO, SettingsCase
 import touch
 
 SKIP = "lead-permissions"
@@ -76,6 +77,7 @@ class Accept(SettingsCase):
     def test_before_a_key_is_set_up_the_window_gets_the_change_but_nothing_to_sign(self):
         with_key = self.ask("team", SKIP, "skip")
         shutil.rmtree(self.data / "map/touch")
+        self.place.file.unlink()
         asked = self.ask("team", SKIP, "skip")
         self.assertEqual(set(asked), set(with_key))
         self.assertEqual([asked[name] for name in ("id", "number", "ends", "key")], ["", "", 0, ""])
@@ -85,7 +87,7 @@ class Accept(SettingsCase):
         self.assertEqual(self.meta().get("policy_lead_permissions"), None)
 
     def test_a_key_file_that_cannot_be_read_is_not_no_key(self):
-        (self.data / "map/touch/key.json").write_text("{")
+        self.place.file.write_text("{")
         self.assertNotEqual(self.teamctl("setting", "touch", "ask", "team", SKIP, "skip").returncode, 0)
 
     def test_a_value_is_one_word_of_the_command(self):
@@ -294,16 +296,14 @@ class Refuse(SettingsCase):
         self.unchanged()
 
     def test_a_key_set_up_after_the_question(self):
-        touch.enroll(self.data, self.foreign.public, time.time())
+        self.place.store(self.foreign.public)
         self.assertRefused(self.answer(self.asked, self.foreign.sign(self.message(self.asked))))
         self.unchanged()
 
     def test_a_question_for_a_key_that_was_replaced(self):
         kept = self.question(self.asked).read_bytes()
-        touch.enroll(self.data, self.foreign.public, time.time())
-        self.assertFalse(self.question(self.asked).exists())
-        self.question(self.asked).write_bytes(kept)
-        self.question(self.asked).chmod(0o600)
+        self.place.store(self.foreign.public)
+        self.assertEqual(self.question(self.asked).read_bytes(), kept)
         self.assertRefused(self.answer(self.asked, self.foreign.sign(self.message(self.asked))), "does not fit")
         self.unchanged()
 
@@ -311,7 +311,7 @@ class Refuse(SettingsCase):
         signature = self.key.sign(self.message(self.asked))
         there = self.work / "there"
         (there / "map").mkdir(parents=True, mode=0o700)
-        touch.enroll(there, self.key.public, time.time())
+        (there / "map/touch").mkdir(mode=0o700)
         carried = there / "map/touch" / self.question(self.asked).name
         carried.write_bytes(self.question(self.asked).read_bytes())
         carried.chmod(0o600)
@@ -853,12 +853,12 @@ class Terminal(SettingsCase):
     def test_no_role_is_not_enough_once_a_key_is_set_up(self):
         self.assertRefused(self.teamctl("policy", "human-pane-typing", "idle"))
         self.assertNotIn("policy_human_pane_typing", self.meta())
-        (self.data / "map/touch/key.json").unlink()
+        self.place.file.unlink()
         done = self.teamctl("policy", "human-pane-typing", "idle")
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_a_key_file_that_is_a_broken_link_counts_as_set_up(self):
-        file = self.data / "map/touch/key.json"
+        file = self.place.file
         file.unlink()
         file.symlink_to(self.work / "nowhere")
         before = self.meta()
@@ -869,6 +869,25 @@ class Terminal(SettingsCase):
         before = self.meta()
         self.assertRefused(self.teamctl("memory", "enable", "default"), "the human's alone")
         self.assertEqual(self.meta(), before)
+
+    def test_a_key_from_before_the_place_of_root_still_asks_for_the_proof(self):
+        """It signs nothing any more, but an update must not take a protection away without a word."""
+        self.place.file.unlink()
+        old = self.data / "map/touch/key.json"
+        old.parent.mkdir(mode=0o700, exist_ok=True)
+        makes = {"file": lambda: old.write_text(json.dumps({"v": 1, "key": self.key.public, "enrolled": 1})),
+                 "link to nowhere": lambda: old.symlink_to(self.work / "gone")}
+        for what, make in makes.items():
+            make()
+            for where in ("app", "agent"):
+                self.stand(where)
+                before = self.meta()
+                with self.subTest(what, where=where):
+                    self.assertRefused(self.teamctl("policy", "human-pane-typing", "idle"))
+                    self.assertRefused(self.teamctl("policy", "clocks", "on"))
+                    self.assertEqual(self.meta(), before)
+                    self.assertEqual(json.loads(self.teamctl("map", "touch", "key").stdout), {"none": True})
+            old.unlink()
 
     def test_no_role_is_not_enough_for_a_setting_that_a_lead_may_change_too(self):
         metadata = self.state(self.root) / "meta.json"
@@ -889,26 +908,52 @@ class Terminal(SettingsCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.record(), [])
 
-    def test_a_key_is_set_up_only_in_the_proven_terminal_also_without_a_cto(self):
+    def test_teamctl_sets_up_no_key(self):
         offer = self.data / "map/touch/offered.pub"
+        offer.parent.mkdir(mode=0o700, exist_ok=True)
         offer.write_text(self.foreign.public + "\n")
         offer.chmod(0o600)
-        before = (self.data / "map/touch/key.json").read_bytes()
-        for where in ("app", "agent"):
+        before = self.place.file.read_bytes()
+        for where in ("app", "agent", "terminal"):
             self.stand(where)
-            self.assertRefused(self.teamctl("map", "touch", "enroll"))
-            self.assertEqual((self.data / "map/touch/key.json").read_bytes(), before)
-        self.stand("terminal")
-        (self.base / "tty").write_text("another word\n")
-        self.assertRefused(self.teamctl("map", "touch", "enroll"), "not confirmed")
-        self.assertEqual((self.data / "map/touch/key.json").read_bytes(), before)
-        (self.base / "tty").write_text("kqzvmx\n")
-        done = self.teamctl("map", "touch", "enroll")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn(touch.key_name(self.foreign.public), done.stdout)
-        self.assertIn(touch.key_name(self.key.public), done.stdout)
-        self.assertIn("protected setting", done.stdout)
+            self.assertRefused(self.teamctl("map", "touch", "enroll"), "in the Mac app")
+            self.assertEqual(self.place.file.read_bytes(), before)
+            self.assertFalse((self.data / "map/touch/key.json").exists())
 
+    def test_the_key_is_read_back(self):
+        said = json.loads(self.teamctl("map", "touch", "key").stdout)
+        self.assertEqual((said["key"], said["name"]), (self.key.public, touch.key_name(self.key.public)))
+        self.assertEqual(said["since"], int(self.place.file.stat().st_mtime))
+        self.place.file.unlink()
+        self.assertEqual(json.loads(self.teamctl("map", "touch", "key").stdout), {"none": True})
+        self.place.file.write_text("{")
+        self.assertNotEqual(self.teamctl("map", "touch", "key").returncode, 0)
+
+    def test_one_test_touch_changes_nothing(self):
+        before, asked = self.meta(), json.loads(self.teamctl("map", "touch", "test").stdout)
+        signed = touch.test_message(asked["data"], asked["number"], asked["ends"])
+        self.assertRefused(self.teamctl("map", "touch", "tested", given=self.foreign.sign(signed)), "does not fit")
+        self.assertRefused(self.teamctl("map", "touch", "tested", given=self.key.sign(signed)), "no open test")
+        asked = json.loads(self.teamctl("map", "touch", "test").stdout)
+        signed = touch.test_message(asked["data"], asked["number"], asked["ends"])
+        done = self.teamctl("map", "touch", "tested", given=self.key.sign(signed))
+        self.assertEqual((done.returncode, self.meta(), self.record()), (0, before, []), done.stderr)
+        self.assertRefused(self.teamctl("map", "touch", "test", TEAM_ROLE="lead"), "is the human's")
+
+    def test_no_variable_moves_the_place_of_the_key(self):
+        """The unchanged teamctl looks at the one real place, whatever the caller sets."""
+        planted = KeyPlace(self.work)
+        planted.store(self.foreign.public)
+        moved = {name: str(planted.parent) for name in ("KEY_PARENT", "WOLFMUX_KEY_PARENT", "KEY_PLACE", "TMPDIR", "HOME")}
+        script = '. "$WOLFMUX_HOME/lib/settings-proof.sh"; WOLFMUX_DATA="$1"; _touch_py key; settings_touch_enrolled && echo enrolled; declare -f settings_touch_enrolled'
+        done = subprocess.run(["/bin/bash", "-c", script, "word", str(self.data)], capture_output=True, text=True,
+                              env={**self.environment(), **moved, "UID": "0", "file": str(planted.file),
+                                   "WOLFMUX_HOME": str(REPO / "config/wolfmux"), "PYTHONPATH": str(self.work)})
+        self.assertNotIn(self.foreign.public, done.stdout)
+        self.assertIn('file="/Library/Application Support/Wolfmux/touch-$UID.json"', done.stdout)
+        in_place = subprocess.run(["/bin/bash", "-c", script, "word", str(self.data)], capture_output=True, text=True,
+                                  env={**self.environment(), "WOLFMUX_HOME": str(REPO / "config/wolfmux")})
+        self.assertEqual(done.stdout, in_place.stdout)
 
 class Reading(SettingsCase):
     def test_the_list_and_the_touch_are_both_reached(self):
@@ -924,7 +969,6 @@ class Reading(SettingsCase):
 
 class Page(unittest.TestCase):
     def test_the_map_page_has_no_way_to_ask_or_confirm(self):
-        from settings_case import REPO
         # The page and its server. The app beside them (map/app) is the native window, which may ask.
         found = subprocess.run(["grep", "-rnE", "--exclude-dir=app", "--exclude-dir=__pycache__", r"setting touch|settings_touch|ask_change|take_change|\"setting\", *\"touch\"",
                                 REPO / "config/wolfmux/map", REPO / "config/wolfmux/lib/map.sh"], stdout=subprocess.PIPE, text=True).stdout

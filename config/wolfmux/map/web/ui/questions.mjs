@@ -4,6 +4,7 @@ const FIRST_REQUESTS = 5;
 const activeTaskStates = new Set(['open', 'in_progress', 'blocked', 'review']);
 export const answerKey = ({ project, id }) => JSON.stringify([project, id]);
 export const questionTitle = ({ action, title, subject, id }) => action || title || subject || id || 'Question';
+export const attentionTotal = (questions, alerts) => questions == null || alerts == null ? null : questions + alerts;
 export const unseenAnswer = (name) => 'The answer has a character that cannot be shown (' + name + ').';
 
 const RULES_MISSING = 'The page could not load its character rules. Reload the page.';
@@ -139,7 +140,9 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
     }
   });
   dialog.addEventListener('close', () => {
+    if (dialog.open) return;
     dialogRows.clear();
+    focusLookup = undefined;
     detailsOpen.clear();
     clearFooter();
     pointer = undefined;
@@ -153,7 +156,7 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
       return;
     }
     const key = opener?.dataset.questionKey;
-    const current = key && [...document.querySelectorAll('.map-questions-waiting')]
+    const current = key && [...document.querySelectorAll('.map-questions-waiting, [data-parcel-question]')]
       .find((link) => link.dataset.questionKey === key);
     (opener?.isConnected ? opener : current || entry).focus({ preventScroll: true });
     opener = undefined;
@@ -171,6 +174,8 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
   const localReceipts = new Map();
   let count = null;
   let waitingWork = null;
+  let queue;
+  let focusLookup;
   let refused = null;
   let loaded = false;
   let more = false;
@@ -183,8 +188,8 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
   let poll;
 
   function label() {
-    const ready = loaded && waitingWork !== null;
-    const total = (count ?? questions.size) + (waitingWork ?? 0);
+    const total = attentionTotal(loaded ? count ?? questions.size : null, waitingWork);
+    const ready = total !== null;
     const value = ready ? String(total) + (count === null && more ? '+' : '') : '—';
     entryCount.textContent = value;
     headerCount.textContent = value;
@@ -198,6 +203,7 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
     if (!active || fetching) return;
     clearTimeout(poll);
     const controller = new AbortController();
+    const lookup = focusLookup;
     fetching = controller;
     let timeout = false;
     const timer = setTimeout(() => {
@@ -205,10 +211,19 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
       controller.abort();
     }, POLL_MS);
     try {
-      const data = await read(controller.signal);
+      const data = await read(controller.signal, lookup);
       if (controller.signal.aborted) return;
       if (!Array.isArray(data?.asks) || !data.asks.every(validQuestion)) throw new Error('Invalid question list');
       questions = new Map(data.asks.map((row) => [answerKey(row), row]));
+      queue = Array.isArray(data.summary) ? data.summary.map((row) => ({
+        key: answerKey(row), id: row.id, project: row.project, asker: row.asker,
+        task: row.task, title: questionTitle(row), since: row.at,
+      })) : undefined;
+      if (lookup && focusLookup === lookup && validQuestion(data.focus) && answerKey(data.focus) === lookup) {
+        questions.set(lookup, data.focus);
+        dialogRows.set(lookup, data.focus);
+        expandedRequests = true;
+      }
       receipts = new Map((Array.isArray(data.receipts) ? data.receipts : []).filter(validKey)
         .map((row) => [answerKey(row), row]));
       count = Number.isSafeInteger(data.count) && data.count >= questions.size ? data.count : null;
@@ -233,6 +248,10 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
         fetching = undefined;
         label();
         changed();
+        if (dialog.open && lookup && focusLookup === lookup && document.activeElement === closeButton) {
+          [...content.querySelectorAll('[data-question-key]')]
+            .find((item) => item.dataset.questionKey === lookup)?.focus();
+        }
         if (active) poll = setTimeout(refresh, POLL_MS);
       }
     }
@@ -360,6 +379,11 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
     if (dialog.open) return;
     opener = trigger;
     dialogRows = new Map(questions);
+    focusLookup = key;
+    if (fetching) {
+      fetching.abort();
+      fetching = undefined;
+    }
     openingRead = !loaded;
     expandedRequests = key != null && [...dialogRows.keys()].indexOf(key) >= FIRST_REQUESTS;
     dialog.showModal();
@@ -372,6 +396,13 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
 
   return {
     entry, dialog, footer, show, refresh, clearFooter,
+    parcelRequests: () => ({
+      rows: queue ?? [], total: attentionTotal(loaded ? count ?? questions.size : null, waitingWork),
+      ready: Array.isArray(queue) && !error && !unread.size && waitingWork !== null,
+      unread: [...unread],
+    }),
+    hasUnsentText: () => [...writers.values()].some(({ text }) => Boolean(text)) ||
+      [...drafts.values()].some(({ answer }) => Boolean(answer)),
     setAlerts(value, pending) {
       alertIndicator.hidden = value === 0;
       alertText.textContent = value === 1 ? '1 approval or alert' : value + ' approvals and alerts';

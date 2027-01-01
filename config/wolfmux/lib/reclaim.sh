@@ -568,7 +568,7 @@ reclaim_pr() {
 # are asked again under the lock just before a removal. Sets RECLAIM_BRANCH, RECLAIM_TIP and,
 # when it says no, RECLAIM_WHY (and RECLAIM_RUNNING when the lane is simply running).
 reclaim_local() {
-  local role="$1" path head dirty
+  local role="$1" path head dirty silent
   RECLAIM_WHY="" RECLAIM_RUNNING="" RECLAIM_BRANCH="" RECLAIM_TIP=""
   if ! reg_exists "$role"; then
     RECLAIM_WHY="it is no longer on record"
@@ -609,6 +609,8 @@ reclaim_local() {
   dirty="$(disk_work_dirty_count "$path")"
   if [ "$dirty" != "0" ]; then
     RECLAIM_WHY="dirty: $(reclaim_count "$dirty" "uncommitted file" "uncommitted files")"
+    silent="$(_destroy_silent "$path" names 2>&1)" || silent="${silent:-git cannot list its files}"
+    [ -z "$silent" ] || RECLAIM_WHY="$RECLAIM_WHY, in the folder of a submodule that is not checked out: $silent"
     return 1
   fi
   RECLAIM_TIP="$(git_for_role "$role" rev-parse -q --verify "refs/heads/$RECLAIM_BRANCH^{commit}" 2>/dev/null || true)"

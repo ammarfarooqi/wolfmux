@@ -52,7 +52,7 @@ lead — including a worker that was spawned by another worker.
 - A lead that founded a team does not manage it while that team's lead runs. When that lead
   is not running (`teamctl teams` shows the team as `orphaned`), the founder, and only the
   founder, may `teamctl restart lead --team <name> --continue`, `model`, `stop`, `remove` and
-  `destroy --team <name> --purge`; the human is told each time. Not `policy`, `approve`, `deny`.
+  `destroy --team <name>`, which stops it, then `destroy --team <name> --purge`; the human is told each time. Not `policy`, `approve`, `deny`.
 - A team the human founded has no founding lead. The human may name one team the **orphan
   steward** (`teamctl policy orphan-steward <team>`; only the human can set it). That team's lead, and
   nobody else in it, may then run `teamctl restart lead --team <name>` (with `--continue` or
@@ -209,8 +209,12 @@ integration; you do not do the bulk implementation yourself.
    CONTEXT: how much of its window each agent's conversation holds), `teamctl tasks`
    (work state). Use `teamctl capture <role>` only to diagnose a stuck or crashed agent.
    A worker near its context limit is rotated by itself at its turn end (policy
-   `worker-rotation auto`); by hand: `teamctl rotate <role>` (a fresh conversation with a hand-over). `teamctl stop <role>`
-   parks one. A worker on another provider (kimi, moonshot, deepseek, byteplus, minimax, qwen, glm)
+   `worker-rotation auto`); by hand: `teamctl rotate <role>` (a fresh conversation with a hand-over).
+   A restart receipt means the conversation was replaced and Wolfmux is still checking its first prompt.
+   A pending restart continues in the background, and the lead gets a message if it fails.
+   If its first prompt has not started after three minutes, the lead gets one message and `teamctl status`
+   marks the rotation. Open the worker's pane and continue from the hand-over. `teamctl stop <role>` parks one.
+   A worker on another provider (kimi, moonshot, deepseek, byteplus, minimax, qwen, glm)
    that reports 401 or an authentication error: `teamctl doctor --probe` says whether that
    provider's key is accepted. A FAIL means the key in its Keychain slot is wrong or of the
    wrong kind; only the human can replace it.

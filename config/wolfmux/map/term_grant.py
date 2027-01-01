@@ -8,6 +8,7 @@ A file could be written by any program of the same account, so no file ever hold
 
 In the Mac app a switch can stand in for the code (term_standing.py). While it is on, the app's page gets a
 right that does not end by itself, and none of the limits below count for it.
+The app can also open the terminal of one agent with one touch (term_touch.py). That right is kept there.
 """
 
 from __future__ import annotations
@@ -102,10 +103,12 @@ def raise_notice(latest):
 
 
 class Grant:
-    """One right at a time, for one tab. `on_end(reason)` is called when it ends or another replaces it."""
+    """One right at a time, for one tab. `on_end(reason)` is called when it ends or another replaces it, and
+    `on_new()` when one begins or the switch goes on: a right by touch ends then."""
 
-    def __init__(self, on_end, prove=is_human, notify=raise_notice):
+    def __init__(self, on_end, prove=is_human, notify=raise_notice, on_new=lambda: None):
         self._on_end = on_end
+        self._on_new = on_new
         self._prove = prove
         self._notify = notify
         self._lock = Lock()
@@ -164,6 +167,7 @@ class Grant:
             had_one, answer = self._new_secret(by_switch=False)
         if had_one:
             self._on_end("locked")
+        self._on_new()
         return answer
 
     def _new_secret(self, by_switch):
@@ -182,6 +186,12 @@ class Grant:
             self._switch = on and not self._closed
         if not on:
             self.end()
+        else:
+            self._on_new()
+
+    def is_switch_on(self):
+        with self._lock:
+            return self._switch
 
     def session(self):
         """A right for the page the app has just loaded. The one before it ends. None if the switch is off."""
@@ -191,6 +201,7 @@ class Grant:
             had_one, answer = self._new_secret(by_switch=True)
         if had_one:
             self._on_end("locked")
+        self._on_new()
         return {**answer, "standing": True}
 
     def is_standing(self, secret):
@@ -232,6 +243,11 @@ class Grant:
             self._secret = None
             self._asks = {}
         self._on_end("locked")
+
+    def drop(self):
+        """Another kind of right takes the place of this one. Its owner ends the terminals."""
+        with self._lock:
+            self._secret = None
 
     def close(self):
         with self._lock:

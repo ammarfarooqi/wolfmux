@@ -86,7 +86,7 @@ lib_eval() {
     cd "$PROJECT" || exit 1
     bash -c '
       set -euo pipefail
-      for m in provider-env common registry tmuxctl worktree disk beads policy approvals agents views doctor brand notify layout guard; do
+      for m in provider-env common registry tmuxctl worktree disk destroy-plan beads policy approvals agents views doctor brand notify layout guard; do
         . "$WOLFMUX_HOME/lib/$m.sh"
       done
       load_project
@@ -339,7 +339,7 @@ STRAY="$WORK/stray-lane"
 /bin/mkdir -p "$STRAY"
 (cd "$STRAY" && git init -q -b main && echo x >f && git add -A && git -c user.name=d -c user.email=d@e.invalid commit -qm i) >/dev/null 2>&1
 mk_build_tree "$STRAY"
-"$(command -v jq)" --arg w "$STRAY" '.role = "forged" | .workdir = $w | .state = "stopped" | .pane_id = ""' "$RECORDS/busy.json" >"$RECORDS/forged.json"
+"$(command -v jq)" --arg w "$STRAY" '.role = "forged" | .workdir = $w | .state = "stopped" | .pane_id = "" | .pane_pid = ""' "$RECORDS/busy.json" >"$RECORDS/forged.json"
 check "a hand-edited record whose workdir points outside is skipped, and that directory is untouched" \
   'teamctl prune 2>&1 | grep -q "forged.*skipped: it is not a lane of team" && [ -d "$STRAY/node_modules/pkg" ] && [ -d "$STRAY/.next" ]'
 /bin/rm -f "$RECORDS/forged.json"

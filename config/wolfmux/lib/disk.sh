@@ -131,7 +131,11 @@ disk_cleanable() {
     DISK_SKIP_REASON="git does not know that directory"
     return 1
   fi
-  status="$("$GIT_BIN" -C "$path" status --porcelain 2>/dev/null)"
+  # No answer is not a clean answer.
+  if ! status="$("$GIT_BIN" -C "$path" status --porcelain 2>/dev/null)"; then
+    DISK_SKIP_REASON="git could not say what is changed in it"
+    return 1
+  fi
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     case "$line" in
@@ -176,8 +180,11 @@ EOF
 # This is deliberately NOT wt_dirty_count: that one answers "is anything uncommitted here",
 # which is the right question for the status and worktrees tables. This one answers "would
 # removing this lane lose something a person wrote", which is the question `remove` asks.
+#
+# Files in the folder of a submodule that is not checked out are work too, and git status says nothing about them
+# (_destroy_silent). When they cannot be read, that is one line here: not knowing counts as work.
 disk_work_dirty_list() {
-  local path="$1" status line entry first work
+  local path="$1" status line entry first work silent
   [ -d "$path" ] || return 0
   status="$("$GIT_BIN" -C "$path" status --porcelain 2>/dev/null || true)"
   while IFS= read -r line; do
@@ -201,6 +208,11 @@ disk_work_dirty_list() {
   done <<EOF
 $status
 EOF
+  if ! silent="$(_destroy_silent "$path" all 2>&1)"; then
+    printf '?? (a submodule that is not checked out cannot be read: %s)\n' "$(printf '%s\n' "${silent:-git cannot list its files}" | tail -n 1)"
+  elif [ -n "$silent" ]; then
+    printf '%s\n' "$silent"
+  fi
 }
 
 # disk_work_dirty_count <path> — how many of those there are
@@ -219,7 +231,7 @@ disk_work_dirty_count() { disk_work_dirty_list "$1" | wc -l | tr -d ' '; }
 # every source file and all of its git state; it needs one `npm install` (or whatever
 # the project installs with) before its tools run again.
 disk_clean_worktree() {
-  local path="$1" kind="$2" apply="$3" trees="${4:-}" repo="${5:-}" real name target trash kb leftover
+  local path="$1" kind="$2" apply="$3" trees="${4:-}" repo="${5:-}" real name target trash kb leftover tracked
   DISK_FREED_KB=0
   DISK_CLEANED=""
   disk_cleanable "$path" "${trees:-${WORKTREES_DIR:-}}" "${repo:-$ROOT}" || return 1
@@ -236,7 +248,7 @@ disk_clean_worktree() {
     target="$real/$name"
     [ -e "$target" ] || [ -L "$target" ] || continue
     # Rule 2, asked of git itself, per candidate.
-    if [ -n "$("$GIT_BIN" -C "$real" ls-files -- "$name" 2>/dev/null | head -1)" ]; then continue; fi
+    tracked="$("$GIT_BIN" -C "$real" ls-files -- "$name" 2>/dev/null)" && [ -z "$tracked" ] || continue
     if [ -L "$target" ]; then
       # a linked node_modules (teamctl spawn --link-node-modules): the link goes, its target never
       if [ "$apply" -eq 1 ]; then /bin/rm -f "$target"; fi
@@ -452,6 +464,7 @@ disk_link_wanted() {
 # a running build:
 #   0  a live pane is there, or the record says running while the team's session is up and
 #      no pane of its can be found — then we do not know, and not knowing is running
+#      (so does a process that outlived its pane, or a restart)
 #   1  a pane that has exited, a record that says stopped with no pane id, or no session at
 #      all (the machine rebooted: nothing of that team can be alive)
 # Sets DISK_LANE_DOUBT when the record and tmux disagree, so the caller can refuse the whole
@@ -462,8 +475,12 @@ disk_lane_running() {
   pane="$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)"
   if [ -n "$pane" ]; then
     [ "$(tm_pane_state "$pane")" = "running" ] && return 0
-    return 1 # the pane is there and it has exited: we know
   fi
+  if agent_process_alive "$role"; then # lib/common.sh: a process can outlive its pane, or a restart of it
+    DISK_LANE_DOUBT="its process $AGENT_LIVE_PID still runs, and session $SESSION shows no running pane for it"
+    return 0
+  fi
+  [ -z "$pane" ] || return 1 # the pane is there and it has exited: we know
   state="$(reg_field "$role" state 2>/dev/null || true)"
   pane_id="$(reg_field "$role" pane_id 2>/dev/null || true)"
   if [ "$state" != "running" ] && [ -z "$pane_id" ]; then return 1; fi
@@ -606,6 +623,7 @@ cmd_heavy() {
   if disk_heavy_run_in_progress && [ "$quiet" -eq 0 ]; then
     info "waiting for the machine's heavy lock: $DISK_HEAVY_REASON"
   fi
+  if [ -n "${WM_CALLER_GIT+x}" ]; then set -- /usr/bin/env "${WM_CALLER_GIT[@]}" "$@"; fi # bin/teamctl took them away
   set +e
   if [ -n "$ran" ]; then
     "$LOCKF_BIN" -k $silent -t "$timeout" "$WOLFMUX_HEAVY_LOCK" \

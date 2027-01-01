@@ -27,6 +27,7 @@ struct SettingsRow: Decodable, Identifiable, Equatable, Sendable {
         case choice([String])
         case number
         case text
+        case agentModels([AgentModel])
         case logins(GitHubLogins)
         case key(isStored: Bool)
         case shown
@@ -97,6 +98,10 @@ struct SettingsRow: Decodable, Identifiable, Equatable, Sendable {
         case .choice: return choices.isEmpty ? .shown : .choice(choices.contains(value) ? choices : [value] + choices)
         case .int: return .number
         case .text:
+            if id == AgentModel.rowID, place == .team {
+                let models = AgentModel.read(value)
+                return models.isEmpty ? .shown : .agentModels(models)
+            }
             // A list that makes no sense stays plain text, so the person can see and mend it.
             guard id == GitHubSettings.logins, let logins = GitHubLogins(value) else { return .text }
             return .logins(logins)

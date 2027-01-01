@@ -24,8 +24,24 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
   const agreement = document.createElement('p');
   agreement.className = 'bay-agent-screen-agreement';
   agreement.id = 'bay-agent-screen-agreement';
-  agreement.textContent = 'This lets you type into every agent in this app, until you turn typing off.';
+  const EVERY_AGENT = 'This lets you type into every agent in this app, until you turn typing off.';
+  const ONE_AGENT = 'One touch opens only this terminal. It closes when you leave it, and after 1 hour at the latest.';
   locked.append(privateButton);
+  const touchRow = document.createElement('div');
+  touchRow.className = 'bay-agent-touch';
+  touchRow.setAttribute('role', 'group');
+  touchRow.setAttribute('aria-label', 'Open this terminal with Touch ID');
+  const [typeButton, readButton] = [['Read and type', 'type'], ['Only read', 'read']].map(([text, how]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'bay-agent-screen-button';
+    button.dataset.how = how;
+    button.textContent = text;
+    button.setAttribute('aria-describedby', agreement.id);
+    button.addEventListener('click', (event) => startByTouch(event, how));
+    return button;
+  });
+  touchRow.append(typeButton, readButton);
   const refusal = document.createElement('p');
   refusal.className = 'bay-agent-screen-refusal';
   refusal.textContent = 'This lead has private memory, so the map does not show its screen.';
@@ -41,6 +57,7 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
   let visible = false;
   let terminalPhase = 'idle';
   let keepOpenNotes = false;
+  let showNotes = true;
   let privateScreen = false;
   let canType = !requestLive;
   let picturePress;
@@ -64,6 +81,7 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
     const privateAvailable = canOpenPrivate();
     const unlocked = terminalAccess?.grant.open || terminalAccess?.standing;
     const asksApp = Boolean(terminalAccess?.needsApp);
+    const byTouch = !privateScreen && Boolean(terminalAccess?.needsTouch);
     section.dataset.private = String(privateScreen);
     stage.dataset.phase = terminalPhase;
     warning.textContent = privateAvailable ? 'This screen can show private memory.' : LIVE_NOTE;
@@ -73,17 +91,22 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
     live.section.hidden = privateScreen || usesTerminalPicture() || !requestLive;
     if (terminal) terminal.section.hidden = canPress() || terminalPhase === 'asking';
     hint.hidden = !terminal || !canType || privateScreen || !canPress() || live.isHiddenByChoice();
-    hint.textContent = unlocked ? 'Click or type here' :
+    hint.textContent = unlocked ? 'Click or type here' : byTouch ? 'Click or press Return to open with Touch ID' :
       asksApp ? 'Click or press Return to open with Touch ID or password' : 'Click or type here to unlock';
     locked.hidden = (!privateAvailable && !waitingForPress()) || usesTerminalPicture();
     privateButton.textContent = asksApp ? 'Open with Touch ID or password' : privateAvailable ?
       (unlocked ? 'Open private screen' : 'Unlock to open private screen') : 'Press to type';
     privateButton.setAttribute('aria-disabled', String(!canPress()));
-    agreement.hidden = !asksApp || (locked.hidden && hint.hidden);
+    privateButton.hidden = byTouch;
+    touchRow.hidden = !byTouch || !canPress() || (locked.hidden && hint.hidden);
+    agreement.textContent = byTouch ? ONE_AGENT : EVERY_AGENT;
+    agreement.hidden = !(asksApp || byTouch) || (locked.hidden && hint.hidden);
     if (agreement.hidden) privateButton.removeAttribute('aria-describedby');
     else privateButton.setAttribute('aria-describedby', agreement.id);
-    (locked.hidden ? stage : locked).append(agreement);
-    notes.hidden = !chat || (usesTerminalPicture() && !keepOpenNotes);
+    const place = locked.hidden ? stage : locked;
+    // Moving a button takes the focus from it.
+    if (touchRow.parentElement !== place || agreement.parentElement !== place) place.append(touchRow, agreement);
+    notes.hidden = !showNotes || !chat || (usesTerminalPicture() && !keepOpenNotes);
     summary.hidden = privateScreen;
     if (privateScreen) notes.open = true;
     syncNotes();
@@ -99,13 +122,21 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
   }
 
   function restoreSurfaceFocus() {
-    const surface = !locked.hidden ? privateButton : live.screen.hidden ? live.resume : live.screen;
+    const surface = !touchRow.hidden ? typeButton : !locked.hidden ? privateButton : live.screen.hidden ? live.resume : live.screen;
     surface.focus({ preventScroll: true });
   }
 
   function startFromPicture(event, focusAtPress) {
     if (!event.isTrusted || !visible || privateScreen || live.isHiddenByChoice() || !canPress()) return;
-    terminal?.start(event, focusAtPress);
+    terminal?.start(event, focusAtPress, 'type');
+  }
+
+  function startByTouch(event, how) {
+    if (!event.isTrusted || !visible || touchRow.hidden || !canPress()) return;
+    clearTimeout(picturePress);
+    if (waitingForPress() && !live.enableScreen(event)) return;
+    followTerminal();
+    terminal?.start(event, undefined, how);
   }
 
   live = createLiveView(requestLive, document, (state) => {
@@ -178,7 +209,7 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
     hide: live.hide,
     privateButton,
     chooseScreen: live.choose,
-    follow(next, nextReceiver, isVisible) {
+    follow(next, nextReceiver, isVisible, { focus = false } = {}) {
       if ((next?.id ?? null) !== (target?.id ?? null)) {
         clearTimeout(picturePress);
         notes.open = false;
@@ -186,6 +217,8 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
       if (!isVisible) clearTimeout(picturePress);
       target = next;
       receiver = nextReceiver;
+      showNotes = !focus;
+      live.useSingleControl(focus);
       visible = isVisible;
       followTerminal();
       followScreen();

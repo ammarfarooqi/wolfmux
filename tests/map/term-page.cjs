@@ -1,9 +1,10 @@
 // The real page against the real server, for tests/map-term.sh, which plays the human and the agent.
 // It says a word on stdout when a step is ready and goes on when a line comes back on stdin.
-// Run: node term-page.cjs ORIGIN KEY WIDTH SCREENSHOT_DIR [switch|app]
+// Run: node term-page.cjs ORIGIN KEY WIDTH SCREENSHOT_DIR [switch|app|touch]
 const assert = require('node:assert/strict');
 const { createInterface } = require('node:readline');
 const { chromium } = require('playwright');
+const { selectMapAgent } = require('./map-search-page.cjs');
 
 const [origin, key, width, output, scenario] = process.argv.slice(2);
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -30,10 +31,7 @@ async function run(browser) {
   const context = await browser.newContext({ viewport: { width: Number(width), height: width === '390' ? 844 : 900 } });
   const page = await openPage(context, errors);
   try {
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill('reader');
-    await directory.getByRole('button', { name: /^reader / }).click();
+    await selectMapAgent(page, 'reader');
     const picture = page.getByLabel('Agent screen');
     await picture.waitFor({ state: 'visible' });
     await picture.press('Enter');
@@ -109,10 +107,7 @@ async function runWithTheSwitch(browser) {
   const page = await openPage(context, errors);
   const code = page.getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
   const press = async () => {
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill('reader');
-    await directory.getByRole('button', { name: /^reader / }).click();
+    await selectMapAgent(page, 'reader');
     await page.getByLabel('Agent screen').getByText('reader ready').waitFor();
     const opened = page.waitForResponse((answer) => answer.url().endsWith('/api/term/open'));
     await page.getByLabel('Agent screen').press('Enter');
@@ -166,12 +161,7 @@ async function runInTheApp(browser) {
   const pane = page.getByRole('region', { name: 'Agent pane' });
   const button = page.getByRole('button', { name: 'Open with Touch ID or password' });
   const choose = async (role) => {
-    if (!await page.getByRole('region', { name: 'Directory' }).isVisible()) {
-      await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    }
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill(role);
-    await directory.getByRole('button', { name: new RegExp(`^${role} `) }).first().click();
+    await selectMapAgent(page, role);
   };
   const asked = async (count) => {
     const end = Date.now() + 15000;
@@ -193,7 +183,7 @@ async function runInTheApp(browser) {
     await button.click();
     await asked(1);
     await page.screenshot({ path: `${output}/asking-${width}.png` });
-    await page.locator('.bay-agent-screen-button').click({ force: true });  // A second press while the prompt is open.
+    await page.locator('.bay-agent-screen-button:not([data-how])').click({ force: true });  // A second press while the prompt is open.
     await page.waitForTimeout(500);
     await asked(1);
     answer('cancelled');
@@ -268,11 +258,112 @@ async function runInTheApp(browser) {
   }
 }
 
+// The page inside the Mac app, on one agent's terminal. The test is the app: it signs the page's request.
+async function runWithATouch(browser) {
+  const errors = [];
+  const questions = [];
+  const typed = [];
+  let answer;
+  const context = await browser.newContext({ viewport: { width: Number(width), height: 900 }, reducedMotion: 'reduce' });
+  await context.exposeFunction('madeUpTouch', (body) => {
+    if (body === 'state') return { state: 'ready' };
+    questions.push(body);
+    return new Promise((done) => { answer = done; });
+  });
+  await context.addInitScript(() => {
+    window.webkit = { messageHandlers: { askTerminal: { postMessage: (body) => window.madeUpTouch(body) } } };
+  });
+  const page = await openPage(context, errors);
+  page.on('request', (request) => { if (/\/api\/term\/[^/]+\/in$/.test(request.url())) typed.push(request.url()); });
+  const pane = page.getByRole('region', { name: 'Agent pane' });
+  const read = page.getByRole('button', { name: 'Only read' });
+  const type = page.getByRole('button', { name: 'Read and type' });
+  const live = page.locator('.bay-terminal-layout[data-state="live"]');
+  const choose = async (role) => {
+    await selectMapAgent(page, role);
+  };
+  const asked = async (count) => {
+    const end = Date.now() + 15000;
+    while (questions.length < count && Date.now() < end) await page.waitForTimeout(25);
+    assert.equal(questions.length, count, 'the number of prompts');
+  };
+  const touchFor = async (count) => {
+    await asked(count);
+    await step('touch ' + JSON.stringify(questions.at(-1)));
+    answer({ state: 'open', text: '' });
+    await live.waitFor();
+  };
+  try {
+    await choose('reader');
+    await read.waitFor();
+    await pane.getByText('One touch opens only this terminal.').waitFor();
+    await page.screenshot({ path: `${output}/touch-closed-${width}.png` });
+    await read.evaluate((node) => node.click());  // A script's click is no press.
+    await page.waitForTimeout(500);
+    await asked(0);
+
+    await read.click();
+    await asked(1);
+    answer({ state: 'cancelled' });
+    await page.getByText('You cancelled, so this terminal stays closed.').first().waitFor();
+
+    // A page that says yes to itself gets nothing: the server knows of no touch.
+    await type.click();
+    await asked(2);
+    answer({ state: 'open', text: '' });
+    await type.waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await live.count(), 0, 'a terminal opened with no touch');
+
+    await read.click();
+    await touchFor(3);
+    await page.getByText('You can only read this terminal. Typing needs a touch of its own.').waitFor();
+    await page.locator('.bay-terminal-layout .xterm').click();
+    await page.keyboard.type('no');
+    await page.waitForTimeout(500);
+    assert.deepEqual(typed, [], 'a key left a page that may only read');
+    await page.screenshot({ path: `${output}/touch-read-${width}.png` });
+    await step('reading');
+
+    await page.getByRole('button', { name: 'Type with Touch ID' }).click();
+    await touchFor(4);
+    await page.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+    const sent = page.waitForResponse((reply) => /\/api\/term\/[^/]+\/in$/.test(reply.url()));
+    await page.keyboard.type('a');
+    assert.equal((await sent).status(), 200);
+    await page.screenshot({ path: `${output}/touch-type-${width}.png` });
+    await step('typed');
+
+    await choose('editor');  // Who leaves the terminal ends its right.
+    await live.waitFor({ state: 'detached' }).catch(() => live.waitFor({ state: 'hidden' }));
+    await step('left');
+    await choose('reader');
+    await type.waitFor();
+    await asked(4);
+
+    // A terminal that broke asks for a new touch, never for the switch that types into every agent.
+    await type.click();
+    await touchFor(5);
+    await page.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+    await page.route(/\/api\/term\/[^/]+\/in$/, (route) => route.fulfill({ status: 500, json: { error: 'tmux', message: 'It broke.' } }));
+    await page.keyboard.type('b');
+    await type.waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Reconnect' }).isVisible(), false);
+    await step('broke');
+    assert.equal(new Set(questions.map((question) => question.ticket)).size, 5, 'a ticket was used twice');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.blocked), []);
+  } catch (error) {
+    console.error(errors, questions, (await page.locator('body').innerText().catch(() => '')).slice(0, 1500));
+    throw error;
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.WOLFMUX_PREVIEW_CHROMIUM,
     args: ['--enable-unsafe-swiftshader', '--use-mock-keychain', '--password-store=basic'] });
   try {
-    await ({ switch: runWithTheSwitch, app: runInTheApp }[scenario] ?? run)(browser);
+    await ({ switch: runWithTheSwitch, app: runInTheApp, touch: runWithATouch }[scenario] ?? run)(browser);
   } finally {
     await browser.close();
   }

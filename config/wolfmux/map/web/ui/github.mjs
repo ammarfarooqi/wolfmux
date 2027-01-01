@@ -153,6 +153,12 @@ function expiredSignIn({ refused_login: login }) {
   return `${whose} has expired. Run gh auth login on this Mac.`;
 }
 
+function fallbackSignInWarning(repo) {
+  const login = repo.refused_login;
+  if (repo.state !== 'ok' || typeof login !== 'string' || !login) return null;
+  return `The GitHub sign-in of ${login} has expired. Sign in again on this Mac.`;
+}
+
 function repositoryState(repo) {
   return repo.state === 'expired' ? expiredSignIn(repo) : REPOSITORY_STATES[repo.state];
 }
@@ -172,10 +178,11 @@ export function githubSetupAlerts(github) {
   if (!github?.on || github.state !== 'ok') return [];
   const notices = new Map();
   for (const repo of github.repos ?? []) {
-    const text = repositoryAlert(repo);
+    const warning = fallbackSignInWarning(repo);
+    const text = warning ?? repositoryAlert(repo);
     if (!text) continue;
     // One sign-in reads many repositories, and one new sign-in helps them all.
-    const key = repo.state === 'expired' ? `sign-in ${repo.refused_login ?? ''}`.toLowerCase() : repo.repo.toLowerCase();
+    const key = warning || repo.state === 'expired' ? `sign-in ${repo.refused_login ?? ''}`.toLowerCase() : repo.repo.toLowerCase();
     if (!notices.has(key)) notices.set(key, { kind: 'github_status', key, text });
   }
   return [...notices.values()];
@@ -307,6 +314,8 @@ export function githubDirectory(snapshot, search = '') {
           repositoryState(repo) ?? 'Repository status not known yet');
         if (repo.checked_at) note.append(' · ', ageLine(repo.checked_at));
         status.append(note);
+        const warning = fallbackSignInWarning(repo);
+        if (warning) status.append(node('p', 'map-github-meta', warning));
       }
       if (repo.capped) status.append(node('p', 'map-github-meta', '50 most recently updated open pull requests checked'));
       if (featureProblem || RETAINED_STATES.has(repo.state)) {

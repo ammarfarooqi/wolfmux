@@ -86,8 +86,8 @@ func checkTouchKey(home: String) -> Never {
         exit(0)
     }
     do {
-        let name = try TouchKey.make(in: folder)
-        print("name \(name)")
+        let made = try TouchKey.make(in: folder), name = made.name
+        print("name \(name)\npublic \(made.publicKey.base64EncodedString())")
         var key = try TouchKey.load(name, from: folder)
         key.neverAsks = true
         do {

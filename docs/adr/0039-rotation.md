@@ -96,7 +96,7 @@ Measured with Claude Code 2.1.325 (`tests/research/results/v1.25-research.md`, 1
      has `setsid()`: it forks, so the child is no group leader, the child ignores SIGHUP (an ignored
      signal stays ignored across exec), calls `setsid()` (a new session and process group, no controlling
      terminal) and execs; without perl only SIGHUP is ignored, as `nohup` does. What must outlive the
-     restart is written before it: the old id in `memory/rotated`, `rotated_from`, the event. The new
+     restart is written before it: the old id in `memory/rotated` and `rotated_from`. The new
      conversation's own SessionStart writes `new <its id>`, so the loop guard does not depend on the
      rotating process at all. A worker's own `teamctl rotate` takes the lock, hands the rotation to such a
      process (`teamctl _rotate-run`), prints "rotation started: end your turn" and returns; the process
@@ -266,6 +266,27 @@ The release review (Riley, at 55af571) found one high, three medium and two low 
    sentence that says why. The lead can still rotate it.
 
 ## Consequences
+
+Worker rotations supply an initial prompt, including when the worker's ordinary launch uses
+`--no-kickoff`. A lead's `teamctl rotate` returns a restart receipt or, after 15 seconds, says
+the restart is pending. The detached process keeps the lock and survives the caller's exit.
+Before restart, the caller can take a failure receipt. The detached process tells the lead
+once if the failing receipt was left unread. After restart, the detached process records the
+rotation as complete when the new conversation takes a prompt. A
+conversation-scoped hook receipt or a main-conversation turn in the Claude transcript confirms
+the start. After `SessionStart`, Wolfmux can retry twice when the pane has Claude's recognized
+empty single-row input and nobody is using the pane. The inbox prompt hook blocks queued
+duplicates before marking any notices delivered.
+
+After three minutes without a first prompt, the lead gets one message per stalled rotation.
+`teamctl status` shows `rotation start stalled` and its JSON agent row carries
+`rotation_start_stall.task` when a task was in progress. A late first prompt clears that mark,
+and an explicit stop ends the watch. A manual fresh restart replaces the watched conversation
+and clears its mark at replacement. If that new conversation parks at an empty prompt, the
+rotation watch has no first-prompt deadline for it.
+The deadline and retry interval default to 180 and 15 seconds (`WOLFMUX_ROTATE_START_WAIT` and
+`WOLFMUX_ROTATE_START_RETRY`). This watch covers Claude workers launched by rotation, including
+policy `task-context fresh`.
 
 - A worker past its rotate threshold no longer compacts its way to the end: its next turn end gives it a
   fresh conversation of about its first request plus the hand-over (at most 12,000 characters, about 3k

@@ -14,8 +14,10 @@ This deletes real work. Follow these steps in order.
 3. Ask the user in chat to confirm: say plainly that destroying "$1" ends its
    session and deletes every worktree, the branches teamctl created for it, its
    records and its teammates' Claude Code transcripts. Wait for a clear yes.
-4. Only after they say yes, run exactly this and show its output:
+4. Only after they say yes, run exactly these two, one after the other, and show their output. The first
+   stops the team, because only a stopped team is deleted. If it fails, do not run the second:
 
+       teamctl destroy --team $1 --yes
        teamctl destroy --team $1 --purge --yes
 
-If they do not give a clear yes, stop after step 3 and do not run step 4.
+If they do not give a clear yes, stop after step 3 and do not run step 4. If the second command refuses, show its reason and stop: do not add --force.

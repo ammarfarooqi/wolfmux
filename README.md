@@ -110,7 +110,7 @@ Moonshot, DeepSeek, BytePlus and OpenRouter bill by usage. Wolfmux’s launchers
 | **Several teams per project** | the first is called `default`, every further one is named by you; each has its own session, lead and teammates; `teamctl status` shows them as a tree. Teams message each other through the project's store, and a lead can found a fresh team and hand work over to it, and recover or delete it if its lead dies ([diagram](docs/diagrams/teams.svg)) |
 | **One worktree per teammate** | its own branch and checkout, outside your project. A guard refuses a teammate's tool calls that change your checkout, read another teammate's worktree, switch or delete branches, push to main or drive tmux (Claude Code teammates; Codex has no such hook) |
 | **You always find the manager** | the 🐺 lead is the amber pane on the left, 🐶 teammates are stacked on the right. A desktop notification tells you when an agent finishes, and clicking it opens the team |
-| **Nothing is lost by accident** | `stop` and `destroy` keep worktrees, branches and commits. `remove` refuses while a teammate holds uncommitted or unmerged work, and lists it. `destroy --purge` shows each worktree's size, that same list and the total it frees, and asks before it deletes |
+| **Nothing is lost by accident** | `stop` and `destroy` keep worktrees, branches and commits. `remove` refuses while a teammate holds uncommitted or unmerged work, and lists it. `destroy --purge` shows each worktree's size, that same list and the total it frees, and asks before it deletes. It deletes only a stopped team, and looks again right before it starts |
 | **Subscriptions by default** | every launcher first removes inherited API keys and endpoint overrides from its own process, then starts its CLI; a provider's endpoint and model mapping exist only inside the launcher it belongs to, for that process only; every provider key lives in the Keychain, one service per provider; the four metered providers refuse to run until the owner sets `WOLFMUX_METERED=on` (`teamctl doctor` reports on all of it) |
 | **Mail, tasks and memory are teamctl's** | `teamctl send`, `teamctl task`, `teamctl checkpoint` and the rest are the commands, kept in a fast native store (`teamctl store`; Beads is an [optional backend](docs/USAGE.md#optional-beads-backend)). A message or task reaches a Claude Code agent through its CLI's hooks, body included, at its next tool call; a Codex agent still gets the typed notice ([below](#mail-tasks-and-memory)) |
 | **A worker's conversation starts lean** | `worker-context` (default `trim`) switches off every plugin in a worker's own `~/.claude`; `lean` drops the rest of it too. Nearing its window it is told once to commit and write a checkpoint, then once to start nothing new and end its turn; at that turn end it is rotated: `teamctl rotate <role>`, a fresh conversation with a hand-over wolfmux writes |
@@ -662,6 +662,9 @@ In v1.29.7, use `teamctl spawn <role> <model>`. The model argument becomes optio
 | `reader-model` | `off`, a Claude model (`haiku`, `sonnet`, `opus`, `fable`, `claude:<id>`) | cheaper model for reading helpers |
 | `memory-tidy` | `off`, `daily` | the daily memory tidy pass (the CTO team sets `daily`) |
 | `check-path` | none, or absolute folders joined by `:` | for the whole project: folders searched after the fixed PATH of every contract check (nvm's node, Homebrew); a lead sets it |
+| `breaker-check` | `off`, `on` | Warn the lead when an agent reaches a runaway threshold. Set in the Mac app's Settings. |
+| `breaker-token-limit` | `0` or a positive integer up to `1000000000000` | New tokens per agent session. Zero disables the token limit. Set in the Mac app's Settings. |
+| `breaker-agent-limits` | `off` or comma-separated `role=limit` pairs | Override the team's token limit for individual agents. Zero disables it for that role. Set in the Mac app's Settings. |
 
 **Disk**
 
@@ -829,7 +832,7 @@ run clears, never a half-deleted `node_modules` that looks installed.
 | Command | Does |
 |---------|------|
 | `teamctl destroy [--worktrees] [--yes]` | end the team. Every worktree is kept; `--worktrees` also removes teammates that hold nothing, and takes the build output of all of them first |
-| `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | the lead's memory folder (team memory) stays unless `--memory` is given. `--memory` is yours alone (the pane proof: an agent gets exit 77, even with a terminal), and asks you to type the team's name. Delete the whole team and give its disk space back: shows sizes and any uncommitted or unmerged work, asks, then removes the session, worktrees, the branches teamctl created, records and its teammates' Claude Code transcripts. `--force` deletes that work too. Never touched: your checkout, other branches, Beads, other teams, the lead's own conversations |
+| `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | the lead's memory folder (team memory) stays unless `--memory` is given. `--memory` is yours alone (the pane proof: an agent gets exit 77, even with a terminal), and asks you to type the team's name. Delete the whole team, once it is stopped (`teamctl destroy --team <name>` first; a running team is refused), and give its disk space back: shows sizes and any uncommitted or unmerged work, asks, then removes the session, worktrees, the branches teamctl created, records and its teammates' Claude Code transcripts. `--force` deletes that work too. Never touched: your checkout, other branches, Beads, other teams, the lead's own conversations |
 | `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | what happened to tasks and messages: closed, accepted, reopened, blocked time, messages to the human, tokens (an estimate). Native store only; the numbers start at the upgrade ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor --prompts` | prompt health of the project's instruction files; report only, not together with `--probe` ([the delivery loop](#the-delivery-loop)) |
 | `teamctl doctor [--probe]` | billing and credential isolation report: launchers, inherited keys, settings overrides, Keychain, logins. `--probe` also asks each provider whose key is set up whether its endpoint accepts it: one incomplete request each, nothing billed, only the HTTP status shown. Also the Beads store: its mode, journal and index size, whether it was ever compacted, and how long one bd call takes; past 1 GB of journal, 20 MB of index or 1.5 s a call it prints the compaction command (wolfmux never runs it). It warns about a `claude daemon run` process that carries an agent's identity (TEAM_ROLE, WOLFMUX_TEAM, BEADS_ACTOR; no other variable is printed), with the pid that started it and how to clear it; it never stops it |
@@ -915,7 +918,7 @@ hand into `~/.claude/commands/`, so they work in every project, not just this on
 /team-nudge <role> [--team X]
 /team-spawn <role> <model> [...]
 /team-prune [--dry-run]           asks before running without --dry-run
-/team-destroy <team>              shows teamctl teams, asks, then runs --purge --yes
+/team-destroy <team>              shows teamctl teams, asks, then stops the team and runs --purge --yes
 ```
 
 Installed by content hash: a file already up to date is left alone, a stale copy of

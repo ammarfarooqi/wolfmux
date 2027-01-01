@@ -1,10 +1,17 @@
 """One touch for the key of a provider. No Keychain is read or written: the copy of the tree gets fake_security.py."""
 
 import json
+import os
 import re
-import shutil
+import shlex
 import subprocess
+import sys
+import time
 import unittest
+import uuid
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from settings_case import REPO, SettingsCase
 import touch
@@ -12,20 +19,28 @@ import touch
 SECRET = "MadeUpKey_4f9a.do-not-print~me+/=:x"
 RANDOM = "ab" * 32
 SERVICE = "wolfmux-deepseek"
+CHECK = REPO / "config/wolfmux/map/app/build/map-check"
 
 
-class ProviderKey(SettingsCase):
+class FakeSecuritySettingsCase(SettingsCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.fake = cls.base / "security/security"
         cls.fake.parent.mkdir()
-        shutil.copy(REPO / "tests/map/fake_security.py", cls.fake)
+        # Settings reads all eight slots in parallel. Serialize the stand-in's read/modify/write of its JSON file.
+        stand_in = (REPO / "tests/map/fake_security.py").read_text()
+        cls.fake.write_text(stand_in.replace("import json", "import fcntl\nimport json").replace(
+            "    sys.exit(main(sys.argv[1:]))",
+            '    with (HERE / "chain.lock").open("a") as lock:\n'
+            '        fcntl.flock(lock, fcntl.LOCK_EX)\n'
+            '        sys.exit(main(sys.argv[1:]))'))
         cls.fake.chmod(0o755)
-        module = cls.tree / "config/wolfmux/lib/settings-key.sh"
-        code = module.read_text()
-        assert "/usr/bin/security" in code
-        module.write_text(code.replace("/usr/bin/security", str(cls.fake)))
+        for name in ("settings-key.sh", "providers.sh"):
+            module = cls.tree / "config/wolfmux/lib" / name
+            code = module.read_text()
+            assert "/usr/bin/security" in code
+            module.write_text(code.replace("/usr/bin/security", str(cls.fake)))
 
     def setUp(self):
         super().setUp()
@@ -42,6 +57,197 @@ class ProviderKey(SettingsCase):
     def item(key="the-old-key", account="me", changed="20261230082415Z", service=SERVICE):
         return {"service": service, "account": account, "label": "x", "changed": changed, "key": key}
 
+
+@unittest.skipUnless(CHECK.is_file(), "build the Mac Settings check first")
+class AppProviderKey(FakeSecuritySettingsCase):
+    def setUp(self):
+        super().setUp()
+        self.home = self.work / "home"
+        (self.home / "bin").mkdir(exist_ok=True)
+        (self.home / ".config/wolfmux/map").mkdir(parents=True)
+        (self.home / ".config/wolfmux/map/server.py").write_text("")
+        (self.home / ".wolfmux").symlink_to(self.data)
+        shim = self.home / "bin/teamctl"
+        self.audit = self.work / "audit.json"
+        self.patch = self.work / "question-patch.json"
+        helper = [sys.executable, "-B", str(Path(__file__).resolve()), "--app-teamctl", str(self.work), str(self.tree)]
+        shim.write_text("#!/bin/bash\n" +
+                        f"export PYTHONPATH={shlex.quote(str(self.tree / 'config/wolfmux/map'))}\n" +
+                        f"exec {shlex.join(helper)} \"$@\"\n")
+        shim.chmod(0o755)
+        self.pem = self.work / "signer.p8"
+        self.pem.write_bytes(self.key.openssl("pkcs8", "-topk8", "-nocrypt", "-in", self.key.file))
+
+    def change(self, operation, provider, material="", **extra):
+        return subprocess.run([CHECK, "--settings-touch", self.home, self.pem, "-", "-", f"{provider}-key-change", "-"],
+                              env={**os.environ, "CHECK_KEY_MODE": operation, **extra}, input=material,
+                              capture_output=True, text=True, timeout=60, check=True)
+
+    def test_add_replace_and_remove_from_native_settings(self):
+        for provider, service, prefix in (
+            ("glm", "zai-coding-plan", ""), ("kimi", "wolfmux-kimi", "sk-kim"),
+            ("moonshot", "wolfmux-moonshot", ""), ("deepseek", "wolfmux-deepseek", ""),
+            ("byteplus", "wolfmux-byteplus", ""), ("minimax", "wolfmux-minimax", "sk-sp-"),
+            ("qwen", "wolfmux-qwen", "sk-sp-"), ("openrouter", "wolfmux-openrouter", "sk-or-"),
+        ):
+            with self.subTest(provider=provider):
+                for operation, marker in (("add", "first"), ("replace", "second"), ("remove", "")):
+                    material = prefix + "MadeUp-Test-Only-" + marker if marker else ""
+                    done = self.change(operation, provider, material)
+                    rows = [json.loads(line) for line in done.stdout.splitlines()]
+                    self.assertEqual(len(rows), 3, f"{operation} did not complete")
+                    sheet, prompt, saved = rows
+                    self.assertTrue(sheet["sensor"])
+                    self.assertIn("prompt", prompt)
+                    self.assertIn("The key is sent only to", sheet["list"])
+                    self.assertEqual(saved["saved"], "stored" if marker else "none")
+                    self.assertEqual([(item["service"], item["key"]) for item in self.held()["items"]],
+                                     [(service, material)] if marker else [])
+
+    def test_key_and_random_are_private_and_match_the_python_commitment(self):
+        self.audit.touch()
+        # Keep this global process scan independent of other copies of the test running in parallel.
+        material = "MadeUp-Test-Only-" + uuid.uuid4().hex
+        answers = []
+        for operation in ("add", "replace"):
+            # Deliberately use the same key twice. Each question needs its own random material.
+            done = self.change(operation, "deepseek", " " + material + " ")
+            rows = [json.loads(line) for line in done.stdout.splitlines()]
+            self.assertEqual(rows[-1].get("saved"), "stored", rows[-1])
+            report = json.loads(self.audit.read_text())
+            self.assertTrue(all(report[field] for field in
+                                ("commit_matches", "processes_private", "other_material_private", "metered_unchanged")), report)
+            self.assertFalse(self.held()["seen_in_ps"] or self.held()["seen_in_files"])
+            self.assertTrue(material not in done.stdout + done.stderr, "the app exposed the key")
+            answers.append(report["commit"])
+        self.assertNotEqual(*answers)
+
+    def test_bad_questions_never_reach_the_finger(self):
+        for patch in (
+            {"provider": "glm"}, {"service": "other-service"}, {"op": "key-replace"},
+            {"commit": "0" * 64}, {"root": str(self.root)}, {"team": "default"}, {"expired": True},
+        ):
+            with self.subTest(field=next(iter(patch))):
+                self.patch.write_text(json.dumps(patch))
+                result, = [json.loads(line) for line in self.change("add", "deepseek", SECRET).stdout.splitlines()]
+                self.assertIn("refused", result)
+                self.assertEqual((self.held()["items"], self.record()), ([], []))
+        self.put(self.item())
+        self.patch.write_text(json.dumps({"op": "unset"}))
+        result, = [json.loads(line) for line in self.change("remove", "deepseek").stdout.splitlines()]
+        self.assertIn("refused", result)
+        self.assertEqual((self.held()["items"], self.record()), ([self.item()], []))
+
+    def test_bad_inputs_are_refused_before_ask(self):
+        for material in ("tooFew", SECRET + "\n", SECRET + "\r", SECRET + "é", SECRET + " ?", "x" * 513):
+            done = self.change("add", "deepseek", material)
+            result, = [json.loads(line) for line in done.stdout.splitlines()]
+            self.assertIn("refused", result)
+            self.assertFalse(self.held().get("calls"))
+        self.assertEqual(self.record(), [])
+
+    def test_an_already_used_sheet_does_not_prompt_again(self):
+        self.put(self.item())
+        done = self.change("remove", "deepseek", CHECK_HOW="answer-twice")
+        _, prompt, saved, again = [json.loads(line) for line in done.stdout.splitlines()]
+        self.assertIn("prompt", prompt)
+        self.assertEqual(saved["saved"], "none")
+        self.assertIn("refused", again)
+        self.assertEqual(len(self.record()), 1)
+
+    def test_cancel_never_sends_the_key(self):
+        wait = self.work / "no-finger"
+        done = self.change("add", "deepseek", SECRET, CHECK_HOW="cancel", CHECK_UNTIL=str(wait))
+        self.assertIn("refused", json.loads(done.stdout.splitlines()[-1]))
+        self.assertFalse(self.audit.exists())
+        self.assertEqual((self.held()["items"], self.record()), ([], []))
+
+
+def app_teamctl(work, tree, arguments):
+    """Test-only wrapper around the copied CLI. Record only public data and Boolean checks."""
+    env = {**os.environ, "WOLFMUX_HOME": str(tree / "config/wolfmux"), "TMPDIR": str(work),
+           "WOLFMUX_TMUX_SOCKET": f"wm-key-settings-check-{os.getpid()}"}
+    cli = tree / "bin/teamctl"
+
+    def run(args, given=None):
+        return subprocess.run([cli, *args], input=given, env=env, capture_output=True, check=False, timeout=50)
+
+    if arguments[:3] == ["setting", "touch", "answer"]:
+        given = sys.stdin.buffer.read()
+        lines = given.splitlines()
+        if len(lines) == 3 and (work / "audit.json").exists():
+            _, random, secret = lines
+            question = work / "data/map/touch" / f"change-{arguments[3]}.json"
+            body = json.loads(json.loads(question.read_text())["body"])
+            before = run(["setting", "list", "--json"])
+            with subprocess.Popen([cli, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env=env) as child, ThreadPoolExecutor(1) as watch:
+                private = watch.submit(no_secrets_in_processes, child, (secret, random))
+                try:
+                    output, errors = child.communicate(given, timeout=50)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                processes_private = private.result()
+            after = run(["setting", "list", "--json"])
+            material = [output, errors, before.stdout, after.stdout, before.stderr, after.stderr,
+                        repr(sys.argv).encode(), repr(env).encode()]
+            # The stand-in Keychain is outside the temporary home and workspace. Its diagnostics omit the key.
+            chain = json.loads((work.parent / "security/chain.json").read_text())
+            material.append(json.dumps({k: v for k, v in chain.items() if k != "items"}).encode())
+            material.extend(file.read_bytes() for file in work.rglob("*") if file.is_file() and not file.is_symlink())
+            audit = {
+                "processes_private": processes_private,
+                "other_material_private": all(token not in value for value in material for token in (secret, random)),
+                "commit_matches": bool(re.fullmatch(b"[0-9a-f]{64}", random)) and body["commit"] ==
+                touch.key_commit(body["provider"], random.decode("ascii"), secret.decode("ascii")),
+                "commit": body["commit"],
+                "metered_unchanged": meter_row(before.stdout) == meter_row(after.stdout),
+            }
+            (work / "audit.json").write_text(json.dumps(audit))
+            sys.stdout.buffer.write(output)
+            sys.stderr.buffer.write(errors)
+            return child.returncode
+        done = run(arguments, given)
+    else:
+        done = run(arguments)
+    output = done.stdout
+    patch = work / "question-patch.json"
+    if patch.exists() and done.returncode == 0 and arguments[:4] == ["setting", "touch", "ask", "key"]:
+        changed = json.loads(patch.read_text())
+        ticket = json.loads(output)
+        if changed.pop("expired", False):
+            ticket["ends"] = int(time.time()) - 1
+        ticket["body"] = json.dumps({**json.loads(ticket["body"]), **changed})
+        output = json.dumps(ticket).encode()
+    sys.stdout.buffer.write(output)
+    sys.stderr.buffer.write(done.stderr)
+    return done.returncode
+
+
+def no_secrets_in_processes(child, hidden):
+    while child.poll() is None:
+        try:
+            snapshot = subprocess.check_output(["/bin/ps", "-Aeww", "-o", "args="])
+        except PermissionError:
+            # The contract sandbox disallows the setuid ps. Like fake_security.py, use pgrep there.
+            # The stand-in separately records the environment received by the command's children.
+            snapshot = subprocess.check_output(["/usr/bin/pgrep", "-afl", "."])
+        if any(token in snapshot for token in hidden):
+            return False
+        time.sleep(0.015)
+    return True
+
+
+def meter_row(answer):
+    return next(row for row in json.loads(answer)["rows"] if row["id"] == "WOLFMUX_METERED")
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--app-teamctl"]:
+    sys.exit(app_teamctl(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4:]))
+
+
+class ProviderKey(FakeSecuritySettingsCase):
     def ask_key(self, verb="add", provider="deepseek", key=SECRET, random=RANDOM, **named):
         summed = () if verb == "remove" else (touch.key_commit(provider, random, key),)
         done = self.teamctl("setting", "touch", "ask", "key", verb, provider, *summed, **named)

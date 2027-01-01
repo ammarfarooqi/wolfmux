@@ -1,5 +1,6 @@
+import { stepLabel } from '../ui/live-activity.mjs';
 import { Color, Scene, Vector3, WebGLRenderer } from '../vendor/three.module.min.js';
-import { currentTask, lastWrite, taskTitle } from './activity.js';
+import { currentTask, lastWrite, roleJob, taskTitle } from './activity.js';
 import { createBatches, disposeObject } from './batches.js';
 import { createCamera } from './camera.js';
 import { createCouriers } from './couriers.js';
@@ -33,7 +34,7 @@ function unavailable() {
 }
 
 export function createScene(canvasHost, config) {
-  const { theme, onSelect, onSelectTeam, onInspectEvent, onOverflow, overlay } = config;
+  const { theme, onSelect, onSelectTeam, onInspectEvent, onCharacterPress, onOverflow, overlay } = config;
   if (theme.createWorld) {
     try {
       return createThemedScene(canvasHost, config);
@@ -80,7 +81,8 @@ export function createScene(canvasHost, config) {
     });
     return islandBounds.get(room);
   }
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const reducedMotion = theme.still ? { matches: true, addEventListener() {} }
+    : matchMedia('(prefers-reduced-motion: reduce)');
   const couriers = islands
     ? createIslandEvents(world, labels, theme, reducedMotion, onInspectEvent, onOverflow)
     : createCouriers(world, labels, theme, reducedMotion);
@@ -130,6 +132,7 @@ export function createScene(canvasHost, config) {
   function viewportLabels() {
     if (!islandView) return;
     const zoomed = camera.viewSize() <= 53;
+    const observedAt = Date.parse(sampleAt);
     for (const [id, { label, seat, name, priority }] of agents) {
       const { agent, isHuman, activity: state } = seat;
       const hoveredHere = id === hovered;
@@ -137,7 +140,7 @@ export function createScene(canvasHost, config) {
       label.skip = map.readingTeams ||
         (!isHuman && !hoveredHere && !selectedHere && (state === 'stopped' || !zoomed));
       label.priority = hoveredHere ? 107 : selectedHere ? 105 : seat.isLead ? 99 : priority;
-      const item = zoomed || hoveredHere ? taskTitle(agent) : '';
+      const item = zoomed || hoveredHere ? stepLabel(agent, observedAt) || taskTitle(agent) : '';
       const detail = state === 'unknown' ? 'Live state not known'
         : state === 'still' && (zoomed || hoveredHere) ? lastWrite(agent, sampleAt) : '';
       const text = [name, item, detail].filter(Boolean).join('\n');
@@ -243,14 +246,14 @@ export function createScene(canvasHost, config) {
       point.y >= rect.top && point.y <= rect.bottom;
   }
 
-  function pickAgent(point) {
+  function pickAgent(point, human = false) {
     for (const { label, seat } of agents.values()) {
-      if (!seat.isHuman && contains(label.rect, point)) return seat;
+      if (Boolean(seat.isHuman) === human && contains(label.rect, point)) return seat;
     }
     let nearest = null;
     let minimum = 13;
     for (const { seat } of agents.values()) {
-      if (seat.isHuman) continue;
+      if (Boolean(seat.isHuman) !== human) continue;
       const scale = seat.scale ?? 1;
       const actor = islandView?.actors.get(seat.agent.id);
       const position = islandView
@@ -266,7 +269,7 @@ export function createScene(canvasHost, config) {
     return nearest;
   }
 
-  function click(point) {
+  function click(point, event) {
     fitOnResize = false;
     if (couriers.click?.(point, camera)) return;
     const roomLabel = islands && [...roomLabels].find(([room, label]) =>
@@ -277,10 +280,12 @@ export function createScene(canvasHost, config) {
     }
     const seat = pickAgent(point);
     if (seat) {
+      onCharacterPress?.(roleJob(seat.agent) ?? 'crew', event);
       if (!seat.isHuman) tryReaction(() => reactions.react({ kind: 'agent', id: seat.agent.id }));
       onSelect?.(seat.agent.id);
       return;
     }
+    if (onCharacterPress && pickAgent(point, true)) onCharacterPress('human', event);
     if (islands && map) {
       const ground = camera.ground(point.x, point.y);
       const room = map.rooms.find((entry) =>
@@ -303,7 +308,7 @@ export function createScene(canvasHost, config) {
       hovered = id;
       invalidate();
     }
-    const task = seat && currentTask(seat.agent)?.title;
+    const task = seat && (stepLabel(seat.agent, sampleAt) || currentTask(seat.agent)?.title);
     const detail = seat?.agent.state == null && seat ? 'Live state not known'
       : seat?.activity === 'still' ? lastWrite(seat.agent, sampleAt) : '';
     const markTitle = githubMarks.length ? labels.markTooltip(point) : undefined;
@@ -353,7 +358,7 @@ export function createScene(canvasHost, config) {
     const name = displayText(isHuman ? (islands ? 'You' : 'Human') : agent.role, problems, theme);
     const point = islands ? seat.position.clone().add(new Vector3(0, (state === 'stopped' ? 0.64 : 1.73) * scale, 0))
       : new Vector3(x, 1.25 * scale, state === 'running' ? z + 0.53 : z);
-    const task = currentTask(agent)?.title;
+    const task = stepLabel(agent, sampleAt) || currentTask(agent)?.title;
     const write = agent.state == null ? 'Live state not known'
       : seat.activity === 'still' ? lastWrite(agent, sampleAt) : '';
     const label = labels.make(
@@ -422,7 +427,7 @@ export function createScene(canvasHost, config) {
         room.kind, room.team?.counts, room.unknownState, room.width, room.depth,
         room.seats.map(({ agent, activity: status, work: station }) => [
           agent.id, agent.role, agent.kind, agent.state, status, station, agent.model,
-          agent.context_percent, currentTask(agent)?.title, currentTask(agent)?.class, agent.wrote_at,
+          agent.context_percent, agent.doing, currentTask(agent)?.title, currentTask(agent)?.class, agent.wrote_at,
         ]),
       ]),
       trouble.map(({ kind, team, agent, text, count }) => [kind, team, agent, text, count]),

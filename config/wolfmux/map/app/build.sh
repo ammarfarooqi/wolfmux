@@ -109,7 +109,7 @@ plutil -replace WolfmuxCommit -string "$commit" "$contents/Info.plist"
 cp "$root/bin/teamctl" "$contents/Resources/wolfmux/bin/"
 cp -R "$root/config/wolfmux/lib" "$library/"
 cp "$root/config/wolfmux/"{config,tmux.conf,TEAM_PROTOCOL.md} "$library/"
-cp "$here/../"*.py "$here/../"*.sh "$library/map/"
+cp "$here/../"*.py "$here/../"*.sh "$here/../"*.pl "$library/map/"
 # The page, without developer files. Keep in step with is_developer_file in server.py.
 rsync -a --exclude 'dev/' --exclude 'dev.mjs' --exclude '*.test.mjs' --exclude '*.cjs' --exclude '.*' \
   "$here/../web" "$library/map/"

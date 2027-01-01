@@ -86,6 +86,10 @@ jq -e --arg root "$PROJECT" '
   (row("claude") | .value == "installed") and
   (row("let-me-type") | .value == null and (has("error") | not)) and
   (row("model") | .value == "lead: sonnet") and
+  (row("map-scene") | .kind == "choice" and .default == "archipelago" and
+    .choices == ["archipelago", "islands"] and (.proof | not)) and
+  (row("map-detail") | .kind == "choice" and .default == "auto" and
+    .choices == ["auto", "light", "full"] and (.proof | not)) and
   (.rows | map(.id) | length == (unique | length))
 ' "$WORK/rows.json" >/dev/null
 test "$(wc -l <"$WOLFMUX_DATA/keychain-services" | tr -d ' ')" = 8
@@ -98,16 +102,16 @@ fi
 
 tc list --json | jq -e '
   .team == null and .project.name == "sample" and
-  (any(.rows[]; .where == "team") | not) and
+  ([.rows[] | select(.where == "team") | .id] == ["model"]) and
   any(.rows[]; .id == "lead-model" and .source == "project")
 ' >/dev/null
 (cd "$HOME"; tc list --json) | jq -e '
   .team == null and .project == null and
-  (any(.rows[]; .where == "team" or .where == "project") | not)
+  ([.rows[] | select(.where == "team" or .where == "project") | .id] == ["model"])
 ' >/dev/null
-tc teams --json | jq -e --arg root "$PROJECT" '
-  length == 2 and any(.[]; . == {root:$root, project:"sample", team:"demo"}) and
-  any(.[]; .project == "other" and .team == "default")
+tc teams --json | jq -e --arg root "$PROJECT" --arg projectID "$key" '
+  length == 2 and any(.[]; . == {root:$root, project:"sample", team:"demo", projectID:$projectID}) and
+  any(.[]; .project == "other" and .team == "default" and .projectID == "other-aaaaaa")
 ' >/dev/null
 test "$(state_digest)" = "$before"
 test ! -e "$WOLFMUX_DATA/model-called"
@@ -140,7 +144,10 @@ proof_and_commands() {
       and ([.rows[] | select(.shown_only | not) | select(.proof | not) | .id] | sort)
       == (["branch-template", "worker-context", "lead-context", "worker-rotation",
            "lead-rotation", "context-budget", "task-context", "output-offload",
-           "memory-tidy", "layout", "map-scene", "map-detail"] | sort)
+           "memory-tidy", "layout", "map-scene", "map-detail",
+           "breaker-check", "breaker-token-limit", "breaker-agent-limits"] | sort)
+      and all(.rows[] | select(.id | startswith("breaker-"));
+              .command == ("teamctl setting touch ask team " + .id + " <value>"))
       and all(.rows[] | select(.proof); .command == null)
       and all(.rows[] | select(.shown_only); (.proof | not) and .command == null)
     ' "$WORK/rows.json" >/dev/null
@@ -181,8 +188,27 @@ detect_writes_outside_state() {
   [ "$previous" != "$current" ]
 }
 
+model_choices() {
+  WOLFMUX_LAUNCHER_HAIKU=/usr/bin/true WOLFMUX_LAUNCHER_SOL=/usr/bin/true \
+    tc list --json --models-for lead --team demo | jq -e --arg root "$PROJECT" '
+      .role == "lead" and .team == "demo" and .root == $root and .current.id == "sonnet" and
+      any(.choices[]; .id == "haiku" and (.label | length > 0) and (.fresh_conversation | not)) and
+      any(.choices[]; .id == "sol" and .label == "GPT-6.2 Sol" and .fresh_conversation) and
+      all(.choices[]; (.id | contains("<model-id>") | not))
+    ' >/dev/null
+}
+
+model_choice_read_failure() (
+  local module="$WOLFMUX_HOME/lib/agents.sh" output rc=0
+  cp "$module" "$WORK/agents.original"
+  trap 'mv "$WORK/agents.original" "$module"' EXIT
+  printf '\nagent_route_model() { return 42; }\n' >>"$module"
+  output="$(WOLFMUX_LAUNCHER_HAIKU=/usr/bin/true tc list --json --models-for lead --team demo 2>"$WORK/model-choice-error")" || rc=$?
+  [ "$rc" = 42 ] && [ -z "$output" ] && /usr/bin/grep -q 'Could not read model choices' "$WORK/model-choice-error"
+)
+
 failures=0
-for check in inherited_team unknown_policy_fields proof_and_commands delimiters_in_values unknown_metered controls_in_model detect_writes_outside_state; do
+for check in inherited_team unknown_policy_fields proof_and_commands delimiters_in_values unknown_metered controls_in_model detect_writes_outside_state model_choices model_choice_read_failure; do
   if ! "$check"; then
     printf 'Settings regression failed: %s\n' "$check" >&2
     failures=$((failures + 1))

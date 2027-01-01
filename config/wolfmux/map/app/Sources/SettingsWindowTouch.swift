@@ -54,8 +54,9 @@ struct SettingsTouchSheet: View {
         if let failure = asking.failure {
             Label { Text(verbatim: failure.plain) } icon: { Image(systemName: "exclamationmark.triangle") }
             terminal(SettingsWords.touchFailed, asking)
-        } else if !asking.touch.hasSensor {
-            terminal(SettingsWords.noSensor, asking)
+        } else if let reason = asking.touch.unavailableReason {
+            if !asking.touch.hasSensor && asking.touch.command != nil { terminal(reason, asking) }
+            else { Text(reason) }
         } else if store.working != nil {
             HStack {
                 ProgressView().controlSize(.small)
@@ -78,7 +79,7 @@ struct SettingsTouchSheet: View {
     private func buttons(of asking: SettingsStore.Asking) -> some View {
         HStack {
             Spacer()
-            let isOver = asking.failure != nil || !asking.touch.hasSensor
+            let isOver = asking.failure != nil || !asking.touch.canConfirm
             Button(isOver ? SettingsWords.close : SettingsWords.cancel) { store.cancelTouch() }
                 .keyboardShortcut(.cancelAction)
                 .disabled(store.isSending)

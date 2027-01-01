@@ -36,7 +36,6 @@ final class TouchStop: @unchecked Sendable {
 /// encrypted for this Mac's Secure Enclave. No password and no Apple Watch can take the finger's
 /// place, and adding or removing a finger ends the key: `.biometryCurrentSet`.
 struct TouchKey: AnswerSigner {
-    static let offerFile = "offered.pub"
     let blob: Data
     /// For the checks only: fail instead of raising a prompt.
     var neverAsks = false
@@ -53,9 +52,15 @@ struct TouchKey: AnswerSigner {
             && LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
     }
 
-    /// A new key and its offer to `teamctl map touch enroll`. It asks for no touch and has no power
-    /// yet. Each key has a file of its own, so the enrolled one works until another is enrolled.
-    static func make(in folder: String) throws -> String {
+    /// A new key: its name, and its public half from this app's own memory, never read back from a file.
+    struct Made: Sendable {
+        let name: String
+        let publicKey: Data
+    }
+
+    /// It asks for no touch, and the key has no power until TouchSetup had it stored. Each key has a file
+    /// of its own, so the stored one works until another takes its place.
+    static func make(in folder: String) throws -> Made {
         guard isReady else { throw TouchProblem(notReady) }
         guard let access = SecAccessControlCreateWithFlags(
             nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], nil
@@ -66,9 +71,7 @@ struct TouchKey: AnswerSigner {
             try FileManager.default.createDirectory(
                 atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try writePrivately(key.dataRepresentation, to: "\(folder)/\(name).blob")
-            try writePrivately(Data((key.publicKey.derRepresentation.base64EncodedString() + "\n").utf8),
-                               to: "\(folder)/\(offerFile)")
-            return name
+            return Made(name: name, publicKey: key.publicKey.derRepresentation)
         } catch let problem as TouchProblem {
             throw problem
         } catch {
@@ -76,10 +79,20 @@ struct TouchKey: AnswerSigner {
         }
     }
 
+    /// A key that was made and then not stored.
+    static func discard(_ name: String, in folder: String) {
+        guard isName(name) else { return }
+        unlink("\(folder)/\(name).blob")
+    }
+
+    private static func isName(_ name: String) -> Bool {
+        let letters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567-")
+        return name.count == 19 && name.unicodeScalars.allSatisfy(letters.contains)
+    }
+
     /// The key that teamctl named, never another one.
     static func load(_ name: String, from folder: String) throws -> TouchKey {
-        let letters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567-")
-        guard name.count == 19, name.unicodeScalars.allSatisfy(letters.contains),
+        guard isName(name),
               let blob = FileManager.default.contents(atPath: "\(folder)/\(name).blob"),
               let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob),
               TouchKey.name(of: key.publicKey) == name

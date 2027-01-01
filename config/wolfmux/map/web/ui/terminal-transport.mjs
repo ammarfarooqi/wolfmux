@@ -8,6 +8,7 @@ export function createTerminalGrant(request, stateChanged = () => {}) {
   let ticket = null;
   let secret = null;
   let standing = false;
+  let touch = null;  // What one touch opened: { agent, access }.
   let generation = 0;
 
   function forget() {
@@ -15,13 +16,35 @@ export function createTerminalGrant(request, stateChanged = () => {}) {
     ticket = null;
     secret = null;
     standing = false;
+    touch = null;
     generation += 1;
   }
 
   return {
     get open() { return secret !== null; },
     get standing() { return standing; },
+    get touch() { return touch; },
+    get generation() { return generation; },
     get challenge() { return challenge; },
+    /** After a touch in the app. The server gives the right once, to the ticket that this page made. */
+    async collect(held, agent, access) {
+      const previous = generation;
+      const data = await request('/collect', { body: {}, ticket: held });
+      if (previous !== generation) return;
+      if (data.state !== 'open' || typeof data.secret !== 'string' || !data.secret ||
+          data.touch?.agent !== agent || data.touch.access !== access) {
+        throw new Error('The terminal stays closed: the map gave another right than the one you asked for.');
+      }
+      forget();
+      secret = data.secret;
+      touch = data.touch;
+      stateChanged(data);
+    },
+    /** Calls with the right of now, also after the page has forgotten it: to close what opened too late. */
+    bound() {
+      const held = secret;
+      return (path, options = {}) => request(path, { ...options, secret: held });
+    },
     async session() {
       const previous = generation;
       const data = await request('/session', { body: {} });

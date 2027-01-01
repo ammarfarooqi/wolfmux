@@ -68,6 +68,7 @@ _settings_choice_kind() {
 _settings_policy_kind() {
   local fallback="policy_default_${1//-/_}" words="policy_choices_${1//-/_}"
   case "$1" in
+    breaker-token-limit) kind=int min=0 max=1000000000000 ;;
     context-budget | disk-min-gb)
       kind=int
       _settings_policy_bounds "$1" "${!fallback}"
@@ -97,6 +98,7 @@ _settings_policy() {
   fi
   _settings_policy_kind "$id"
   command="teamctl policy $id <value>"
+  case "$id" in breaker-*) command="teamctl setting touch ask team $id <value>" ;; esac
 }
 
 _settings_metered() {
@@ -280,7 +282,7 @@ _settings_sections() {
   while IFS='|' read -r section id where reader slice flags title help takes_effect arg; do
     [ "$section" -ge "$1" ] && [ "$section" -le "$2" ] || continue
     case "$where" in
-      team) [ -n "$team_name" ] || continue ;;
+      team) [ -n "$team_name" ] || [ "$id" = model ] || continue ;;
       project) [ -n "$project_root" ] || continue ;;
     esac
     kind=info choices="" min="" max="" value="" source=default default="" command="" error="" saved=""
@@ -315,8 +317,8 @@ _settings_sections() {
         if [ -n "$project_root" ] && [ -f "$PROJECT_STATE/store" ]; then source=project; fi
         ;;
       app-bool) kind=bool choices='on|off' source=unset ;;
-      app-text) kind=text source=unset ;;
-      app-detail) kind=choice choices='auto|light|full' source=unset ;;
+      app-scene) kind=choice choices='archipelago|islands' default=archipelago source=unset ;;
+      app-detail) kind=choice choices='auto|light|full' default=auto source=unset ;;
       app-info) source=unset ;;
       note) source=unset ;;
     esac
@@ -326,6 +328,10 @@ _settings_sections() {
 }
 
 settings_list_command() {
+  if [ "$#" -eq 3 ] && [ "$1" = --json ] && [ "$2" = --models-for ]; then
+    _settings_model_choices "$3"
+    return
+  fi
   [ "$#" -eq 1 ] && [ "$1" = --json ] || die_usage "usage: teamctl setting list --json [--team <name>]"
   local project_root="" project_name="" team_name="${WOLFMUX_TEAM_ARG:-}"
   local PROJECT_STATE="" PROJECT_TREES="" STATE_DIR="" project_failed="" team_failed=""
@@ -357,7 +363,7 @@ settings_list_command() {
        advanced: (.[5] == "advanced"), shown_only: (.[5] == "shown"), name: .[6], help: .[7],
        takes_effect: .[8], kind: .[9], value: (if .[17] != "" or .[2] == "app" then null else .[13] end),
        source: (if .[17] != "" then "unset" else .[14] end), default: .[15],
-       proof: (.[4] == "2" and .[3] != "app-text" and .[3] != "app-detail"),
+       proof: (.[4] == "2" and .[1] != "map-scene" and .[1] != "map-detail"),
        command: (if .[16] == "" or .[4] == "2" then null else .[16] end)}
       + (if .[10] != "" then {choices: (.[10] | split("|"))} else {} end)
       + (if .[11] != "" then {min: (.[11] | tonumber), max: (.[12] | tonumber)} else {} end)
@@ -377,13 +383,13 @@ settings_teams_command() {
     while IFS= read -r key; do
       dash_project_load "$key" || continue
       while IFS= read -r team; do
-        printf '%s\0' "$ROOT" "${ROOT##*/}" "$team"
+        printf '%s\0' "$ROOT" "${ROOT##*/}" "$team" "$key"
       done < <(team_list)
     done < <(dash_projects)
   } | "$JQ_BIN" -Rs '
     split("\u0000") as $fields |
-    [range(0; ($fields | length) - 1; 3) as $i |
-      {root: $fields[$i], project: $fields[$i+1], team: $fields[$i+2]}]
+    [range(0; ($fields | length) - 1; 4) as $i |
+      {root: $fields[$i], project: $fields[$i+1], team: $fields[$i+2], projectID: $fields[$i+3]}]
   '
 }
 

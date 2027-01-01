@@ -36,6 +36,7 @@ export function createLiveView(requestLive, doc = document, onState = () => {}) 
   let deadline = 0;
   let reason = null;
   let optedOut = false;
+  let singleControl = false;
   try {
     optedOut = doc.defaultView?.sessionStorage.getItem(HIDE_KEY) === 'yes';
   } catch {
@@ -68,9 +69,16 @@ export function createLiveView(requestLive, doc = document, onState = () => {}) 
   function say(state, words = '') {
     section.dataset.state = state;
     if (status.textContent !== words) status.textContent = words;
-    hide.hidden = state === 'hidden' || state === 'private';
+    paintControls(state);
+  }
+
+  function paintControls(state) {
     resume.hidden = !['hidden', 'idle', 'limit', 'unavailable'].includes(state);
-    resume.textContent = optedOut || state === 'idle' ? 'Show screen' : 'Keep watching';
+    hide.hidden = state === 'hidden' || state === 'private' || (singleControl && !resume.hidden);
+    resume.textContent = singleControl || optedOut || state === 'idle' ? 'Show screen' : 'Keep watching';
+    if (!singleControl) return;
+    if (doc.activeElement === resume && resume.hidden && !hide.hidden) hide.focus({ preventScroll: true });
+    if (doc.activeElement === hide && hide.hidden && !resume.hidden) resume.focus({ preventScroll: true });
   }
 
   function clearPicture() {
@@ -197,6 +205,11 @@ export function createLiveView(requestLive, doc = document, onState = () => {}) 
   return {
     section, controls, screen, resume, hide, hideScreen, enableScreen, choose,
     isHiddenByChoice: () => optedOut,
+    useSingleControl(value) {
+      if (singleControl === value) return;
+      singleControl = value;
+      paintControls(section.dataset.state);
+    },
     follow(next, isVisible) {
       if (next === agent && visible === isVisible) return;
       if (next !== agent) {

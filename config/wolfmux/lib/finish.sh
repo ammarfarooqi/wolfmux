@@ -443,15 +443,26 @@ team_removal_log() {
   } 2>/dev/null
 }
 
+# finish_lead_unseen — prints the first process of the lead that still runs outside the lead's pane (it outlived its
+# pane, or a restart), as destroy_live_process does; nothing when there is none. What runs in the pane is no
+# hindrance: the session ends last, and a lead may finish its own team.
+finish_lead_unseen() {
+  local pane shown="" pid
+  pane="$(tm_pane_for_role "$SESSION" "$WOLFMUX_LEAD_ROLE" 2>/dev/null || true)"
+  if [ -n "$pane" ]; then shown="$(tmx display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null || true)"; fi
+  pid="$(agent_processes "$WOLFMUX_LEAD_ROLE" | awk -v shown="$shown" '$1 != shown && !seen++ { print $1 }')"
+  if [ -n "$pid" ]; then _destroy_process_say "$WOLFMUX_LEAD_ROLE" "$pid"; fi
+}
+
 # team_finish_remove <trigger> <indent> — take the LOADED team off the books: its records, its
 # state directory, its session. The caller has judged it (team_reason, TEAM_CLEAR=1) and does
 # NOT hold the team's lock. Returns 1, with TEAM_WHY set and nothing touched, when a lane came
-# back on record meanwhile or the ledger cannot be written. Returns 0 STILL HOLDING the lock (t80 r3
+# back on record meanwhile, the lead runs where tmux does not show it, or the ledger cannot be written. Returns 0 STILL HOLDING the lock (t80 r3
 # #4): the caller kills the session, then calls finish_unlock.
 #
 # The session is NOT ended here; finish_end_session does that, as the caller's very last act.
 team_finish_remove() {
-  local trigger="$1" indent="$2" role
+  local trigger="$1" indent="$2" role live
   FINISH_LEAD_BACK=""
   lock_acquire
   for role in $(reg_list); do
@@ -465,6 +476,12 @@ team_finish_remove() {
     lock_release
     TEAM_WHY="its lead (or its founder) is running again"
     FINISH_LEAD_BACK=1
+    return 1
+  fi
+  live="$(finish_lead_unseen)"
+  if [ -n "$live" ]; then
+    lock_release
+    TEAM_WHY="the lead still runs ($live), and tmux does not show it. End that process yourself: $(destroy_way_out "$live")"
     return 1
   fi
   if ! team_removal_log "$trigger" "$TEAM_WHY"; then
@@ -537,13 +554,19 @@ finish_unlock() {
 # finish_park_all — park every lane of the LOADED team, as `teamctl stop` would one by one:
 # its pane closed, its record stopped, its build output swept. Under the team's lock.
 finish_park_all() {
-  local role pane
+  local role pane live
   for role in $(reg_list); do
     [ "$(reg_field "$role" kind 2>/dev/null || true)" = "worker" ] || continue
     pane="$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)"
     [ -n "$pane" ] || continue
+    rotate_worker_start_cancel "$role"
     tmx kill-pane -t "$pane" 2>/dev/null || true
-    reg_set "$role" pane_id "" state stopped
+    if live="$(agents_outlive "$role")"; then
+      # Its record stays as it is, so the check that follows holds the lane, and the lane the team.
+      say "  $role: NOT parked, it still runs ($live) without its pane. End that process yourself: $(destroy_way_out "$live")"
+      continue
+    fi
+    reg_set "$role" pane_id "" pane_pid "" pane_started "" pane_started_utc "" state stopped
     if disk_park_sweep "$role" finish; then
       say "  $role: parked, freed $(human_size "$DISK_FREED_KB") of build output ($DISK_CLEANED)"
     else

@@ -1,0 +1,76 @@
+/* The Messages sheet. Its tokens follow the sheets of docs/design/map-teams/teams.css. */
+.bay-ui .wm-threads, .bay-ui .wm-threads-open {
+  --surface: #0c263b; --text: var(--paper); --sub: var(--muted); --accent: var(--mint);
+  --ring: var(--warm); --edge: var(--line); --well: #071c2d; --radius: 16px; --small: 10px;
+  color-scheme: dark;
+}
+.wm-ui .wm-threads, .wm-ui .wm-threads-open {
+  --surface: var(--wm-surface); --text: var(--wm-foreground); --sub: var(--wm-muted);
+  --accent: var(--wm-accent); --ring: var(--wm-accent); --edge: var(--wm-border);
+  --well: var(--wm-background); --radius: 10px; --small: 6px;
+}
+.wm-threads {
+  box-sizing: border-box; width: min(1040px, calc(100vw - 16px)); height: min(760px, calc(100dvh - 16px));
+  max-width: none; max-height: none; padding: 0; overflow: hidden; pointer-events: auto;
+  border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); color: var(--text);
+  font-size: 15px; line-height: 1.44;
+}
+.wm-threads[open] { display: flex; flex-direction: column; }
+.wm-threads::backdrop { background: #071d3299; }
+:is(.bay-ui, .wm-ui) .wm-threads *, .wm-threads *::before { box-sizing: border-box; }
+:is(.bay-ui, .wm-ui) .wm-threads [hidden] { display: none; }
+:is(.bay-ui, .wm-ui) .wm-threads :is(h2, h3, p) { margin: 0; overflow-wrap: anywhere; }
+:is(.bay-ui, .wm-ui) .wm-threads h2 { font-size: 20px; }
+:is(.bay-ui, .wm-ui) .wm-threads h3 { font-size: 17px; }
+:is(.bay-ui, .wm-ui) .wm-threads :is(button, input, select):not(.wm-threads-chat *), .wm-threads-open {
+  margin: 0; font: inherit; color: var(--text); min-height: 40px; padding: 8px 13px; cursor: pointer;
+  border: 1px solid var(--edge); border-radius: var(--small); background: var(--well); pointer-events: auto;
+}
+:is(.bay-ui, .wm-ui) .wm-threads :focus-visible, .wm-threads-open:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.wm-threads-head, .wm-threads-filters { display: flex; gap: 10px; align-items: center; padding: 12px 16px; }
+.wm-threads-head { flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--edge); }
+.wm-threads-filters { flex-wrap: wrap; }
+.wm-threads-search { flex: 1 1 200px; min-width: 0; cursor: text; }
+:is(.bay-ui, .wm-ui) .wm-threads select { min-width: 0; max-width: 100%; flex: 0 1 220px; }
+.wm-threads-only { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+:is(.bay-ui, .wm-ui) .wm-threads .wm-threads-only input { appearance: auto; width: 19px; height: 19px; min-height: 0; padding: 0; accent-color: var(--accent); }
+.wm-threads-status:not(:empty) { padding: 0 16px 8px; font-weight: 700; }
+.wm-threads-panes { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); flex: 1; min-height: 0; border-top: 1px solid var(--edge); }
+.wm-threads-list { min-height: 0; overflow: auto; padding: 10px 12px; }
+.wm-threads-view { display: flex; flex-direction: column; min-height: 0; padding: 10px 12px; }
+.wm-threads-scroll { flex: 1 1 0; min-height: 60px; overflow: auto; }
+.wm-threads-reply { flex: none; max-height: 60%; overflow: auto; padding-top: 8px; border-top: 1px solid var(--edge); }
+/* The thread above is the conversation: of the chat only the field, Send and what went wrong. */
+:is(.bay-ui, .wm-ui) .wm-threads .wm-threads-chat :is(.bay-chat-scroll, .bay-chat-news) { display: none; }
+.wm-threads-list { border-right: 1px solid var(--edge); }
+:is(.bay-ui, .wm-ui) .wm-threads ul, .wm-threads-messages { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+:is(.bay-ui, .wm-ui) .wm-threads .wm-threads-row { display: grid; gap: 2px; width: 100%; text-align: left; justify-items: start; }
+:is(.bay-ui, .wm-ui) .wm-threads .wm-threads-row[aria-current="true"] { border-color: var(--accent); box-shadow: inset 4px 0 var(--accent); }
+.wm-threads-subject { font-weight: 650; overflow-wrap: anywhere; }
+.wm-threads-meta, .wm-threads-note { color: var(--sub); font-size: 13px; overflow-wrap: anywhere; }
+.wm-threads-note:not(:empty) { margin-block: 8px; }
+:is(.bay-ui, .wm-ui) .wm-threads :is(.wm-threads-waiting, .wm-threads-unread) {
+  display: inline-block; justify-self: start; font-size: 12px; padding: 1px 7px; margin-right: 6px;
+  border: 1px solid var(--accent); border-radius: var(--small);
+}
+:is(.bay-ui, .wm-ui) .wm-threads .wm-threads-waiting { border-width: 3px; }
+.wm-threads-messages li { padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--small); background: var(--well); }
+.wm-threads-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 6px !important; }
+.wm-threads-view > h3 { flex: none; margin-block: 4px 10px; }
+.wm-threads-targets { display: flex; flex-wrap: wrap; gap: 8px; }
+:is(.bay-ui, .wm-ui) .wm-threads .wm-threads-target[aria-pressed="true"] { border-color: var(--accent); border-width: 3px; font-weight: 700; }
+.wm-threads-chat { margin-top: 8px; }
+:is(.bay-ui, .wm-ui) .wm-threads .wm-threads-back { display: none; }
+@media (max-width: 760px) {
+  .wm-threads-panes { grid-template-columns: minmax(0, 1fr); }
+  .wm-threads-list { border-right: 0; }
+  .wm-threads[data-pane="thread"] :is(.wm-threads-list, .wm-threads-filters) { display: none; }
+  .wm-threads[data-pane="list"] .wm-threads-view { display: none; }
+  :is(.bay-ui, .wm-ui) .wm-threads .wm-threads-back { display: inline-block; }
+}
+@media (max-height: 520px) {
+  .wm-threads-head, .wm-threads-filters { padding-block: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.bay-ui, .wm-ui) .wm-threads *, .wm-threads { animation: none; transition: none; scroll-behavior: auto; }
+}

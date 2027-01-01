@@ -15,6 +15,7 @@ import WebKit
 //                                   the alert and the window text that name the command to get Wolfmux,
 //                                   for that home and that made-up Homebrew folder, with a picture of each
 //   map-check --given-up            count the descriptors left by requests the page gave up early
+//   map-check --theme               the theme choice and theme files, with made-up file panels
 //   map-check --rules               who counts as the person at the window
 //   map-check --titlebar <folder>   pictures of the title bar sign
 //   map-check --settings <settings.json> <folder> <resources> [logic|pictures|page]
@@ -24,6 +25,9 @@ import WebKit
 //                                   as the main program of a signed copy of the app: the switch, step by step
 //   map-check --touch <home> <key.pem> <picture.png>    one list through the sheet, with a software key
 //   map-check --settings-touch <home> <key.pem> <project> <team> <name> <value>    one change of a setting, with a software key
+//   map-check --terminal-touch <folder>    the sheet for one agent's terminal, with a software key
+//   map-check --act <home> <key.pem> <picture.png> <request> <step>...    one act through its sheet, with a software key
+//   map-check --touch-setup <home> <key.pem> <place> <step>    store or remove a key with a fake administrator window
 //   map-check --touch-key <home>    a real key in a throwaway home; it may never raise a prompt
 //   map-check --command [<app>]     start nothing: print the command for this account's real data
 //
@@ -45,6 +49,25 @@ if arguments.count == 3, arguments[1] == "--about" {
 if arguments.count == 5, arguments[1] == "--touch" {
     NSApplication.shared.setActivationPolicy(.prohibited)
     checkTouch(home: arguments[2], keyFile: arguments[3], picture: arguments[4])
+}
+if arguments.count == 3, arguments[1] == "--terminal-touch" {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    checkTerminalTouch(folder: arguments[2])
+}
+if arguments.count >= 6, arguments[1] == "--act" {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    checkAct(home: arguments[2], keyFile: arguments[3], picture: arguments[4], request: arguments[5], steps: Array(arguments[6...]))
+}
+if arguments.count == 6, arguments[1] == "--touch-setup" {
+    checkTouchSetup(home: arguments[2], keyFile: arguments[3], place: arguments[4], step: arguments[5])
+}
+if arguments.count == 2, arguments[1] == "--theme" {
+    Task { @MainActor in
+        let failed = await checkTheme()
+        print(failed.isEmpty ? "theme checks: ok" : "FAIL: " + failed.joined(separator: "; "))
+        exit(failed.isEmpty ? 0 : 1)
+    }
+    RunLoop.main.run()
 }
 if arguments.count == 3, arguments[1] == "--touch-key" { checkTouchKey(home: arguments[2]) }
 if arguments.count == 8, arguments[1] == "--settings-touch" { checkSettingsTouch() }
@@ -242,6 +265,8 @@ func run() async throws {
     try await checkPerson(on: map, presence, server.channel)
     try await checkAsk(on: map, presence)
     try await checkAnswerAsk(on: map, presence)
+    try await checkTerminalAsk(on: map, presence)
+    try await checkActAsk(on: map)
     if seconds > 0 {
         let source = try String(contentsOfFile: arguments[2], encoding: .utf8)
         let frames = try await map.webView.callAsyncJavaScript(source, arguments: ["seconds": seconds], contentWorld: .page)

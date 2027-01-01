@@ -202,7 +202,7 @@ Install or update Wolfmux, then reopen the app. If the app says Wolfmux is too n
 
 **Cause:** the disk guard. Free space is under `disk-min-gb` (default 20 GB).
 
-**Fix:** `teamctl prune --dry-run`, then `teamctl prune`. If that is not enough, use `teamctl remove <role>` for lanes you are done with, or `teamctl destroy --team <name> --purge`. To spawn anyway: `teamctl policy disk-guard warn`.
+**Fix:** `teamctl prune --dry-run`, then `teamctl prune`. If that is not enough, use `teamctl remove <role>` for lanes you are done with, or `teamctl destroy --team <name>` and then the same with `--purge`. To spawn anyway: `teamctl policy disk-guard warn`.
 
 ### A package is missing right after prune or stop
 
@@ -218,6 +218,7 @@ du -sk ~/.wolfmux/worktrees/* | sort -n  # which project's lanes are the problem
 teamctl prune --dry-run                  # in that project: what the parked lanes hold
 teamctl prune                            # take build output
 teamctl teams                            # what each team still takes
+teamctl destroy --team <name>            # stop a team you are finished with, then
 teamctl destroy --team <name> --purge    # a team you are finished with
 ```
 

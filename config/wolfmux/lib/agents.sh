@@ -6,16 +6,22 @@
 
 # reg_bind_pane <role> <pane> — the record of the pane an agent runs in, as identity_in_own_pane
 # (lib/common.sh, t58 #1) proves it: pane_id, pane_pid (the pane's process, from the fixed tmux) and
-# pane_started (that process's start time, _identity_started), with state running. Called where a
+# pane_started (that process's start time, _identity_started), with state running; and pane_started_utc, the same in UTC,
+# for agent_process_alive (lib/common.sh), which may be asked in another time zone. Called where a
 # pane gets a new process: start, spawn, restart (rotation restarts through cmd_restart). A pid
 # tmux does not give is recorded empty, and the agent's claim then fails closed until a restart.
+# The process it had may ignore the hangup of a restart. While it lives it stays on the record, in left_behind, so that
+# stop, destroy and remove still see it.
 reg_bind_pane() {
-  local pid="" started=""
+  local pid="" started="" utc="" left
   if [ -n "${WM_TMUX:-}" ]; then
     pid="$("$WM_TMUX" -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$2" '#{pane_pid}' 2>/dev/null </dev/null || true)"
   fi
-  case "$pid" in "" | *[!0-9]*) pid="" ;; *) started="$(_identity_started "$pid")" ;; esac
-  reg_set "$1" pane_id "$2" pane_pid "$pid" pane_started "$started" state running
+  case "$pid" in "" | *[!0-9]*) pid="" ;; *) started="$(_identity_started "$pid")" utc="$(export TZ=UTC; _identity_started "$pid")" ;; esac
+  left="$(agent_processes "$1" | awk -v new="$pid" '$1 != new { printf "%s%s", sep, $0; sep = ";" }')"
+  reg_set "$1" pane_id "$2" pane_pid "$pid" pane_started "$started" pane_started_utc "$utc" left_behind "$left" state running
+  # it has a folder again: what `destroy` noted about the one it deleted is over
+  if [ -n "$(reg_field "$1" folder_deleted)" ]; then reg_set "$1" folder_deleted ""; fi
 }
 
 WOLFMUX_NUDGE_DEBOUNCE="${WOLFMUX_NUDGE_DEBOUNCE:-3}"
@@ -602,6 +608,7 @@ cmd_start() {
       # if the restart fails: status must never describe a lead that does not exist.
       previous=""
       if [ "$(reg_field "$WOLFMUX_LEAD_ROLE" model 2>/dev/null || true)" != "$model" ]; then
+        agents_ended "the lead was not started" "$WOLFMUX_LEAD_ROLE" # the new record names no process of the old one
         previous="$(reg_get "$WOLFMUX_LEAD_ROLE" 2>/dev/null || true)"
         previous_model="$(meta_get lead_model 2>/dev/null || true)"
         previous_session="$(reg_field "$WOLFMUX_LEAD_ROLE" session_id 2>/dev/null || true)"
@@ -621,6 +628,9 @@ cmd_start() {
       elif [ "$resume" -eq 1 ]; then cmd_restart "$WOLFMUX_LEAD_ROLE" --continue; else cmd_restart "$WOLFMUX_LEAD_ROLE"; fi); then
         if [ -n "$previous" ]; then
           printf '%s\n' "$previous" | reg_put "$WOLFMUX_LEAD_ROLE"
+          # As in restart_undone: the restart that failed may have put a process into the pane.
+          pane="$(tm_pane_for_role "$SESSION" "$WOLFMUX_LEAD_ROLE" 2>/dev/null || true)"
+          if [ "$(tm_pane_state "$pane")" = running ]; then reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane"; fi
           meta_put lead_model "$previous_model" lead_session "$previous_kept"
         fi
         die "the lead could not be restarted; its record is as it was. Try: teamctl restart $WOLFMUX_LEAD_ROLE"
@@ -632,15 +642,19 @@ cmd_start() {
     # Every process has exited (tmux keeps the panes so their last output stays readable).
     # That is a finished session, not a team: clear it away and start a new one.
     info "the previous session '$SESSION' had ended (every agent had exited); starting a new one."
+    agents_ended "nothing was started"
     tmx kill-session -t "=$SESSION" 2>/dev/null || true
     for role in $(reg_list); do
       if [ "$(reg_field "$role" kind)" = "worker" ]; then
-        reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
+        rotate_worker_start_cancel "$role"
+        reg_set "$role" pane_id "" pane_pid "" pane_started "" pane_started_utc "" state stopped
         stopped="$stopped $role"
       fi
     done
     event_log cleanup "$WOLFMUX_LEAD_ROLE" "ended session replaced"
     tm_adopt_legacy_server # that may have been the last session of a server from before the rename
+  else
+    agents_ended "nothing was started" "$WOLFMUX_LEAD_ROLE" # its record is written anew below
   fi
 
   branch="$(gitr symbolic-ref --short -q HEAD || printf 'detached')"
@@ -695,9 +709,11 @@ cmd_start() {
   # older teamctl falls back to PATH instead of running nothing.
   inbox_tag_session "$SESSION" || true
   if ! { tm_set_session_root "$SESSION" "$ROOT" && tm_set_session_team "$SESSION" "$TEAM" && tm_tag "$pane" "$WOLFMUX_LEAD_ROLE" "$MODEL_LABEL"; }; then
+    reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane" # so that a process which ignores the hangup stays on record
     tmx kill-session -t "=$SESSION" 2>/dev/null || true
-    reg_delete "$WOLFMUX_LEAD_ROLE"
     [ -z "$hmsg" ] || store_msg_delete "$hmsg" || warn "the handover message $hmsg could not be deleted"
+    agents_ended "could not configure tmux session '$SESSION'" "$WOLFMUX_LEAD_ROLE"
+    reg_delete "$WOLFMUX_LEAD_ROLE"
     die "could not configure tmux session '$SESSION'; it was rolled back"
   fi
   reg_bind_pane "$WOLFMUX_LEAD_ROLE" "$pane"
@@ -1155,6 +1171,8 @@ _agent_spawn() {
   # outside the lock (a probe takes seconds). new_record reads it back without a network call.
   models_refresh "$model"
   lock_acquire
+  # A signed hire from the Map compares the team with what was signed (lib/map-act-hire.sh).
+  [ -z "${MAP_HIRE_CHECK:-}" ] || map_act_same || die "the team changed since you looked; nothing was started" 75
 
   if reg_exists "$role"; then
     die "role '$role' already exists ($(agent_state "$role")). Use: teamctl restart $role — or choose another role name."
@@ -1171,6 +1189,7 @@ _agent_spawn() {
     [ "$(reg_field "$from_tree" kind)" = "worker" ] || die "'$from_tree' is the lead; only a worker's worktree can be handed over"
     old_pane="$(tm_pane_for_role "$SESSION" "$from_tree" 2>/dev/null || true)"
     [ "$(tm_pane_state "$old_pane")" != "running" ] || die "'$from_tree' is still running; stop it first: teamctl stop $from_tree"
+    agents_ended "nothing was changed" "$from_tree" # its record is deleted below
     path="$(reg_field "$from_tree" workdir)"
     [ -d "$path" ] || die "cannot hand over '$from_tree': its working directory is gone ($path)"
     dirty="$(wt_dirty_count "$path")"
@@ -1246,6 +1265,8 @@ _agent_spawn() {
     reg_delete "$from_tree"
     /bin/rm -f "$STATE_DIR/settings/$from_tree.json"
   else
+    # A hire from the Map says first what it is about to make, so that it can be looked for.
+    [ -z "${MAP_HIRE_MARK:-}" ] || printf '%s\n' "$trees/$role-$stamp" "$branch" >"$MAP_HIRE_MARK/making"
     path="$(wt_create "$spawn_repo" "$trees/$role-$stamp" "$branch" "$base_commit")"
     # Only a brand-new worktree: a handed-over one already has the dependencies it installed.
     if disk_link_wanted "$link" && disk_link_node_modules "$spawn_repo" "$path"; then linked=1; fi
@@ -1278,8 +1299,8 @@ _agent_spawn() {
     reg_delete "$role"
     die "could not create a tmux pane for '$role' (window too small? attach and enlarge the terminal, then retry)."
   fi
+  reg_bind_pane "$role" "$pane" # first: when a later step fails, the record names the process
   tm_tag "$pane" "$role" "$MODEL_LABEL"
-  reg_bind_pane "$role" "$pane"
   layout_apply
   if [ -n "$from_tree" ]; then
     event_log from-worktree "$role" "$from_tree handed its worktree over; branch $old_branch kept"
@@ -1366,7 +1387,7 @@ build_role_prompt() {
   fi
   printf -- '- Other teams of this project share this store (list them: `teamctl teams`). Reach another team through its lead: teamctl send <team>.lead (the first team'"'"'s lead is plain "lead"). Their tasks are theirs; hand work across with a message.\n'
   if [ "$kind" = "lead" ] && [ "$(policy_get lead-teams)" = "on" ]; then
-    printf -- '- You may found a further team and hand work over to it: write the handover as a message or task first, then `teamctl start <model> --team <new-name> --no-attach --handover <id>`. The human is told. You do not manage that team afterwards; its lead does. If that lead is not running (teamctl teams says orphaned) you may restart it (teamctl restart lead --team <new-name> --continue), stop, remove or destroy the team (teamctl destroy --team <new-name> --purge); the human is told each time.\n'
+    printf -- '- You may found a further team and hand work over to it: write the handover as a message or task first, then `teamctl start <model> --team <new-name> --no-attach --handover <id>`. The human is told. You do not manage that team afterwards; its lead does. If that lead is not running (teamctl teams says orphaned) you may restart it (teamctl restart lead --team <new-name> --continue), stop, remove or destroy the team (teamctl destroy --team <new-name> --yes stops it, then teamctl destroy --team <new-name> --purge); the human is told each time.\n'
   fi
   printf -- '- Your permission mode: %s\n' "$(reg_field "$role" permissions)"
   if [ -n "$(reader_model_for "$role")" ]; then
@@ -1667,6 +1688,12 @@ _agent_mark_launched() {
   /bin/rm -rf "$STATE_DIR/auth/$role" "$STATE_DIR/auth/told.$role."* "$STATE_DIR/auth/.seen.$role" 2>/dev/null || true
 }
 
+agent_claude_name() {
+  local mark="$WOLFMUX_WORKER_MARK"
+  [ "$1" != "$WOLFMUX_LEAD_ROLE" ] || mark="$WOLFMUX_LEAD_MARK"
+  printf '%s team/%s\n' "$mark" "$1"
+}
+
 cmd_run_agent() {
   local root="${1:-}" role="${2:-}" resume=0 launcher family workdir prompt args permissions name model_id provider beads_workspace session_id first memdir reader
   local route_policy launch_model design_launch=0
@@ -1772,7 +1799,7 @@ $prompt
       ;;
     *)
       # The same marks as on the pane border, inside Claude Code's own frame: wolf = manager, dog = teammate.
-      if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then name="$WOLFMUX_LEAD_MARK team/$role"; else name="$WOLFMUX_WORKER_MARK team/$role"; fi
+      name="$(agent_claude_name "$role")"
       args=(--append-system-prompt "$prompt" --name "$name")
       reader="$(reader_model_for "$role")"
       if [ -n "$reader" ]; then args+=(--agents "$(reader_explore_json "$reader")"); fi
@@ -1814,7 +1841,9 @@ $prompt
           lock_release
         fi
         if [ -n "$session_id" ]; then args+=(--session-id "$session_id"); fi
-        if [ "$(reg_field "$role" kickoff)" = "1" ]; then
+        if [ -n "$session_id" ] && [ -d "$WOLFMUX_RUN_DIR/rotation-start/$session_id" ]; then
+          args+=("$(rotate_worker_prompt)")
+        elif [ "$(reg_field "$role" kickoff)" = "1" ]; then
           args+=("$(kickoff_text "$role" "$BEADS_ACTOR" "$provider" "$family")")
         fi
       fi
@@ -1854,7 +1883,8 @@ $prompt
 # report_commits <role> <branch> <indent> <count> — the newest ten commits that the HEAD of
 # THAT WORKER'S repository does not have (its own, when it was spawned with --repo)
 report_commits() {
-  git_for_role "$1" log -n 10 --format="$3%h %s" "HEAD..$2" || true
+  # No control character of a subject reaches the terminal: C0, DEL, and C1 as UTF-8 writes it.
+  git_for_role "$1" log -n 10 --format="$3%h %s" "HEAD..$2" | LC_ALL=C /usr/bin/perl -pe 's/[\x00-\x09\x0b-\x1f\x7f]|\xc2[\x80-\x9f]//g' || true
   if [ "$4" -gt 10 ]; then printf '%s… and %s more commits\n' "$3" "$(($4 - 10))"; fi
 }
 # report_files <worktree> <indent> <count> <shown> — the first <shown> changed files of a worktree
@@ -1888,12 +1918,14 @@ cmd_stop() {
   # takes the hangup with it. Evidence for `teamctl teams` only (lib/finish.sh): a stopped
   # lead is a parked lead, and only `teamctl finish` ever ends a team.
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then team_end_note stop; fi
+  rotate_worker_start_cancel "$role"
   pane="$(tm_pane_for_role "$SESSION" "$role" 2>/dev/null || true)"
   if [ -n "$pane" ]; then
     tmx kill-pane -t "$pane" 2>/dev/null || true
     layout_apply
   fi
-  reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
+  agents_ended "'$role' is not stopped" "$role"
+  reg_set "$role" pane_id "" pane_pid "" pane_started "" pane_started_utc "" state stopped
   # A stopped lane keeps its worktree for as long as the role is on the books, which is where
   # the disk went (issue #89). Until v1.17.0 only the build CACHES went here and node_modules
   # stayed, so that `teamctl restart` would be the cheap thing it looks like — and the result
@@ -1987,6 +2019,22 @@ restart_undone() {
   die "$4"
 }
 
+# restart_left_say <role> — after a restart: waits up to five seconds for the process the pane had, and names it when it stays
+restart_left_say() {
+  local n=0 left live
+  while left="$(reg_field "$1" left_behind 2>/dev/null || true)" && [ -n "$left" ]; do
+    live="$(agent_processes "$1" | awk -v now="$(reg_field "$1" pane_pid)" '$1 != now && !seen++ { print $1 }')"
+    [ -n "$live" ] || return 0
+    n=$((n + 1))
+    if [ "$n" -gt 25 ]; then
+      live="$(_destroy_process_say "$1" "$live")"
+      warn "the process that '$1' had before this restart still runs beside the new one ($live). End it yourself: $(destroy_way_out "$live"). Until then the team cannot be stopped or destroyed."
+      return 0
+    fi
+    sleep 0.2
+  done
+}
+
 cmd_restart() { _agent_restart manual "$@"; }
 
 # _agent_restart <manual|automatic|touch> <what cmd_restart takes>... — "touch": the person was proven for this
@@ -1994,7 +2042,7 @@ cmd_restart() { _agent_restart manual "$@"; }
 _agent_restart() {
   local restart_kind="$1" route_check=agent_route_model launched launched_family model_arg route_rows="" route_ids=""
   shift
-  local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on="" all_auth=0
+  local role="" resume=0 pin="" adopt="" continue_id="" pane workdir target conversation was_session was_kept model new_model="" family on="" all_auth=0 live
   local route_why="" live_model="" planned_model has_session=0
   RESTART_PREV_RECORD="" RESTART_PREV_LEAD_MODEL=""
   while [ "$#" -gt 0 ]; do
@@ -2189,9 +2237,16 @@ _agent_restart() {
   if [ -n "${ROTATE_LEAD_TOKEN:-}" ] && type -t rotate_lead_pending_bind >/dev/null; then
     rotate_lead_pending_bind "$(reg_field "$role" session_id)" || true
   fi
+  if [ "${ROTATE_ACTING:-}" = 1 ] && [ "${ROTATE_WORKER_TASK+x}" = x ]; then
+    rotate_worker_start_arm "$(run_dir "$role")" "$(reg_field "$role" session_id)" "$ROTATE_WORKER_TASK" ||
+      restart_undone "$role" "$was_session" "$was_kept" "could not record the first prompt to watch for '$role'"
+  fi
 
   if [ "$resume" -eq 1 ]; then agent_command "$role" --continue; else agent_command "$role"; fi
   pane="$(tm_pane_for_role "$SESSION" "$role")"
+  if [ -z "$pane" ] && live="$(destroy_live_process "$role")"; then
+    restart_undone "$role" "$was_session" "$was_kept" "'$role' was not restarted: it still runs ($live), and tmux does not show its pane. End that process yourself ($(destroy_way_out "$live")), then run this again."
+  fi
   # t100: a lead rotation's respawn first prints the old chat's last screen and the divider into the
   # pane (lib/rotate.sh rotate_history_save), so they scroll into tmux history above the new start.
   if [ -n "${ROTATE_LEAD_SCREEN:-}" ] && [ -r "$ROTATE_LEAD_SCREEN" ]; then
@@ -2203,8 +2258,8 @@ _agent_restart() {
     target="$(tm_split_target "$SESSION")" || restart_undone "$role" "$was_session" "$was_kept" "no pane to split in session $SESSION"
     pane="$(tm_split "$target" "$workdir" "${AGENT_CMD[@]}")" || restart_undone "$role" "$was_session" "$was_kept" "could not create a tmux pane for '$role'"
   fi
+  reg_bind_pane "$role" "$pane" # first: when a later step fails, the record names the process
   tm_tag "$pane" "$role" "$(reg_field "$role" label)"
-  reg_bind_pane "$role" "$pane"
   layout_apply
   if [ "$resume" -eq 1 ]; then
     conversation="$(reg_field "$role" session_id)"
@@ -2216,6 +2271,7 @@ _agent_restart() {
     say "restarted: $role in pane $pane$on"
   fi
   lock_release
+  restart_left_say "$role"
   if [ "$role" = "$WOLFMUX_LEAD_ROLE" ]; then founder_announce restarted; else founder_announce "restarted $role of"; fi
 }
 
@@ -2406,6 +2462,7 @@ cmd_remove() {
 
   lock_acquire
   acting_recheck remove # t80 r3 #3: a founder's, steward's or CTO's right, asked again under the lock
+  agents_ended "nothing was removed" $roles
   # What counts as "still holds work" here is disk_work_dirty_count, not wt_dirty_count: an
   # untracked entry that is only build output is not work. Two of those are this tool's own
   # doing — the node_modules symlink --link-node-modules puts in a lane, and the trash an
@@ -2514,7 +2571,7 @@ cmd_remove() {
 }
 
 _destroy_worker_artifacts() {
-  local role="$1" path branch result tip
+  local role="$1" path branch result tip on
   path="$(reg_field "$role" workdir)"
   branch="$(reg_field "$role" branch)"
   tip="$(lane_tip "$role")"
@@ -2527,11 +2584,16 @@ _destroy_worker_artifacts() {
     disk_cache_adjust "$DISK_FREED_KB"
   fi
   result=0
+  on="$(git_in "$path" symbolic-ref -q HEAD 2>/dev/null)" || on=""
   wt_remove_if_clean "$role" "$path" || result=$?
+  # The record may stay, and git forgets the folder below. The mark tells a later --purge that nothing was in it. Not
+  # after a detached HEAD: its commits may be on no branch, and the purge has to refuse that.
+  if [ "$result" -eq 0 ] && [ -n "$on" ]; then reg_set "$role" folder_deleted 1; fi
   case "$result" in
     0) say "  $role: removed clean worktree $(short_path "$path")" ;;
     1)
       say "  $role: KEPT worktree (uncommitted work or in use): $(short_path "$path")"
+      [ -z "$WT_KEPT_WHY" ] || say "      in the folder of a submodule that is not checked out: $WT_KEPT_WHY"
       say "      keep its work: commit there, then merge $branch · discard it: teamctl remove $role --force"
       return 0
       ;;
@@ -2772,29 +2834,34 @@ agent_context_limit() {
 }
 
 # _purge_report — what deleting this team means, worker by worker. Sets PURGE_AT_RISK (roles
-# that hold work which exists nowhere else) and PURGE_KB.
+# that hold work which exists nowhere else) and PURGE_KB. Its counts are those of destroy_first_look
+# (lib/destroy-plan.sh), which has just refused everything that cannot be counted.
 _purge_report() {
-  local role path branch dirty unmerged kb notes tdir alive repo
+  local role path branch dirty unmerged loose ignored=0 nested=0 kb notes tdir repo
   PURGE_AT_RISK=""
   PURGE_KB=0
-  alive=0
-  if tm_session_exists "$SESSION"; then alive="$(tm_alive_count "$SESSION")"; fi
-  say "team '$TEAM' of $(short_path "$ROOT")   ·   session $SESSION ($alive running)"
+  say "team '$TEAM' of $(short_path "$ROOT")   ·   stopped"
   say ""
   for role in $(reg_list); do
     [ "$(reg_field "$role" kind)" = "worker" ] || continue
     path="$(reg_field "$role" workdir)"
     branch="$(reg_field "$role" branch)"
     repo="$(reg_field "$role" repo)"
-    dirty="$(wt_dirty_count "$path")"
-    unmerged=0
-    if wt_branch_exists "$role" "$branch"; then unmerged="$(git_for_role "$role" rev-list --count "HEAD..$branch" 2>/dev/null || printf 0)"; fi
-    kb="$(disk_kb "$path")"
-    tdir="$(transcripts_dir "$path" 2>/dev/null || true)"
+    dirty="$(destroy_lane_get "$role" 3)"
+    ignored=$((ignored + $(destroy_lane_get "$role" 4)))
+    nested=$((nested + $(destroy_lane_get "$role" 9)))
+    unmerged="$(destroy_lane_get "$role" 5)"
+    loose="$(destroy_lane_get "$role" 6)"
+    kb=0
+    tdir=""
+    if [ "$(destroy_lane_get "$role" 2)" = lane ]; then
+      kb="$(disk_kb "$path")"
+      tdir="$(transcripts_dir "$path" 2>/dev/null || true)"
+    fi
     if [ "$PURGE_TRANSCRIPTS" -eq 1 ] && [ -n "$tdir" ]; then kb=$((kb + $(disk_kb "$tdir"))); fi
     PURGE_KB=$((PURGE_KB + kb))
     notes="nothing to lose"
-    if [ "$dirty" != "0" ] || [ "$unmerged" != "0" ]; then
+    if [ "$dirty" != "0" ] || [ "$unmerged" != "0" ] || [ "$loose" != "0" ]; then
       PURGE_AT_RISK="$PURGE_AT_RISK $role"
       notes="HOLDS WORK THAT EXISTS NOWHERE ELSE"
     fi
@@ -2804,9 +2871,12 @@ _purge_report() {
       printf '        %s commit%s that the current branch of %s does not have:\n' "$unmerged" "$([ "$unmerged" = "1" ] || printf s)" "$(short_path "$(worker_repo "$role")")"
       report_commits "$role" "$branch" '          ' "$unmerged"
     fi
+    if [ "$loose" != "0" ]; then
+      printf '        %s commit%s on a detached HEAD, which no branch outside this team has\n' "$loose" "$([ "$loose" = "1" ] || printf s)"
+    fi
     if [ "$dirty" != "0" ]; then
       printf '        %s uncommitted file%s:\n' "$dirty" "$([ "$dirty" = "1" ] || printf s)"
-      report_files "$path" '          ' "$dirty" 15
+      report_files "$path" '          ' "$dirty" 15 "$("$GIT_BIN" -C "$path" status --short --untracked-files=all 2>/dev/null || true; _destroy_silent "$path" lines 2>/dev/null || true)"
     fi
   done
   kb="$(disk_kb "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/run" "$STATE_DIR/events.jsonl" "$STATE_DIR/meta.json" "$STATE_DIR/disk-kb")"
@@ -2814,51 +2884,79 @@ _purge_report() {
   printf '  %-21s %9s   records, approvals, event log\n' "teamctl's state" "$(human_size "$kb")"
   say ""
   printf '  %-21s %9s   is what this frees%s\n' "total" "$(human_size "$PURGE_KB")" "$([ "$PURGE_TRANSCRIPTS" -eq 1 ] && printf ' (worktrees, and the agents'"'"' Claude Code transcripts)' || printf ' (transcripts are kept)')"
+  if [ "$ignored" -gt 0 ]; then
+    say "  Goes too, and is not listed above: $ignored git-ignored file$([ "$ignored" -eq 1 ] || printf s) in the worktrees (build folders not counted)."
+  fi
+  if [ "$nested" -gt 0 ]; then
+    say "  Goes too: $nested git $([ "$nested" -eq 1 ] && printf repository || printf repositories) inside the worktrees, clean and wholly on a remote as of the last fetch there."
+  fi
   say "  Not touched: your checkout and its branch, every branch teamctl did not create, the task store, other teams."
 }
 
-# _purge_team — the deleting itself. Every path comes from a record, so every path is checked.
-_purge_team() {
-  local role path branch tdir
-  if tm_session_exists "$SESSION"; then
-    tmx kill-session -t "=$SESSION" 2>/dev/null || true
-    say "tmux session $SESSION terminated."
+# _purge_branch <role> — after the last folder went: the branch teamctl made for this worker
+_purge_branch() {
+  local role="$1" branch path
+  branch="$(reg_field "$role" branch)"
+  # Before the branch: git refuses to delete one that a worktree whose folder is gone still holds. Only this lane's own
+  # entry goes. `git worktree prune` would take every entry whose folder is away, also somebody else's, with the commits
+  # that only its HEAD holds.
+  path="$(reg_field "$role" workdir)"
+  if [ "$(destroy_lane_get "$role" 2)" = gone ] && _destroy_is_gone "$path" && path="$(_destroy_real "$path")"; then
+    git_for_role "$role" worktree remove --force "$path" >/dev/null 2>&1 || true # none there: destroy --worktrees took it
   fi
-  for role in $(reg_list); do
-    if [ "$(reg_field "$role" kind)" = "worker" ]; then
-      path="$(reg_field "$role" workdir)"
-      branch="$(reg_field "$role" branch)"
-      # This is the path that lost work on 2026-10-13: a team was purged while a branch tip
-      # was on no remote, and its three commits lived on only as dangling objects that had to
-      # be found with git fsck. So before a lane goes, where its branch was is said on the
-      # screen and written to the machine-wide ledger — the team's own event log is deleted a
-      # few lines below, so the ledger is the only record that outlives the purge.
-      lane_tip_say "  " "$role"
-      lane_removal_log "$role" purge "$(disk_kb "$path")" "$branch" "$LANE_TIP" "teamctl destroy --purge" ||
-        warn "$role: the removal could not be written to $(short_path "$(disk_reclaim_log_file)"); the sha above is the only record of it"
-      if [ -d "$path" ]; then
-        if _inside_worktrees "$path" "$(worker_trees_dir "$role")"; then
-          tdir="$(transcripts_dir "$path" 2>/dev/null || true)"
-          git_for_role "$role" worktree remove --force "$path" >/dev/null 2>&1 || /bin/rm -rf "$path"
-          if [ "$PURGE_TRANSCRIPTS" -eq 1 ] && [ -n "$tdir" ] && [ -d "$tdir" ]; then /bin/rm -rf "$tdir"; fi
-        else
-          warn "$role: its record points outside $(short_path "$(worker_trees_dir "$role")") ($(short_path "$path")); that directory was left alone"
-        fi
-      fi
-      if branch_is_ours "$role"; then
-        if wt_branch_exists "$role" "$branch" && [ "$branch" != "$(git_for_role "$role" symbolic-ref --short -q HEAD || true)" ]; then
-          git_for_role "$role" branch -D "$branch" >/dev/null 2>&1 || warn "could not delete branch $branch"
-        fi
-      fi
-      git_for_role "$role" worktree prune 2>/dev/null || true
-      # A teammate in another repository leaves an empty teams/<team> directory behind there.
-      /bin/rmdir "$(worker_trees_dir "$role")" 2>/dev/null || true
+  if branch_is_ours "$role" && wt_branch_exists "$role" "$branch" && [ "$branch" != "$(git_for_role "$role" symbolic-ref --short -q HEAD || true)" ]; then
+    # Removing large worktrees takes seconds, in which the branch can move.
+    if [ "$(_destroy_tip "$(worker_repo "$role")" "$branch")" = "$(destroy_lane_get "$role" 7)" ]; then
+      git_for_role "$role" branch -D "$branch" >/dev/null 2>&1 || warn "could not delete branch $branch"
+    else
+      warn "$role: branch $branch moved while the worktrees were deleted, so the branch is kept"
     fi
+  fi
+  # A teammate in another repository leaves an empty teams/<team> directory behind there.
+  /bin/rmdir "$(worker_trees_dir "$role")" 2>/dev/null || true
+}
+
+# _purge_team — the deleting itself, after destroy_second_look: the team is stopped, and every path was checked.
+# First every folder, each looked at once more just before it goes (lib/destroy-plan.sh); only then the branches and
+# the records. What goes for one lane (its branch, git's list of worktrees) is part of how another one looks.
+_purge_team() {
+  local role path branch tdir said rc gone=""
+  for role in $(reg_list); do
+    [ "$(reg_field "$role" kind)" = "worker" ] || continue
+    destroy_lane_same "$role" || destroy_stop_at "$role" "$gone"
+    path="$(reg_field "$role" workdir)"
+    branch="$(reg_field "$role" branch)"
+    # This is the path that lost work on 2026-10-13: a team was purged while a branch tip
+    # was on no remote, and its three commits lived on only as dangling objects that had to
+    # be found with git fsck. So before a lane goes, where its branch was is said on the
+    # screen and written to the machine-wide ledger — the team's own event log is deleted a
+    # few lines below, so the ledger is the only record that outlives the purge.
+    lane_tip_say "  " "$role"
+    lane_removal_log "$role" purge "$(disk_kb "$path")" "$branch" "$LANE_TIP" "teamctl destroy --purge" ||
+      warn "$role: the removal could not be written to $(short_path "$(disk_reclaim_log_file)"); the sha above is the only record of it"
+    # A worker that works in the repository itself has no lane: that folder is never deleted.
+    [ "$(destroy_lane_get "$role" 2)" = lane ] || continue
+    tdir="$(transcripts_dir "$path" 2>/dev/null || true)"
+    if ! said="$(git_for_role "$role" worktree remove --force "$path" 2>&1)"; then
+      # Git drops its own entry also when it could not delete every file.
+      rc=0
+      _destroy_entry "$(worker_repo "$role")" "$path" >/dev/null || rc=$?
+      if [ "$rc" -eq 2 ]; then
+        reg_set "$role" folder_deleted partly
+        said="$said; it is partly deleted, and git no longer knows it"
+      fi
+      _destroy_no "git did not delete its worktree $path (${said:-no reason given})" || destroy_stop_at "$role" "$gone"
+    fi
+    reg_set "$role" folder_deleted 1 # so that a run after a stop knows why git has no such worktree
+    if [ "$PURGE_TRANSCRIPTS" -eq 1 ] && [ -n "$tdir" ] && [ -d "$tdir" ]; then /bin/rm -rf "$tdir"; fi
+    gone="$gone $role"
+  done
+  for role in $(reg_list); do
+    if [ "$(reg_field "$role" kind)" = "worker" ]; then _purge_branch "$role"; fi
     reg_delete "$role"
   done
-  gitr worktree prune
   # The first team's directory is also the parent of the named teams: take its files, never teams/.
-  /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/run" "$STATE_DIR/auth"
+  /bin/rm -rf "$STATE_DIR/agents" "$STATE_DIR/approvals" "$STATE_DIR/settings" "$STATE_DIR/nudge" "$STATE_DIR/inbox" "$STATE_DIR/run" "$STATE_DIR/auth"
   # disk-kb is the remembered size of lanes that no longer exist; leaving it behind also
   # left the team's state directory non-empty, so the rmdir of a named team did nothing.
   # disk-parked-kb is its v1.17.0 twin and arrived here the same way: it was written by
@@ -2897,8 +2995,10 @@ cmd_destroy() {
   require_manager destroy
   SESSION="$(session_name_for_project)"
   if [ "$purge" -eq 1 ]; then
-    # Look first, ask, and only then touch anything: a refusal leaves the team running.
-    say "DELETE a whole team: its session, every worker's worktree and its branch, its records."
+    # Look first, ask, look again under the lock, and only then touch anything (lib/destroy-plan.sh).
+    # --force skips the question, never a look.
+    destroy_first_look
+    say "DELETE a whole team: every worker's worktree and its branch, its records."
     _purge_report
     if [ -n "$PURGE_AT_RISK" ] && [ "$force" -ne 1 ]; then
       say ""
@@ -2918,6 +3018,8 @@ cmd_destroy() {
     ensure_state_dirs
     lock_acquire
     acting_recheck "destroy --purge" # t80 r3 #3: asked again under the lock, before anything goes
+    destroy_second_look
+    destroy_watch_end
     _purge_team
     lock_release
     if [ "$purge_memory" -eq 1 ]; then memory_purge "$TEAM"; fi
@@ -2942,18 +3044,21 @@ cmd_destroy() {
   ensure_state_dirs
   lock_acquire
   acting_recheck destroy # t80 r3 #3: asked again under the lock, before the session goes
+  if ! tm_session_exists "$SESSION"; then agents_ended "nothing was stopped"; fi # it may run where this tmux does not see it
   # Before the session goes: run inside the team it ends, this command takes the hangup at
   # kill-session, and nothing after that line may run (common.sh). Evidence only, as in
   # cmd_stop: a plain destroy keeps every lane that holds work, and never finishes a team.
   team_end_note destroy
+  for role in $(reg_list); do rotate_worker_start_cancel "$role"; done
   if tm_session_exists "$SESSION"; then
     tmx kill-session -t "=$SESSION"
     say "tmux session $SESSION terminated."
   else
     say "no running tmux session for this project."
   fi
+  agents_ended "the team is not stopped"
   for role in $(reg_list); do
-    reg_set "$role" pane_id "" pane_pid "" pane_started "" state stopped
+    reg_set "$role" pane_id "" pane_pid "" pane_started "" pane_started_utc "" state stopped
   done
   if [ "$remove_worktrees" -eq 1 ]; then
     for role in $(reg_list); do

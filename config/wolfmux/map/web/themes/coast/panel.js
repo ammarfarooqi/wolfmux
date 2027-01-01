@@ -1,3 +1,4 @@
+import { createLiveActivity } from '../../ui/live-activity.mjs';
 import * as activitySignals from '../../scene/activity.js';
 import {
   AGENT_DATA_OLD_AFTER, UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, groupDirectory, hasTeamData, isReadingStateProblem,
@@ -5,11 +6,19 @@ import {
 } from '../../ui/model.mjs';
 import { MOTION_EVENT_LIMIT, agentWorkSignal, motionEvent } from '../../ui/motion.mjs';
 import { createAgentWorkPoller, workHistory, workStep } from '../../ui/agent-work.mjs';
+import { createFocusPortrait } from './focus-portrait.mjs';
+import { createFocusView, focusAgents } from '../../ui/focus-view.mjs';
 import { createAgentPane } from '../../ui/agent-pane.mjs';
 import { createChat } from '../../ui/chat.mjs';
 import { createSendBoxes } from '../../ui/send-box.mjs';
 import { createRulesView } from '../../ui/rules-view.mjs';
+import { createSchedulesView } from '../../ui/schedules.mjs';
+import { createSearchView } from '../../ui/search.mjs';
+import { createHireView } from '../../ui/hire.mjs';
+import { openNewTeam } from '../../ui/team-new.mjs';
+import { openEndTeam } from '../../ui/team-end.mjs';
 import { alertCount, createWorkList, workCount } from '../../ui/commands.mjs';
+import { createParcelActivity } from '../../ui/parcel-line.mjs';
 import {
   agentPullRequests, filterGithubEventBatch, githubAgentCard, githubAlertRow, githubDirectory, githubEventCopy,
   githubEventDetails, githubEventLines, updateGithubAges,
@@ -91,9 +100,11 @@ function processTotals(agents) {
 }
 
 export function createPanel(host, {
-  onSelect, onFocusTeam, onFlyTo, onZoom, onLocateEvent, requestAgent, requestLive, requestSend, requestChat, requestRules, coming, displayMode,
-  terminalAccess,
-  requestCommands, submitCommands, requestAsks, visibleSignals = () => [], getAnimalActivity = () => null,
+  onSelect, onFocusTeam, onFlyTo, onZoom, onLocateEvent, requestAgent, requestLive, requestSend, requestChat, requestRules, coming, messages, displayMode,
+  terminalAccess, parcelLine,
+  requestCommands, submitCommands, requestAsks, requestSearch, requestSchedules, requestHire, sharedNavigation,
+  requestTeamOptions, mapActs,
+  visibleSignals = () => [], getAnimalActivity = () => null,
 } = {}) {
   const ui = div('ui');
   const top = div('header');
@@ -103,21 +114,50 @@ export function createPanel(host, {
   const controls = div('controls');
   const foot = div('footer');
   const strip = div('event-strip');
+  const parcelActivity = parcelLine && createParcelActivity();
   strip.classList.add('bay-card');
   strip.setAttribute('role', 'group');
   strip.setAttribute('aria-label', 'Latest activity');
   const zoom = div('footer');
   zoom.classList.add('bay-zoom', 'bay-card');
   ui.append(top, controls, foot, zoom);
-  if (requestRules) {
+  if (!sharedNavigation && requestRules) {
     const rules = createRulesView(requestRules);
     top.append(rules.button);
     ui.append(rules.dialog);
     terminalAccess?.watchDialog(rules.dialog);
   }
+  if (!sharedNavigation && requestSearch) {
+    const teamIn = (project, name) => [...teams].find(([, entry]) =>
+      entry.project.id === project && entry.team.name === name)?.[0];
+    const search = createSearchView(requestSearch, {
+      hasTeam: (project, name) => teamIn(project, name) !== undefined,
+      onTeam: (project, name) => flyTeam(teamIn(project, name)),
+    });
+    top.append(search.button);
+    ui.append(search.dialog);
+    terminalAccess?.watchDialog(search.dialog);
+  }
+  const hire = requestHire ? createHireView({ request: requestHire, watch: (dialog) => terminalAccess?.watchDialog(dialog) }) : null;
   if (coming) ui.append(coming);
-  if (displayMode) top.append(displayMode);
-  top.append(alertsSlot);
+  if (!sharedNavigation && messages) {
+    messages.button.className += ' bay-rules-trigger bay-card';
+    top.append(messages.button);
+    ui.append(messages.dialog);
+    terminalAccess?.watchDialog(messages.dialog);
+  }
+  if (!sharedNavigation && requestSchedules) {
+    const schedules = createSchedulesView(requestSchedules);
+    schedules.button.className += ' bay-rules-trigger bay-card';
+    top.append(schedules.button);
+    ui.append(schedules.dialog);
+    terminalAccess?.watchDialog(schedules.dialog);
+  }
+  if (!sharedNavigation) {
+    if (displayMode) top.append(displayMode);
+    if (parcelLine) top.append(parcelLine.entry());
+    top.append(alertsSlot);
+  }
   host.append(ui);
 
   const focusKeys = new WeakMap();
@@ -158,6 +198,26 @@ export function createPanel(host, {
   const agentPane = createAgentPane(requestLive, terminalAccess, chat);
   const syncTerminalFocus = () => agentPane.focusChanged();
   const sendBoxes = createSendBoxes(requestSend, document, !chat);
+  const focusPortrait = createFocusPortrait();
+  const focus = createFocusView({
+    agents: () => agents,
+    events: () => events,
+    sampleAt: () => snapshot.at,
+    work: (id) => agentWork.current(id),
+    figure: focusPortrait.show, requestSend,
+    onTarget(_id, tools) {
+      agentPane.follow(null, null, false);
+      if (!tools.contains(agentPane.section)) tools.append(agentPane.section);
+      syncAgentWork();
+    },
+    onExit() {
+      focusPortrait.dispose();
+      agentPane.follow(null, null, false);
+      render('focus-agent');
+    },
+  });
+  ui.append(focus.dialog);
+  terminalAccess?.watchDialog(focus.dialog);
   const commands = requestCommands && submitCommands ? createWorkList({
     read: requestCommands, submit: submitCommands, readAsks: requestAsks,
     open: () => {
@@ -195,9 +255,17 @@ export function createPanel(host, {
   const needPill = commands?.questions ? null : node('span', 'pill');
   const need = commands?.questions?.entry ?? button('urgent', 'card', null, visitNeed,
     icon('alert'), node('span', 'word', 'What needs me'), needPill);
+  const navigation = { root: ui, container: top, brand: brandSlot, attention: need };
   const mailPill = node('span', 'pill');
   const mail = button('mail', 'card', null, () => open('mail'), icon('mail'), mailPill);
-  controls.append(button('find', 'card', 'Find teams and agents', () => open('find'), icon('search')), need, mail);
+  if (!sharedNavigation) controls.append(button('find', 'card', 'Find teams and agents', () => open('find'), icon('search')), need, mail);
+  const canAct = (act) => Boolean(mapActs?.canAct(act));
+  const newTeam = button('new-team', 'card', 'New team', () => openNewTeam({
+    requestOptions: requestTeamOptions, act: mapActs.act, project: teams.get(teamId)?.project.id ?? '',
+    teamNames: (id) => snapshot.projects.find((project) => project.id === id)?.teams.map((team) => team.name) ?? [],
+  }), icon('plus'), node('span', 'word', 'New team'));
+  newTeam.hidden = !canAct('team-found');
+  controls.append(newTeam);
   const alertsButton = button('alerts', 'alerts-entry', null, () => open('urgent'));
   const activityText = document.createTextNode('Activity');
   const activity = button('history', 'card', 'Activity', () => open('history'), icon('history'), activityText);
@@ -219,10 +287,15 @@ export function createPanel(host, {
     return element;
   }
 
+  const liveActivity = createLiveActivity({
+    eventButton: (event) => eventLine(event, 'log', 'history'),
+    selectAgent: (id, event) => flyAgent(id, 'drawer-heading', event),
+  });
   const eventData = (event) => motionEvent(event, (id) => agents.get(id));
 
   function syncAgentWork() {
-    const agentId = view === 'agent' && agents.has(selected) ? selected : null;
+    const target = focus.target ?? (view === 'agent' ? selected : null);
+    const agentId = agents.has(target) ? target : null;
     const active = pageActive && !document.hidden;
     agentWork.follow(agentId, active);
     const info = agentId ? agents.get(agentId) : null;
@@ -230,7 +303,7 @@ export function createPanel(host, {
     sendBoxes.follow(receiver);
     agentPane.follow(info ? {
       id: agentId, project: info.project.id, team: info.team.name, role: info.agent.role,
-    } : null, receiver, active);
+    } : null, receiver, active, { focus: Boolean(focus.target) });
   }
 
   function hidePage() {
@@ -346,6 +419,7 @@ export function createPanel(host, {
 
   function teamBody(info, list) {
     const { team, project } = info;
+    if (parcelLine) list.append(parcelLine.entry({ team: team.id, name: team.name }, 'Task board'));
     const totals = processTotals(team.agents);
     const statbar = div('statbar');
     const stats = [
@@ -358,6 +432,11 @@ export function createPanel(host, {
       statbar.append(stat);
     }
     drawer.insertBefore(statbar, list);
+    if (canAct('team-end') && team.name !== 'cto' && (totals.running || !totals.known)) {
+      list.append(button('end-team', 'row', null, () => openEndTeam({
+        act: mapActs.act, project: project.id, projectName: known(project.name), team: team.name, totals,
+      }), div('copy', 'End team…')));
+    }
     if (team.state == null) list.append(section('Team state', PROCESS_UNKNOWN));
     if (team.state === 'orphaned') list.append(section('Lead down', 'The team lead is stopped.'));
 
@@ -373,6 +452,10 @@ export function createPanel(host, {
       focus.append(div('sub', [known(team.focus.id), known(role)].join(' · ')));
     }
     list.append(focus);
+    if (hire) {
+      list.append(row('add-agent', 'Add agent', 'A new teammate for this team',
+        () => hire.open(project.id, team.name)));
+    }
 
     const [{ running, stopped, notKnown }] = groupDirectory([{ ...project, teams: [team] }]);
     for (const agent of [...running, ...notKnown]) list.append(roster(agent));
@@ -629,6 +712,8 @@ export function createPanel(host, {
     if (facts.childElementCount) metadata.append(facts);
     const activity = div('agent-summary-activity-details');
     details.append(metadata, activity);
+    if (parcelLine) details.append(parcelLine.entry({ team: team.id, agent: agent.id,
+      name: team.name + ' / ' + agent.role }, 'Task board'));
     summary.append(agentNow(info, detailsButton, activity), agentAlerts(info), details);
     setAgentDetails(summary, agentDetailsExpanded);
     return summary;
@@ -767,6 +852,11 @@ export function createPanel(host, {
   }
 
   function eventBody(event, list) {
+    if (event.kind === 'git_commit' || event.kind === 'git_push') {
+      list.append(section('What', event.subject), section('When', eventData(event).full),
+        section('Source', 'Local Git branch history'));
+      return;
+    }
     if (event.kind === 'github_pr') {
       list.append(trackGithubLinks(githubEventDetails(event, snapshot)));
       return;
@@ -789,20 +879,25 @@ export function createPanel(host, {
 
   function eventLine(event, source, previousView = null) {
     const entry = eventData(event);
+    const clock = previousView === 'history' ? [] : [node('span', 'event-time', entry.clock)];
     const key = source + ':' + event.key;
     let line;
     if (event.kind === 'github_pr') {
       const { heading, detail } = githubEventLines(event, snapshot);
       const copy = source === 'strip' ? node('span', 'event-title', heading + ' · ' + detail) : githubEventCopy(event, snapshot);
       line = button(key, 'event-line', null, () => inspectEvent(event, { key, view: previousView }),
-        node('span', 'event-time', entry.clock), copy);
+        ...clock, copy);
       line.classList.add('bay-github-event');
+    } else if (event.kind === 'git_commit' || event.kind === 'git_push') {
+      const owner = agents.get(event.agent)?.agent.role;
+      line = button(key, 'event-line', null, () => inspectEvent(event, { key, view: previousView }),
+        ...clock, node('span', 'event-title', [owner, event.subject].filter(Boolean).join(' · ')));
     } else {
       const word = entry.what === 'message' ? '' : entry.what;
       const separator = entry.action ? (entry.showTitle ? ': ' : '') :
         (entry.route ? ' · ' : '') + (word ? word + ' · ' : '');
       line = button(key, 'event-line', null, () => locateEvent(event, { key, view: previousView }),
-        node('span', 'event-time', entry.clock),
+        ...clock,
         node('span', 'event-route', entry.route),
         node('span', 'event-what', separator),
         node('span', 'event-title', entry.showTitle ? entry.title : ''));
@@ -867,6 +962,7 @@ export function createPanel(host, {
     };
     const info = names[view];
     const sameView = shown === view && (view !== 'agent' || shownAgent === selected);
+    if (sameView && view === 'history' && drawer?.contains(liveActivity.panel)) return;
     if (sameView && view === 'signal' && drawer?.dataset.signal === inspectedSignal?.id) {
       refreshSignalActivity();
       return;
@@ -914,7 +1010,14 @@ export function createPanel(host, {
     const back = view === 'agent';
     title.append(text, button('drawer-close', '', back ? 'Back to team' : 'Close', closeDrawer, icon(back ? 'back' : 'close')));
     drawer.append(title);
-    if (view === 'agent') drawer.append(agentSummary(agent));
+    if (view === 'agent') {
+      const entry = button('focus-agent', 'focus-entry', 'Focus', (event) => {
+        focus.open(agent.agent.id, event.currentTarget);
+      }, 'Focus');
+      entry.classList.add('wm-focus-entry');
+      title.insertBefore(entry, title.lastElementChild);
+      drawer.append(agentSummary(agent));
+    }
     drawer.append(list);
 
     if (view === 'team') teamBody(team, list);
@@ -976,19 +1079,25 @@ export function createPanel(host, {
       }
       list.append(section('Recent subjects'));
     }
-    if (view === 'history' && overflow) list.append(section('More activity', overflow + ' without couriers'));
-    if (view === 'mail' || view === 'history') {
-      const items = events.filter((event) => view !== 'mail' || (event.kind === 'message' && event.to === 'human'));
+    if (view === 'history') {
+      if (parcelActivity) list.append(parcelActivity.root);
+      const log = div('event-log');
+      log.append(liveActivity.panel);
+      list.append(log);
+    }
+    if (view === 'mail') {
+      const items = events.filter((event) => event.kind === 'message' && event.to === 'human');
       if (!items.length) list.append(section('No recent activity'));
       const log = div('event-log');
       log.setAttribute('role', 'group');
-      log.setAttribute('aria-label', view === 'mail' ? 'Recent mail' : 'Event log');
+      log.setAttribute('aria-label', 'Recent mail');
       for (const event of items) {
         log.append(eventLine(event, 'log', view));
       }
       if (items.length) list.append(log);
     }
     ui.append(drawer);
+    if (view === 'history') liveActivity.render();
     if (previousScroll) drawerScroller().scrollTop = previousScroll;
     commands?.afterDrawer(view === 'urgent');
   }
@@ -1002,6 +1111,7 @@ export function createPanel(host, {
     const text = notes.join(' · ');
     if (statusLine.textContent !== text) statusLine.textContent = text;
     updateGithubAges(ui);
+    liveActivity.updateAge();
     refreshSignalActivity();
   }
 
@@ -1011,12 +1121,14 @@ export function createPanel(host, {
       .find((element) => focusKeys.get(element) === key);
     const fallback = drawer?.querySelector('h2') ?? controls.querySelector('button');
     const visible = replacement?.getClientRects().length ? replacement : fallback;
-    visible?.focus({ preventScroll: true });
+    if (visible) visible.focus({ preventScroll: true });
+    else navigation.focusSearch?.();
     if (selection && replacement?.type === 'search') replacement.setSelectionRange(...selection);
   }
 
   function refreshAgentDrawer() {
     syncAgentWork();
+    if (focus.target) return focus.render();
     const focused = document.activeElement;
     const key = drawer?.contains(focused) ? focusKeys.get(focused) : null;
     displayDrawer();
@@ -1025,6 +1137,7 @@ export function createPanel(host, {
 
   function render(preferredFocus) {
     syncAgentWork();
+    if (focus.target) return focus.render();
     const focused = document.activeElement;
     const before = focusKeys.get(focused);
     const position = before === 'search' ? [focused.selectionStart, focused.selectionEnd] : null;
@@ -1042,7 +1155,7 @@ export function createPanel(host, {
     }
     statusLine = node('span');
     if (snapshot.problems.some((issue) => !isReadingStateProblem(issue))) {
-      statusLine.title = 'Data issues are listed in the directory';
+      statusLine.title = sharedNavigation ? 'Data issues are listed in Search' : 'Data issues are listed in the directory';
     }
     updateStatusLine();
     summary.append(node('strong', '', 'Wolfmux'), node('span', '', caption), statusLine);
@@ -1066,9 +1179,10 @@ export function createPanel(host, {
       if (alertsButton.textContent !== alertLabel) alertsButton.textContent = alertLabel;
       if (!alertsButton.parentElement) alertsSlot.append(alertsButton);
     } else alertsButton.remove();
-    const messages = Number.isFinite(unread) ? count(unread, 'message') + ' for you' : 'Messages for you ' + UNKNOWN;
-    labelButton(mail, messages);
+    const mailLabel = Number.isFinite(unread) ? count(unread, 'message') + ' for you' : 'Messages for you ' + UNKNOWN;
+    labelButton(mail, mailLabel);
     mailPill.textContent = unread ?? '—';
+    if (sharedNavigation) messages?.setUnread(unread);
     labelButton(activity, overflow ? 'Activity, ' + overflow + ' without couriers' : 'Activity');
     activityText.data = overflow ? 'Activity +' + overflow : 'Activity';
     if (zoomLevel === 'machine') {
@@ -1105,6 +1219,19 @@ export function createPanel(host, {
   render();
 
   return {
+    navigation,
+    showRecentMail() { if (view !== 'mail') open('mail'); },
+    jumpFromSearch(target, event) {
+      if (target.agent) flyAgent(target.agent, 'drawer-heading', event);
+      else if (target.team) flyTeam(target.team);
+      else if (target.signal) inspectSignal(target.signal);
+    },
+    hasUnsentText: () => Boolean(focus.hasUnsentText() || chat?.hasUnsentText() || sendBoxes.hasUnsentText() || commands?.hasUnsentText()),
+    showParcelQuestion: (trigger, key) => commands?.questions.show(trigger, key),
+    parcelRequests: () => commands?.parcelRequests(),
+    showParcelAlerts: () => { if (view !== 'urgent') open('urgent'); },
+    showParcelActivity: () => { if (view !== 'history') open('history'); },
+    addParcelEvents: (events) => parcelActivity?.add(events),
     setSnapshot(value) {
       snapshot = value;
       const eventsId = value.github?.events_id;
@@ -1120,16 +1247,17 @@ export function createPanel(host, {
       receivedAt = Date.now();
       freshness.observe(value);
       teams = new Map();
-      agents = new Map();
+      agents = focusAgents(value);
       for (const project of value.projects) {
         for (const team of project.teams) {
           teams.set(team.id, { project, team });
-          for (const agent of team.agents) agents.set(agent.id, { project, team, agent });
         }
       }
       needs = attentionTargets(value.trouble);
       commands?.snapshot(value);
       addLogEvents(value.recent_events?.filter(({ kind }) => kind !== 'github_pr' || value.github?.on));
+      liveActivity.setItems(snapshot, mergeEvents(events, snapshot.activity_events ?? [], 100));
+      newTeam.hidden = !canAct('team-found');
       render();
     },
     setQuestionsActive(active) {
@@ -1139,6 +1267,7 @@ export function createPanel(host, {
       incoming = filterGithubEventBatch(incoming, snapshot.github?.on, githubEventsId, responseId);
       if (!incoming.length) return;
       addLogEvents(incoming, highlight);
+      liveActivity.setItems(snapshot, mergeEvents(events, snapshot.activity_events ?? [], 100), { highlight });
       render();
     },
     setZoom(level) {
@@ -1160,16 +1289,21 @@ export function createPanel(host, {
       view = homeView();
       render();
     },
-    setConnection(state, _at, agentState = state) {
+    setConnection(state, at, agentState = state, lastEventUpdate) {
+      liveActivity.setConnection(state, lastEventUpdate, agentState, at);
       connection = state;
       agentConnection = agentState;
       updateStatusLine();
     },
-    updateAge: updateStatusLine,
+    updateAge() {
+      updateStatusLine();
+      focus.updateAge();
+    },
     hasCurrentData,
     setOverflow(count) {
       if (overflow === count) return;
       overflow = count;
+      liveActivity.setOverflow(count);
       render();
     },
     inspectEvent,
@@ -1185,6 +1319,8 @@ export function createPanel(host, {
       window.removeEventListener('pageshow', showPage);
       window.removeEventListener('focus', syncTerminalFocus);
       window.removeEventListener('blur', syncTerminalFocus);
+      focus.dispose();
+      focusPortrait.dispose();
       agentWork.dispose();
       agentPane.dispose();
       sendBoxes.dispose();

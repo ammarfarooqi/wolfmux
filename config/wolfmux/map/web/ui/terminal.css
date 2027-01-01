@@ -290,6 +290,12 @@
 .bay-ui .bay-agent-screen-button:active { background: #57d9a6; }
 .bay-ui .bay-agent-screen-button:focus-visible { outline: 2px solid var(--paper, #fafffd); outline-offset: 3px; }
 .bay-ui .bay-agent-screen-button[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.bay-ui .bay-agent-screen-button[hidden], .bay-agent-touch[hidden] { display: none; }
+.bay-agent-touch { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.bay-agent-screen-placeholder .bay-agent-touch { justify-content: center; margin-block-start: 0; }
+.bay-ui .bay-agent-touch [data-how="read"] { background: transparent; color: var(--mint, #75f5c2); }
+.bay-ui .bay-agent-touch [data-how="read"]:hover { background: #75f5c222; }
+.bay-ui .bay-agent-touch [data-how="read"]:active { background: #75f5c244; }
 .bay-agent-screen-agreement {
   max-inline-size: 38ch;
   margin: 0;
@@ -298,7 +304,7 @@
   line-height: 1.4;
   text-align: center;
 }
-.bay-agent-stage > .bay-agent-screen-agreement { max-inline-size: none; margin-block-start: 6px; text-align: start; }
+.bay-ui .bay-agent-pane .bay-agent-stage > .bay-agent-screen-agreement { max-inline-size: none; margin-block: 8px; text-align: start; }
 .bay-ui .bay-agent-pane .bay-live-time { font-size: 11px; }
 .bay-agent-pane .bay-live[data-state="busy"] { min-height: var(--pane-height); }
 .bay-agent-pane .bay-terminal-section,

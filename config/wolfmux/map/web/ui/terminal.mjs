@@ -10,6 +10,8 @@ const APP_ANSWERS = {
   cancelled: 'You cancelled, so this screen stays locked. Press again to open it.',
   failed: 'This screen stays locked: typing was not turned on. Press again, or turn on “Let me type into agents” in Settings (⌘,).',
 };
+const TYPE_NOTE = "You are typing in this agent's real pane. tmux shortcuts do not work here.";
+const READ_NOTE = 'You can only read this terminal. Typing needs a touch of its own.';
 const GRANT_ENDS = new Set(['locked', 'idle', 'expired', 'map_ended']);
 
 export function createTerminalView(access, onPhase = () => {}, hideScreen, onCancel) {
@@ -51,8 +53,9 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
   enlarge.title = 'Command+Shift+Return';
   const hideLarge = button('Hide screen', hideScreen);
   hideLarge.hidden = true;
-  toolbar.append(title, hideLarge, enlarge);
-  const warning = node('p', 'note', "You are typing in this agent's real pane. tmux shortcuts do not work here.");
+  const typeToo = button('Type with Touch ID', (event) => start(event, focusVersion, 'type'));
+  toolbar.append(title, hideLarge, typeToo, enlarge);
+  const warning = node('p', 'note', TYPE_NOTE);
   const shared = node('p', 'note', 'Also open in your own terminal: both show the same view.');
   const widthHint = node('p', 'note');
   header.append(widthHint, toolbar, warning, shared);
@@ -90,7 +93,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
   const codeLine = node('p', 'note', 'Open a new Terminal window. Paste the command and press Return. To check the terminal, type this code: ');
   codeLine.append(code);
   ask.append(codeLine, command, copy, copyStatus);
-  const reconnect = button('Reconnect', start);
+  const reconnect = button('Reconnect', (event) => start(event));
   overlay.append(overlayHeader, status, ask, reconnect);
   const paste = node('div', 'paste');
   paste.setAttribute('role', 'group');
@@ -127,9 +130,11 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
     layout.dataset.state = phase;
     layout.toggleAttribute('data-shared', phase === 'live' && current?.shared === true);
     header.hidden = phase !== 'live';
+    warning.textContent = current?.touch === 'read' ? READ_NOTE : TYPE_NOTE;
+    typeToo.hidden = current?.touch !== 'read';
     shared.hidden = phase !== 'live' || !current?.shared;
     overlay.hidden = ['idle', 'live', 'press', 'resuming', 'asking'].includes(phase) ||
-      (current?.quietOpen && ['requesting', 'opening'].includes(phase));
+      ((current?.quietOpen || current?.touch) && ['requesting', 'opening'].includes(phase));
     status.textContent = overlay.hidden ? '' : words;
     status.hidden = !status.textContent;
     overlayTitle.textContent = grant.open && !current?.useCode ? 'Agent terminal' : 'Typing needs an unlock.';
@@ -236,7 +241,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
   }
 
   function receivePaste(attempt, text) {
-    if (attempt !== current || !attempt.live) return;
+    if (attempt !== current || !attempt.live || attempt.touch === 'read') return;
     const clean = cleanTerminalPaste(text);
     if (!clean) return;
     if (canPasteWithoutQuestion(clean, attempt.renderer.bracketed())) {
@@ -279,9 +284,10 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
     if (close && previous.id && grant.open) {
       closing = sessionCall(previous, 'close', { body: {} }).catch(() => {});
     }
+    if (previous.touch) access.endTouch();
   }
 
-  function end(attempt, words, close = true, press = attempt.standingRight) {
+  function end(attempt, words, close = true, press = attempt.standingRight || Boolean(attempt.touch)) {
     if (attempt !== current) return;
     const restoreFocus = press && (attempt.live ? attempt.renderer?.focused() : mayTakeFocus(attempt));
     leave(close);
@@ -291,13 +297,13 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
 
   access.onLock((words) => {
     const hadAttempt = Boolean(current);
-    const hadStanding = current?.standingRight;
+    const hadStanding = current?.standingRight || current?.touch;
     leave(false);
     show(hadStanding ? 'press' : hadAttempt ? 'ended' : 'idle', hadAttempt ? words : '');
   });
 
   function sendFocus(attempt, focused) {
-    if (attempt !== current || !attempt.id) return;
+    if (attempt !== current || !attempt.id || attempt.touch === 'read') return;
     attempt.focus = visible && focused;
     if (attempt.focusing || attempt.sentFocus === attempt.focus) return;
     const wanted = attempt.focus;
@@ -330,7 +336,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
 
   async function attachRenderer(attempt) {
     const renderer = await openTerminalRenderer(screen, {
-      key(value) { if (attempt === current && attempt.live) attempt.input.write(value); },
+      key(value) { if (attempt === current && attempt.live && attempt.touch !== 'read') attempt.input.write(value); },
       paste(text) { receivePaste(attempt, text); },
       focus(focused) { sendFocus(attempt, focused); },
     }, attempt.signal);
@@ -350,10 +356,11 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
     const { project, team, role } = attempt.target;
     const open = () => {
       attempt.standingRight = grant.standing;
+      const own = grant.bound();
       const pending = grant.call('/open', { body: { project, team, role, ...attempt.size } });
       opening = pending.then((answer) => {
-        if (attempt !== current && answer?.id && grant.open) {
-          return sessionCall(answer, 'close', { body: {} }).catch(() => {});
+        if (attempt !== current && answer?.id && (grant.open || attempt.touch)) {
+          return own('/' + encodeURIComponent(answer.id) + '/close', { body: {} }).catch(() => {});
         }
       }, () => {});
       return pending;
@@ -380,7 +387,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
       if (attempt === current && !attempt.refusalTimer) tell('');
     }, {
       failed: (error) => {
-        end(attempt, error.message || 'The terminal connection was lost.', true, attempt.standingRight);
+        end(attempt, error.message || 'The terminal connection was lost.');
         if (attempt.standingRight && error.code === 'grant') access.ensureStanding(true).catch(() => {});
       },
       refused: (error) => reportRefusal(attempt, error.message),
@@ -484,6 +491,19 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
     if (!visible || attempt !== current || attempt.busy || attempt.id) return;
     attempt.busy = true;
     try {
+      if (attempt.touch && !grant.open) {
+        show('asking', 'Answer the question of Wolfmux Map, then touch the sensor.');
+        attempt.askedApp = true;
+        const refusal = await access.askTouch(attempt.target, attempt.touch);
+        if (attempt !== current) {
+          access.endTouch();
+          return;
+        }
+        if (refusal) {
+          end(attempt, refusal, false, true);
+          return;
+        }
+      }
       if (attempt.quietOpen && !grant.open) {
         let available = await access.ensureStanding(true);
         if (attempt !== current) return;
@@ -524,7 +544,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
         askOnScreen(attempt);
         attempt.timer = setTimeout(() => advance(attempt), 0);
       } else {
-        end(attempt, error.message || 'The terminal could not connect.', true, attempt.quietOpen);
+        end(attempt, error.message || 'The terminal could not connect.', true, attempt.quietOpen || Boolean(attempt.touch));
       }
     } finally {
       attempt.busy = false;
@@ -538,13 +558,16 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
     focusPrompt(attempt);
   }
 
-  function start(event, focusAtPress = focusVersion) {
+  /** `how`: 'read' or 'type' with one touch for this agent, where the app can ask for one. */
+  function start(event, focusAtPress = focusVersion, how = null) {
     if (!event?.isTrusted || !target || !visible) return;
     leave();
     const controller = new AbortController();
-    current = { target, controller, signal: controller.signal, quietOpen: access.standing || access.needsApp, focusVersion: focusAtPress };
+    const touch = how && access.needsTouch ? how : null;
+    current = { target, controller, signal: controller.signal, touch,
+      quietOpen: !touch && (access.standing || access.needsApp), focusVersion: focusAtPress };
     show('requesting', grant.open ? 'Opening terminal…' : 'Getting terminal access…');
-    if (!current.quietOpen) focusPrompt(current);
+    if (!current.quietOpen && !touch) focusPrompt(current);
     advance(current);
   }
 

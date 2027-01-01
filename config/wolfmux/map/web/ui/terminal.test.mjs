@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { askForTouch } from './terminal-access.mjs';
 import test from 'node:test';
 import { createTerminalDataGate, createTerminalWheel } from './terminal-renderer.mjs';
 import { canPasteWithoutQuestion, cleanTerminalPaste, createTerminalGrant, createTerminalInput,
@@ -208,4 +209,85 @@ test('paste removes control bytes and requires consent for multiline when mode i
   assert.equal(canPasteWithoutQuestion(clean, false), false);
   assert.equal(canPasteWithoutQuestion(clean, null), false);
   assert.equal(canPasteWithoutQuestion('only one line', null), true);
+});
+
+const TOUCHED = { state: 'open', until: 2, secret: 'touch-secret', touch: { agent: 'made/map/reader', access: 'read' } };
+const READER = { project: 'made', team: 'map', role: 'reader' };
+
+function touchSetting(answer, collected = TOUCHED) {
+  const calls = [];
+  const asked = [];
+  const grant = createTerminalGrant(async (path, options) => {
+    calls.push({ path, ...options });
+    if (path !== '/collect') return { ok: true };
+    if (collected instanceof Error) throw collected;
+    return collected;
+  });
+  const app = { async postMessage(body) {
+    asked.push(body);
+    if (answer instanceof Error) throw answer;
+    return answer;
+  } };
+  return { calls, asked, grant, app };
+}
+
+test('a touch opens one agent: the app gets five fixed words, and the page collects with its own ticket', async () => {
+  const { calls, asked, grant, app } = touchSetting({ state: 'open', text: '' });
+  assert.equal(await askForTouch(app, grant, READER, 'read'), '');
+  assert.deepEqual(Object.keys(asked[0]).sort(), ['access', 'project', 'role', 'team', 'ticket']);
+  assert.equal(asked[0].access, 'read');
+  assert.match(asked[0].ticket, /^[A-Za-z0-9_-]{32,64}$/);
+  assert.deepEqual(calls, [{ path: '/collect', body: {}, ticket: asked[0].ticket }]);
+  assert.equal(grant.open, true);
+  assert.equal(grant.standing, false);
+  assert.deepEqual(grant.touch, TOUCHED.touch);
+  await askForTouch(app, grant, READER, 'read');
+  assert.notEqual(asked[1].ticket, asked[0].ticket);
+  grant.forget();
+  assert.equal(grant.touch, null);
+});
+
+test('without an open answer nothing is collected, and the words of the app are shown', async () => {
+  for (const [answer, words] of [
+    [{ state: 'cancelled', text: '' }, /cancelled/],
+    [{ state: 'failed', text: 'This agent has no running pane.' }, /^This agent has no running pane\.$/],
+    [{ state: 'failed', text: '' }, /stays closed/],
+    [{ state: 'setup', text: 'Set up Touch ID first.' }, /^Set up Touch ID first\.$/],
+    ['open', /stays closed/], [new Error('gone'), /stays closed/],
+  ]) {
+    const { calls, grant, app } = touchSetting(answer);
+    assert.match(await askForTouch(app, grant, READER, 'type'), words);
+    assert.equal(calls.length, 0);
+    assert.equal(grant.open, false);
+  }
+});
+
+test('"open" is no proof: without the right of the server, or with one for something else, nothing is open', async () => {
+  for (const collected of [
+    Object.assign(new Error('Terminals are locked. Ask again.'), { status: 403, code: 'grant' }),
+    { ...TOUCHED, secret: '' }, { ...TOUCHED, touch: undefined },
+    { ...TOUCHED, touch: { agent: 'made/map/lead', access: 'read' } },
+    { ...TOUCHED, touch: { agent: 'made/map/reader', access: 'type' } },
+  ]) {
+    const { grant, app } = touchSetting({ state: 'open', text: '' }, collected);
+    assert.notEqual(await askForTouch(app, grant, READER, 'read'), '');
+    assert.equal(grant.open, false);
+  }
+});
+
+test('a lock while the prompt is open wins over the touch', async () => {
+  const { calls, grant } = touchSetting();
+  const app = { async postMessage() { grant.forget(); return { state: 'open', text: '' }; } };
+  assert.notEqual(await askForTouch(app, grant, READER, 'type'), '');
+  assert.equal(calls.length, 0);
+  assert.equal(grant.open, false);
+});
+
+test('a terminal that opens after its right was forgotten can still be closed', async () => {
+  const { calls, grant, app } = touchSetting({ state: 'open', text: '' });
+  await askForTouch(app, grant, READER, 'read');
+  const own = grant.bound();
+  grant.forget();
+  await own('/0123456789abcdef/close', { body: {} });
+  assert.deepEqual(calls.at(-1), { path: '/0123456789abcdef/close', body: {}, secret: 'touch-secret' });
 });

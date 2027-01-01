@@ -30,7 +30,7 @@ for module in provider-env common registry tmuxctl worktree beads policy routing
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
-for module in brand cto-registry disk reclaim finish mail ask tasks; do
+for module in brand cto-registry disk reclaim finish destroy-plan mail ask tasks; do
   # shellcheck source=/dev/null
   . "$WOLFMUX_HOME/lib/$module.sh"
 done
@@ -64,7 +64,8 @@ tmx() {
     has-session)
       shift
       while [ $# -gt 0 ]; do case "$1" in -t) t="${2#=}"; shift 2 ;; *) shift ;; esac; done
-      awk -v s="$t" '$1 == s { f = 1 } END { exit !f }' "$PANES"
+      # tmux names the session it cannot find; destroy --purge takes a silent "no" for a tmux that cannot answer
+      awk -v s="$t" '$1 == s { f = 1 } END { exit !f }' "$PANES" || { echo "can't find session: $t" >&2; return 1; }
       ;;
     list-panes)
       shift
@@ -218,12 +219,20 @@ reg_set lead pane_pid "$$" pane_started "$(_identity_started "$$")"
 # Under teamctl done's sandboxed check run ps reads no other process at all: the checks that need it say skip.
 if [ -n "$(_identity_started "$$")" ]; then
   check "[t80#1] no session, but the process the record names runs with its start time: running" 'team_lead_running'
+  reg_set lead pane_started_utc "$(export TZ=UTC; _identity_started "$$")"
+  for zone in UTC Asia/Tokyo America/New_York; do
+    check "the same, asked in the time zone $zone" '(export TZ='"$zone"'; team_lead_running)'
+    check "a record from before the UTC start time, asked in $zone" '(export TZ='"$zone"'; reg_set lead pane_started_utc ""; team_lead_running)'
+  done
+  reg_set lead pane_started_utc "$(export TZ=UTC; _identity_started "$$")"
+  reg_set lead left_behind "$$ $(export TZ=UTC; _identity_started "$$")" pane_pid "" pane_started "" pane_started_utc ""
+  check "a process that outlived a restart of the lead counts as the lead" 'team_lead_running'
+  reg_set lead left_behind "" pane_pid "$$" pane_started "Thu Jan 1 00:00:00 1970" pane_started_utc "Thu Jan 1 00:00:00 1970"
+  check "[t80#1] the record's pid with another start time (a reused pid): not running" '! team_lead_running'
 else
   printf '  skip  [t80#1] the record'\''s process runs: ps cannot read processes here (a sandboxed check run)\n'
 fi
-reg_set lead pane_started "Thu Jan 1 00:00:00 1970"
-check "[t80#1] the record's pid with another start time (a reused pid): not running" '! team_lead_running'
-reg_set lead pane_pid "" pane_started ""
+reg_set lead pane_pid "" pane_started "" pane_started_utc ""
 running
 check "[t80#6] pr's founder release.lead (a team of this project, not running) does not answer" '! team_founder_answers'
 check "[t80#6] ...TEAM is put back after asking" '[ "$TEAM" = pr ]'
@@ -814,7 +823,9 @@ running
 check "[r1#3] a founder cannot renew a worker model receipt after its lead returns" '[ "$RC" = 77 ] && printf "%s" "$OUT" | grep -q "has a running lead (or founder) again" && [ -z "$(load_at "$P1" r3; reg_field w3 route_why)" ]'
 # r3 #3: remove, destroy and destroy --purge by the founder are asked again under the lock too
 as_human
-(load_at "$P1" release && add_agent r6 lead lead release.lead && add_agent r6 w6 worker release.lead && team_paths r6 && reg_set lead workdir "$P1")
+(load_at "$P1" release && add_agent r6 lead lead release.lead && add_agent r6 w6 worker release.lead && team_paths r6 && reg_set lead workdir "$P1" && reg_set w6 workdir "$WORK/r6-w6-gone")
+# w6's folder was deleted by hand, and git still has it on its list: a purge refuses a folder git never knew
+git -C "$P1" worktree add -q --detach "$WORK/r6-w6-gone" && /bin/rm -rf "$WORK/r6-w6-gone" || echo "r6 setup failed"
 as_agent release lead
 running
 OUT="$( (load_at "$P1" r6; export WOLFMUX_TEAM_ARG=r6; lock_acquire() { running r6; }; lock_release() { :; }; cmd_remove w6 --yes --force) 2>&1)"

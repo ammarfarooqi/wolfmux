@@ -326,6 +326,9 @@ wait
         self.assertEqual([HIDDEN_SUBJECT], [task["title"] for task in default["agents"][0]["tasks"]])
         self.assertIsNone(default["agents"][0]["tasks"][0]["class"])
         self.assertIsNone(default["agents"][0]["approval"])
+        self.assertTrue(default["agents"][0]["tasks_known"])
+        self.assertTrue(west["agents"][0]["tasks_known"])
+        self.assertEqual([], west["agents"][0]["tasks"])
         runner = west["agents"][1]
         self.assertEqual(71, runner["context_percent"])
         self.assertEqual([{"id": "t1", "title": SCRIPT_SUBJECT,

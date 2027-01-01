@@ -193,7 +193,8 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
         "/usr/bin/python3", "-E", "-s", "-B", f"{built}/{sealed}/config/wolfmux/map/server.py", "--inherited-socket",
         "--trial", "--", f"{account}/.wolfmux", f"{built}/{sealed}/bin/teamctl", f"HOME={account}",
     ], printed
-    for path in ("bin/teamctl", "config/wolfmux/lib/dashboard.sh", "config/wolfmux/map/server.py", "config/wolfmux/map/proof.sh"):
+    for path in ("bin/teamctl", "config/wolfmux/lib/dashboard.sh", "config/wolfmux/map/server.py",
+                 "config/wolfmux/map/proof.sh", "config/wolfmux/map/map-git.pl"):
         assert (built / sealed / path).read_bytes() == (repo / path).read_bytes(), path
     print("  pass  the trial build runs its own server and teamctl, from the fixed python")
 

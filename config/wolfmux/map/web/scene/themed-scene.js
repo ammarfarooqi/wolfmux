@@ -1,7 +1,8 @@
+import { stepLabel } from '../ui/live-activity.mjs';
 import {
   Color, PCFSoftShadowMap, Raycaster, Scene, Vector2, Vector3, WebGLRenderer,
 } from '../vendor/three.module.min.js';
-import { activity, attention, createSampleClock, currentTask, job, lastWrite, nextActivityAt, stepKind, taskTitle, work } from './activity.js';
+import { activity, attention, createSampleClock, currentTask, job, lastWrite, nextActivityAt, roleJob, stepKind, taskTitle, work } from './activity.js';
 import { createCamera } from './camera.js';
 import { createLabels } from './labels.js';
 import { createPlayback, letterText } from './playback.js';
@@ -30,11 +31,15 @@ function describeTeam(team, members) {
   ].filter(Boolean).join(' · ');
 }
 
+// An own theme with motion off behaves as reduced motion does.
+const stillMotion = { matches: true, addEventListener() {} };
+
 export function createThemedScene(host, {
-  theme, overlay, onSelect, onSelectTeam, onInspectEvent, onInspectSignal, onInspectHuman, onZoomLevel, onOverviewDetail, observeFrame,
+  theme, overlay, onSelect, onSelectTeam, onInspectEvent, onInspectSignal, onInspectHuman,
+  onCharacterPress, onZoomLevel, onOverviewDetail, observeFrame,
 }) {
   const scene = new Scene();
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = theme.still ? stillMotion : matchMedia('(prefers-reduced-motion: reduce)');
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const ray = new Raycaster();
@@ -377,21 +382,23 @@ export function createThemedScene(host, {
       label.figureObjects = heroLayer?.reactionTargets(id);
       label.figurePose = world.heroSeats?.get(id)?.pose ?? state;
       label.priority = hovered === id ? 105 : selected === id ? 103 : agent.kind === 'lead' ? 96 : 93;
+      const step = expanded ? stepLabel(agent, at) : '';
       const detail = state === 'unknown' ? 'Live state not known'
-        : taskTitle(agent) || (state === 'quiet' || state === 'asleep' ? lastWrite(agent, at) : '');
+        : step || taskTitle(agent) || (state === 'quiet' || state === 'asleep' ? lastWrite(agent, at) : '');
       label.setText(agent.role, expanded ? detail : '', status ?? state);
-      label.shortLabel.setText(agent.role, '', status ?? state);
+      label.shortLabel.setText(agent.role, focused || selected === id || hovered === id ? step : '', status ?? state);
+      if (label.short.title !== step) label.short.title = step;
       visible.push(anchor(label, entity, !expanded || (state === 'stopped' && hovered !== id && selected !== id && !focused)));
     }
-    const human = sign('human', 'human', 95, () => flyTo({ human: true }));
+    const human = sign('human', 'human', 95, (event) => activateFigure({ human: true }, event));
     const humanEntity = world.human();
     human.figureBounds = humanEntity?.bounds;
     human.figureObject = humanEntity?.figure;
     human.setText('You', '', null);
     visible.push(anchor(human, humanEntity, focus === 'agent' && selected !== 'human'));
     for (const signal of world.signals ?? []) {
-      const label = sign('signal-' + signal.id, 'signal', 92, () => {
-        if (signal.visible()) activateFigure({ signal });
+      const label = sign('signal-' + signal.id, 'signal', 92, (event) => {
+        if (signal.visible()) activateFigure({ signal }, event);
       });
       label.priority = signal.id === hoveredSignal ? 106 : 92;
       const showing = signal.visible();
@@ -629,11 +636,15 @@ export function createThemedScene(host, {
 
   function activateFigure(figure, event) {
     if (figure.signal) {
+      onCharacterPress?.(figure.signal.id, event);
       react({ kind: figure.signal.id });
       onInspectSignal?.(figure.signal);
     } else if (figure.human) {
+      onCharacterPress?.('human', event);
       flyTo({ human: true });
     } else {
+      const member = agents.get(figure.id);
+      if (member) onCharacterPress?.(roleJob(member.agent) ?? 'crew', event);
       react({ kind: 'agent', id: figure.id });
       flyTo({ agent: figure.id }, event);
     }

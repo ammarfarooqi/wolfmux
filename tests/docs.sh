@@ -222,8 +222,10 @@ EOF
 report "_complete offers every option a command's parser accepts" "$out"
 
 echo "== policy keys and models"
-# shellcheck disable=SC2046
-POLICY_KEYS="$(/usr/bin/sed -n 's/^POLICY_KEYS="\(.*\)"$/\1/p' "$LIB/policy.sh")"
+# Load the policy table the same way as teamctl so the Breaker keys are expanded.
+POLICY_KEYS="$(. "$LIB/breaker-policy.sh"
+  . "$LIB/policy.sh"
+  printf '%s\n' "$POLICY_KEYS")"
 MODEL_KEYS="$(/usr/bin/awk '/^model_info\(\) \{/ { inside = 1; next } inside && /^}/ { exit }
   inside && /^    [a-z][a-z0-9]*:?\*?\)/ { key = $1; sub(/\*?\).*/, "", key); print key }' "$LIB/common.sh")"
 # The third-party providers are not case labels in model_info: they come from the provider table

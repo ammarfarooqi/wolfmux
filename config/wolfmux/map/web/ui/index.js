@@ -1,8 +1,17 @@
+import { createLiveActivity } from './live-activity.mjs';
 import {
   AGENT_DATA_OLD_AFTER, UNKNOWN, TROUBLE_TYPES, ageText, attentionTargets, describeEvent, groupDirectory, hasTeamData, isReadingStateProblem,
   createSnapshotFreshness, mergeEvents, messageConnectionText, sortTasks, stateLabel, timeSince,
 } from './model.mjs';
 import { alertCount, createWorkList, needsHuman, workCount } from './commands.mjs';
+import { createSchedulesView } from './schedules.mjs';
+import { createParcelActivity } from './parcel-line.mjs';
+import { createHireView } from './hire.mjs';
+import { createFocusView } from './focus-view.mjs';
+import { createAgentPane } from './agent-pane.mjs';
+import { createAgentWorkPoller } from './agent-work.mjs';
+import { createChat } from './chat.mjs';
+import { wolfMark } from './map-bar.mjs';
 import {
   agentPullRequests, filterGithubEventBatch, githubAgentCard, githubDirectory, githubEventCopy, githubEventDetails,
   githubEventLines, updateGithubAges,
@@ -242,16 +251,22 @@ function renderCourier(event, endpoint, now) {
   const subject = element('div', 'wm-agent-identity');
   subject.append(element('h3', 'wm-agent-name wm-courier-subject', event.subject || UNKNOWN));
   const facts = element('dl', 'wm-facts');
-  facts.append(fact('From', endpoint(event.from)), fact('To', endpoint(event.to)),
-    fact('Sent', relativeTime(event.at, now)));
+  if (event.kind === 'git_commit' || event.kind === 'git_push') {
+    facts.append(fact('Branch associated with', endpoint(event.agent)), fact('When', relativeTime(event.at, now)),
+      fact('Source', 'Local Git branch history'));
+  } else {
+    facts.append(fact('From', endpoint(event.from)), fact('To', endpoint(event.to)),
+      fact('Sent', relativeTime(event.at, now)));
+  }
   if (event.status) facts.append(fact('Task status', stateLabel(event.status)));
   if (event.by) facts.append(fact('Reported by', endpoint(event.by), 'wm-branch'));
   return [subject, facts];
 }
 
 export function createPanel(host, {
-  onSelect, onFocusTeam, onFlyTo = () => {}, modelColors = {}, modelBadges = {}, coming,
-  requestAsks, requestCommands, submitCommands, terminalAccess,
+  onSelect, onFocusTeam, onFlyTo = () => {}, modelColors = {}, modelBadges = {}, coming, messages,
+  requestAsks, requestCommands, submitCommands, terminalAccess, requestSchedules, parcelLine,
+  sharedNavigation, requestHire, requestAgent, requestLive, requestChat, requestSend, onZoom,
 }) {
   let snapshot;
   const snapshotFreshness = createSnapshotFreshness();
@@ -268,7 +283,6 @@ export function createPanel(host, {
   let directorySignature;
   let problemSignature;
   let detailSignature;
-  let activitySignature;
   let directoryWasFiltered = false;
 
   const prefix = host.id ? host.id + '-wm' : 'wm';
@@ -301,6 +315,52 @@ export function createPanel(host, {
   problems.append(problemSummary, problemList);
   freshness.append(dataAge, connectionStatus, problems);
   overview.append(title, totals, totalsUnknown, freshness);
+  const navigationHost = element('div', 'wm-map-header');
+  if (sharedNavigation) {
+    const home = action('wm-home', '', () => {
+      setSelection(null, null, null);
+      onZoom?.('machine');
+    });
+    home.setAttribute('aria-label', 'Whole machine');
+    home.append(wolfMark(host.ownerDocument));
+    const summary = element('div', 'wm-bar-summary');
+    summary.append(title, totals, totalsUnknown, freshness);
+    overview.append(home, summary);
+  }
+
+  const hire = requestHire && createHireView({
+    request: requestHire, watch: (dialog) => terminalAccess?.watchDialog(dialog),
+  });
+  const chat = sharedNavigation ? createChat(requestChat, requestSend) : null;
+  const agentPane = sharedNavigation ? createAgentPane(requestLive, terminalAccess, chat) : null;
+  const agentWork = sharedNavigation ? createAgentWorkPoller(requestAgent, () => focus.render()) : null;
+  let pageActive = false;
+  const focus = sharedNavigation ? createFocusView({
+    agents: () => agents, events: () => events, sampleAt: () => snapshot?.at, requestSend,
+    work: (id) => agentWork.current(id),
+    onTarget(_id, tools) {
+      tools.append(agentPane.section);
+      refreshFocus();
+    },
+    onExit: refreshFocus,
+  }) : null;
+  const focusWindow = host.ownerDocument.defaultView;
+  if (focus) {
+    root.append(focus.dialog);
+    terminalAccess?.watchDialog(focus.dialog);
+    focusWindow.addEventListener('focus', agentPane.focusChanged);
+    focusWindow.addEventListener('blur', agentPane.focusChanged);
+  }
+
+  function refreshFocus() {
+    if (!focus) return;
+    const info = agents.get(focus.target);
+    const receiver = info && { id: info.agent.id, role: info.agent.role, team: info.team.name,
+      project: info.project.name ?? info.project.id, isLead: info.agent.kind === 'lead' };
+    const target = info && { ...receiver, project: info.project.id };
+    agentWork.follow(target?.id ?? null, pageActive);
+    agentPane.follow(target, receiver, pageActive && Boolean(target), { focus: true });
+  }
 
   const directory = section('wm-directory', 'Directory');
   const search = element('input', 'wm-search');
@@ -315,12 +375,19 @@ export function createPanel(host, {
   directory.region.append(groups);
 
   const activity = section('wm-activity', 'Activity');
-  const eventList = list('wm-event-list', true);
-  eventList.hidden = true;
-  const eventEmpty = element('p', 'wm-empty', 'No recent activity');
+  const liveActivity = createLiveActivity({
+    eventButton: activityButton,
+    selectAgent(id, event) {
+      select(id);
+      onSelect?.(id, event);
+      detail.heading.focus({ preventScroll: true });
+    },
+  });
   const overflow = element('span', 'wm-overflow');
   overflow.hidden = true;
-  activity.region.append(eventList, eventEmpty, overflow);
+  activity.region.append(liveActivity.panel, overflow);
+  const parcelActivity = parcelLine && createParcelActivity();
+  if (parcelActivity) activity.region.append(parcelActivity.root);
 
   const controls = element('div', 'wm-controls');
   const needsControl = element('div', 'wm-needs');
@@ -341,6 +408,9 @@ export function createPanel(host, {
   directoryTitle.append(directory.heading, closeDirectory);
   directory.header.prepend(directoryTitle);
   controls.append(needsControl, directoryButton);
+  const schedules = !sharedNavigation && requestSchedules && createSchedulesView(requestSchedules);
+  if (schedules) controls.append(schedules.button);
+  if (!sharedNavigation && parcelLine) controls.append(parcelLine.entry());
   const alertDrawer = section('wm-detail wm-alert-drawer', 'Approvals and alerts');
   const alertBody = element('div', 'wm-detail-body wm-scroll');
   const alertsButton = action('wm-surface map-alerts-entry', '', () => setAlertDrawer(alertDrawer.region.hidden));
@@ -357,6 +427,7 @@ export function createPanel(host, {
   const needsButton = commands ? null : action('wm-surface wm-need-button', 'What needs me ', visitNeed);
   const needsCount = commands ? null : element('span', 'wm-need-count', '—');
   const needsCurrent = commands ? null : element('p', 'wm-surface wm-need-current');
+  const navigation = { root, container: navigationHost, brand: overview, attention: commands?.questions.entry ?? needsButton };
   if (commands) {
     needsRow.prepend(commands.questions.entry);
     needsControl.append(alertsButton);
@@ -378,7 +449,8 @@ export function createPanel(host, {
   const clear = action('wm-clear', 'Clear selection', () => {
     select(null);
     onSelect(null);
-    if (directory.region.hidden) directoryButton.focus({ preventScroll: true });
+    if (sharedNavigation) navigation.focusSearch?.();
+    else if (directory.region.hidden) directoryButton.focus({ preventScroll: true });
     else search.focus({ preventScroll: true });
   });
   const details = element('div', 'wm-detail-body wm-scroll');
@@ -387,8 +459,18 @@ export function createPanel(host, {
 
   const legend = makeLegend(modelColors, modelBadges);
   root.append(overview, controls, directory.region, detail.region, legend, activity.region);
+  if (sharedNavigation) {
+    overview.remove();
+    root.prepend(navigationHost);
+    controls.hidden = true;
+  }
   if (commands) root.append(alertDrawer.region);
   if (coming) root.append(coming);
+  if (!sharedNavigation && messages) {
+    controls.append(messages.button);
+    root.append(messages.dialog);
+  }
+  if (schedules) root.append(schedules.dialog);
   host.append(root);
   setDirectory(false);
   renderDirectory();
@@ -547,7 +629,8 @@ export function createPanel(host, {
     const waiting = agentInfo && commands?.questions.waitingLink(agentInfo.project.id, agentInfo.team.id, agentInfo.agent.role);
     const teamInfo = teams.get(selectedTeam);
     const githubEvent = selectedEvent?.kind === 'github_pr';
-    const title = githubEvent ? 'Pull request activity' : selectedEvent ? 'Courier details' :
+    const gitEvent = /^git_/.test(selectedEvent?.kind ?? '');
+    const title = githubEvent ? 'Pull request activity' : gitEvent ? 'Git activity' : selectedEvent ? 'Courier details' :
       selectedTeam ? 'Team details' : 'Agent details';
     detail.region.hidden = !(selected || selectedTeam || selectedEvent);
     detail.region.setAttribute('aria-label', title);
@@ -568,6 +651,10 @@ export function createPanel(host, {
     else if (selectedEvent) details.replaceChildren(...renderCourier(selectedEvent, eventEndpoint, now));
     else if (agentInfo) {
       const parts = renderAgent(agentInfo.agent, agentInfo.team, agentInfo.project, now);
+      if (focus) parts[0].append(action('wm-clear wm-focus-entry', 'Focus', (event) =>
+        focus.open(agentInfo.agent.id, event.currentTarget)));
+      if (parcelLine) parts[0].append(parcelLine.entry({ team: agentInfo.team.id, agent: agentInfo.agent.id,
+        name: agentInfo.team.name + ' / ' + agentInfo.agent.role }, 'Task board'));
       if (waiting) parts[0].append(waiting);
       if (prs.length) parts.splice(1, 0, githubAgentCard(snapshot.github, prs));
       for (const link of parts.flatMap((part) => [...part.querySelectorAll('[data-github-link]')])) {
@@ -575,7 +662,12 @@ export function createPanel(host, {
       }
       replaceList(details, parts, detail.heading);
     }
-    else if (teamInfo) details.replaceChildren(...renderTeam(teamInfo.team, teamInfo.project, goToAgent));
+    else if (teamInfo) {
+      const parts = renderTeam(teamInfo.team, teamInfo.project, goToAgent);
+      if (hire) parts[0].append(action('wm-clear', 'Add agent', () => hire.open(teamInfo.project.id, teamInfo.team.name)));
+      if (parcelLine) parts[0].append(parcelLine.entry({ team: teamInfo.team.id, name: teamInfo.team.name }, 'Task board'));
+      replaceList(details, parts, detail.heading);
+    }
     else if (!detail.region.hidden) details.replaceChildren(element('p', 'wm-empty', 'Details ' + UNKNOWN));
     else details.replaceChildren();
   }
@@ -584,6 +676,7 @@ export function createPanel(host, {
     const [mail] = attentionTargets(snapshot.trouble.filter(({ kind }) => kind === 'human_mail'));
     const known = hasTeamData(snapshot) && !snapshot.problems.some(isReadingStateProblem);
     const unreadCount = mail ? mail.item.count : known ? 0 : null;
+    if (sharedNavigation) messages?.setUnread(unreadCount);
     if (Number.isFinite(unreadCount)) {
       unread.textContent = unreadCount + (unreadCount === 1 ? ' message for you' : ' messages for you');
       unread.removeAttribute('aria-label');
@@ -655,31 +748,21 @@ export function createPanel(host, {
     return agents.get(id)?.agent.role ?? eventEndpoint(id);
   }
 
-  function renderActivity() {
-    const labels = events.map((event) => {
-      if (event.kind !== 'github_pr') return describeEvent(event, activityActor);
-      const { heading, detail } = githubEventLines(event, snapshot);
-      return heading + ' · ' + detail;
+  function activityButton(event) {
+    const button = action('wm-event-button', null, () => {
+      inspectEvent(event);
+      detail.heading.focus({ preventScroll: true });
     });
-    const signature = JSON.stringify([events, labels]);
-    if (signature === activitySignature) return;
-    activitySignature = signature;
-    const rows = events.map((event, index) => {
-      const row = element('li', 'wm-event');
-      const button = action('wm-event-button', null, () => {
-        inspectEvent(event);
-        detail.heading.focus({ preventScroll: true });
-      });
-      button.dataset.focusKey = event.key;
-      button.title = labels[index];
-      button.append(event.kind === 'github_pr' ? githubEventCopy(event, snapshot) :
-        element('span', 'wm-event-subject', labels[index]));
-      row.append(button);
-      return row;
-    });
-    replaceList(eventList, rows, directoryButton);
-    eventList.hidden = !rows.length;
-    eventEmpty.hidden = Boolean(rows.length);
+    button.dataset.focusKey = event.key;
+    const label = /^git_/.test(event.kind) ? [activityActor(event.agent), event.subject].filter(Boolean).join(' · ') :
+      describeEvent(event, activityActor);
+    button.append(event.kind === 'github_pr' ? githubEventCopy(event, snapshot) :
+      element('span', 'wm-event-subject', label));
+    return button;
+  }
+
+  function renderActivity(highlight) {
+    liveActivity.setItems(snapshot, mergeEvents(events, snapshot?.activity_events ?? [], 100), { highlight });
   }
 
   function renderProblems() {
@@ -701,6 +784,7 @@ export function createPanel(host, {
     const text = snapshotFreshness.text({ label: 'Agents ', staleAfter: AGENT_DATA_OLD_AFTER });
     if (dataAge.textContent !== text) dataAge.textContent = text;
     updateGithubAges(root);
+    liveActivity.updateAge();
   }
 
   function updateTimes(now) {
@@ -719,9 +803,7 @@ export function createPanel(host, {
       if (selectedEvent?.kind === 'github_pr') selectedEvent = null;
     }
     if (eventsId !== undefined) githubEventsId = eventsId;
-    if (value.github?.on) {
-      events = mergeEvents(events, (value.recent_events ?? []).filter(({ kind }) => kind === 'github_pr'));
-    }
+    events = mergeEvents(events, (value.recent_events ?? []).filter(({ kind }) => kind !== 'github_pr' || value.github?.on), 100);
     commands?.snapshot(value);
     snapshotFreshness.observe(value);
     agents = new Map();
@@ -757,15 +839,18 @@ export function createPanel(host, {
     renderDirectory();
     renderNeeds();
     renderDetail(now);
+    refreshFocus();
+    focus?.render();
     renderActivity();
     updateTimes(now);
   }
 
-  function addEvents(incoming, { githubEventsId: responseId } = {}) {
+  function addEvents(incoming, { highlight = true, githubEventsId: responseId } = {}) {
     incoming = filterGithubEventBatch(incoming, snapshot?.github?.on, githubEventsId, responseId);
     if (!incoming.length) return;
-    events = mergeEvents(events, incoming);
-    renderActivity();
+    events = mergeEvents(events, incoming, 100);
+    renderActivity(highlight);
+    focus?.render();
   }
 
   function setSelection(agentId, teamId, event) {
@@ -798,7 +883,8 @@ export function createPanel(host, {
     overflow.title = 'Events received after the courier queue filled';
   }
 
-  function setConnection(state, atIso, agentState = state) {
+  function setConnection(state, atIso, agentState = state, lastEventUpdate) {
+    liveActivity.setConnection(state, lastEventUpdate, agentState, atIso);
     const status = messageConnectionText(state) + (agentState === 'lost' ? ' · Agent refresh unavailable' : '');
     if (connection !== state || connectionStatus.textContent !== status) {
       connection = state;
@@ -812,8 +898,38 @@ export function createPanel(host, {
   }
 
   return {
+    navigation,
+    jumpFromSearch(target) {
+      if (target.agent) {
+        onFlyTo(target);
+        goToAgent(target.agent);
+        detail.heading.focus({ preventScroll: true });
+      } else if (target.team) goToTeam(target.team);
+    },
     setSnapshot, addEvents, select, selectTeam, inspectEvent, setOverflow, setConnection, updateAge,
-    setQuestionsActive(active) { commands?.questions.setActive(active); },
-    dispose() { commands?.dispose(); },
+    hasUnsentText: () => Boolean(focus?.hasUnsentText() || chat?.hasUnsentText() || commands?.hasUnsentText()),
+    showParcelQuestion: (trigger, key) => commands?.questions.show(trigger, key),
+    parcelRequests: () => commands?.parcelRequests(),
+    showParcelAlerts: () => setAlertDrawer(true),
+    showParcelActivity() {
+      activity.heading.tabIndex = -1;
+      activity.heading.focus();
+    },
+    addParcelEvents: (events) => parcelActivity?.add(events),
+    setQuestionsActive(active) {
+      commands?.questions.setActive(active);
+      pageActive = active;
+      refreshFocus();
+    },
+    dispose() {
+      focus?.dispose();
+      agentWork?.dispose();
+      if (agentPane) {
+        focusWindow.removeEventListener('focus', agentPane.focusChanged);
+        focusWindow.removeEventListener('blur', agentPane.focusChanged);
+      }
+      agentPane?.dispose();
+      commands?.dispose();
+    },
   };
 }

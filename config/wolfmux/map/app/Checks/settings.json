@@ -387,13 +387,31 @@
    "kind": "choice",
    "value": null,
    "source": "unset",
-   "default": "islands",
+   "default": "archipelago",
    "takes_effect": "At once",
    "command": null,
    "choices": [
-    "islands",
-    "coast"
+    "archipelago",
+    "islands"
    ]
+  },
+  {
+   "id": "map-detail",
+   "section": 7,
+   "name": "Map detail",
+   "help": "Choose automatic, light or full detail.",
+   "where": "app",
+   "proof": false,
+   "slice": 2,
+   "advanced": false,
+   "shown_only": false,
+   "kind": "choice",
+   "value": null,
+   "source": "unset",
+   "default": "auto",
+   "takes_effect": "At once",
+   "command": null,
+   "choices": ["auto", "light", "full"]
   },
   {
    "id": "appearance",

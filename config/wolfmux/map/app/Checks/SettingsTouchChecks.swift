@@ -31,18 +31,23 @@ private func say(_ outcome: SettingsOutcome) {
     case .unclear(let what): say(["unclear": what])
     case .needsTouch(let touch):
         say(["from": touch.from, "to": touch.to, "for": touch.forWhom, "loosens": touch.loosens ?? "",
-             "command": touch.command ?? "", "code": touch.code ?? "", "sensor": touch.hasSensor, "list": touch.list ?? ""])
+             "command": touch.command ?? "", "code": touch.code ?? "", "sensor": touch.canConfirm,
+             "reason": touch.unavailableReason ?? "", "list": touch.list ?? ""])
     }
 }
 
 /// One change through the real writer and the teamctl of a throwaway home, with a software key.
 ///   map-check --settings-touch <home> <key.pem> <project or -> <team or -> <name> <value or --back>
 /// CHECK_HOW: cancel | no-sensor | other-ticket | short-wait (2 seconds for a list, not the app's 30). CHECK_UNTIL: the file the made-up finger waits for.
+/// CHECK_AGENT and CHECK_MODEL_TIMING select the agent and timing for a model change.
 func checkSettingsTouch() -> Never {
     let (home, keyFile, root, team, name, value) = (
         arguments[2], arguments[3], arguments[4], arguments[5], arguments[6], arguments[7])
     let how = ProcessInfo.processInfo.environment["CHECK_HOW"]
     let until = ProcessInfo.processInfo.environment["CHECK_UNTIL"]
+    let keyMode = ProcessInfo.processInfo.environment["CHECK_KEY_MODE"]
+    let agent = ProcessInfo.processInfo.environment["CHECK_AGENT"]
+    let timing = AgentModelChange.Timing(rawValue: ProcessInfo.processInfo.environment["CHECK_MODEL_TIMING"] ?? "next") ?? .next
     guard home != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
     Task {
         do {
@@ -52,8 +57,20 @@ func checkSettingsTouch() -> Never {
                 teamctl: teamctl, source: TeamctlSettings(teamctl: teamctl, longest: how == "short-wait" ? 2 : 30),
                 signer: { _, _, stop in SoftwareFinger(key: key, until: until, stop: stop) }, isSensorReady: { how != "no-sensor" })
             let project = root == "-" ? nil : SettingsPlace.Project(root: root, name: "made up")
-            let change = SettingsChange(id: name, place: SettingsPlace(project: project, team: team == "-" ? nil : team),
-                                        value: value == "--back" ? .backToDefault : .word(value))
+            let edit: SettingsChange.Value
+            if let keyMode {
+                if keyMode == "remove" {
+                    edit = .backToDefault
+                } else {
+                    guard let key = makeProviderKey() else {
+                        say(.refused(SettingsWords.invalidKey))
+                        exit(0)
+                    }
+                    edit = .key(key, replacing: keyMode == "replace")
+                }
+            } else if let agent { edit = .model(AgentModelChange(role: agent, model: value, timing: timing)) }
+            else { edit = value == "--back" ? .backToDefault : .word(value) }
+            let change = SettingsChange(id: name, place: SettingsPlace(project: project, team: team == "-" ? nil : team), value: edit)
             let asked = await writer.write(change, touch: nil) {}
             say(asked)
             guard case .needsTouch(let touch) = asked else { exit(0) }
@@ -69,10 +86,15 @@ func checkSettingsTouch() -> Never {
                 answering.cancel()
             }
             say(await answering.value)
+            if how == "answer-twice" { say(await writer.write(change, touch: touch) {}) }
             exit(0)
         } catch {
             fail("\(error)")
         }
     }
     dispatchMain()
+}
+
+private func makeProviderKey() -> SettingsKey? {
+    SettingsKey(typed: String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self))
 }

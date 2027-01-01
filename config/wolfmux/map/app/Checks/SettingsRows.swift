@@ -67,14 +67,14 @@ final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked Sendable 
         lock.withLock { written.append((change, touch != nil)) }
         let row = (fixture["rows"] as? [[String: Any]] ?? []).first { $0["id"] as? String == change.id } ?? [:]
         if behaviour == .refuses { return .refused("Wolfmux refused it: a branch name needs {role} in it.") }
-        if behaviour == .repeatsTheKey, case .key(let key) = change.value {
-            return .refused("bad key " + key.withSecret { $0 })
+        if behaviour == .repeatsTheKey, case .key = change.value {
+            return .refused("bad key " + madeUpKey)
         }
         if row["proof"] as? Bool == true, touch == nil {
             return .needsTouch(SettingsTouch(
                 ticket: "made-up-ticket", from: lock.withLock { changed[change.id]?.value } ?? row["value"] as? String ?? "", to: SettingsWindowChecks.word(of: change),
                 forWhom: "team harbor of lighthouse", loosens: "A worker can then change files outside its own folder.",
-                command: "teamctl policy \(change.id) off --team harbor", hasSensor: behaviour != .noSensor,
+                command: "teamctl policy \(change.id) off --team harbor", code: "ABC-DEF", hasSensor: behaviour != .noSensor,
                 list: madeUpList(behaviour)))
         }
         if behaviour == .moves {  // Something else changed it while the person was looking.
@@ -94,6 +94,7 @@ final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked Sendable 
         let now: SettingsReadBack
         switch change.value {
         case .word(let word): now = .init(value: behaviour == .readsBackOther ? "something else" : word, source: .own)
+        case .model(let edit): now = .init(value: "\(edit.role): \(edit.model)", source: .own)
         case .key: now = .init(value: "stored", source: .own)
         case .backToDefault: now = .init(value: row["default"] as? String ?? "", source: .default)
         }
@@ -116,6 +117,7 @@ enum SettingsWindowChecks {
     nonisolated static func word(of change: SettingsChange) -> String {
         switch change.value {
         case .word(let word): word
+        case .model(let edit): edit.model
         case .key: "a new key"
         case .backToDefault: "back to default"
         }
@@ -140,7 +142,7 @@ enum SettingsWindowChecks {
 
     static func reading(_ fixture: String) async throws {
         let (made, store) = await opened(fixture)
-        expect(store.phase == .ready && store.unreadable == 0 && store.rows.count == 27, "rows: \(store.rows.count) \(store.phase)")
+        expect(store.phase == .ready && store.unreadable == 0 && store.rows.count == 28, "rows: \(store.rows.count) \(store.phase)")
         expect(made.readings.first == SettingsPlace(project: lighthouse), "the first view is not for all teams of the first project")
         let controls: [(String, SettingsRow.Control)] = [
             ("worker-isolation", .onOff(isOn: true)), ("WOLFMUX_METERED", .onOff(isOn: false)),
@@ -151,7 +153,7 @@ enum SettingsWindowChecks {
         for (id, control) in controls { expect(row(id, in: store).control == control, "\(id): \(row(id, in: store).control)") }
 
         let sections = SettingsSection.allCases.flatMap { section in store.groups(of: section).flatMap(\.rows) }
-        expect(Set(sections.map(\.id)) == Set(store.rows.map(\.id)).subtracting(["map-typing"]) && sections.count == 26,
+        expect(Set(sections.map(\.id)) == Set(store.rows.map(\.id)).subtracting(["map-typing"]) && sections.count == 27,
                "a row stands nowhere, or twice")
         expect(store.groups(of: .advanced).flatMap(\.rows).map(\.id)
                == ["WOLFMUX_KIMI_CONTEXT", "WOLFMUX_APPROVAL_TIMEOUT", "WOLFMUX_HISTORY_DAYS"], "advanced")
@@ -313,12 +315,60 @@ enum SettingsWindowChecks {
 
     // MARK: What only the real writer decides, and what a person hears
 
+    static func mapPreferences(_ fixture: String) async throws {
+        let suite = "wolfmux-map-settings-check-\(UUID())"
+        guard let defaults = UserDefaults(suiteName: suite) else { fail("no test defaults") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = SettingsMapPreferences(defaults: defaults)
+        let made = MadeUpSettings(fixture)
+        let store = SettingsStore(source: made, writer: made, mapPreferences: preferences)
+        await store.open()
+        let scene = row("map-scene", in: store)
+        let detail = row("map-detail", in: store)
+        expect(scene.value == "archipelago" && detail.value == "auto", "no Map defaults")
+        expect(store.canChange(scene) && store.canChange(detail), "Map preferences are locked")
+        store.change(scene, to: "islands")
+        store.change(detail, to: "light")
+        expect(preferences.value(for: .scene) == "islands" && preferences.value(for: .detail) == "light", "Settings did not apply to Map preferences")
+        expect(SettingsMapPreferences(defaults: defaults).value(for: .scene) == "islands", "scene did not survive restart")
+        preferences.set(.detail, to: "full")
+        expect(row("map-detail", in: store).value == "full", "a Map change did not reach Settings")
+        store.change(scene, to: "placeholder")
+        expect(row("map-scene", in: store).value == "islands" && store.notes[scene.id] == .problem(SettingsWords.cannotBeSet), "an unknown scene was accepted")
+        store.goBack(row("map-detail", in: store))
+        expect(row("map-detail", in: store).value == "auto" && made.writes.isEmpty, "an app preference went through the settings writer")
+
+        // Even if a future or malformed list marks some other app row unprotected,
+        // calling the store directly cannot put it into the preference path.
+        let data = try Data(contentsOf: URL(fileURLWithPath: fixture))
+        guard let fixture = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = fixture["rows"] as? [[String: Any]], let template = rows.first(where: { $0["id"] as? String == scene.id }) else {
+            fail("no Map row in fixture")
+        }
+        let unknown = template.merging(["id": "other-app-choice", "value": "archipelago"]) { _, new in new }
+        let forged = try JSONDecoder().decode(SettingsRow.self, from: JSONSerialization.data(withJSONObject: unknown))
+        store.change(forged, to: "islands")
+        expect(made.writes.isEmpty, "an unrecognized app row was written")
+        await store.choose(harbor)
+        for id in ["worker-isolation", "map-scene"] {
+            let otherScope = template.merging(["id": id, "where": "team", "value": "archipelago"]) { _, new in new }
+            let forged = try JSONDecoder().decode(SettingsRow.self, from: JSONSerialization.data(withJSONObject: otherScope))
+            store.change(forged, to: "islands")
+            await store.settled()
+            expect(made.writes.last?.change.id == id && made.writes.last?.change.place == harbor,
+                   "\(id) skipped the signed writer")
+            if store.asking != nil { store.cancelTouch() }
+        }
+        expect(made.writes.count == 2 && preferences.value(for: .scene) == "islands", "a team row wrote an app preference")
+        print("Map preferences shared, validated and kept")
+    }
+
     static func deciding(_ fixture: String) async throws {
         guard let teamctl = SettingsTeamctl(command: .installed(home: "/nowhere")) else { fail("no teamctl") }
         let real = TouchSettings(teamctl: teamctl, source: MadeUpSettings(fixture))
         let (_, store) = await opened(fixture)
         for row in store.rows {
-            let may = [.owner, .team, .project].contains(row.place) && row.kind != .key && row.id != "model"
+            let may = [.owner, .team, .project].contains(row.place) && row.kind != .key
             expect(real.canChange(row) == may, "\(row.id): may it be changed?")
             expect(real.canGoBack(row) == (may && row.place == .owner), "\(row.id): may it go back?")
         }
@@ -364,13 +414,13 @@ enum SettingsWindowChecks {
 
     static func keys(_ fixture: String) async {
         var (made, store) = await opened(fixture)
-        guard let key = SettingsKey(typed: " \(madeUpKey)\n") else { fail("no key") }
+        guard let key = SettingsKey(typed: " \(madeUpKey) ") else { fail("no key") }
         var dumped = ""
         dump(key, to: &dumped)
-        dump(SettingsChange(id: "x", place: harbor, value: .key(key)), to: &dumped)
-        expect(!(dumped + "\(key)" + String(reflecting: key) + "\(SettingsChange.Value.key(key))").contains("4711"), "a printed key: \(dumped)")
+        dump(SettingsChange(id: "x", place: harbor, value: .key(key, replacing: false)), to: &dumped)
+        expect(!(dumped + "\(key)" + String(reflecting: key) + "\(SettingsChange.Value.key(key, replacing: false))").contains("4711"), "a printed key: \(dumped)")
         expect("a\u{3164}b\u{202E}c".visible == "a\u{FFFD}b c" && String(repeating: "x", count: 2000).visible.count == 2000, "visible")
-        expect(key.withSecret { $0 } == madeUpKey, "the key changed on its way")
+        expect(SettingsKey(typed: madeUpKey + "\n") == nil, "line break accepted")
 
         store.typedKeys["kimi-key"] = madeUpKey
         store.saveKey(of: row("kimi-key", in: store))
@@ -378,15 +428,33 @@ enum SettingsWindowChecks {
         await store.settled()
         store.useTouch()
         await store.settled()
-        expect(row("kimi-key", in: store).control == .key(isStored: true) && store.notes["kimi-key"] == .saved, "key not stored")
+        expect(row("kimi-key", in: store).control == .key(isStored: true), "key not stored")
+        guard case .keySaved(let savedAt) = store.notes["kimi-key"] else { fail("save time missing") }
+        expect(abs(savedAt.timeIntervalSinceNow) < 10, "save time is not from this confirmation")
         expect(made.writes.count == 2, "writes")
+        made.moves("kimi-key", to: "none")
+        await store.readAgain()
+        expect(store.notes["kimi-key"] == nil, "the save time is still shown after the key is gone")
 
         for leave in [{ $0.close() }, { $0.section = .models }, { $0.search = "x" }] as [(SettingsStore) -> Void] {
             (made, store) = await opened(fixture)
             store.typedKeys["kimi-key"] = madeUpKey
             leave(store)
             expect(store.typedKeys.isEmpty, "a typed key stays behind")
+            (made, store) = await opened(fixture)
+            store.typedKeys["kimi-key"] = madeUpKey
+            store.saveKey(of: row("kimi-key", in: store))
+            await store.settled()
+            guard let pending = store.asking?.change.key else { fail("no pending key") }
+            expect(pending.isIn(madeUpKey), "the key disappeared before confirmation")
+            leave(store)
+            expect(store.asking == nil && !pending.isIn(madeUpKey), "the key stays behind after leaving the question")
         }
+        (made, store) = await opened(fixture)
+        store.typedKeys["kimi-key"] = madeUpKey
+        store.startTypingKey(in: row("glm-key", in: store))
+        expect(store.typedKeys.isEmpty, "changing provider keeps the other draft")
+
         (made, store) = await opened(fixture, .repeatsTheKey)
         store.typedKeys["kimi-key"] = madeUpKey
         store.saveKey(of: row("kimi-key", in: store))
@@ -623,7 +691,12 @@ extension SettingsWindowChecks {
     /// The app as it starts, with a page that tries every way it has to open, read or drive the settings.
     static func pageStaysOut() async throws {
         var shown: MapWindow?
-        let app = AppDelegate(command: .madeUp(resources: URL(fileURLWithPath: arguments[4])), show: { shown = $0 }, refuse: { fail($0.text) })
+        let suite = "wolfmux-map-page-check-\(UUID())"
+        guard let defaults = UserDefaults(suiteName: suite) else { fail("no test defaults") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = SettingsMapPreferences(defaults: defaults)
+        let app = AppDelegate(command: .madeUp(resources: URL(fileURLWithPath: arguments[4])), show: { shown = $0 },
+                              refuse: { fail($0.text) }, mapPreferences: preferences)
         app.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         guard let map = shown else { fail("no map") }
         drawWithoutScreen(map.webView)
@@ -666,8 +739,206 @@ extension SettingsWindowChecks {
         expect(routes.count == 10 && routes.allSatisfy { ($0 as? Int).map { $0 >= 400 } ?? true }, "a route answers: \(said)")
         expect((out["handlers"] as? [Any])?.isEmpty == true && out["typing"] as? String == "failed"
                && out["opened"] as? Bool == false && out["address"] as? String == "wolfmux-map://app/", said)
+        try await sceneChanges(map, preferences: preferences)
         app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         print("the page stays out of the settings")
+    }
+
+    private static func sceneChanges(_ map: MapWindow, preferences: SettingsMapPreferences) async throws {
+        let page = map.webView
+        let refused = try await page.callAsyncJavaScript("""
+            const bridge = window.webkit.messageHandlers.mapDetailChoice;
+            const meanings = ['islands', { setting: 'map-scene', value: 'islands' }, { setting: 'worker-isolation', value: 'light' }];
+            return Promise.all(meanings.map((request) => bridge.postMessage(request)));
+            """, contentWorld: .page) as? [String]
+        expect(refused == ["refused", "refused", "refused"] && preferences.value(for: .detail) == "auto" &&
+               preferences.value(for: .scene) == "archipelago", "the Map can change more than detail")
+
+        let made = MadeUpSettings(arguments[2])
+        let store = SettingsStore(source: made, writer: made, mapPreferences: preferences)
+        await store.open()
+        let scene = row("map-scene", in: store)
+        func pickScene() async {
+            store.change(scene, to: "islands")
+            await store.settled()
+        }
+        func waitForScene(_ query: String) async throws {
+            for _ in 0..<100 {
+                let loaded = try? await page.callAsyncJavaScript("return location.search === query && document.readyState === 'complete';",
+                                                                arguments: ["query": query], contentWorld: .page)
+                if loaded as? Bool == true { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            fail("the open Map did not reload to the chosen scene")
+        }
+
+        let drafts = try await panelDrafts(page)
+        for (index, draft) in drafts.enumerated() {
+            _ = try await page.callAsyncJavaScript("window.wolfmuxMapHasUnsentText = window.draftChecks[index].hasDraft; return true;",
+                                                  arguments: ["index": index], contentWorld: .page)
+            await pickScene()
+            expect(row(scene.id, in: store).value == "archipelago" && store.notes[scene.id]?.text.contains("unsent text") == true,
+                   "the scene could discard \(draft)")
+            if draft == "a removed question" {
+                expect(preferences.value(for: .scene) == "archipelago" && page.url?.query == nil && store.pendingScene == "islands",
+                       "the removed question changed the scene without an override")
+                store.changeSceneAnyway(scene)
+                expect(preferences.value(for: .scene) == "islands" && store.pendingScene == nil,
+                       "the confirmed scene change stayed blocked")
+                try await waitForScene("?theme=islands")
+                _ = try await page.evaluateJavaScript("window.wolfmuxMapHasUnsentText = () => false; true")
+                store.goBack(row(scene.id, in: store))
+                await store.settled()
+                try await waitForScene("")
+            } else {
+                _ = try await page.callAsyncJavaScript("await window.draftChecks[index].clear(); return true;",
+                                                      arguments: ["index": index], contentWorld: .page)
+            }
+        }
+
+        _ = try await page.evaluateJavaScript("window.wolfmuxMapHasUnsentText = () => new Promise(() => {}); true")
+        let started = Date()
+        await pickScene()
+        expect(Date().timeIntervalSince(started) < 3 && preferences.value(for: .scene) == "archipelago" &&
+               store.notes[scene.id] == .problem("The Map does not answer. Try again in a moment."),
+               "a silent page did not get its own bounded refusal")
+
+        _ = try await page.evaluateJavaScript("window.wolfmuxMapHasUnsentText = () => false; true")
+        await pickScene()
+        expect(row(scene.id, in: store).value == "islands", "an empty Map did not change scene")
+        try await waitForScene("?theme=islands")
+        map.showStopping()
+        let stopping = map.window.contentView
+        store.goBack(row(scene.id, in: store))
+        await store.settled()
+        try await Task.sleep(for: .milliseconds(100))
+        expect(map.window.contentView === stopping && page.url?.query == "theme=islands", "scene change replaced the takeover screen")
+
+        map.load()
+        for _ in 0..<100 where map.window.contentView !== page { try await Task.sleep(for: .milliseconds(50)) }
+        expect(map.window.contentView === page, "the takeover screen did not give way to the new page")
+        map.window.close()
+        await pickScene()
+        expect(row(scene.id, in: store).value == "islands", "a closed Map prevented a scene choice")
+
+        let (channel, serverEnd) = try Channel.open()
+        defer { close(serverEnd) }
+        let empty = MapWindow(channel: channel, preferences: preferences)
+        store.goBack(row(scene.id, in: store))
+        await store.settled()
+        expect(row(scene.id, in: store).value == "archipelago", "a Map with no loaded page prevented a scene choice")
+        empty.window.close()
+        print("the Map preserves drafts, waits for takeover and refuses non-detail messages")
+    }
+
+    private static func panelDrafts(_ page: WKWebView) async throws -> [String] {
+        let result = try await page.callAsyncJavaScript("""
+            const token = (await (await fetch('/api/session')).json()).token;
+            const snapshot = await (await fetch('/api/snapshot', {headers: {'X-Wolfmux-Map-Token': token}})).json();
+            const [a, b] = snapshot.projects.flatMap(project => project.teams.flatMap(team => team.agents));
+            const question = {project: snapshot.projects[0].id, id: 'm981', digest: 'a'.repeat(64),
+                              body: 'Check the sample plan?', action: 'Check the sample plan?', kind: 'question'};
+            function expect(value, label) { if (!value) throw Error(label); }
+            function edit(field, value) {
+                expect(field, 'The expected editor was missing');
+                field.value = value;
+                field.dispatchEvent(new Event('input', {bubbles: true}));
+            }
+            async function find(root, selector) {
+                const deadline = performance.now() + 5000;
+                while (performance.now() < deadline) {
+                    const node = root.querySelector(selector);
+                    if (node) return node;
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                }
+                throw Error('Missing editor: ' + selector);
+            }
+            async function mount(module, chat) {
+                const {createPanel} = await import(module);
+                const root = document.createElement('div');
+                let asks = [question];
+                document.body.append(root);
+                const panel = createPanel(root, {
+                    onSelect() {}, onFocusTeam() {}, onFlyTo() {}, onZoom() {},
+                    requestChat: chat ? async () => ({messages: []}) : undefined,
+                    requestSend: async () => ({status: 'stored', id: 'm982', copy: 'm983'}),
+                    requestAsks: async () => ({asks, refused_characters: [[0, 8]]}),
+                    requestCommands: async () => ({waiting: null, recent: []}), submitCommands: async () => ({}),
+                });
+                panel.setSnapshot(snapshot);
+                panel.setQuestionsActive(true);
+                return {panel, root, dispose() { panel.dispose(); root.remove(); }, removeQuestion() {
+                    asks = [];
+                    panel.setQuestionsActive(false);
+                    panel.setQuestionsActive(true);
+                }};
+            }
+            const checks = [];
+            function keep(name, view, clearDraft) {
+                checks.push({name, hasDraft: view.panel.hasUnsentText, async clear() {
+                    await clearDraft();
+                    expect(!view.panel.hasUnsentText(), 'Cleared ' + name + ' still blocked the scene');
+                    view.dispose();
+                }});
+            }
+            const coast = '/assets/themes/coast/panel.js';
+            for (const module of [coast, '/assets/ui/index.js']) {
+                const view = await mount(module, false);
+                view.root.querySelector('.map-questions-entry').click();
+                const dialog = view.root.querySelector('.map-questions-dialog');
+                edit(await find(dialog, 'textarea'), 'Unsent reply');
+                dialog.close();
+                keep('a collapsed question in ' + module, view, async () => {
+                    view.root.querySelector('.map-questions-entry').click();
+                    edit(await find(dialog, 'textarea'), '');
+                    dialog.close();
+                });
+            }
+            const sending = await mount(coast, false);
+            sending.panel.select(a.id);
+            edit(await find(sending.root, '.bay-send-text'), 'Unsent fallback message');
+            sending.panel.select(null);
+            expect(!sending.root.querySelector('.bay-send-text'), 'Send box did not close');
+            keep('a closed send box', sending, async () => {
+                sending.panel.select(a.id);
+                edit(await find(sending.root, '.bay-send-text'), '');
+            });
+
+            // The WebView is off screen in this check. Let the chat fixture poll as an open Map does.
+            const visibility = Object.getOwnPropertyDescriptor(document, 'hidden');
+            Object.defineProperty(document, 'hidden', {configurable: true, value: false});
+            const chat = await mount(coast, true);
+            chat.panel.select(a.id);
+            (await find(chat.root, '.bay-agent-notes')).open = true;
+            const fieldA = await find(chat.root, '.bay-chat-entry:not([disabled])');
+            edit(fieldA, 'A sent chat message');
+            fieldA.form.requestSubmit();
+            const sendDeadline = performance.now() + 5000;
+            while (fieldA.value && performance.now() < sendDeadline) await new Promise(resolve => setTimeout(resolve, 20));
+            expect(!chat.panel.hasUnsentText(), 'Sent chat blocked the scene');
+            edit(fieldA, 'Unsent chat to A');
+            chat.panel.select(b.id);
+            const fieldB = await find(chat.root, '.bay-chat-entry');
+            expect(fieldB.value === '', 'B inherited A’s text');
+            if (visibility) Object.defineProperty(document, 'hidden', visibility);
+            else delete document.hidden;
+            keep('a chat draft to a different agent', chat, () => {
+                chat.panel.select(a.id);
+                edit(chat.root.querySelector('.bay-chat-entry'), '');
+            });
+            const removed = await mount('/assets/ui/index.js', false);
+            removed.root.querySelector('.map-questions-entry').click();
+            const dialog = removed.root.querySelector('.map-questions-dialog');
+            edit(await find(dialog, 'textarea'), 'Unsent reply to a question that will close');
+            dialog.close();
+            removed.removeQuestion();
+            await find(removed.root, '.map-questions-entry[aria-label="What needs me 0"]');
+            keep('a removed question', removed, () => {});
+            window.draftChecks = checks;
+            return checks.map(({name}) => name);
+            """, contentWorld: .page)
+        guard let names = result as? [String], names.count == 5 else { fail("missing Map draft checks") }
+        return names
     }
 
     ///   map-check --settings <settings.json> <folder for pictures> <resources> [logic|pictures|page]
@@ -685,6 +956,7 @@ extension SettingsWindowChecks {
             await keys(arguments[2])
             try await GitHubChecks.run(arguments[2])
             try await deciding(arguments[2])
+            try await mapPreferences(arguments[2])
             await telling(arguments[2])
             try await readingToTheEnd(arguments[2])
         }

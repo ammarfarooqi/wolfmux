@@ -1,6 +1,7 @@
 // The locked private screen can appear after the chat was opened. The newest answer must stay in view.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { selectMapAgent } = require('./map-search-page.cjs');
 
 const [url, key, size, screenshot] = process.argv.slice(2);
 const [width, height] = size.split('x').map(Number);
@@ -28,19 +29,16 @@ async function main() {
     await page.goto(url + '/?theme=archipelago#key=' + key);
     // Not every WebKit moves the scroll position by itself when something appears above.
     await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill('cto');
-    await directory.getByRole('button', { name: /^cto\b/ }).click();
-    await page.getByRole('region', { name: 'cto', exact: true }).getByRole('button', { name: /^lead\b/ }).click();
+    await selectMapAgent(page, 'lead', { team: 'cto' });
     const drawer = page.getByRole('region', { name: 'lead', exact: true });
     const log = drawer.getByRole('log', { name: 'Messages' });
     const isInView = (text) => page.waitForFunction((words) => {
-      const row = [...document.querySelectorAll('.bay-chat-bubble')].find((node) => node.textContent === words);
+      const row = [...document.querySelectorAll('.bay-drawer .bay-chat-bubble')]
+        .find((node) => node.textContent === words);
       if (!row) return false;
       const { top, bottom } = row.getBoundingClientRect();
       return ['.bay-scroll', '.bay-chat-scroll'].every((name) => {
-        const box = document.querySelector(name).getBoundingClientRect();
+        const box = row.closest(name).getBoundingClientRect();
         return top >= box.top - 1 && bottom <= box.bottom + 1;
       });
     }, text, { timeout: 10000 });
@@ -59,8 +57,8 @@ async function main() {
     // An answer that he cannot see is announced in readable words, and only seeing it ends the notice.
     await page.setViewportSize({ width: 390, height: 844 });
     await drawer.getByRole('textbox', { name: 'Message', exact: true }).evaluate((node) => { node.style.height = '420px'; });
-    const list = page.locator('.bay-chat-scroll');
-    const pane = page.locator('.bay-scroll');
+    const list = drawer.locator('.bay-chat-scroll');
+    const pane = drawer.locator('.bay-scroll');
     await list.evaluate((node) => { node.scrollTop = 0; });
     process.stdout.write('away\n');
     const news = page.getByRole('button', { name: 'New answer from lead', exact: true });

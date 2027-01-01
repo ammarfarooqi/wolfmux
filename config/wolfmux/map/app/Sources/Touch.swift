@@ -12,6 +12,12 @@ struct TouchProblem: Error {
     }
 }
 
+private final class TouchCommandOutput: @unchecked Sendable {
+    // Each pipe has a single writer. The caller reads these after the dispatch group finishes.
+    var standard = Data()
+    var errors = Data()
+}
+
 /// One answer list as `teamctl map touch list` reads it out, with the number its signature is for.
 /// The page has no part in it. What is shown is what is signed: both come from `body`.
 struct TouchQuestion: Decodable {
@@ -74,7 +80,7 @@ struct TouchQuestion: Decodable {
         Double(ends) - now.timeIntervalSince1970
     }
 
-    private static func realPath(_ path: String) -> String? {
+    static func realPath(_ path: String) -> String? {
         guard let real = realpath(path, nil) else { return nil }
         defer { free(real) }
         return String(cString: real)
@@ -118,7 +124,7 @@ struct TouchCommands {
     var keyFolder: String { dataFolder + "/map/touch" }
 
     /// Only for what the page offers. Whether the key counts is checked by teamctl, at each list and each answer.
-    var isEnrolled: Bool { FileManager.default.fileExists(atPath: keyFolder + "/key.json") }
+    var isEnrolled: Bool { FileManager.default.fileExists(atPath: TouchRootCommand.file(of: getuid())) }
 
     func question() throws -> TouchQuestion? {
         try TouchQuestion.read(run(["map", "touch", "list"], limit: TouchCommands.secondsToRead), dataFolder: dataFolder)
@@ -131,20 +137,37 @@ struct TouchCommands {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// To type in a terminal: there a person and the word are proven, never here.
-    var enrollCommand: String {
-        let library = server.environment["WOLFMUX_HOME"].map { "WOLFMUX_HOME=\(TouchCommands.quoted($0)) " } ?? ""
-        return "\(library)\(TouchCommands.quoted(teamctl)) map touch enroll"
+    /// What teamctl reads from the one place of the key. nil when none is set up.
+    func storedKey() throws -> StoredTouchKey? {
+        struct Nothing: Decodable { let none: Bool }
+        let said = try run(["map", "touch", "key"], limit: TouchCommands.secondsToRead)
+        if (try? JSONDecoder().decode(Nothing.self, from: said))?.none == true { return nil }
+        return try TouchCommands.read(said)
     }
 
-    private static func quoted(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    func touchTest() throws -> TouchTest {
+        try TouchCommands.read(run(["map", "touch", "test"], limit: TouchCommands.secondsToRead))
     }
 
-    private func run(_ arguments: [String], given: String = "", limit seconds: Double? = nil) throws -> Data {
+    func answerTouchTest(_ signature: Data) throws {
+        _ = try run(["map", "touch", "tested"], given: signature.base64EncodedString() + "\n", limit: TouchCommands.secondsToRead)
+    }
+
+    private static func read<Value: Decodable>(_ said: Data) throws -> Value {
+        guard let value = try? JSONDecoder().decode(Value.self, from: said) else {
+            throw TouchProblem("Wolfmux answered with something this app cannot read.")
+        }
+        return value
+    }
+
+    struct DeadlineReached: Error {}
+
+    func run(_ arguments: [String], given: String = "", limit seconds: Double? = nil,
+             deadline: DispatchTime? = nil) throws -> Data {
         do { try server.check() } catch {
             throw TouchProblem((error as? ServerCommand.Refusal)?.text ?? "The files of this app could not be checked.")
         }
+        if let deadline, DispatchTime.now() >= deadline { throw DeadlineReached() }
         let process = Process(), input = Pipe(), output = Pipe(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: teamctl)
         process.arguments = arguments
@@ -153,6 +176,9 @@ struct TouchCommands {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
+        let finished = DispatchGroup(), collected = TouchCommandOutput()
+        finished.enter()
+        process.terminationHandler = { _ in finished.leave() }
         do { try process.run() } catch { throw TouchProblem("teamctl could not be started.") }
         let stop = DispatchWorkItem { process.terminate() }
         if let seconds { DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: stop) }
@@ -161,19 +187,24 @@ struct TouchCommands {
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try? input.fileHandleForWriting.write(contentsOf: Data(given.utf8))
         try? input.fileHandleForWriting.close()
-        var said = Data()
-        let reading = DispatchGroup()
-        DispatchQueue.global().async(group: reading) { said = errors.fileHandleForReading.readDataToEndOfFile() }
-        let result = output.fileHandleForReading.readDataToEndOfFile()
-        reading.wait()
-        process.waitUntilExit()
+        DispatchQueue.global().async(group: finished) { collected.errors = errors.fileHandleForReading.readDataToEndOfFile() }
+        DispatchQueue.global().async(group: finished) { collected.standard = output.fileHandleForReading.readDataToEndOfFile() }
+        if let deadline {
+            // A child can keep a pipe open after teamctl exits. The deadline covers the pipes too.
+            guard finished.wait(timeout: deadline) == .success else {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                throw DeadlineReached()
+            }
+        } else {
+            finished.wait()
+        }
         guard process.terminationReason == .exit, process.terminationStatus == 0 else {
-            let why = [result, said].map {
+            let why = [collected.standard, collected.errors].map {
                 String(decoding: $0.suffix(2000), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             }.filter { !$0.isEmpty }.joined(separator: "\n")
             let isRefused = process.terminationReason == .exit && process.terminationStatus == TouchCommands.refused
             throw TouchProblem(why.isEmpty ? "teamctl stopped without a reason." : why, maybeSent: !isRefused)
         }
-        return result
+        return collected.standard
     }
 }

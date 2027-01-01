@@ -154,7 +154,17 @@ unset _wm_home_given _wm_data_given
 # and `teamctl policy` still set them.
 unset WOLFMUX_ORPHAN_STEWARD
 
-for module in provider-env config-cmd common registry tmuxctl worktree disk reclaim finish beads policy routing approvals agents views dashboard map map-confirm map-touch map-terminal restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator owner-proof settings-table settings-proof settings-list settings-preset settings-agent settings-key cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
+# A git hook, or a shell that was set up for one repository, hands these down, and every git call here would then
+# read that repository instead of the one it names. Calls that need one set it themselves. A command of the caller's own
+# (teamctl run, teamctl heavy) gets them back from WM_CALLER_GIT.
+WM_CALLER_GIT=()
+for _wm_git in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE; do
+  if [ -n "${!_wm_git+x}" ]; then WM_CALLER_GIT+=("$_wm_git=${!_wm_git}"); fi
+  unset "$_wm_git"
+done
+unset _wm_git
+
+for module in provider-env config-cmd common registry tmuxctl worktree disk reclaim finish destroy-plan beads breaker-policy policy routing approvals agents views dashboard map map-confirm map-touch map-git map-team map-act map-terminal map-hire restore doctor brand notify codex inbox layout guard memory completion hooks store mail mailwait recall rotate stall tasks ledger offload metrics tokens prompts contract checks review budget fresh review-metrics clock clock-task ask authority stopgate preset operator owner-proof settings-table settings-proof settings-list settings-preset settings-agent settings-key cto-registry cto cto-address cto-human cto-ledger cto-memory anywhere helpspec; do
   if [ ! -r "$WOLFMUX_HOME/lib/$module.sh" ]; then
     echo "teamctl: missing $WOLFMUX_HOME/lib/$module.sh" >&2
     exit 78
@@ -169,6 +179,7 @@ for module in provider-env config-cmd common registry tmuxctl worktree disk recl
   if [ "$module" = provider-env ]; then wolfmux_load_config; fi
   if [ "$module" = config-cmd ]; then config_env_note; fi
 done
+. "$WOLFMUX_HOME/lib/breaker.sh"
 TEAMCTL_ARGS="$*"
 trap 'teamctl_on_exit' EXIT
 
@@ -188,7 +199,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
     teamctl start fable --team next --handover-file <path>  a NEW team only: the file becomes a message to its lead, from you
          A team whose lead is not running is orphaned (teamctl teams says why, and what it holds). Then the lead that founded it
          may recover or clean it up, as you may: teamctl restart lead --team <name> --continue · stop · remove · finish ·
-         destroy --team <name> --purge. You are told.
+         destroy --team <name>, then the same with --purge. You are told.
          A team YOU founded: the lead of the team policy orphan-steward names may restart its lead and stop its agents, no more.
     teamctl restore [--dry-run] [--yes] [--no-tabs]   after a reboot: bring back the leads that were running, one at a time,
                                                       then their iTerm2 tabs. Skips deliberate stops. Enter confirms once;
@@ -319,6 +330,9 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       stop-gate off|workers|all (a turn does not end without done, blocked
                                                       or ask; default off) · memory-tidy off|daily (default off)
                                                       teamctl policy preset <name> sets several of these at once
+                                                      Mac app Settings sets breaker-check (off|on, runaway warnings),
+                                                      breaker-token-limit (new tokens per agent session, 0 disables it),
+                                                      and breaker-agent-limits (off or comma-separated role=limit overrides)
     teamctl approvals [--all]                         workers' permission requests (worker-permissions=lead)
   CTO team  one machine-wide team that manages granted projects (release 5; nothing without cto start)
     teamctl cto start [<model>]                       yours alone: create the CTO team once, or bring it back
@@ -379,8 +393,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       questions) and run it after one typed word
     teamctl map terminal                              human only, in your own terminal outside tmux: type the code that
                                                       the map shows, so that this one tab can open live terminals
-    teamctl map touch enroll                          human only, in your own terminal outside tmux: set up the key of the Mac app,
-                                                      so that one touch confirms one answer list or one setting
+    teamctl map touch log|key                         what one touch confirmed, and the Touch ID key that the Mac app set up
     teamctl setting touch ask|answer|log              what the settings window of the Mac app runs: one touch, one change, checked
                                                       here (teamctl setting --help). log lists the changes made that way
     teamctl config list [--json] · get <name>         the settings of this machine (~/.config/wolfmux/config): the value now, and
@@ -479,7 +492,7 @@ teamctl — run your AI engineering team: panes, models, worktrees, tasks and ma
                                                       (policy auto-reclaim), every other worktree and branch stays;
                                                       --worktrees also removes workers that hold nothing
     teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]
-                                                      DELETE the team: session, every worktree, the branches teamctl
+                                                      DELETE a stopped team (run teamctl destroy first): every worktree, the branches teamctl
                                                       created, records, transcripts. Lists uncommitted and unmerged work and asks first;
                                                       --force deletes it anyway. teamctl teams shows what a team takes on disk.
                                                       The lead's memory folder (team memory) stays, unless --memory: then it goes
@@ -667,7 +680,7 @@ main() {
       no_stray_word "$command" -- "$@"
       ;;
     dashboard) no_stray_word dashboard --interval --socket -- "$@" ;;
-    map) [ "${1:-}" = confirm ] || [ "${1:-}" = touch ] || [ "${1:-}" = terminal ] || no_stray_word map --port -- "$@" ;;
+    map) [ "${1:-}" = confirm ] || [ "${1:-}" = touch ] || [ "${1:-}" = terminal ] || [ "${1:-}" = team ] || [ "${1:-}" = act ] || no_stray_word map --port -- "$@" ;;
     metrics) no_stray_word metrics --since -- "$@" ;;
   esac
   if [ "$command" = ask ] && ! declare -F cmd_ask >/dev/null; then die "teamctl ask is unavailable" 78; fi
@@ -708,6 +721,7 @@ main() {
     _map-open) cmd_map_open "$@" ;;
     _map-send) cmd_map_send "$@" ;;
     _map-rules-read) cmd_map_rules_read "$@" ;;
+    _map-hire-read) cmd_map_hire_read "$@" ;;
     _overview-badge) cmd_overview_badge "$@" ;;
     _prompt) cmd_prompt "$@" ;;
     panes) cmd_panes "$@" ;;
@@ -728,6 +742,7 @@ main() {
     _refresh-hooks) cmd_refresh_hooks "$@" ;;
     _splash) cmd_splash "$@" ;;
     _notify) cmd_notify "$@" ;;
+    _breaker-turn) cmd_breaker_turn "$@" ;;
     _notify-pending) cmd_notify_pending "$@" ;;
     _inbox-badge) cmd_inbox_badge "$@" ;;
     _inbox-stop) cmd_inbox_stop "$@" ;;

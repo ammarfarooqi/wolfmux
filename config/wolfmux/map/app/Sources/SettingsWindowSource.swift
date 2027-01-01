@@ -5,6 +5,13 @@ protocol SettingsSource: Sendable {
     /// Every team of this Mac.
     func places() async throws -> [SettingsPlace]
     func list(for place: SettingsPlace) async throws -> SettingsList
+    func modelOptions(for role: String, at place: SettingsPlace) async throws -> AgentModelOptions
+}
+
+extension SettingsSource {
+    func modelOptions(for role: String, at place: SettingsPlace) async throws -> AgentModelOptions {
+        throw SettingsProblem(SettingsWords.listUnreadable)
+    }
 }
 
 struct TeamctlSettings: SettingsSource {
@@ -18,6 +25,19 @@ struct TeamctlSettings: SettingsSource {
     func list(for place: SettingsPlace) async throws -> SettingsList {
         let team = place.team.map { ["--team", $0] } ?? []
         return try SettingsList.read(await read(["list", "--json"] + team, in: place.project?.root), for: place)
+    }
+
+    func modelOptions(for role: String, at place: SettingsPlace) async throws -> AgentModelOptions {
+        guard AgentModel.knownRole(role), let root = place.project?.root, let team = place.team else {
+            throw SettingsProblem(SettingsWords.listUnreadable)
+        }
+        let data = try await read(["list", "--json", "--models-for", role, "--team", team], in: root)
+        let options = try JSONDecoder().decode(AgentModelOptions.self, from: data)
+        guard options.role == role, options.team == team,
+              URL(fileURLWithPath: options.root).resolvingSymlinksInPath() == URL(fileURLWithPath: root).resolvingSymlinksInPath() else {
+            throw SettingsProblem(SettingsWords.listOfAnother)
+        }
+        return options
     }
 
     /// What teamctl says beside the list is not shown: it can name private paths.
