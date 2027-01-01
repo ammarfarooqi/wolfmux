@@ -3,25 +3,41 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let windowName = "Map"
+    private static let captureSendingOn = true
     private let command: ServerCommand
+    private let mapPreferences: SettingsMapPreferences
     private let show: (MapWindow) -> Void
     private let refuse: (ServerEnd) -> Void
     private var server: MapServerProcess?
     private(set) var map: MapWindow?
     private var typing: TypingSwitch?
     private(set) var settings: SettingsWindow?
+    private lazy var capture = CaptureController(sendReviewed: AppDelegate.captureSendingOn ? { [weak self] review, window in
+        await self?.sendCapture(review, over: window) ?? .cancelled
+    } : nil) { [command] in
+        guard let teamctl = SettingsTeamctl(command: command) else {
+            throw SettingsProblem(SettingsWords.listUnreadable)
+        }
+        let result = try await teamctl.run(["setting", "teams", "--json"], in: nil, limit: 30)
+        guard result.isWhole, result.status == 0 else { throw SettingsProblem(SettingsWords.listUnreadable) }
+        return result.output
+    }
     private var touch: TouchSheet?
-    private var touchSetup: TouchSetup?
+    private var signedActs: (commands: ActCommands, sheet: ActSheet)?
+    private var quitting = false
 
     /// `show` and `refuse` are made up in the checks only, which put nothing on the screen.
-    init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((ServerEnd) -> Void)? = nil) {
+    init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((ServerEnd) -> Void)? = nil,
+         mapPreferences: SettingsMapPreferences? = nil) {
         self.command = command
+        self.mapPreferences = mapPreferences ?? SettingsMapPreferences(defaults: .standard)
         self.show = show ?? AppDelegate.showOnScreen
         self.refuse = refuse ?? AppDelegate.refuseOnScreen
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
+        capture.start()
         open(command)
     }
 
@@ -30,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let server = try MapServerProcess(command: command) { [weak self] end in
                 self?.map?.serverStopped(end) { self?.takeOver() }
             }
-            let map = MapWindow(channel: server.channel)
+            let map = MapWindow(channel: server.channel, preferences: mapPreferences)
             if command.takesOver { map.showStopping() }
             self.server = server
             self.map = map
@@ -55,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A change that is on its way comes to its end first. A question that still waits is taken back.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard signedActs?.sheet.prepareCaptureForQuit() != false else { return .terminateCancel }
+        quitting = true
         guard let store = settings?.store, store.working != nil else { return .terminateNow }
         store.close()
         Task {
@@ -65,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        capture.shutdown()
         server?.endAndWait()
     }
 
@@ -112,13 +131,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showTouch(on map: MapWindow) {
+        signedActs = nil
         guard let commands = TouchCommands(server: command) else { return }
         touch = TouchSheet(commands: commands)
-        touchSetup = TouchSetup(commands: commands)
+        TouchSetup.shared = TouchSetup(parts: TouchSetupParts(commands: commands))
         map.loader.onPrepared = { [weak self] in self?.touch?.open(over: self?.map?.window, quietly: true) }
         AnswerAsk.listen(on: map, isEnrolled: { commands.isEnrolled }, open: { [weak self] isPressed in
             self?.touch?.openFromPage(over: self?.map?.window, isPressed: isPressed)
         })
+        TerminalAsk.listen(on: map, commands: commands)
+        let acts = ActCommands(touch: commands)
+        let sheet = ActSheet(commands: acts)
+        signedActs = (acts, sheet)
+        ActAsk.listen(on: map, acts: acts, sheet: sheet)
+    }
+
+    private func sendCapture(_ review: CaptureSubmission, over window: NSWindow) async -> CaptureSendOutcome {
+        guard Self.captureSendingOn, let (commands, sheet) = signedActs else {
+            return .refused("Sending is off.")
+        }
+        guard commands.touch.isEnrolled else { return .refused("Set up Touch ID in Map Settings to send a capture.") }
+        guard let request = ActRequest(capture: review) else { return .refused("Choose a team lead and review the note again.") }
+        let switchedOn = await Task.detached { try? commands.switchedOn() }.value
+        guard switchedOn?.contains(request.kind.signedName) == true else { return .refused("Capture sending is off in teamctl.") }
+        guard !quitting, capture.enabled, signedActs?.sheet === sheet, window.isVisible else { return .cancelled }
+        guard window.attachedSheet == nil, map?.window.attachedSheet == nil else {
+            return .refused("Close the open confirmation before sending a capture.")
+        }
+        switch await sheet.ask(request, folder: nil, over: window) {
+        case .done: return .sent
+        case .cancelled: return .cancelled
+        case .busy: return .refused("Close the open confirmation before sending a capture.")
+        case .failed, .refused, .off: return .refused("Capture was not sent.")
+        case .partly, .running, .unknown:
+            return .uncertain(CaptureSendOutcome.unconfirmedNotice)
+        }
     }
 
     @objc private func openAnswers(_ sender: Any?) {
@@ -126,8 +173,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func setUpTouch(_ sender: Any?) {
-        touchSetup?.run()
+        openSettings(at: .safety)
     }
+
+    @objc private func showCaptureSettings(_ sender: Any?) { capture.openSettings() }
 
     @objc private func showSettings(_ sender: Any?) { openSettings() }
 
@@ -144,7 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let source = TeamctlSettings(teamctl: teamctl)
         return SettingsWindow(typing: typing, source: source, writer: TouchSettings(teamctl: teamctl, source: source),
-                              github: server.map { MapRepositories(channel: $0.channel) } ?? NoRepositories())
+                              github: server.map { MapRepositories(channel: $0.channel) } ?? NoRepositories(),
+                              mapPreferences: mapPreferences)
     }
 
     @objc private func showAbout(_ sender: Any?) {
@@ -166,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         app.addItem(.separator())
         app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        app.addItem(withTitle: "Capture Settings…", action: #selector(showCaptureSettings(_:)), keyEquivalent: "")
         app.addItem(withTitle: "Set Up Touch ID…", action: #selector(setUpTouch(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Wolfmux Map", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")

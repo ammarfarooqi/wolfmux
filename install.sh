@@ -235,13 +235,13 @@ if [ -d "$REPO/config/wolfmux/help" ]; then
     install_file "$path" "$CONF_DIR/help/$(basename "$path")" 644
   done
 fi
-# Map programs (Python, and the shell check of the human that the server runs) and browser assets
-# are bundled locally. Developer files stay out: keep the find command in step
+# Map programs and browser assets are bundled locally. Developer files stay out:
+# keep the find command in step
 # with load_assets in map/server.py.
 MAP_SRC="$REPO/config/wolfmux/map"
 if [ -d "$MAP_SRC" ]; then
   /bin/mkdir -p "$CONF_DIR/map"
-  for path in "$MAP_SRC"/*.py "$MAP_SRC"/*.sh; do
+  for path in "$MAP_SRC"/*.py "$MAP_SRC"/*.sh "$MAP_SRC"/*.pl; do
     install_file "$path" "$CONF_DIR/map/$(basename "$path")" 644
   done
   if [ -d "$MAP_SRC/web" ]; then

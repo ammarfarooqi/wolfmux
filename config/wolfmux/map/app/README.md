@@ -92,8 +92,14 @@ Terminal text. Without one, the page keeps the command and names **Set Up Touch 
 - **The key** (`TouchKey.swift`) is made in the Secure Enclave with `.biometryCurrentSet`: a finger only, no password, no Watch, and
   a change of the fingerprints ends it. It is a file only this Mac's Secure Enclave can use, in `~/.wolfmux/map/touch`, not a
   keychain item, so the ad hoc signature is enough.
-- **Set Up Touch ID…** makes a key and offers it. It has no power until you type the word in your own terminal, where the
-  key's name must be the one the app shows.
+- **Set Up Touch ID…** opens Settings, Safety, Touch ID. A click there makes a key and shows its short name; then macOS asks for the
+  administrator password in its own window, which the app never sees. One fixed command of system tools stores the public
+  key as root in `/Library/Application Support/Wolfmux/touch-<user number>.json` (`TouchRootCommand` in `TouchSetup.swift`). `teamctl` takes the
+  key from there only, and only when the file and its folders belong to root and nobody else can write them: no setting moves the
+  place, and a key stored the old way in `~/.wolfmux` signs nothing (it only keeps the proof for protected settings on). The app compares what `teamctl` reads back with its own
+  key and asks for one test touch. Replacing and removing go through the same window. Cancel changes nothing.
+- **What this does not stop.** Another program of yours can raise the same macOS window. Type your password only for a window
+  you just asked for.
 - **The list** (`TouchSheet.swift`) is native text from `teamctl`. When the page has prepared a list the app only looks whether one
   waits. It asks for the finger only after a click on the button, which has no shortcut key. The button works only once the end of
   the list has been on screen, and the page can change nothing on an open sheet.
@@ -113,8 +119,8 @@ Terminal text. Without one, the page keeps the command and names **Set Up Touch 
   is refused, and so is an item that changed since it was shown. teamctl reads the item back before it says that it is stored.
 - **One touch, one list.** Production, money, deleting and credentials stand alone. The words of an ask can raise its risk,
   never lower it. `teamctl` splits a list with such answers before it shows it, and the page follows the parts.
-- **Not protected:** a program of the same user can copy the key's file and raise a prompt of its own, or change the enrolled
-  key or the store. It cannot sign without your finger. So the prompt and the list show the same code: never touch for a prompt
+- **Not protected:** a program of the same user can copy the key's file and raise a prompt of its own, or change
+  the store or the code of `teamctl`. It cannot change the stored key without an administrator password, and cannot sign without your finger. So the prompt and the list show the same code: never touch for a prompt
   you did not just ask for. Every list accepted by touch is kept in `answers.jsonl` with its code and text,
   and every change of a setting in the list that `teamctl setting touch log` prints.
 - **Checks:** `tests/map-touch.sh` and `tests/settings-proof.sh` (software keys) and `tests/map-app-touch.sh` (the sheet off screen). Neither raises a prompt.
@@ -199,12 +205,54 @@ opens by itself.
 - The CTO lead's screen closes after 30 minutes without a key.
 - The switch does not protect against other programs that run under your account.
 
+## One act with one touch
+
+Everything else the Map may write goes one way (`docs/design/map-act.md`); all of it is switched off until it is reviewed.
+
+- **The page** (`ActAsk.swift`) names one act, a project, a team and a wish, and hears one word. It brings no text to sign, no
+  path and no signature. One request at a time; another one never covers or changes an open sheet.
+- **The sheet** (`ActSheet.swift`) shows the whole text that is signed and its code, from `teamctl`. The button works only after
+  the end of the text was on screen, 1.5 seconds after it came, and when every person at work in a team to end is ticked.
+- **The app decides nothing.** `teamctl` checks the signature, the state and the limits again, and writes each act down before
+  it is done. The signature is handed in once (`ActQuestion.swift`); what came of it is read from that record.
+
+## Opening a terminal in the Mac app
+
+When typing is off, opening a terminal asks for Touch ID or your Mac password once. After approving, you can open any
+agent's terminal in the app until you turn typing off.
+
+### Per-agent terminal access reserved for a future release
+
+The separate flow has two options, "Read and type" and "Only read". The app's sheet asks for a touch for the selected agent.
+
+- **What is signed:** the project, team and agent, read or type, the pane and its process, this run of the server, a
+  number that counts once, and how long it lasts (`term_touch.py`). `touch.py` checks the signature.
+- **What it opens:** that terminal, once. Another agent, a reload, or typing after "Only read" needs a new touch.
+- **How it ends:** when you leave the terminal, with Lock, when the Mac's screen locks, the Mac sleeps or the app quits,
+  when the agent's process changes, after 30 minutes without a key (typing), and after 1 hour at the latest.
+- **Private screens stay closed.** A touch never opens the CTO lead's screen. The code and the switch still do.
+- **Names** must fit one line of the sheet: at most 48 plain letters, digits or `._@+-`. With a longer project, team or
+  agent name the touch is refused, and the code still works.
+- **The page** can only ask (`TerminalAsk.swift`). The sheet and the prompt show what the server said, never the page's
+  words. The page's word that a touch came opens nothing.
+- **A pane that turns private** while its terminal is open can show or take keys for up to 5 seconds, until the server
+  looks again. In the same way, output of a new process in the same pane can show for up to 5 seconds. The code and the
+  switch have the same gap.
+- **What it does not stop:** a program of your account can already type into an agent's pane with tmux, without the
+  map. So this protects against faults in the page and against mistakes, and is no wall against a hostile program of the
+  same account. Never touch the sensor for a prompt you did not just ask for.
+- **Every opening** is in `teamctl map touch log`, with the agent and read or type.
+- **By hand before a release:** a real touch to read, a real touch to type, and a screen lock while the prompt is open.
+  The checks use a software key and never show a prompt.
+
 ## Checks
 
     bash tests/map-channel.sh        # the server's side, from the repository root
     bash tests/map-takeover.sh       # the app's server over an older map, also the one of the previous release
     bash tests/map-app.sh            # the app's command for real data, in a throwaway home; no window
     bash tests/map-app-settings.sh   # the settings window, off screen, and its changes with a software key
+    bash tests/map-app-terminal.sh   # one terminal with one touch: the app's side, with a software key
+    bash tests/map-term.sh           # live terminals, the server's side, with real tmux
     bash tests/map-standing.sh       # the switch "Let me type into agents"; no proof is asked for
     bash tests/map-release-app.sh    # the release build with same, newer, older and missing Wolfmux; no window
     bash tests/map-confirm.sh right  # the switch is never taken as your answer

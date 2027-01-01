@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { selectMapAgent } = require('./map-search-page.cjs');
 
 const [url, key, screenshot] = process.argv.slice(2);
 
@@ -22,12 +23,7 @@ async function main() {
       if (path.startsWith('/api/term/')) terminalRequests.push(path);
     });
     await page.goto(url + '/?theme=archipelago#key=' + key);
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill('cto');
-    await directory.getByRole('button', { name: /^cto\b/ }).click();
-    const team = page.getByRole('region', { name: 'cto', exact: true });
-    await team.getByRole('button', { name: /^lead\b/ }).click();
+    await selectMapAgent(page, 'lead', { team: 'cto' });
 
     const drawer = page.getByRole('region', { name: 'lead', exact: true });
     await drawer.getByText('This lead has private memory, so the map does not show its screen.', { exact: true }).waitFor();

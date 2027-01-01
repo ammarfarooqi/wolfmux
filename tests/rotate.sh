@@ -59,14 +59,29 @@ project() {
   WOLFMUX_STORE="$2" teamctl start astra --no-attach --skip-beads >/dev/null 2>&1 || WOLFMUX_STORE="$2" teamctl start astra --no-attach >/dev/null 2>&1
   teamctl spawn w1 glm53 >/dev/null 2>&1
   teamctl spawn w2 glm53 >/dev/null 2>&1
-  sleep 1
+  accept_rotation w1
+  accept_rotation w2
 }
 field() { teamctl status --json | "$JQ" -r --arg r "$1" --arg f "$2" '[.agents[] | select(.role == $r)][0][$f] // empty'; }
-record() { "$JQ" -r --arg f "$2" '.[$f] // empty' "$(find "$WOLFMUX_DATA" -path "*/agents/$1.json" | head -1)"; }
-rundir() { find "$WOLFMUX_DATA" -type d -path "*/run/$1" | head -1; }
-hook() { # <role> <event> <json>
-  printf '%s' "$3" | TEAM_ROLE="$1" BEADS_ACTOR="$1" WOLFMUX_ROOT="$PWD" WOLFMUX_RUN_DIR="$(rundir "$1")" WOLFMUX_MODEL=glm53 teamctl _hook "$2"
+record() { "$JQ" -r --arg f "$2" '.[$f] // empty' "$(find "$WOLFMUX_DATA" -path "*/state/${PWD##*/}-*/agents/$1.json" | head -1)"; }
+rundir() { find "$WOLFMUX_DATA" -type d -path "*/state/${PWD##*/}-*/run/$1" | head -1; }
+accept_rotation() {
+  local role="$1" dir
+  if ! poll '[ -n "$(rundir "$role")" ] &&
+    tmux -L "$WOLFMUX_TMUX_SOCKET" capture-pane -p -S - -t "$(record "$role" pane_id)" | grep -Fq "STUB role=$role "'; then
+    printf 'test fixture: %s did not launch its stub agent\n' "$role" >&2
+    exit 1
+  fi
+  dir="$(rundir "$role")"
+  touch "$dir/test-accept-rotation" || exit 1
 }
+hook() { # <role> <event> <json>
+  local dir
+  dir="$(rundir "$1")"
+  if [ -z "$dir" ]; then printf 'test fixture: no run directory for %s\n' "$1" >&2; return 1; fi
+  printf '%s' "$3" | TEAM_ROLE="$1" BEADS_ACTOR="$1" WOLFMUX_ROOT="$PWD" WOLFMUX_RUN_DIR="$dir" WOLFMUX_MODEL=glm53 teamctl _hook "$2"
+}
+wait_rotation() { local role="$1"; poll '[ ! -e "$(rundir "$role")/rotate.lock" ]'; }
 ctx_of() { "$JQ" -r '[.. | objects | .additionalContext? // empty] | join("\n")' 2>/dev/null; }
 lmail() { TEAM_ROLE=lead BEADS_ACTOR=lead "$REPO/tests/in-pane" mail --peek 2>/dev/null; }
 lcount() { TEAM_ROLE=lead BEADS_ACTOR=lead "$REPO/tests/in-pane" mail --peek --json 2>/dev/null | "$JQ" --arg t "$1" '[.[] | select((.title // .subject // "") == $t)] | length'; }
@@ -121,6 +136,12 @@ check "the last five answers, newest last; no thinking, no tool call" \
 
 echo "== native store: teamctl rotate =="
 project "$WORK/native" native
+check "the hook fixture fails when its worker run directory is missing" '! hook missing SessionStart "{}"'
+teamctl spawn w3 glm53 --no-kickoff >/dev/null 2>&1
+accept_rotation w3
+check "t1035: a deliberate rotation supplies a worker's first prompt even after --no-kickoff" '
+  teamctl rotate w3 --now >/dev/null &&
+    poll '\''tmux -L "$WOLFMUX_TMUX_SOCKET" capture-pane -p -t "$(record w3 pane_id)" | grep -q "STUB kickoff_in_progress=yes"'\'''
 W1="$(field w1 workdir)"
 R1="$(rundir w1)"
 TID="$(teamctl task w1 "Build the thing" -d "step 1, step 2, step 3" 2>/dev/null | tail -1 | sed -E 's/^task ([^ ]+) ->.*/\1/')"
@@ -158,9 +179,9 @@ check "the lock: a second rotation while one is under way is refused" \
 /bin/rmdir "$R1/rotate.lock"
 printf '2\n2026-12-08T10:00:00Z\n* * * * * | a\n* * * * * | b\n' >"$R1/memory/session-crons"
 ROUT="$(teamctl rotate w1 --now --reason "test reason")"
-check "--now does not wait: rotated although the turn is busy" 'printf "%s" "$ROUT" | grep -q "rotated: w1"'
-check "t114: the rotated line names the lost crons even when the lead asked, and the note is gone after the swap" \
-  'printf "%s" "$ROUT" | grep "rotated: w1" | grep -q "2 session cron(s) were running at its last turn end" && [ ! -e "$R1/memory/session-crons" ]'
+check "--now replaces the worker even while its turn is busy" 'printf "%s" "$ROUT" | grep -q "restarted: w1, waiting for its first prompt"'
+check "t114: the restart receipt names the lost crons and the note is gone after the swap" \
+  'printf "%s" "$ROUT" | grep "restarted: w1" | grep -q "2 session cron(s) were running at its last turn end" && [ ! -e "$R1/memory/session-crons" ]'
 NEW="$(record w1 session_id)"
 check "a fresh conversation: a new id, the old one kept as rotated_from" '[ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && [ "$(record w1 rotated_from)" = "$OLD" ]'
 check "same worktree and branch; the uncommitted work is untouched" '[ "$(record w1 workdir)" = "$W1" ] && [ "$(cat "$W1/work.txt")" = "half done" ]'
@@ -185,8 +206,8 @@ BEFORE="$(record w1 session_id)"
 sleep 1.5
 check "the default waits for the turn end: nothing yet while the turn is busy" '[ ! -e "$WORK/wait.rc" ] && [ "$(record w1 session_id)" = "$BEFORE" ]'
 printf 'idle\n' >"$R1/state"
-check "the default waits for the turn end: rotated once the agent is idle" \
-  'poll "[ -e \"$WORK/wait.rc\" ]" && [ "$(cat "$WORK/wait.rc")" = 0 ] && [ "$(record w1 session_id)" != "$BEFORE" ] && grep -q "reason: waited" "$R1/memory/handover.md"'
+check "the default waits for the turn end: restarted once the agent is idle" \
+  'poll "[ -e \"$WORK/wait.rc\" ]" && [ "$(cat "$WORK/wait.rc")" = 0 ] && [ "$(record w1 session_id)" != "$BEFORE" ] && grep -q "reason: waited" "$R1/memory/handover.md" && wait_rotation w1'
 
 echo "== policy worker-rotation at Stop =="
 stop_at() { # <role> <percent> <session> [agent_id]
@@ -304,7 +325,7 @@ echo "== A3 finding 4: a lock nobody removes =="
 AUTO="$(record w1 session_id)"
 /bin/mkdir -p "$R1/rotate.lock"
 printf 'stop %s\n' "$(($(date +%s) - 700))" >"$R1/rotate.lock/by"
-check "teamctl rotate takes over a lock older than 600 s" 'teamctl rotate w1 --now | grep -q "rotated: w1" && [ ! -e "$R1/rotate.lock" ]'
+check "teamctl rotate takes over a lock older than 600 s" 'teamctl rotate w1 --now | grep -q "restarted: w1" && wait_rotation w1'
 /bin/mkdir -p "$R1/rotate.lock"
 printf 'stop %s\n' "$(($(date +%s) - 30))" >"$R1/rotate.lock/by"
 check "a young lock is refused, and the refusal names its age" \
@@ -479,13 +500,183 @@ AUTO="$(record w1 session_id)"
 grep -qx "new $AUTO" "$R1/memory/rotated" 2>/dev/null || printf 'new %s\n' "$AUTO" >>"$R1/memory/rotated"
 check "a conversation a rotation started, never seen under the threshold: its own teamctl rotate is refused, says why and that the lead can" \
   'out="$(TEAM_ROLE=w1 "$REPO/tests/in-pane" rotate w1 --now 2>&1)"; [ $? -ne 0 ] && printf "%s" "$out" | grep -q "started by a rotation" && printf "%s" "$out" | grep -q "the lead can still rotate it" && [ ! -e "$R1/rotate.lock" ] && sleep 1 && [ "$(record w1 session_id)" = "$AUTO" ]'
-check "... the lead still can" 'teamctl rotate w1 --now | grep -q "rotated: w1"'
+check "... the lead still can" 'TEAM_ROLE=lead "$REPO/tests/in-pane" rotate w1 --now | grep -q "restarted: w1" && wait_rotation w1'
 
 echo "== restart --continue wakes an agent with a task in_progress =="
 check "a notice 'continue task <id>' is filed through the inbox" \
   'teamctl restart w1 --continue >/dev/null 2>&1; grep -rq "continue task $TID" "$(dirname "$(dirname "$R1")")/inbox"'
 check "an agent with no task gets no such notice" \
   'teamctl restart w2 --continue >/dev/null 2>&1; ! grep -rq "continue task" "$(dirname "$(dirname "$R1")")/inbox/w2" 2>/dev/null'
+
+echo "== t1035: a worker rotation waits for its first prompt =="
+R3="$(rundir w3)"
+/bin/rm "$R3/test-accept-rotation"
+touch "$R3/test-record-rotation-input"
+T3="$(teamctl task w3 "Continue after rotation" 2>/dev/null | tail -1 | sed -E 's/^task ([^ ]+) ->.*/\1/')"
+TEAM_ROLE=w3 BEADS_ACTOR=w3 teamctl claim "$T3" >/dev/null 2>&1
+rotation_pane() { tmux -L "$WOLFMUX_TMUX_SOCKET" capture-pane -p -J -S - -t "$(record w3 pane_id)"; }
+rotation_launch() {
+  local previous="$(record w3 session_id)"
+  : >"$R3/test-rotation-input"
+  WOLFMUX_ROTATE_START_WAIT="$1" WOLFMUX_ROTATE_START_RETRY=2 WOLFMUX_INBOX_WATCHED="${2:-}" \
+    teamctl rotate w3 --now >"$WORK/start.out" 2>&1 &
+  RP=$!
+  poll '[ "$(record w3 session_id)" != "$previous" ] && rotation_pane | grep -Fq "STUB session_id=$(record w3 session_id)"' || return 1
+  RS="$(record w3 session_id)"
+}
+rotation_hook() {
+  if [ "$1" = UserPromptSubmit ]; then rotation_inbox_prompt "${2:-}"; return; fi
+  hook w3 "$1" "$("$JQ" -cn --arg sid "$RS" --arg prompt "${2:-}" '{session_id: $sid, source: "startup", prompt: $prompt}')"
+}
+rotation_inbox_prompt() {
+  "$JQ" -cn --arg sid "$RS" --arg prompt "$1" '{session_id: $sid, prompt: $prompt}' |
+    TEAM_ROLE=w3 BEADS_ACTOR=w3 WOLFMUX_RUN_DIR="$R3" "$REPO/tests/in-pane" _inbox-prompt
+}
+rotation_tries() { grep -c '^\[wolfmux rotation\]' "$R3/test-rotation-input"; }
+rotation_status() { teamctl status --json | "$JQ" -cer '.agents[] | select(.role == "w3") | .rotation_start_stall'; }
+rotation_events() { "$JQ" -s '[.[] | select(.role == "w3" and .type == "rotate")] | length' "${R3%/run/w3}/events.jsonl"; }
+
+R3_EVENTS="$(rotation_events)"
+rotation_launch 12 || exit 1
+wait "$RP"; RRC=$?
+check "a live replacement pane is not yet a completed rotation" \
+  '[ "$RRC" = 0 ] && grep -q "^restarted: w3, waiting for its first prompt" "$WORK/start.out" &&
+   [ -d "$R3/rotate.lock" ] && [ "$(rotation_tries)" = 0 ] && [ "$(rotation_events)" = "$R3_EVENTS" ]'
+rotation_hook SessionStart >/dev/null
+check "a lost kickoff gets a retry once the session is ready" 'poll "[ \"\$(rotation_tries)\" = 1 ]"'
+rotation_hook UserPromptSubmit "$(sed -n '1p' "$R3/test-rotation-input")" >/dev/null
+check "the prompt hook completes the rotation before any response or Stop" \
+  'wait_rotation w3 && [ "$(rotation_tries)" = 1 ] && [ "$(rotation_events)" -eq "$((R3_EVENTS + 1))" ]'
+check "a queued duplicate kickoff is blocked at submission, and ordinary prompts still pass" \
+  'rotation_hook UserPromptSubmit "$(sed -n "1p" "$R3/test-rotation-input")" | "$JQ" -e '\''.decision == "block"'\'' &&
+   ! rotation_hook UserPromptSubmit "continue the work" | grep -q "decision"'
+WOLFMUX_NUDGE_TYPE=off teamctl send w3 "notice awaiting a real prompt" "deliver this with the next accepted prompt" >/dev/null
+check "an inbox notice survives the blocked duplicate and reaches the next prompt" \
+  '! rotation_inbox_prompt "$(sed -n "1p" "$R3/test-rotation-input")" | grep -q "notice awaiting a real prompt" &&
+   rotation_inbox_prompt "continue the work" | grep -q "notice awaiting a real prompt"'
+check "a duplicate prompt does not leave the worker marked busy" '
+  printf "idle\n" >"$R3/state"
+  prompt="$(sed -n "1p" "$R3/test-rotation-input")"
+  hook w3 UserPromptSubmit "$("$JQ" -cn --arg sid "$RS" --arg prompt "$prompt" '\''{session_id: $sid, prompt: $prompt}'\'')" >/dev/null &&
+    rotation_inbox_prompt "$prompt" | "$JQ" -e '\''.decision == "block"'\'' &&
+    [ "$(cat "$R3/state")" = idle ]'
+
+rotation_launch 8 || exit 1
+rotation_hook SessionStart >/dev/null
+wait "$RP"; RRC=$?
+check "an unacknowledged kickoff gets at most two retries and no success line" \
+  '[ "$RRC" = 0 ] && wait_rotation w3 && [ "$(rotation_tries)" = 2 ] && [ "$(rotation_events)" -eq "$((R3_EVENTS + 1))" ]'
+check "status and lead mail name a stalled worker and its task once" \
+  'teamctl status | grep -Fq "rotation start stalled · task $T3" &&
+   [ "$(rotation_status | "$JQ" -r .task)" = "$T3" ] && [ "$(lcount "w3: rotation start stalled")" = 1 ] &&
+   lmail | grep -Fq "Task: $T3."'
+rotation_hook UserPromptSubmit "continue the work" >/dev/null
+check "a late first prompt clears the status mark before the answer finishes" \
+  '! rotation_status && [ "$(lcount "w3: rotation start stalled")" = 1 ]'
+
+rotation_launch 7 error || exit 1
+rotation_hook SessionStart >/dev/null
+wait "$RP"; RRC=$?
+check "a pane in human use is never given an automatic retry" \
+  '[ "$RRC" = 0 ] && wait_rotation w3 && [ "$(rotation_tries)" = 0 ] && [ "$(lcount "w3: rotation start stalled")" = 2 ]'
+
+rotation_launch 7 || exit 1
+tmux -L "$WOLFMUX_TMUX_SOCKET" send-keys -t "$(record w3 pane_id)" -l -- 'half typed'
+poll 'rotation_pane | grep -Fq "half typed"' || exit 1
+# Move the visible cursor to the start of the draft, where the composer shape
+# still looks ready. The terminal must receive neither paste nor Enter.
+DRAFT_TTY="$(tmux -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$(record w3 pane_id)" '#{pane_tty}')"
+printf '\r\033[2C' >"$DRAFT_TTY"
+poll '[ "$(tmux -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$(record w3 pane_id)" "#{cursor_x}")" = 2 ]' || exit 1
+DRAFT_SCREEN="$(rotation_pane)"
+rotation_hook SessionStart >/dev/null
+wait "$RP"; RRC=$?
+check "an unattended half-typed line stays unsubmitted" \
+  '[ "$RRC" = 0 ] && wait_rotation w3 && [ ! -s "$R3/test-rotation-input" ] && [ "$(rotation_pane)" = "$DRAFT_SCREEN" ]'
+P3="$WOLFMUX_CLAUDE_PROJECTS/worker-transcripts"
+/bin/mkdir -p "$P3"
+printf '%s\n' '{"type":"user","isMeta":true,"message":{"content":"startup context"}}' >"$P3/$RS.jsonl"
+check "startup metadata alone leaves the stall visible" 'rotation_status >/dev/null'
+printf '%s\n' '{"type":"user","message":{"content":"continue the work"}}' >>"$P3/$RS.jsonl"
+check "a real first prompt in the transcript clears the mark without a hook" '! rotation_status'
+
+rotation_display() {
+  local tty
+  tty="$(tmux -L "$WOLFMUX_TMUX_SOCKET" display-message -p -t "$(record w3 pane_id)" '#{pane_tty}')"
+  printf '\033[H\033[2J%s' "$1" >"$tty"
+}
+rotation_launch 7 || exit 1
+rotation_display $'────────\r\n❯\302\240draft first line\r\n  draft second line\r\n  '
+rotation_hook SessionStart >/dev/null
+wait "$RP"; RRC=$?
+check "a multiline draft with the cursor on an empty row stays unsubmitted" \
+  'wait_rotation w3 && [ "$(rotation_tries)" = 0 ] && rotation_pane | grep -Fq "draft second line"'
+
+rotation_launch 7 || exit 1
+rotation_hook SessionStart >/dev/null
+rotation_display $'A dialog opened after startup\r\n❯ Continue\r\n  Cancel\r\n'
+wait "$RP"; RRC=$?
+check "a dialog that opened after SessionStart receives no retry Enter" \
+  'wait_rotation w3 && [ "$(rotation_tries)" = 0 ] && rotation_pane | grep -Fq "A dialog opened after startup"'
+
+rotation_launch 6 || exit 1
+EXIT_NOTICES="$(lcount "w3: rotation start stalled")"
+tmux -L "$WOLFMUX_TMUX_SOCKET" kill-pane -t "$(record w3 pane_id)" || exit 1
+wait "$RP" || exit 1
+check "an exited pane still shows a stall and notifies the lead" \
+  'wait_rotation w3 && [ "$(lcount "w3: rotation start stalled")" = "$((EXIT_NOTICES + 1))" ] && rotation_status >/dev/null'
+teamctl restart w3 >/dev/null || exit 1
+
+rotation_launch 7 || exit 1
+STOP_NOTICES="$(lcount "w3: rotation start stalled")"
+teamctl stop w3 >/dev/null || exit 1
+wait "$RP"; RRC=$?
+sleep 7
+check "stopping a rotation before its first prompt prevents a stall report" \
+  'wait_rotation w3 && [ ! -e "$R3/rotation-start/$RS/watch" ] && ! rotation_status && [ "$(lcount "w3: rotation start stalled")" = "$STOP_NOTICES" ]'
+
+teamctl restart w3 >/dev/null || exit 1
+STOP_NOTICES="$(lcount "w3: rotation start stalled")"
+printf 'busy\n' >"$R3/state"
+WOLFMUX_ROTATE_WAIT=20 WOLFMUX_ROTATE_START_WAIT=5 /usr/bin/perl -MPOSIX \
+  -e 'POSIX::setsid() or die $!; exec @ARGV' "$REPO/bin/teamctl" rotate w3 >"$WORK/caller.out" 2>&1 &
+RP=$!
+poll '[ -d "$R3/rotate.lock" ]' || exit 1
+kill -TERM -- "-$RP"
+wait "$RP" 2>/dev/null || true
+printf 'idle\n' >"$R3/state"
+check "the detached rotation reports a stall and releases its lock after the caller dies" \
+  'poll '\''[ "$(lcount "w3: rotation start stalled")" = "$((STOP_NOTICES + 1))" ] && [ ! -e "$R3/rotate.lock" ]'\'' &&
+   [ "$(lcount "w3: rotation start stalled")" = "$((STOP_NOTICES + 1))" ]'
+
+echo "== a failed manager rotation reports when nobody took the result =="
+FAILED3="$(lcount "w3: rotation failed")"
+printf 'busy\n' >"$R3/state"
+check "a manager returns pending before the turn wait fails, then the lead is told once" '
+  out="$(WOLFMUX_ROTATE_WAIT=5 WOLFMUX_ROTATE_REPLY_WAIT=1 teamctl rotate w3 2>&1)" &&
+  printf "%s\n" "$out" | grep -q "rotation still pending for w3" &&
+  wait_rotation w3 && [ "$(lcount "w3: rotation failed")" = "$((FAILED3 + 1))" ]'
+/bin/rm -rf "$R3/rotate.lock"
+FAILED3="$(lcount "w3: rotation failed")"
+check "a manager child rejected at its gate still writes the failure and releases its lock" '
+  mkdir "$R3/rotate.lock" && printf "manager %s 123.456\n" "$(date +%s)" >"$R3/rotate.lock/by" &&
+  (cd "$R3" && WOLFMUX_ROOT="$WORK/native" TEAM_ROLE=w3 BEADS_ACTOR=w3 "$REPO/bin/teamctl" --team default \
+    _rotate-run w3 "gate test" operator 1 123.456 manager) >>"$R3/rotate.log" 2>&1 &
+  gate_child=$!
+  wait "$gate_child"; rc=$?
+  [ "$rc" -eq 77 ] && [ ! -e "$R3/rotate.lock" ] && grep -q "123.456 77" "$R3/rotate.reply" &&
+    [ "$(lcount "w3: rotation failed")" = "$((FAILED3 + 1))" ]'
+/bin/rm -rf "$R3/rotate.lock"
+
+echo "== a detached manager rotation keeps the explicitly selected team =="
+check "a manager can rotate a worker selected with --team" '
+  teamctl --team review start astra --no-attach --skip-beads &&
+  teamctl --team review spawn r1 glm53 --no-kickoff &&
+  poll '\''[ -n "$(find "$WOLFMUX_DATA" -type d -path "*/teams/review/run/r1")" ]'\'' &&
+  named_run="$(find "$WOLFMUX_DATA" -type d -path "*/teams/review/run/r1")" &&
+  touch "$named_run/test-accept-rotation" &&
+  WOLFMUX_ROTATE_WAIT=1 teamctl --team review rotate r1 --now | grep -q "^restarted: r1, waiting for its first prompt" &&
+  poll '\''[ ! -e "$named_run/rotate.lock" ]'\'''
 
 echo "== Beads store (bd stub): the task comes from bd, the lead is told through bd =="
 FAKE="$WORK/fake"

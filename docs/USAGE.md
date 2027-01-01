@@ -480,7 +480,9 @@ and the network last, and **a check that cannot be answered keeps the lane**:
 2. **`teamctl keep` does not protect it.**
 3. **Nothing is uncommitted.** No change to a tracked file, and no untracked file that is not
    build output. A file your `.gitignore` ignores is not work to git and does not count; it
-   goes with the worktree, as it does with `teamctl remove`.
+   goes with the worktree, as it does with `teamctl remove`. Files in the folder of a submodule
+   that is not checked out do count, and the lane names them: `git worktree add` leaves that
+   folder empty, and `git status` says nothing about what is put there.
 4. **The worktree's HEAD is the tip of the lane's branch.** A detached HEAD, or another
    branch checked out there, holds commits no branch name leads back to once the worktree is
    gone. That is how three commits were lost here on 2026-10-13.
@@ -667,7 +669,8 @@ and the dashboard shows `orphaned teams: N holding X`.
 `teamctl teams` shows DISK per team.
 
 ```bash
-teamctl destroy --team review --purge      # look, ask, then delete the whole team
+teamctl destroy --team review              # first: only a stopped team is deleted
+teamctl destroy --team review --purge      # look, ask, look again, then delete the whole team
 ```
 
 It prints every worker with its size, its uncommitted files and the commits your branch
@@ -678,6 +681,22 @@ the session, every worktree, the team's `ai/…` branches, its records, its team
 Code transcripts (`--keep-transcripts` keeps those). Never touched: your checkout, other
 branches, the store, other teams, the lead's own conversations (they live in your checkout's
 folder under `~/.claude/projects/`), Codex's sessions.
+
+The worktrees go first, then the branches and the records. If a lane changes while others are being
+deleted, the command stops there (exit 65), names what is already gone, and keeps every branch and
+record. It refuses, with nothing deleted, when an agent of the team still runs (even if tmux does not
+show its session), when a worktree is locked, and when a repository inside a worktree is a submodule
+or holds work that is on no remote. That last check goes by the last fetch. Every remote of such a
+repository must have a network address (https, ssh, `host:path`, git): one remote that is a folder on this
+Mac is enough to refuse, and so is a shallow clone of a tag. A rebase, a patch series or a merge that
+stopped half way is refused too, in the worktree and in a repository inside it: the changes it put aside
+are nowhere else. It also refuses when the store of a submodule that was taken out is still in a git
+folder (the text names it). A worktree folder you deleted by hand, and that git no longer lists, is refused
+too: `teamctl remove <role>` takes that worker off the books. Repositories inside that
+are clean and wholly on a remote are deleted with the worktree, and the report gives their number.
+
+Two things that check cannot see: a remote whose address was changed from a folder to a network address
+after the last fetch, and an `ssh://localhost` address that leads back into the worktree itself.
 
 ## The dashboard: every team on the machine
 
@@ -853,7 +872,8 @@ teamctl teams                                            # review: orphaned; may
 teamctl restart lead --team review --continue            # bring the lead back in its last conversation
 teamctl stop lead --team review                          # or park it
 teamctl remove tidy --team review --force --yes          # take a stopped teammate off the books
-teamctl destroy --team review --purge --force            # or delete the whole team
+teamctl destroy --team review --yes                      # or delete the whole team: stop it,
+teamctl destroy --team review --purge --force            # then delete the whole team
 ```
 
 That is `restart`, `model`, `stop`, `remove`, `destroy`, `prune`, `reclaim` and `finish` in every
@@ -1046,6 +1066,9 @@ teamctl policy preset classic     # back to the defaults
 | `reader-model` | `off`, `haiku`, `sonnet`, `opus`, `fable`, `claude:<id>` | the team's lead or you | cheaper model for reading helpers; for Codex any value but `off` means `gpt-6-luna` |
 | `memory-tidy` | `off`, `daily` | the team's lead or you | the daily memory tidy pass (the CTO team sets `daily`) |
 | `check-path` | none, or absolute folders joined by `:` | a team's lead or you | for the whole project: folders searched after the fixed PATH of every contract check |
+| `breaker-check` | `off`, `on` | you, in the Mac app's Settings | Warn the team lead when an agent reaches a runaway threshold. |
+| `breaker-token-limit` | `0` or a positive integer up to `1000000000000` | you, in the Mac app's Settings | Set the default limit on new tokens per agent session. Zero disables the token limit. |
+| `breaker-agent-limits` | `off` or comma-separated `role=limit` pairs | you, in the Mac app's Settings | Set per-agent overrides. Zero disables the token limit for that role, and `off` clears all overrides. |
 
 `teamctl policy preset <delivery|classic>` is the one command that sets the preset group.
 
@@ -1283,7 +1306,7 @@ More in the README: [what is not a hard lock](../README.md#what-is-not-a-hard-lo
 | `teamctl diff <role> [--stat\|--names\|--commits\|--working]` | the worker's changes since its base |
 | `teamctl completion <zsh\|bash>` | print the tab-completion script of that shell, so `source <(teamctl completion zsh)` works (bash: `eval "$(teamctl completion bash)"`); `./install.sh` wires it into `~/.zshrc`, and `teamctl <Tab>` then offers commands, options and values (roles, teams, models, policy keys, layouts, approvals, branches) |
 | `teamctl destroy [--worktrees] [--yes]` | end the session; never deletes dirty worktrees, unmerged branches, source, credentials or store data. A lane whose task is closed and whose work is all in main is reclaimed (policy `auto-reclaim`), and every other lane says what it is holding |
-| `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | `--memory` also deletes the lead's memory folder: the human's alone (the pane proof; 77 for an agent, even with a terminal), after you type the team's name (no `--yes` for that part). `--memory` without `--purge` is a usage error (64). Delete the whole team and free its disk space: reports first, asks, then removes session, worktrees, the branches teamctl created, records and its teammates' Claude Code transcripts ([deleting a team](#deleting-a-team-and-what-a-team-costs)) |
+| `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | `--memory` also deletes the lead's memory folder: the human's alone (the pane proof; 77 for an agent, even with a terminal), after you type the team's name (no `--yes` for that part). `--memory` without `--purge` is a usage error (64). Delete the whole team and free its disk space. It must be stopped (`teamctl destroy --team <name>`; a running team is refused, `--force` or not); the team is looked at again under the lock, and a change since the report ends with 65 and nothing deleted: reports first, asks, then removes session, worktrees, the branches teamctl created, records and its teammates' Claude Code transcripts ([deleting a team](#deleting-a-team-and-what-a-team-costs)) |
 | `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | a report on tasks and messages: closes per ISO week, accepted and reopened, blocked-to-answered time, messages to the human per closed task, and token use. Native store only (a Beads project gets one line saying so). The numbers start at the upgrade to 1.28.0. Token numbers are an estimate (tokens the assignee used while the task was in progress); Codex agents, overlapping or reassigned tasks, tasks no transcript covers and providers that report zeros are left out. Messages moved in by `teamctl store native --migrate` after the upgrade count as sent at the move. Anyone may run it; it stops and reminds nobody |
 | `teamctl doctor --prompts` | reads the project's instruction files and lists "always ask / never assume" lines, missing paths and copies that differ. Changes nothing; exit 2 when there are findings. Not together with `--probe` |
 | `teamctl doctor [--probe]` | launcher, credential, settings and login checks; `--probe` also asks each provider whose key is set up whether its endpoint accepts it. Also: which model each running agent started on, and the restart that moves it to a newer one; and the Beads store's mode, size and one call's time, with the compaction command when it is over the limit (run it once a week when doctor says so; wolfmux never runs it) |

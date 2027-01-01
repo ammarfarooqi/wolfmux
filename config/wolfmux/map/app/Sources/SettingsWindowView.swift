@@ -95,6 +95,7 @@ struct SettingsPane: View {
         Form {
             // The switch stays in reach when the list cannot be read: turning it off must always work.
             if store.isSearching ? store.isTypingFound : store.section == .safety { TypingSection(typing: typing) }
+            if !store.isSearching, store.section == .safety, let setup = TouchSetup.shared { TouchKeySection(setup: setup) }
             switch store.phase {
             case .loading:
                 ProgressView(SettingsWords.loading).frame(maxWidth: .infinity)

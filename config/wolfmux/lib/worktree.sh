@@ -197,10 +197,14 @@ wt_branch_exists() { git_for_role "$1" show-ref --verify -q "refs/heads/$2"; }
 # wt_branch_exists_in <repo> <branch>
 wt_branch_exists_in() { git_in "$1" show-ref --verify -q "refs/heads/$2"; }
 
-# wt_remove_if_clean <role> <path> — 0 removed, 1 kept (dirty), 2 already absent
+# wt_remove_if_clean <role> <path> — 0 removed, 1 kept (dirty), 2 already absent. WT_KEPT_WHY names the files that git
+# status does not show: those in the folder of a submodule that is not checked out.
 wt_remove_if_clean() {
   local role="$1" path="$2"
+  WT_KEPT_WHY=""
   [ -d "$path" ] || return 2
+  WT_KEPT_WHY="$(_destroy_silent "$path" names 2>&1)" || WT_KEPT_WHY="${WT_KEPT_WHY:-git cannot list its files}"
+  [ -z "$WT_KEPT_WHY" ] || return 1
   [ "$(wt_dirty_count "$path")" = "0" ] || return 1
   git_for_role "$role" worktree remove "$path" >/dev/null 2>&1 || return 1
   return 0

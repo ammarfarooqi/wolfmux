@@ -6,14 +6,19 @@ from pathlib import Path
 import sys
 import time
 
+import key_place
 import touch
 
 data = os.environ["WOLFMUX_DATA"]
 lists = Path(data) / "waiting.json"
 assert sys.argv[1:3] == ["map", "touch"], sys.argv
-waiting = json.loads(lists.read_text())
+if "TOUCH_TEST_PLACE" in os.environ:
+    key_place.KeyPlace(os.environ["TOUCH_TEST_PLACE"]).use()
+waiting = json.loads(lists.read_text()) if lists.exists() else []
 try:
-    if sys.argv[3] == "list":
+    if sys.argv[3] in ("key", "test", "tested"):
+        sys.exit(touch.main(sys.argv[3], data))
+    elif sys.argv[3] == "list":
         if waiting:
             plan = waiting[0]
             text = "\n".join(f'{item["n"] + 1}. {item["title"]}' for item in plan["items"])

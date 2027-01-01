@@ -16,6 +16,8 @@ CHECK = REPO / "config/wolfmux/map/app/build/map-check"
 # `setting list` for one row, from what the real teamctl has stored: the reader has tests of its own.
 SHIM = """#!/bin/bash
 export WOLFMUX_HOME={tree}/config/wolfmux WOLFMUX_PROVIDERS=
+export WOLFMUX_TMUX_SOCKET=wm-app-settings-$$ WOLFMUX_MODEL_POLICY=pinned
+export WOLFMUX_LAUNCHER_HAIKU="$HOME/bin/claude-haiku"
 if [ "$1 $2" = "setting list" ]; then shift 2; exec /usr/bin/python3 {lister} "$PWD" "$@"; fi
 exec {tree}/bin/teamctl "$@"
 """
@@ -84,6 +86,12 @@ class Home(SettingsCase):
 
 
 class RealTouch(Home):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        with open(cls.tree / "config/wolfmux/lib/providers.sh", "a") as module:
+            module.write('\nwolfmux_owner_config() { printf "%s\\n" "$WOLFMUX_HOME/config"; }\n')
+
     def setUp(self):
         super().setUp()
         # The tree, and with it the owner config, is shared by the tests of a class.
@@ -167,6 +175,67 @@ class RealTouch(Home):
             said = self.change("WOLFMUX_BRANCH_TEMPLATE", word)
             self.assertEqual((len(said), list(said[0])), (1, ["refused"]), word)
 
+    def make_model_agent(self, role="lead", kind="lead"):
+        launcher = self.home / "bin/claude-haiku"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        agents = self.state(self.root) / "agents"
+        agents.mkdir()
+        file = agents / f"{role}.json"
+        file.write_text(json.dumps({"role": role, "kind": kind, "model": "sonnet", "family": "claude",
+                                    "workdir": str(self.root), "created_at": "2026-12-30T00:00:00Z"}))
+        return file
+
+    def test_the_model_refusal_and_confirmation_come_from_teamctl(self):
+        agent = self.make_model_agent()
+        refused, = self.change("model", "made-up-model", self.root, "default", CHECK_AGENT="lead")
+        self.assertIn("no model that Wolfmux knows", refused["refused"])
+        metered, = self.change("model", "deepseek", self.root, "default", CHECK_AGENT="lead")
+        self.assertIn("is metered", metered["refused"])
+        self.assertEqual(json.loads(agent.read_text())["model"], "sonnet")
+        sheet, prompt, saved = self.change("model", "haiku", self.root, "default", CHECK_AGENT="lead", CHECK_MODEL_TIMING="now")
+        self.assertEqual((sheet["from"], sheet["sensor"]), ("sonnet", True))
+        self.assertIn("at once if lead is between turns", sheet["to"])
+        self.assertIn("prompt", prompt)
+        self.assertEqual(saved, {"saved": "lead: haiku", "source": "own"})
+        self.assertEqual(json.loads(agent.read_text())["model"], "haiku")
+
+    def test_an_unsigned_answer_cannot_set_a_model_or_team_policy(self):
+        agent = self.make_model_agent()
+        launcher = self.home / "bin/claude-haiku"
+        model = self.teamctl("setting", "touch", "ask", "agent", "lead", "haiku", "next", WOLFMUX_LAUNCHER_HAIKU=str(launcher))
+        self.assertEqual(model.returncode, 0, model.stderr)
+        for question in (json.loads(model.stdout), self.ask("team", "review-gate", "on")):
+            answer = self.teamctl("setting", "touch", "answer", question["id"], given="\n")
+            self.assertNotEqual(answer.returncode, 0, answer.stdout)
+        self.assertEqual(self.record(), [])
+        self.assertEqual(json.loads(agent.read_text())["model"], "sonnet")
+        self.assertNotEqual(self.meta().get("policy_review_gate"), "on")
+
+    def test_model_routing_refusal_reaches_the_window_and_filters_its_choices(self):
+        agent = self.make_model_agent("worker", "worker")
+        self.stand("terminal")
+        native = self.teamctl("store", "native")
+        self.assertEqual(native.returncode, 0, native.stderr)
+        task = self.teamctl("task", "worker", "Review a change", "--class", "security")
+        self.assertEqual(task.returncode, 0, task.stderr)
+        self.stand("app")
+        reply, = self.change("model", "haiku", self.root, "default", CHECK_AGENT="worker")
+        self.assertIn("'haiku' cannot be used for 'security'", reply["refused"])
+        self.assertEqual(json.loads(agent.read_text())["model"], "sonnet")
+        self.assertEqual(self.record(), [])
+        menu = self.teamctl("setting", "list", "--json", "--models-for", "worker", "--team", "default",
+                            WOLFMUX_LAUNCHER_HAIKU=str(self.home / "bin/claude-haiku"))
+        self.assertEqual(menu.returncode, 0, menu.stderr)
+        self.assertNotIn("haiku", [choice["id"] for choice in json.loads(menu.stdout)["choices"]])
+
+    def test_teamctl_does_not_write_app_only_map_preferences(self):
+        for name, value in (("map-scene", "islands"), ("map-detail", "light")):
+            reply = self.teamctl("setting", "touch", "ask", "owner", name, value)
+            self.assertNotEqual(reply.returncode, 0, reply.stdout)
+            self.assertIn(name, reply.stderr)
+        self.assertEqual(self.record(), [])
+
     def test_a_cancelled_change_is_not_sent(self):
         *said, end = self.change("review-gate", "on", self.root, "default", CHECK_HOW="cancel", CHECK_UNTIL=self.work / "go")
         self.assertIn({"prompt": "ended"}, said)
@@ -216,10 +285,15 @@ class BadTeamctl(Home):
         self.assertEqual(self.answers(), [])
 
     def test_without_a_key_or_a_sensor_the_sheet_has_the_command_and_no_touch(self):
-        for how, extra in (("no-key", {}), ("fine", {"CHECK_HOW": "no-sensor"})):
+        cases = (
+            ("no-key", {}, "Touch ID is not set up yet. Set it up in Safety, Touch ID."),
+            ("fine", {"CHECK_HOW": "no-sensor"}, "This Mac has no Touch ID sensor ready. Make this change in a terminal:"),
+        )
+        for how, extra, reason in cases:
             with self.subTest(how):
                 said = self.with_a(how, **extra)
                 self.assertEqual((said[0]["sensor"], said[0]["command"]), (False, "teamctl config set X 40"))
+                self.assertEqual(said[0].get("reason"), reason)
                 self.assertFalse([line for line in said if "prompt" in line])
                 self.assertEqual(self.answers(), [])
 
@@ -247,6 +321,10 @@ if team:
     on = any(json.loads(file.read_text()).get("policy_review_gate") == "on" for file in work.glob("data/state/*/meta.json"))
     rows = [row("review-gate", "team", "on" if on else "off", "own" if on else "default"),
             row("preset", "team", "delivery" if on else "classic", "own")]
+    for file in work.glob("data/state/*/agents/lead.json"):
+        agent = json.loads(file.read_text())
+        if "model" in agent:
+            rows.append(row("model", "team", "lead: " + agent["model"], "own"))
     project = dict(root=root, name="shop")
 else:
     held = [line for line in pathlib.Path({config!r}).read_text().splitlines()

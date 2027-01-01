@@ -189,7 +189,7 @@ See [Mail, tasks and memory](/wiki/mail-tasks-and-memory/). `teamctl store` show
 | Command | What it does |
 |---------|--------------|
 | `teamctl destroy [--worktrees] [--yes]` | Ends the team and keeps worktrees that still hold work; build output is swept and a finished lane whose work is in main is reclaimed. `--worktrees` also removes teammates that hold nothing. |
-| `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | Deletes the whole team and returns its disk space, after showing sizes and unmerged work and asking. |
+| `teamctl destroy --purge [--force] [--keep-transcripts] [--memory] [--yes]` | Deletes the whole team, once it is stopped (`teamctl destroy` first), and returns its disk space, after showing sizes and unmerged work and asking. |
 | `teamctl metrics [--since <YYYY-MM-DD>] [--team <name>]` | Reports closed, accepted, reopened and blocked tasks, messages to the human and estimated tokens (native store only). |
 | `teamctl doctor --prompts` | Reports prompt health of the project's instruction files. |
 | `teamctl doctor [--probe]` | Reports billing and credential isolation; `--probe` asks each provider whether it accepts its key, billing nothing. |
@@ -223,7 +223,7 @@ To try it without `install.sh`, run `source <(teamctl completion zsh)`. In bash,
 /team-nudge <role> [--team X]
 /team-spawn <role> <model> [...]
 /team-prune [--dry-run]           asks before running without --dry-run
-/team-destroy <team>              shows teamctl teams, asks, then runs --purge --yes
+/team-destroy <team>              shows teamctl teams, asks, then stops the team and runs --purge --yes
 ```
 
 A file already up to date is left alone, and a file you wrote under the same name is never touched. Skip the step with `./install.sh --no-claude-commands`.

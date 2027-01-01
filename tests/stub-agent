@@ -66,6 +66,14 @@ if [ -n "${WOLFMUX_RUN_DIR:-}" ] && [ -d "$WOLFMUX_RUN_DIR/mail" ]; then echo "S
 last=""
 [ "$#" -eq 0 ] || last="${!#}" # the kickoff prompt, when there is one, is the last argument
 case "$last" in *"do not start over"*) echo "STUB kickoff_in_progress=yes" ;; *) echo "STUB kickoff_in_progress=no" ;; esac
+case "$last" in
+  '[wolfmux rotation]'*)
+    rotation_start="${WOLFMUX_RUN_DIR:-}/rotation-start/$newsession"
+    if [ -d "$rotation_start" ] && [ -e "$WOLFMUX_RUN_DIR/test-accept-rotation" ]; then
+      mkdir "$rotation_start/accepted" 2>/dev/null || true
+    fi
+    ;;
+esac
 # which kickoff it was given: a Claude Code agent is told its assignment is already above the prompt
 # (the SessionStart hook put it there), a Codex agent is told to fetch it with one command
 case "$last" in *"are above this line"*) echo "STUB kickoff_kind=briefed" ;; *"run \`teamctl mail\`, then act"*) echo "STUB kickoff_kind=fetch" ;; *) echo "STUB kickoff_kind=none" ;; esac
@@ -99,4 +107,10 @@ else
   echo "STUB settings=none"
 fi
 . "${0%/*}/in-pane-server"
+if [ -n "${WOLFMUX_RUN_DIR:-}" ] && [ -e "$WOLFMUX_RUN_DIR/test-record-rotation-input" ]; then
+  while printf '──────────────── %s ─\r\n❯\302\240\r\n────────────────\033[1A\r\033[2C' "$name" && IFS= read -r line; do
+    printf '%s\n' "$line" >>"$WOLFMUX_RUN_DIR/test-rotation-input"
+  done
+  exit 0
+fi
 exec /bin/cat

@@ -11,6 +11,18 @@ struct SettingsTeamctl: Sendable {
         let sentence: String
     }
 
+    enum Input: Sendable {
+        case signature(String)
+        case key(signature: String, SettingsKey, deadline: Date)
+
+        func take() throws -> Data {
+            switch self {
+            case .signature(let signature): Data(signature.utf8)
+            case .key(let signature, let key, let deadline): try key.takeInput(signature: signature, before: deadline)
+            }
+        }
+    }
+
     private static let mostBytes = 4 << 20
     private static let mostSentence = 1000
 
@@ -26,15 +38,15 @@ struct SettingsTeamctl: Sendable {
 
     /// With `leavesIt` a call that takes too long is left alone to finish: a change must not be stopped half
     /// way. teamctl takes the project from its working folder.
-    func run(_ arguments: [String], in folder: String?, given: String? = nil, limit: TimeInterval, leavesIt: Bool = false) async throws -> Said {
+    func run(_ arguments: [String], in folder: String?, given: Input? = nil, limit: TimeInterval, leavesIt: Bool = false, reportOutput: Bool = true) async throws -> Said {
         try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
-                done.resume(with: Result { try wait(for: arguments, in: folder, given: given, limit: limit, leavesIt: leavesIt) })
+                done.resume(with: Result { try wait(for: arguments, in: folder, given: given, limit: limit, leavesIt: leavesIt, reportOutput: reportOutput) })
             }
         }
     }
 
-    private func wait(for arguments: [String], in folder: String?, given: String?, limit: TimeInterval, leavesIt: Bool) throws -> Said {
+    private func wait(for arguments: [String], in folder: String?, given: Input?, limit: TimeInterval, leavesIt: Bool, reportOutput: Bool) throws -> Said {
         do { try command.check() } catch {
             throw SettingsProblem((error as? ServerCommand.Refusal)?.text ?? SettingsWords.noTeamctl)
         }
@@ -44,11 +56,7 @@ struct SettingsTeamctl: Sendable {
         process.environment = command.environment.merging(["WOLFMUX_DATA": dataFolder]) { _, new in new }
         process.currentDirectoryURL = URL(fileURLWithPath: folder ?? command.environment["HOME"] ?? "/")
         (process.standardInput, process.standardOutput, process.standardError) = (input, output, errors)
-        do { try process.run() } catch { throw SettingsProblem(SettingsWords.noTeamctl) }
-        // teamctl may end without reading: that must not end the app.
-        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        try? input.fileHandleForWriting.write(contentsOf: Data((given ?? "").utf8))
-        try? input.fileHandleForWriting.close()
+        try Self.start(process, input: input, given: given)
         let deadline = Date() + limit
         var said: Data?
         let reading = DispatchGroup()
@@ -68,7 +76,16 @@ struct SettingsTeamctl: Sendable {
         }
         process.waitUntilExit()
         return Said(status: process.terminationStatus, isWhole: process.terminationReason == .exit,
-                    output: answer, sentence: Self.sentence(in: said))
+                    output: reportOutput ? answer : Data(), sentence: reportOutput ? Self.sentence(in: said) : "")
+    }
+
+    private static func start(_ process: Process, input: Pipe, given: Input?) throws {
+        let payload = try given?.take()
+        do { try process.run() } catch { throw SettingsProblem(SettingsWords.noTeamctl) }
+        // teamctl may end without reading: that must not end the app.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        if let payload { try? input.fileHandleForWriting.write(contentsOf: payload) }
+        try? input.fileHandleForWriting.close()
     }
 
     private static func sentence(in said: Data) -> String {

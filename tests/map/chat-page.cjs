@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { selectMapAgent } = require('./map-search-page.cjs');
 
 const [url, key, width, screenshot] = process.argv.slice(2);
 const question = 'Hello <b>Map</b>\nsecond line';
@@ -34,18 +35,13 @@ async function main() {
       } else await route.continue();
     });
     await page.goto(url + '/?theme=archipelago#key=' + key);
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill('qa');
-    const qa = directory.getByRole('button', { name: /^qa / });
-    await qa.dispatchEvent('click');
+    await selectMapAgent(page, 'qa', { trusted: false });
     const drawer = page.getByRole('region', { name: 'qa', exact: true });
     await drawer.waitFor();
     await page.waitForTimeout(450);
     assert.equal(screens.length, 0);
     await drawer.getByRole('button', { name: 'Back to team' }).click();
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    await qa.click();
+    await selectMapAgent(page, 'qa');
     await drawer.getByLabel('Agent screen').waitFor();
     const locked = drawer.getByText('Click or type here to unlock', { exact: true });
     await locked.waitFor();
@@ -98,9 +94,7 @@ async function main() {
     await new Promise((resolve) => setTimeout(resolve, 2400));
     assert.equal(reads, closed);
     assert.equal(screens.length, screensAtClose);
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    await directory.getByRole('searchbox').fill('qa');
-    await qa.click();
+    await selectMapAgent(page, 'qa');
     await drawer.getByText('Send a note', { exact: true }).click();
     await log.getByText(reply, { exact: true }).waitFor();
     assert.equal(await log.locator('li').count(), 2);

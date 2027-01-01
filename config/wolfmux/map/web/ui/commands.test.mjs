@@ -228,6 +228,17 @@ test('an expired sign-in is named in the directory and the last facts keep their
   assert.ok(find(directory, (node) => node.textContent.startsWith('Last known · ')));
 });
 
+test('the directory names an expired sign-in alongside current pull requests', (t) => {
+  const { find } = workListDocument(t);
+  const repo = { ...githubFixture.github.repos[0], state: 'ok', refused_login: 'old-reader' };
+  const prs = githubFixture.prs.filter((pr) => pr.repo === repo.repo && pr.project === repo.project);
+  assert.ok(prs.length);
+  const directory = githubDirectory({ ...githubFixture, projects: [], prs, github: { ...githubFixture.github, repos: [repo] } });
+  assert.ok(find(directory, (node) =>
+    node.textContent === 'The GitHub sign-in of old-reader has expired. Sign in again on this Mac.'));
+  assert.ok(!find(directory, (node) => node.textContent.startsWith('Last known · ')));
+});
+
 test('GitHub setup problems have one plain alert per cause and no human-work count', (t) => {
   const { element, find } = workListDocument(t);
   const view = createWorkList({ read: async () => ({ recent: [] }), readAsks: async () => ({ asks: [] }) });
@@ -242,6 +253,8 @@ test('GitHub setup problems have one plain alert per cause and no human-work cou
     { repo: 'example-org/tools', state: 'expired', refused_login: 'old-reader' },
     { repo: 'example-org/api', state: 'expired', refused_login: '<b>x</b>' },
     { repo: 'example-org/web', state: 'expired' },
+    { repo: 'example-org/one', state: 'ok', refused_login: 'first-reader' },
+    { repo: 'example-org/two', state: 'ok', refused_login: 'first-reader' },
   ];
   for (const [github, expected] of [
     [{ on: true, state: 'ok', repos: misses }, [
@@ -250,6 +263,7 @@ test('GitHub setup problems have one plain alert per cause and no human-work cou
       'The GitHub sign-in of old-reader has expired. Run gh auth login on this Mac.',
       'The GitHub sign-in of <b>x</b> has expired. Run gh auth login on this Mac.',
       'A GitHub sign-in has expired. Run gh auth login on this Mac.',
+      'The GitHub sign-in of first-reader has expired. Sign in again on this Mac.',
     ]],
     [{ on: true, state: 'no_login', repos: misses }, [
       'No GitHub account is signed in on this Mac. Sign in with gh auth login.',
@@ -347,6 +361,16 @@ test('blocked cards and their unblock controls are inside one initially closed f
   tick.checked = true;
   tick.send('change');
   assert.ok(warning());
+  const reason = () => find(taskGroup(), (node) => node.tag === 'textarea');
+  reason().value = 'An unsent reason';
+  reason().send('input');
+  find(host, (node) => node.textContent === fold.textContent).send('click');
+  assert.ok(taskGroup().hidden);
+  assert.equal(view.hasUnsentText(), true);
+  find(host, (node) => node.textContent === fold.textContent).send('click');
+  reason().value = '';
+  reason().send('input');
+  assert.equal(view.hasUnsentText(), false);
 });
 
 test('a hung POST aborts, restores polling, and retries with the same list id', async (t) => {

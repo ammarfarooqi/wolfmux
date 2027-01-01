@@ -31,6 +31,7 @@ done
 for one in RealTouch BadTeamctl; do
   part "$one" env PYTHONPATH="$REPO/config/wolfmux/map:$REPO/tests/map" python3 -B -m unittest "test_app_settings.$one"
 done
+part "provider keys" env PYTHONPATH="$REPO/config/wolfmux/map:$REPO/tests/map" python3 -B -m unittest test_settings_key.AppProviderKey
 
 failed=0
 for number in "${!names[@]}"; do

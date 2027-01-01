@@ -29,7 +29,7 @@ export function textProblem(raw, agent) {
 }
 
 // One box belongs to one agent for its whole life, so its text can never go to another.
-function createSendBox(requestSend, receiver, doc, showComposer) {
+function createSendBox(requestSend, receiver, doc, showComposer, note) {
   let step = 'write';
   let unsettled = null;
   let checkedText = '';
@@ -54,6 +54,7 @@ function createSendBox(requestSend, receiver, doc, showComposer) {
   if (!showComposer) return { section: null, ping: ping.section, name() {}, leave() {}, isUnused: ping.isUnused };
   const to = element('div', 'bay-send-to');
   const copy = element('div', 'bay-send-copy');
+  const sender = element('div', 'bay-send-note');
   const field = element('textarea', 'bay-send-text');
   const preview = element('div', 'bay-send-preview');
   const check = action('bay-send-check', 'Check message', showCheck);
@@ -70,16 +71,18 @@ function createSendBox(requestSend, receiver, doc, showComposer) {
   preview.setAttribute('translate', 'no');
   result.setAttribute('role', 'status');
   buttons.append(check, change, confirm);
-  section.append(element('div', 'bay-kicker', 'Message'), to,
-    element('div', 'bay-send-note', 'Sent as ‘the map’, not as proven you. It approves nothing.'),
-    field, preview, copy, buttons, result);
+  if (!note) section.append(element('div', 'bay-kicker', 'Message'));
+  section.append(to, sender, field, preview, copy, buttons, result);
 
   // Names only: the agent's id never changes. What a person is checking does not change either.
   function name({ project, team, role, isLead }) {
     if (step !== 'write') return;
     to.textContent = `To: ${project} / ${team} / ${role}`;
     copy.textContent = `The lead assigns work. ${team} lead gets a copy.`;
-    copy.hidden = isLead;
+    copy.hidden = note || isLead;
+    sender.textContent = note ?
+      'This goes as a note from the Map. It approves nothing.' + (isLead ? '' : ' The lead gets a copy.') :
+      'Sent as ‘the map’, not as proven you. It approves nothing.';
     confirm.textContent = `Send to ${team} ${role}`;
     field.setAttribute('aria-label', `Message to ${team} ${role}`);
   }
@@ -158,19 +161,21 @@ function createSendBox(requestSend, receiver, doc, showComposer) {
     ping: ping.section,
     name,
     leave() { if (step === 'check') showWriting(); },
+    hasUnsentText: () => Boolean(field.value),
     isUnused: () => step === 'write' && !field.value && !result.textContent && ping.isUnused(),
   };
 }
 
 // follow(receiver) says whose box the panel shows; null is none. The box of another agent keeps
 // its text, but has to be checked again.
-export function createSendBoxes(requestSend, doc = document, showComposer = true) {
+export function createSendBoxes(requestSend, doc = document, showComposer = true, { note = false } = {}) {
   const boxes = new Map();
   let current = null;
 
   return {
     get section() { return boxes.get(current)?.section ?? null; },
     get ping() { return boxes.get(current)?.ping ?? null; },
+    hasUnsentText: () => [...boxes.values()].some((box) => box.hasUnsentText?.()),
     follow(receiver) {
       const next = receiver?.id ?? null;
       if (next !== current) {
@@ -181,7 +186,7 @@ export function createSendBoxes(requestSend, doc = document, showComposer = true
       }
       if (!requestSend || !receiver) return;
       if (boxes.has(next)) boxes.get(next).name(receiver);
-      else boxes.set(next, createSendBox(requestSend, receiver, doc, showComposer));
+      else boxes.set(next, createSendBox(requestSend, receiver, doc, showComposer, note));
     },
     dispose() {
       current = null;

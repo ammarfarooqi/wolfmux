@@ -270,7 +270,7 @@ check "validation: duplicate role refused" '! teamctl spawn backend glm53'
 check "validation: reserved and malformed roles refused" '! teamctl spawn lead glm53 && ! teamctl spawn "Bad Role" glm53'
 check "validation: a capital letter is refused whatever the locale says about [a-z]" 'for l in C en_AU.UTF-8 en_US.UTF-8; do LC_ALL=$l LANG=$l teamctl spawn Riley-reviewer glm53; [ $? -eq 64 ] || exit 1; done; [ -z "$(git branch --list "ai/Riley*")" ]'
 LEGACY_RECORD="$(ls -d "$WOLFMUX_DATA"/state/*/agents | head -1)/Old-Reviewer.json"
-jq '.role = "Old-Reviewer" | .pane_id = "" | .state = "stopped"' "$(dirname "$LEGACY_RECORD")/backend.json" >"$LEGACY_RECORD"
+jq '.role = "Old-Reviewer" | .pane_id = "" | .pane_pid = "" | .state = "stopped"' "$(dirname "$LEGACY_RECORD")/backend.json" >"$LEGACY_RECORD"
 check "validation: a role an older version let through (capitals) can still be listed and stopped" 'teamctl status | grep -q "🐶 Old-Reviewer  *GLM-5.3" && teamctl stop Old-Reviewer && teamctl status --json | jq -e ".agents[] | select(.role == \"Old-Reviewer\") | .state == \"stopped\""'
 check "validation: a role name can never leave the registry directory" 'teamctl stop "../backend"; [ $? -eq 64 ] && teamctl capture "a/b"; [ $? -eq 64 ]'
 /bin/rm -f "$LEGACY_RECORD"
@@ -311,6 +311,7 @@ closed_check "metered: byteplus is refused by the gate like deepseek: spawn byte
 closed_check "metered: the environment alone never opens the gate (WOLFMUX_METERED=on on the command line), for a plain key, a pinned model id and a lead" 'WOLFMUX_METERED=on teamctl spawn m1 moonshot --no-kickoff; [ $? -eq 77 ] && WOLFMUX_METERED=on teamctl spawn m1 deepseek:deepseek-v4-flash --no-kickoff; [ $? -eq 77 ] && WOLFMUX_METERED=on teamctl start deepseek --team gated --no-attach --skip-beads; [ $? -eq 77 ] && ! teamctl teams | grep -q "^gated " && [ -z "$(git branch --list "ai/m1-*")" ]'
 closed_check "metered: WOLFMUX_HOME pointed at a folder whose config says on does not open it either: spawn, spawn <p>:<id>, start (exit 77 each) and doctor" 'WOLFMUX_HOME="$REDIRECTED_HOME" teamctl spawn gate-probe moonshot --no-kickoff; [ $? -eq 77 ] && WOLFMUX_HOME="$REDIRECTED_HOME" teamctl spawn gate-probe deepseek:deepseek-v4-flash --no-kickoff; [ $? -eq 77 ] && WOLFMUX_HOME="$REDIRECTED_HOME" teamctl start deepseek --team gated --no-attach --skip-beads; [ $? -eq 77 ] && [ -z "$(git branch --list "ai/gate-probe-*")" ] && ! teamctl teams | grep -q "^gated " && WOLFMUX_HOME="$REDIRECTED_HOME" doctor_utf8 | grep -q "teamctl refuses"'
 # if a gate that is not closed let anything through, do not leave it around for the checks below
+teamctl destroy --team gated --yes >/dev/null 2>&1
 teamctl destroy --team gated --purge --yes >/dev/null 2>&1
 teamctl stop gate-probe >/dev/null 2>&1
 teamctl remove gate-probe --force --yes >/dev/null 2>&1
@@ -569,6 +570,7 @@ check "browser-writes row 3: worker, permissions mode lead, team default (ask) -
 teamctl restart lead --team browserwrites >/dev/null 2>&1
 check "browser-writes row 4: lead, team default (ask) -> neither the hook nor a permissions key" \
   'wait_for "$(bw_settings lead)" "has(\"permissions\") | not" && jq -e ".hooks.PermissionRequest == null" "$(bw_settings lead)" && ! jq -e "has(\"permissions\")" "$(bw_settings lead)"'
+teamctl destroy --team browserwrites --yes >/dev/null 2>&1
 teamctl destroy --team browserwrites --purge --force --yes >/dev/null 2>&1
 
 check "spawning: refused for a worker while the toggle is off (exit 77)" 'TEAM_ROLE=backend teamctl spawn helper flash; [ $? -eq 77 ] && [ -z "$(git branch --list "ai/helper-*")" ]'
@@ -884,6 +886,7 @@ restart_args() {
 check "restart without a session: bd not installed is left to start, which dies loudly as a manual start does (no --skip-beads)" 'out="$(restart_args "")"; printf "%s" "$out" | grep -q "^START fable$" && ! printf "%s" "$out" | grep -q -- "--skip-beads"'
 check "restart without a session: bd installed but no Beads workspace in this project is skipped, as before" 'restart_args /usr/bin/false | grep -q "^START fable --skip-beads$"'
 check "restart without a session: t148 a native project is never asked about bd, whatever bd is installed" 'STORE=native restart_args /usr/bin/false | grep -q "^START fable$"'
+teamctl destroy --team night --yes >/dev/null 2>&1
 teamctl destroy --team night --purge --yes >/dev/null 2>&1
 teamctl destroy --worktrees --yes >/dev/null 2>&1
 
@@ -1122,7 +1125,7 @@ end_agent "$(lead_pane_of child)"
 sleep 1
 check "founder: it stops the founded team's lead while that lead is not running (exit 0), and you are told" ': >"$WORK/tty-founder"; as_agent review lead stop lead --team child && teamctl status --json --team child | jq -e "[.agents[] | select(.role == \"lead\")][0].state == \"stopped\"" && grep -q "review.lead stopped the lead of team .child., which it founded" "$WORK/tty-founder"'
 check "founder: it takes a stopped worker of the founded team off the books (exit 0), and you are told" ': >"$WORK/tty-founder"; as_agent review lead remove kid --force --yes --team child && ! teamctl status --json --team child | jq -e ".agents[] | select(.role == \"kid\")" && grep -q "review.lead removed kid from team .child., which it founded" "$WORK/tty-founder"'
-check "founder: it deletes the founded team (destroy --purge --force, exit 0): its records and branches are gone, and you are told" ': >"$WORK/tty-founder"; as_agent review lead destroy --team child --purge --force && ! teamctl teams | grep -q "^child " && [ ! -e "$CHILD_DIR" ] && [ -z "$(git branch --list "ai/child/*")" ] && grep -q "review.lead destroyed team .child., which it founded" "$WORK/tty-founder"'
+check "founder: it stops and deletes the founded team (destroy, then destroy --purge --force, exit 0): its records and branches are gone, and you are told" ': >"$WORK/tty-founder"; as_agent review lead destroy --team child --yes && as_agent review lead destroy --team child --purge --force && ! teamctl teams | grep -q "^child " && [ ! -e "$CHILD_DIR" ] && [ -z "$(git branch --list "ai/child/*")" ] && grep -q "review.lead destroyed team .child., which it founded" "$WORK/tty-founder"'
 check "founder: the purge is written to the founder's own event log, by the founder (the deleted team's log went with it)" 'jq -e "select(.type == \"destroy\" and .by == \"review.lead\" and (.detail | contains(\"child\")))" "$(ls -d "$WOLFMUX_DATA"/state/*/teams/review)/events.jsonl"'
 # The first team's lead is "lead" in Beads. Ending the team with a plain destroy deletes the lead's record
 # (the workers' stay), and the founder must not lose its authority with it.
@@ -1191,7 +1194,9 @@ sleep 1
 check "steward: it stops a worker of ward while ward's lead is not running (exit 0), you are told, the lane stays on the books, and it is a line" ': >"$WORK/tty-founder"; as_agent review lead stop wkid --team ward && teamctl status --json --team ward | jq -e "[.agents[] | select(.role == \"wkid\")][0].state == \"stopped\"" && grep -q "review.lead stopped wkid of team .ward., which you founded; its lead was not running." "$WORK/tty-founder" && [ "$(steward_lines)" = 4 ] && tail -1 "$STEWARD_LOG" | jq -e ".command == \"stop\" and .role == \"wkid\""'
 check "steward: it stops ward's lead too (exit 0), you are told, and it is a line" ': >"$WORK/tty-founder"; as_agent review lead stop lead --team ward && teamctl status --json --team ward | jq -e "[.agents[] | select(.role == \"lead\")][0].state == \"stopped\"" && grep -q "review.lead stopped the lead of team .ward., which you founded" "$WORK/tty-founder" && [ "$(steward_lines)" = 5 ] && tail -1 "$STEWARD_LOG" | jq -e ".command == \"stop\" and .role == \"lead\" and .steward == \"review.lead\""'
 check "steward: off again, and the steward is a third party once more (exit 77)" 'teamctl policy orphan-steward off | grep -q "orphan-steward = off" && steward_refused review lead ward "restart lead --continue" && teamctl policy --team kin | grep -qE "^  orphan-steward +off "'
+teamctl destroy --team ward --yes >/dev/null 2>&1
 teamctl destroy --team ward --purge --yes >/dev/null 2>&1
+teamctl destroy --team kin --yes >/dev/null 2>&1
 teamctl destroy --team kin --purge --yes >/dev/null 2>&1
 echo "== branch names that fit a project's rules (issue #83)"
 teamctl start fable --team naming --no-attach --skip-beads >/dev/null 2>&1
@@ -1235,7 +1240,9 @@ plant_branch theirs legacy-keep 0
 plant_branch older ai/old-style
 check "branch names: only a branch teamctl created is ever deleted, whatever it is called; a record from before the field keeps the old ai/ rule, and a branch teamctl did not make is named and left alone" 'out="$(teamctl remove mine theirs older --team naming --yes 2>&1)"; ! git rev-parse -q --verify refs/heads/made-by-teamctl >/dev/null && git rev-parse -q --verify refs/heads/legacy-keep >/dev/null && ! git rev-parse -q --verify refs/heads/ai/old-style >/dev/null && printf "%s" "$out" | grep -q "legacy-keep"'
 check "branch names: the guard holds a worker to its own branch whatever that branch is called" 'ans="$(jq -cn --arg c "git checkout main" --arg d "$SAM_TREE" "{hook_event_name: \"PreToolUse\", tool_name: \"Bash\", tool_input: {command: \$c}, cwd: \$d}" | TEAM_ROLE=sam WOLFMUX_ROOT="$ROOT_REAL" WOLFMUX_WORKTREE="$SAM_TREE" WOLFMUX_BRANCH=feature-AFD-1844-sam "$REPO/tests/in-pane" _guard)"; printf "%s" "$ans" | jq -e ".hookSpecificOutput.permissionDecision == \"deny\"" >/dev/null && printf "%s" "$ans" | grep -q "feature-AFD-1844-sam"'
+teamctl destroy --team naming --yes >/dev/null 2>&1
 teamctl destroy --team naming --purge --force >/dev/null 2>&1
+teamctl destroy --team ticketed --yes >/dev/null 2>&1
 teamctl destroy --team ticketed --purge --force >/dev/null 2>&1
 
 echo "== a teammate in a sibling repository (issue #84)"
@@ -1286,7 +1293,7 @@ teamctl spawn srv2 flash --team cross --repo "$SIBLING" --no-kickoff >/dev/null 
 sleep 2
 SRV2_TREE="$(cross_field srv2 workdir)"
 SRV2_BRANCH="$(cross_field srv2 branch)"
-check "cross-repo: destroy --purge deletes that worktree and branch in the sibling repository and leaves the rest of it alone" '[ -n "$SRV2_BRANCH" ] && [ -d "$SRV2_TREE" ] && teamctl destroy --team cross --purge --force && [ ! -e "$SRV2_TREE" ] && ! git -C "$SIBLING_REAL" rev-parse -q --verify "refs/heads/$SRV2_BRANCH" >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/keep-me >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/main >/dev/null && ! git -C "$SIBLING_REAL" worktree list | grep -q "/teams/cross/"'
+check "cross-repo: destroy --purge deletes that worktree and branch in the sibling repository and leaves the rest of it alone" '[ -n "$SRV2_BRANCH" ] && [ -d "$SRV2_TREE" ] && teamctl destroy --team cross --yes && teamctl destroy --team cross --purge --force && [ ! -e "$SRV2_TREE" ] && ! git -C "$SIBLING_REAL" rev-parse -q --verify "refs/heads/$SRV2_BRANCH" >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/keep-me >/dev/null && git -C "$SIBLING_REAL" rev-parse -q --verify refs/heads/main >/dev/null && ! git -C "$SIBLING_REAL" worktree list | grep -q "/teams/cross/"'
 
 
 echo "== several leads in one folder come back in their own conversations (issue #87)"
@@ -1309,8 +1316,11 @@ check "leads in one folder: status shows each lead the context of its own conver
 teamctl start fable --team firstday --no-attach --skip-beads --continue >/dev/null 2>&1
 sleep 2
 check "leads in one folder: a first start with --continue has no conversation on record: it is what it always was, the newest one in the folder, the pane says so, and no id is invented for the CLI to refuse" '[ -z "$(teamctl status --json --team firstday | jq -r ".agents[0].session_id")" ] && teamctl status --json --team firstday | jq -e ".agents[0].state == \"running\"" && teamctl capture lead --team firstday --all | grep -q "STUB flags=.*--continue" && teamctl capture lead --team firstday --all | grep -q "STUB resumed=none" && teamctl capture lead --team firstday --all | grep -q "no stored conversation id for .lead."'
+teamctl destroy --team firstday --yes >/dev/null 2>&1
 teamctl destroy --team firstday --purge --yes >/dev/null 2>&1
+teamctl destroy --team twin-a --yes >/dev/null 2>&1
 teamctl destroy --team twin-a --purge --yes >/dev/null 2>&1
+teamctl destroy --team twin-b --yes >/dev/null 2>&1
 teamctl destroy --team twin-b --purge --yes >/dev/null 2>&1
 
 echo "== deleting a whole team (destroy --purge)"
@@ -1339,7 +1349,9 @@ echo '{"turn":1}' >"$(transcripts_of "$BUSY_TREE")/session.jsonl"
 SCRAP_STATE="$(ls -d "$WOLFMUX_DATA"/state/*/teams/scrap)"
 BUSY_TRANSCRIPTS="$(transcripts_of "$BUSY_TREE")"
 check "purge: a worker may not delete a team (exit 77)" 'TEAM_ROLE=busy WOLFMUX_TEAM=scrap teamctl destroy --purge --force; [ $? -eq 77 ] && [ -d "$BUSY_TREE" ]'
-check "purge: work that exists nowhere else is listed, and without an answer nothing at all is touched" 'out="$(teamctl destroy --team scrap --purge 2>&1 </dev/null)"; [ $? -eq 1 ] && printf "%s" "$out" | grep -q "draft.txt" && printf "%s" "$out" | grep -q "feat: only on this branch" && printf "%s" "$out" | grep -q -- "--force" && [ -d "$BUSY_TREE" ] && tmux -L "$WOLFMUX_TMUX_SOCKET" has-session -t "=$FIRST_SESSION-scrap" && teamctl status --json --team scrap | jq -e "[.agents[] | select(.state == \"running\")] | length == 3"'
+check "purge: a running team is refused, and it keeps running" 'out="$(teamctl destroy --team scrap --purge --force 2>&1 </dev/null)"; [ $? -eq 1 ] && printf "%s" "$out" | grep -q "teamctl destroy --team scrap$" && [ -d "$BUSY_TREE" ] && tmux -L "$WOLFMUX_TMUX_SOCKET" has-session -t "=$FIRST_SESSION-scrap" && teamctl status --json --team scrap | jq -e "[.agents[] | select(.state == \"running\")] | length == 3"'
+teamctl destroy --team scrap --yes >/dev/null 2>&1
+check "purge: work that exists nowhere else is listed, and without an answer nothing at all is touched" 'out="$(teamctl destroy --team scrap --purge 2>&1 </dev/null)"; [ $? -eq 1 ] && printf "%s" "$out" | grep -q "draft.txt" && printf "%s" "$out" | grep -q "feat: only on this branch" && printf "%s" "$out" | grep -q -- "--force" && [ -d "$BUSY_TREE" ] && [ -d "$TIDY_TREE" ]'
 check "purge: it says how much space the team takes" 'teamctl destroy --team scrap --purge 2>&1 </dev/null | grep -Eq "total +[0-9.]+ ?(KB|MB|GB)"'
 check "purge: a worker with more commits and files than the report shows is still reported in full: the list is cut, the command is not (exit 1 waiting for an answer, never 141)" 'out="$(teamctl destroy --team scrap --purge 2>&1 </dev/null)"; [ $? -eq 1 ] && printf "%s" "$out" | grep -q "3001 commits" && printf "%s" "$out" | grep -q "and 2991 more commits" && printf "%s" "$out" | grep -q "and 6 more files"'
 teamctl stop tidy --team scrap >/dev/null 2>&1
@@ -1381,12 +1393,12 @@ else
   failed=$((failed + 1)); printf '  FAIL  %s\n' "$HUP_DESC"
 fi
 check "remove --force: a worker with thousands of unmerged commits is removed, not left behind by a silent exit 141" 'teamctl remove tidy --team scrap --force --yes && [ ! -e "$TIDY_TREE" ] && [ -z "$(git branch --list "ai/scrap/tidy-*")" ]'
-check "purge --force: session, worktrees, ai/ branches, records and transcripts of that team are gone" 'teamctl destroy --team scrap --purge --force && ! tmux -L "$WOLFMUX_TMUX_SOCKET" has-session -t "=$FIRST_SESSION-scrap" 2>/dev/null && [ ! -e "$BUSY_TREE" ] && [ ! -e "$TIDY_TREE" ] && [ -z "$(git branch --list "ai/scrap/*")" ] && [ ! -e "$SCRAP_STATE" ] && [ ! -e "$BUSY_TRANSCRIPTS" ] && [ -d "$WOLFMUX_CLAUDE_PROJECTS" ] && ! git worktree list | grep -q "/scrap/"'
+check "purge --force: worktrees, ai/ branches, records and transcripts of that team are gone" 'teamctl destroy --team scrap --purge --force && ! tmux -L "$WOLFMUX_TMUX_SOCKET" has-session -t "=$FIRST_SESSION-scrap" 2>/dev/null && [ ! -e "$BUSY_TREE" ] && [ ! -e "$TIDY_TREE" ] && [ -z "$(git branch --list "ai/scrap/*")" ] && [ ! -e "$SCRAP_STATE" ] && [ ! -e "$BUSY_TRANSCRIPTS" ] && [ -d "$WOLFMUX_CLAUDE_PROJECTS" ] && ! git worktree list | grep -q "/scrap/"'
 check "purge: nothing else is touched — other teams, their branches, your checkout, other transcripts" 'teamctl status --json --team review | jq -e ".session_running" && teamctl status --json --team default | jq -e ".session_running" && [ -n "$(git branch --list "ai/review/*")" ] && [ -z "$(git -C "$PROJECT" status --porcelain)" ] && [ -d "$WOLFMUX_CLAUDE_PROJECTS/-somebody-elses-project" ] && ! teamctl teams | grep -q "^scrap "'
-check "purge: with nothing at risk it still wants a yes when nobody can be asked" 'teamctl start fable --team scrap2 --no-attach --skip-beads && ! teamctl destroy --team scrap2 --purge </dev/null && teamctl destroy --team scrap2 --purge --yes && ! teamctl teams | grep -q "^scrap2 "'
+check "purge: with nothing at risk it still wants a yes when nobody can be asked" 'teamctl start fable --team scrap2 --no-attach --skip-beads && ! teamctl destroy --team scrap2 --purge </dev/null && teamctl destroy --team scrap2 --yes && ! teamctl destroy --team scrap2 --purge </dev/null && teamctl destroy --team scrap2 --purge --yes && ! teamctl teams | grep -q "^scrap2 "'
 check "teams: the short list shows what each team takes on disk" 'teamctl teams | head -1 | grep -q "DISK" && teamctl teams | grep -Eq "^review .*[0-9] ?(KB|MB|GB)"'
 check "teams: destroy ends one team and leaves the other alone" 'teamctl destroy --team review --worktrees --yes && [ "$(sessions)" = "$FIRST_SESSION " ] && teamctl status --json | jq -e ".team == \"default\" and .session_running"'
-check "purge: deleting the first team leaves the named teams' state alone" 'teamctl start fable --team keeper --no-attach --skip-beads && teamctl destroy --team default --purge --force && [ -d "$(ls -d "$WOLFMUX_DATA"/state/*/teams/keeper)" ] && teamctl status --json --team keeper | jq -e ".session_running" && teamctl destroy --team keeper --purge --yes'
+check "purge: deleting the first team leaves the named teams' state alone" 'teamctl start fable --team keeper --no-attach --skip-beads && teamctl destroy --team default --yes && teamctl destroy --team default --purge --force && [ -d "$(ls -d "$WOLFMUX_DATA"/state/*/teams/keeper)" ] && teamctl status --json --team keeper | jq -e ".session_running" && teamctl destroy --team keeper --yes && teamctl destroy --team keeper --purge --yes'
 /bin/mkdir -p "$PROJECT/.beads/hooks"
 printf '#!/bin/bash\n# ai-team-hook v1 — written before the rename\nexit 0\n' >"$PROJECT/.beads/hooks/on_create"
 printf '#!/bin/bash\n# somebody else wrote this\nexit 0\n' >"$PROJECT/.beads/hooks/on_close"

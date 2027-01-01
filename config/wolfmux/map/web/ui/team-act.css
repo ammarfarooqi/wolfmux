@@ -1,0 +1,12 @@
+/* "New team" and "End team", on the shared sheet. */
+.wm-team-form { display: grid; gap: 16px; min-width: 0; }
+.wm-team-status:empty { display: none; }
+.wm-team-status { font-weight: 600; }
+.wm-wrong { color: var(--sheet-alert); font-weight: 650; }
+.wm-wrong::before { content: "! "; }
+.wm-sheet [aria-invalid="true"] { border: 2px solid var(--sheet-alert); }
+.wm-team-note { padding: 12px 14px; border-left: 4px solid var(--sheet-accent); border-radius: 4px 10px 10px 4px; background: var(--sheet-well); }
+.wm-team-note p { margin-top: 3px; color: var(--sheet-muted); font-size: 13px; }
+.bay-ui .bay-controls button[hidden] { display: none; }
+/* The sheet hangs on <body>, which sets no font. */
+.wm-sheet { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }

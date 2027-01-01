@@ -10,7 +10,8 @@
 #   teamctl setting touch answer <id>      the signature on stdin: checks it and makes the change
 #   teamctl setting touch log              every change made this way
 #   teamctl map touch list|answer|log      the same for an answer list of the map (lib/map-touch.sh)
-#   teamctl map touch enroll               the key of the Mac app, from your own terminal and with the word
+#   teamctl map touch key                  the key that the Mac app set up, read back from its one place
+#   teamctl map touch test|tested          one test touch after the key was set up: it changes nothing
 #
 # "ask" changes nothing. Before a key is set up it still prints the change, with "key": "" and no question:
 # the window then shows the command for the terminal. "answer" takes the setting, its values and its place from the signed text, never
@@ -20,6 +21,8 @@
 
 SETTINGS_USAGE="usage: teamctl setting touch ask <team|project|owner> <name> <value>|--unset | teamctl setting touch ask preset <delivery|classic> | teamctl setting touch ask agent <role> <model> <next|now> | teamctl setting touch ask key <add|replace> <provider> <sum> | teamctl setting touch ask key remove <provider> | teamctl setting touch answer <id> | teamctl setting touch log"
 
+MAP_TOUCH_USAGE="usage: teamctl map touch list | answer <list> | log | key | test | tested"
+
 _touch_py() { # <verb> [<argument>...]
   local verb="$1"
   shift
@@ -28,7 +31,12 @@ _touch_py() { # <verb> [<argument>...]
 
 # settings_touch_enrolled — 0 when a key was set up. A file test: it runs before every human-only change.
 # A link that leads nowhere counts too: it must not bring back the time before the key.
-settings_touch_enrolled() { [ -e "$WOLFMUX_DATA/map/touch/key.json" ] || [ -L "$WOLFMUX_DATA/map/touch/key.json" ]; }
+# The same location as map/touch.py, spelled out here so no variable can move it.
+# The legacy key file still requires proof so an update cannot silently disable that requirement.
+settings_touch_enrolled() {
+  local file="/Library/Application Support/Wolfmux/touch-$UID.json"
+  [ -e "$file" ] || [ -L "$file" ] || [ -e "$WOLFMUX_DATA/map/touch/key.json" ] || [ -L "$WOLFMUX_DATA/map/touch/key.json" ]
+}
 
 # _settings_no_plants — perl loads modules that these name; shasum and others are perl too, not only our own calls
 _settings_no_plants() { unset PERL5OPT PERL5LIB PERLLIB PERL5DB PERLIO PERL_UNICODE; }
@@ -167,6 +175,7 @@ _settings_write() {
     return
   fi
   if [ "$3" = layout ]; then meta_put layout "$4"; return; fi
+  if [ "$3" = breaker-check ]; then breaker_setting_write "$4"; return; fi
   if [ "$3" != team-memory ]; then policy_put "$3" "$4"; return; fi
   # The folder and the record belong to this change. In its own process: what fails there must not end this one
   # before the record of the touch says so, and nothing it starts may keep the lock (descriptor 9).
@@ -275,6 +284,10 @@ _settings_accept_one() {
 _settings_holds() {
   local is_set=1 wanted
   wanted="$(_settings_form "$1" "$2" "$3")"
+  if [ "$2" = breaker-check ]; then
+    if [ "$3" = on ]; then [ -f "$STATE_DIR/breaker-enabled" ] || return 1
+    else [ ! -e "$STATE_DIR/breaker-enabled" ] || return 1; fi
+  fi
   _settings_stored "$1" "$2" || is_set=0
   if [ "$1" != owner ] && [ -z "$wanted" ]; then [ "$is_set" = 0 ]; return; fi
   [ "$is_set" = "$4" ] && [ "$SETTINGS_STORED" = "$wanted" ]
@@ -339,21 +352,23 @@ cmd_setting() {
   esac
 }
 
-# cmd_map_touch enroll — always the proven terminal and the word, with or without a CTO on this machine
+# cmd_map_touch — the lists of the map, and the key of the Mac app. The app stores the key itself, behind the
+# administrator window of macOS: teamctl only reads it (map/touch.py), and one test touch proves that it works.
 cmd_map_touch() {
-  local name before
   _settings_no_plants
   case "${1:-}" in list | answer | item | log) _map_touch_lists "$@"; return ;; esac
-  [ "$#" -eq 1 ] && [ "$1" = enroll ] || die_usage "usage: teamctl map touch enroll | list | answer <list> | log"
-  _map_confirm_gate "map touch enroll"
-  name="$(_touch_py offered)" || die "There is no key to set up. Open the settings of the Mac app first. Nothing was changed."
-  before="$(_touch_py enrolled 2>/dev/null)" || before=""
-  say "The key of the Mac app:  $name"
-  say "Compare it with the name that the app shows."
-  [ -z "$before" ] || say "It replaces this key:    $before"
-  say "With this key, one touch confirms an answer list of the map, and one touch confirms one change of a"
-  say "protected setting. Every open question ends now."
-  operator_confirm "teamctl map touch enroll" || die "'teamctl map touch enroll' was not confirmed; nothing was changed" 77
-  _touch_py enroll "$name" >/dev/null || die "The key was not set up. Nothing was changed."
-  say "set up: $name"
+  [ "$#" -eq 1 ] || die_usage "$MAP_TOUCH_USAGE"
+  case "$1" in
+    key) _touch_py key || die "The Touch ID key could not be read. The word in your terminal still answers." ;;
+    test)
+      _settings_gate "map touch test"
+      _touch_py test || die "Nothing was asked."
+      ;;
+    tested)
+      _settings_gate "map touch tested"
+      _touch_py tested || _settings_refuse "The touch was not accepted."
+      ;;
+    enroll) die "The key is set up in the Mac app now: Wolfmux Map, Settings, Safety, Touch ID. Nothing was changed." 77 ;;
+    *) die_usage "$MAP_TOUCH_USAGE" ;;
+  esac
 }

@@ -46,6 +46,7 @@ enum GitHubChecks {
         let example = #"""
         {"github":{"on":true,"repos":[
           {"repo":"o/n","state":"ok","login":"sample-reader","login_source":"detected"},
+          {"repo":"o/fallback","state":"ok","login":"sample-reader","login_source":"detected","refused_login":"old-reader"},
           {"repo":"o/m","state":"ok","login":"chosen-reader","login_source":"set"},
           {"repo":"o/private","state":"no_account","login":null,"login_source":null},
           {"repo":"o/limited","state":"no_access","login":null,"login_source":null},
@@ -57,8 +58,10 @@ enum GitHubChecks {
         ]},"projects":[]}
         """#
         let accounts = MapRepositories.accounts(in: Data(example.utf8))
-        expect(accounts.map(\.name) == ["o/n", "o/m", "o/private", "o/limited", "o/older", "o/expired", "o/unnamed", "o/invalid"], "repository names")
-        expect(accounts.map(\.accountDescription) == ["sample-reader, found automatically", "chosen-reader, set by you",
+        expect(accounts.map(\.name) == ["o/n", "o/fallback", "o/m", "o/private", "o/limited", "o/older", "o/expired", "o/unnamed", "o/invalid"], "repository names")
+        expect(accounts.map(\.accountDescription) == ["sample-reader, found automatically",
+               "sample-reader, found automatically\nThe GitHub sign-in of old-reader has expired. Sign in again on this Mac.",
+               "chosen-reader, set by you",
                "No signed-in account can see this repository.", "The account you chose cannot see this repository.", nil,
                "The GitHub sign-in of old-reader has expired. Run gh auth login on this Mac.",
                "A GitHub sign-in has expired. Run gh auth login on this Mac.", nil],

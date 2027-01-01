@@ -589,16 +589,21 @@ EOF
         agent_context "$workdir" "$model" "$family" "$session_id" "$recorded_window" "$recorded_id" "$recorded_at" "$recorded_compact" "$map_payload" || true
         active="$(dash_mtime "${CTX_FILE:-}")"
       fi
-      # The map consumes only the context share, not the human-formatted
-      # token counts. Use the same integer percentage without an awk per pane.
+      # The map gets the raw token counts and the same integer share, and formats them itself,
+      # without an awk per pane.
       if [ "$map_payload" -eq 1 ] && [[ "$CTX_TOKENS" =~ ^[0-9]{1,7}$ ]] &&
          [[ "$CTX_LIMIT" =~ ^[0-9]{1,9}$ ]] && [ "$CTX_LIMIT" -gt 0 ]; then
-        cctx="$((10#$CTX_TOKENS * 100 / 10#$CTX_LIMIT))%"
+        cctx="$((10#$CTX_TOKENS))/$((10#$CTX_LIMIT)) $((10#$CTX_TOKENS * 100 / 10#$CTX_LIMIT))%"
       else
         cctx="$(dash_context_label "$CTX_TOKENS" "$CTX_LIMIT")"
       fi
       # Map snapshots can use transcript context and time. Keep the model
-      # grounded in the registry for those snapshots.
+      # grounded in the registry for those snapshots. Its name for a person is the one
+      # the transcript gave, read in this shell: no process per agent.
+      if [ "$map_payload" -eq 1 ] && [ -n "${CTX_MODEL:-}" ]; then
+        models_label_of "$CTX_MODEL"
+        MR_LABEL="$MODELS_LABEL"
+      fi
       if [ "$map_payload" -eq 0 ] && [ "$no_probe" -eq 1 ] && models_is_alias "$model"; then
         models_running "$model" "$recorded_id" "$recorded_window" "$recorded_at" "" ""
       fi
@@ -687,7 +692,7 @@ dash_collect() {
           split("\u0000") as $fields |
           {project: $key, teams: [range(0; ($fields | length) - 1; 3) as $i |
             {team: $fields[$i], founder: $fields[$i + 1], agents: ($fields[$i + 2] |
-              dashboard_agents("0") | map({role, kind, model, state, branch, context,
+              dashboard_agents("0") | map({role, kind, model, label, family, state, branch, context,
                                           cpu_percent, rss_kb, transcript_written_at}
                                           + (if has("about") then {about} else {} end)))}]}'
       else

@@ -686,7 +686,25 @@ with the founder's Beads name ([ADR-0023](adr/0023-founder-recovers-an-orphaned-
 `teamctl destroy --purge` is the reverse: `_purge_report` measures and lists first (size per
 worktree, uncommitted files, commits the checked-out branch does not have, transcripts).
 Nothing is touched until the answer is yes, `--force` was given, or `--yes` with nothing at
-risk. `_purge_team` then ends the session and removes the team's own state files; a
+risk. Only a stopped team is deleted. `lib/destroy-plan.sh` takes the picture before the report and
+again under the project lock: session, records, and per worktree HEAD, branch tip, counts and every
+uncommitted or ignored file. Anything that differs ends the command with 65 and nothing deleted, and
+so does a git, tmux or file error (its counters never turn an error into 0). A rotation watch that
+outlived the session is ended next, and each lane is compared once more just before it goes.
+The folders go first and the branches and records after the last of them, so what the purge deletes
+never looks like a change to the next lane. A stop half way keeps every branch and record. There is no
+`rm -rf` behind a removal that git refused. A live `pane_pid` with the recorded start time
+(`pane_started_utc`, the same in every time zone) counts as running whatever tmux says. `stop`, `remove`,
+`start`, `finish`, `reclaim` and a restart without a pane ask the same before a record loses its process. A
+process that ignores the hangup of a restart in its pane stays on the record beside the new one
+(`left_behind`, written by `reg_bind_pane` in the same step) and counts the same way. A record with
+state `running` and no process number is refused by the purge. A repository inside a lane goes along only
+when it is clean, wholly on a remote and every remote has a network address; the
+`.git`, submodule and filter checks of all of them come before the first `git status`. The store of a submodule
+that was taken out (`modules/` in a git folder) is never deleted along, nor is what a stopped rebase or merge keeps there. Of `git worktree list` only the team's
+own entries go: a purge runs no `git worktree prune`. `folder_deleted` in a record is `1` once
+git removed the folder and `partly` when git dropped its entry but could not delete every file.
+`_purge_team` then removes the team's own state files; a
 worktree named in a record only when it lies inside the team's worktree directory (with
 the transcript folder derived from its path); a branch only when teamctl created it
 (`branch_created` in the record; a record from before that field counts its `ai/…` branch as

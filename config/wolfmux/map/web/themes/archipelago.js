@@ -75,13 +75,13 @@ export function loadHeroes(attempt = 0) {
   return attempt ? import('./coast/full/index.js?retry=' + attempt) : import('./coast/full/index.js');
 }
 export function createWorld(snapshot,{reducedMotion=false, castFactory, quality='full',
-  invalidate=()=>{}, useHeroEnvironment=()=>()=>{},
+  invalidate=()=>{}, useHeroEnvironment=()=>()=>{}, scenery=2, sea:seaColor,
   loadBeasts=(attempt)=>attempt?import('./coast/full/beasts.js?retry='+attempt):import('./coast/full/beasts.js')}={}) {
   const light=quality==='light';
-  const root=group(), sea=ocean(), layer=group(root);
+  const root=group(), sea=ocean(seaColor), layer=group(root);
   root.add(sea);
   const solid=new T.MeshLambertMaterial({vertexColors:true});
-  const birds=light?null:gulls(root,solid),cast=castFactory(solid);
+  const birds=light||scenery<2?null:gulls(root,solid),cast=castFactory(solid);
   const heroSeats=new Map();
   const effects=light?null:group(root),animals=light?null:group(root);
   const bright=light?null:new T.MeshBasicMaterial({vertexColors:true});
@@ -155,7 +155,7 @@ export function createWorld(snapshot,{reducedMotion=false, castFactory, quality=
     if(animals)animals.visible=level!=='agent';
     if(birds)birds.flock.visible=level==='machine' && !detailEffectsReduced;
     if(effects)effects.visible=!detailEffectsReduced;
-    for(const entry of landmarks)entry.trees.visible=entry.tower.visible=level==='machine' || level==='team' && entry.id===focused;
+    for(const entry of landmarks){entry.tower.visible=level==='machine' || level==='team' && entry.id===focused;entry.trees.visible=scenery>0 && entry.tower.visible;}
     for(const entry of actors)entry.ring.visible=hovered===entry.id;
   }
   let person=null, dirty=true, firstSample=true, data=snapshot;

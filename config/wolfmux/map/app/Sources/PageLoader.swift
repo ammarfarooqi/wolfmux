@@ -18,6 +18,8 @@ final class PageLoader: NSObject, WKURLSchemeHandler {
     /// The page has just prepared an answer list. A hint to look, and nothing more: what the list
     /// says comes from teamctl.
     var onPrepared: (() -> Void)?
+    /// The page locks its terminals. A Touch ID prompt that still waits must go at once.
+    var onLock: (() -> Void)?
     private var streams = Set<ObjectIdentifier>()
     private var lockCheck: Timer?
     let channel: Channel
@@ -41,6 +43,7 @@ final class PageLoader: NSObject, WKURLSchemeHandler {
             return
         }
         let method = request.httpMethod ?? "GET"
+        if PageLoader.lockTargets.contains(target) { onLock?() }
         let isStream = PageLoader.isTerminalOutput(target)
         let isTyping = PageLoader.isTyping(target)
         // Used up by any opening, also by one that a locked screen refuses.
@@ -81,6 +84,7 @@ final class PageLoader: NSObject, WKURLSchemeHandler {
     // MARK: - Terminals
 
     private static let offTarget = "/api/term/off"
+    private static let lockTargets: Set = [offTarget, "/api/term/lock"]
     private static let openTarget = "/api/term/open"
     /// The answer of the server when nobody acts at the window.
     private static let nobodyThere = Reply(

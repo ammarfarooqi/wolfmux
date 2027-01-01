@@ -3,6 +3,31 @@ draft: false
 ---
 # Release notes
 
+## v1.34.0 · January 2, 2027
+
+**Touch ID in this version:** adding an agent and sending a note each ask for your finger every time. One touch for a whole session comes in the next version.
+
+### Map
+
+- **Find your work.** The Map has one toolbar across its themes. Search shows task texts and shared notes as written, alongside teams and agents. Use the Monitor for a view of all agents, Focus for one agent, and Schedules to see upcoming work.
+- **Follow tasks on the Board.** Open the Board from the toolbar, narrow it to a team or agent, and share a link to that view. The Map also shows recent activity and the messages waiting for you. Board sounds start off and can be turned on.
+- **See GitHub pull requests.** The Map finds GitHub accounts already signed in on your Mac, shows pull requests alongside the agents working on them, and names sign-in and access problems. Clicking a pull request opens it in your browser.
+- **Add agents and send captured text.** The Mac app can add an agent and send a captured text note to the selected agent after Touch ID confirmation. The Mac app also supports Touch ID for answer lists. When typing is off, opening a terminal asks once for Touch ID or your Mac password. You can then open other terminals until you turn typing off.
+
+### Team upkeep
+
+- The Map can warn a lead about runaway work. Turn on warnings in Settings and, if useful, set a limit on new tokens for the team or individual agents.
+- Worktree cleanup keeps and names files in an unchecked-out submodule's folder. Git leaves that folder empty on checkout and does not ordinarily report files placed there.
+
+### Known in this version
+
+- Each answer list and each protected setting also asks for its own touch.
+- The Map action rollout currently covers **Add agent** and **Capture text**. New team, End team, Stop, Restart, Delete, pictures, and dictation are deferred.
+- Removing an agent (`teamctl remove`) or the automatic cleanup of finished agents can miss new files inside a checked-out submodule that is set to `ignore=all`, and remove can delete them without asking. Look into those submodules first.
+- macOS may warn the first time you open Wolfmux Map because Apple has not checked the app. See [opening the app for the first time](/wiki/installation/#first-open-on-macos).
+
+[Release v1.34.0 on GitHub](https://github.com/ammarfarooqi/wolfmux/releases/tag/v1.34.0)
+
 ## v1.31.0 · December 30, 2026
 
 ### Settings

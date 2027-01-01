@@ -713,6 +713,7 @@ check "teamctl policy team-memory mem, by you, is enable: the same folder, kept"
   '[ "$(jq -r .policy_team_memory "$(STATE)/policy.json")" = mem ] && [ -f "$DIR/MEMORY.md" ]'
 
 echo "== the folder outlives destroy --purge and finish"
+teamctl destroy --team mem --yes >/dev/null 2>&1
 teamctl destroy --team mem --purge --yes >/dev/null 2>&1
 check "teamctl destroy --purge: the team is gone, its memory folder is not" \
   '[ ! -d "$(STATE)/teams/mem/agents" ] && [ -f "$DIR/MEMORY.md" ] && [ -x "$DIR/bin/mem" ]'
@@ -723,6 +724,7 @@ check "no owner, no memory: a mem team that another lead founds after the purge 
    settings_of lead mem | jq -e "has(\"autoMemoryDirectory\") | not" && ! last_argv mem lead | grep -q "Team memory is" || { cat "$WORK/o"; exit 1; }'
 check "  ... nor the folder's path: that lead's memory path and check get 77" \
   'as_agent mem lead memory path >/dev/null 2>&1; [ $? -eq 77 ] && as_agent mem lead memory check >/dev/null 2>&1; [ $? -eq 77 ]'
+teamctl destroy --team mem --yes >/dev/null 2>&1
 teamctl destroy --team mem --purge --yes >/dev/null 2>&1
 teamctl start opus --team mem --no-attach --skip-beads >/dev/null 2>&1
 teamctl finish --team mem >/dev/null 2>&1
@@ -735,6 +737,7 @@ check "destroy --purge --memory from an agent's pane, the mem lead's own: refuse
   'as_agent mem lead destroy --team mem --purge --memory --yes </dev/null >/dev/null 2>&1; [ $? -eq 77 ] &&
    typed mem env TEAM_ROLE=lead WOLFMUX_TEAM=mem "$REPO/tests/in-pane" destroy --team mem --purge --memory --yes >/dev/null 2>&1; [ $? -eq 77 ] &&
    [ -d "$(STATE)/teams/mem/agents" ] && [ -f "$(STATE)/teams/mem/meta.json" ] && [ -f "$DIR/MEMORY.md" ]'
+teamctl destroy --team mem --yes >/dev/null 2>&1 # only a stopped team is purged
 check "destroy --purge --memory with nobody to type the name: refused, nothing deleted" \
   '! human destroy --team mem --purge --memory --yes </dev/null >/dev/null 2>&1 && [ -f "$(STATE)/teams/mem/meta.json" ] && [ -f "$DIR/MEMORY.md" ]'
 check "  ... the wrong name typed: refused, nothing deleted" \

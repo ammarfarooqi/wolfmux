@@ -1072,14 +1072,117 @@ class DetectedLoginTests(Case):
         self.logins({"two": OTHER_TOKEN}, active="two")
         self.assertEqual(self.row(), ("ok", "two", "detected"))
 
-    def test_only_a_real_no_goes_on_to_the_next_account(self):
+    def test_rate_limit_and_unreachable_stop_the_search(self):
         self.gives("two", answer())
         for out, state in (('{"errors":[{"type":"RATE_LIMITED"}]}', "limited"), ("", "unreachable"),
-                           ('{"message":"Bad credentials","status":"401"}', "expired")):
+                           ('{"message":"Internal Server Error","status":"500"}', "unreachable")):
             with self.subTest(out):
                 self.gives("one", out, code=1)
                 self.assertEqual(self.row(1000), (state, None, None))
                 self.assertEqual(self.asked(), ["one"])
+
+    def test_an_expired_login_is_named_when_the_next_account_can_read(self):
+        self.gives("one", answer([pull(1, self.oid)]))
+        self.assertEqual(self.row(), ("ok", "one", "detected"))
+        self.assertEqual(self.asked(), ["one"])
+        self.gives("one", json.dumps({"message": f"Bad credentials: {TOKEN}", "status": "401"}), code=1)
+        self.gives("two", answer([pull(2, self.oid)]))
+        shown = self.round()
+        row = shown["github"]["repos"][0]
+        self.assertEqual((row["state"], row["login"], row["login_source"], row["refused_login"]),
+                         ("ok", "two", "detected", "one"))
+        self.assertEqual([pr["number"] for pr in shown["prs"]], [2])
+        self.assertNotIn(TOKEN, json.dumps(shown))
+        self.assertEqual(self.asked(), ["one", "two"])
+
+        row = self.round()["github"]["repos"][0]
+        self.assertEqual((row["state"], row["login"], row["refused_login"]), ("ok", "two", "one"))
+        self.assertEqual(self.asked(), ["two"])
+        self.logins({"two": OTHER_TOKEN}, active="two")
+        row = self.round()["github"]["repos"][0]
+        self.assertEqual((row["state"], row["login"], row["refused_login"]), ("ok", "two", None))
+
+    def test_an_expired_login_is_named_when_no_account_can_read(self):
+        for order in (("one", "two"), ("two", "one")):
+            with self.subTest(order):
+                expired, other = order
+                self.gives(expired, EXPIRED, code=1)
+                self.gives(other, NO)
+                row = self.round(1000)["github"]["repos"][0]
+                self.assertEqual((row["state"], row["refused_login"]), ("expired", expired))
+                self.assertEqual(self.asked(), ["one", "two"])
+
+    def test_a_new_sign_in_is_checked_after_fifteen_minutes_without_switching_readers(self):
+        self.gives("one", EXPIRED, code=1)
+        self.gives("two", answer([pull(2, self.oid)]))
+        self.assertEqual(self.round()["github"]["repos"][0]["refused_login"], "one")
+        self.assertEqual(self.asked(), ["one", "two"])
+
+        self.tokens["one"] = "gho_RENEWEDTOKEN6666666666"
+        self.logins({login: self.tokens[login] for login in ("one", "two")})
+        self.gives("one", answer([pull(1, self.oid)]))
+        self.assertEqual(self.round(840)["github"]["repos"][0]["refused_login"], "one")
+        self.assertFalse(any("one" in call["args"] for call in self.calls("auth")))
+        self.assertEqual(self.asked(), ["two"])
+
+        shown = self.round(60)
+        row = shown["github"]["repos"][0]
+        self.assertEqual((row["state"], row["login"], row["refused_login"]), ("ok", "two", None))
+        self.assertEqual([pr["number"] for pr in shown["prs"]], [2])
+        self.assertEqual(self.asked(), ["two", "one"])
+        self.assertEqual(self.row(), ("ok", "two", "detected"))
+        self.assertEqual(self.asked(), ["two"])
+
+    def test_a_still_expired_sign_in_keeps_the_same_warning(self):
+        self.gives("one", EXPIRED, code=1)
+        self.gives("two", answer([pull(2, self.oid)]))
+        self.round()
+        events_id = self.hub.events().events_id
+        self.asked()
+
+        shown = self.round(900)
+        row = shown["github"]["repos"][0]
+        self.assertEqual((row["state"], row["login"], row["refused_login"]), ("ok", "two", "one"))
+        self.assertEqual(self.asked(), ["two", "one"])
+        self.assertEqual((shown["events"], self.hub.events().events_id), ([], events_id))
+        self.assertEqual(self.round()["github"]["repos"][0]["refused_login"], "one")
+        self.assertEqual(self.asked(), ["two"])
+
+    def test_a_failed_sign_in_recheck_leaves_the_working_answer(self):
+        self.gives("one", EXPIRED, code=1)
+        self.gives("two", answer([pull(2, self.oid)]))
+        self.round()
+        self.asked()
+        for out in ('{"errors":[{"type":"RATE_LIMITED"}]}', "",
+                    '{"message":"Internal Server Error","status":"500"}'):
+            with self.subTest(out):
+                self.gives("one", out, code=1)
+                shown = self.round(900)
+                row = shown["github"]["repos"][0]
+                self.assertEqual((row["state"], row["login"], row["refused_login"]), ("ok", "two", "one"))
+                self.assertEqual([pr["number"] for pr in shown["prs"]], [2])
+                self.assertEqual(self.asked(), ["two", "one"])
+
+    def test_the_next_expired_sign_in_is_named_when_the_first_is_fixed(self):
+        self.logins(self.tokens)
+        for login in ("example-org", "one"):
+            self.gives(login, EXPIRED, code=1)
+        self.gives("two", answer())
+        self.assertEqual(self.round()["github"]["repos"][0]["refused_login"], "example-org")
+        self.asked()
+
+        self.gives("example-org", NO)
+        row = self.round(900)["github"]["repos"][0]
+        self.assertEqual((row["state"], row["login"], row["refused_login"]), ("ok", "two", "one"))
+        self.assertEqual(self.asked(), ["two", "example-org", "one"])
+
+    def test_a_rate_limit_still_stops_the_search_after_an_expired_login(self):
+        self.logins(self.tokens)
+        self.gives("example-org", EXPIRED, code=1)
+        self.gives("one", '{"errors":[{"type":"RATE_LIMITED"}]}', code=1)
+        self.gives("two", answer())
+        self.assertEqual(self.row(), ("limited", None, None))
+        self.assertEqual(self.asked(), ["example-org", "one"])
 
     def test_a_timeout_switches_nothing(self):
         real = self.hub._call
@@ -1165,7 +1268,7 @@ class DetectedLoginTests(Case):
             row = self.round(1000)["github"]["repos"][0]
             return row["state"], row["login"], row["refused_login"]
 
-        self.gives("two", answer())
+        self.gives("two", NO)
         self.gives("one", EXPIRED, code=1)
         self.assertEqual(shown(), ("expired", None, "one"))  # No earlier facts.
         self.gives("one", answer([pull(1, self.oid)]))

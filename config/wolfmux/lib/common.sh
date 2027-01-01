@@ -2,7 +2,7 @@
 # common.sh — output helpers, validation, tool lookup, model table, project resolution.
 # Compatible with macOS /bin/bash 3.2 (no associative arrays, no mapfile, no ${var,,}).
 
-WOLFMUX_VERSION="1.31.0"
+WOLFMUX_VERSION="1.34.0"
 WOLFMUX_HOME="${WOLFMUX_HOME:-$HOME/.config/wolfmux}"
 WOLFMUX_DATA="${WOLFMUX_DATA:-$HOME/.wolfmux}"
 # The folders a worker may write outside its own worktree: lib/guard.sh lets an Edit or Write land
@@ -690,6 +690,48 @@ _identity_started() {
   set -- $s
   set +f
   printf '%s\n' "$*"
+}
+
+# _process_runs <pid> [<start time in UTC> [<start time, local form>]] — 0 while that process still runs, or when that cannot
+# be told. Its start time tells it from a later process with the same number. In UTC: the local form changes with the
+# caller's time zone. A record from before pane_started_utc has the local form only. Every time zone is a multiple of 15
+# minutes away from UTC, so other seconds or other minutes within the quarter of an hour are another process; the same
+# ones may be this one. A process that has ended and that its parent has not collected (a zombie) does not run.
+_process_runs() {
+  local now was="${3:-}"
+  case "$1" in "" | 0* | *[!0-9]*) return 1 ;; esac # no process is 0, and `kill 0` ends the caller's own group
+  now="$(export TZ=UTC; _identity_started "$1")"
+  [ -n "$now" ] || { kill -0 "$1" 2>/dev/null; return; }
+  case "$("${WM_PS:-/bin/ps}" -o stat= -p "$1" 2>/dev/null)" in Z*) return 1 ;; esac
+  if [ -n "${2:-}" ]; then [ "$now" = "$2" ]; return; fi
+  [[ "$was" =~ :([0-9][0-9]):([0-9][0-9])\  ]] || return 0
+  was="$((10#${BASH_REMATCH[1]} % 15)):${BASH_REMATCH[2]}"
+  [[ "$now" =~ :([0-9][0-9]):([0-9][0-9])\  ]] || return 0
+  [ "$was" = "$((10#${BASH_REMATCH[1]} % 15)):${BASH_REMATCH[2]}" ]
+}
+
+# agent_processes <role> — every process of the role that still runs, one "<pid> <start time in UTC>" per line: the one on
+# its record, and those a restart left behind (field left_behind, "<pid> <start>;<pid> <start>", see reg_bind_pane)
+agent_processes() {
+  local pid utc one left
+  pid="$(reg_field "$1" pane_pid 2>/dev/null || true)"
+  if _process_runs "$pid" "$(reg_field "$1" pane_started_utc 2>/dev/null || true)" "$(reg_field "$1" pane_started 2>/dev/null || true)"; then
+    utc="$(export TZ=UTC; _identity_started "$pid")"
+    if [ -n "$utc" ] || kill -0 "$pid" 2>/dev/null; then printf '%s %s\n' "$pid" "$utc"; fi # it may have just ended
+  fi
+  left="$(reg_field "$1" left_behind 2>/dev/null || true)"
+  while [ -n "$left" ]; do
+    one="${left%%;*}"
+    case "$left" in *";"*) left="${left#*;}" ;; *) left="" ;; esac
+    if _process_runs "${one%% *}" "${one#* }"; then printf '%s\n' "$one"; fi
+  done
+}
+
+# agent_process_alive <role> — 0 while a process of the role still runs, or when that cannot be told; AGENT_LIVE_PID names it
+agent_process_alive() {
+  AGENT_LIVE_PID="$(agent_processes "$1")"
+  AGENT_LIVE_PID="${AGENT_LIVE_PID%% *}"
+  [ -n "$AGENT_LIVE_PID" ]
 }
 
 # _identity_state_dir <root> <team> — the team's state directory under WOLFMUX_DATA, named the way

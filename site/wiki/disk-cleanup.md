@@ -86,10 +86,11 @@ teamctl keep                         # which lanes are protected right now
 teamctl policy auto-reclaim off      # this team: nothing is removed unless you run reclaim
 teamctl remove qa                    # one stopped teammate
 teamctl remove research --force      # even though it holds work (lists it, asks once)
+teamctl destroy --team review           # first: only a stopped team is deleted
 teamctl destroy --team review --purge   # look, ask, then delete the whole team
 ```
 
-`remove` refuses a lane that holds commits your branch does not have or files somebody wrote, and lists them. `destroy --purge` prints every teammate with its size, its uncommitted files and the commits your branch lacks, plus the total it frees, before touching anything. `--force` deletes anyway. Gone afterwards: the session, every worktree, the team's `ai/…` branches, its records and its teammates' Claude Code transcripts (`--keep-transcripts` keeps those). `--memory` also deletes the lead's memory folder, for you alone.
+`remove` refuses a lane that holds commits your branch does not have or files somebody wrote, and lists them. `destroy --purge` prints every teammate with its size, its uncommitted files and the commits your branch lacks, plus the total it frees, before touching anything. `--force` deletes anyway. It refuses a running team, and stops when the team changed since that report. Gone afterwards: every worktree, the team's `ai/…` branches, its records and its teammates' Claude Code transcripts (`--keep-transcripts` keeps those). `--memory` also deletes the lead's memory folder, for you alone.
 
 `WOLFMUX_AUTO_RECLAIM=off` in `~/.config/wolfmux/config` sets the default for every team.
 

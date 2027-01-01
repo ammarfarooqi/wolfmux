@@ -1,5 +1,6 @@
 import { answerKey, createQuestions, questionTitle, unseenAnswer } from './questions.mjs';
 import { githubAlertRow, githubSetupAlerts, mapWorkActor } from './github.mjs';
+import { isReadingStateProblem } from './model.mjs';
 
 const MAX_ITEMS = 20;
 const POST_LIMIT = 10_000;
@@ -845,6 +846,12 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
 
   return {
     questions,
+    parcelRequests() {
+      if (!questions) return null;
+      const alertsAt = snapshot.problems?.some(isReadingStateProblem) ? undefined : snapshot.at;
+      return { ...questions.parcelRequests(), alerts: snapshot.trouble.filter(needsHumanAlert), alertsAt };
+    },
+    hasUnsentText: () => Boolean(sharedReason || [...draft.values()].some(({ reason }) => Boolean(reason)) || questions?.hasUnsentText()),
     snapshot(value) {
       snapshot = value;
       // The question list supplies its own total, including rows outside the visible page.

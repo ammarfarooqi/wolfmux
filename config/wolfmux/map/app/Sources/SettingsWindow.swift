@@ -10,9 +10,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     let store: SettingsStore
     private let typing: TypingSwitch
 
-    init(typing: TypingSwitch, source: SettingsSource, writer: SettingsWriter, github: GitHubRepositories = NoRepositories()) {
+    init(typing: TypingSwitch, source: SettingsSource, writer: SettingsWriter, github: GitHubRepositories = NoRepositories(),
+         mapPreferences: SettingsMapPreferences? = nil) {
         self.typing = typing
-        store = SettingsStore(source: source, writer: writer, github: github)
+        store = SettingsStore(source: source, writer: writer, github: github, mapPreferences: mapPreferences)
         window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsLayout.window),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
         super.init()

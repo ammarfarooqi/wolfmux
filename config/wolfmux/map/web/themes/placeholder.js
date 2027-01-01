@@ -2,27 +2,9 @@ import {
   AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
   MeshStandardMaterial, OctahedronGeometry,
 } from '../vendor/three.module.min.js';
+import { palette } from './plain-palette.mjs';
 
-export const palette = {
-  ink: '#242424',
-  muted: '#555555',
-  accent: '#235b70',
-  danger: '#9b312c',
-  markers: { blocked: '◆', lead_down: '▲', approval: '■', human_mail: '●' },
-  ui: {
-    foreground: '#242424',
-    muted: '#555555',
-    accent: '#235b70',
-    danger: '#9b312c',
-    background: '#f5f5f5',
-    surface: '#ededed',
-    border: '#a0a0a0',
-  },
-  surface: '#f5f5f5',
-  border: '#a0a0a0',
-  route: '#232323',
-  teamRoute: '#666666',
-};
+export { palette };
 export const background = '#d8d8d8';
 
 export function lights() {

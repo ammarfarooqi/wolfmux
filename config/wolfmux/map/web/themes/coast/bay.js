@@ -1,9 +1,10 @@
 import * as T from '../../vendor/three.module.min.js';
 import { bake, ball, box, drum, form, group, hoop, random, rock, stick, TAU } from './forms.js';
 
-export function ocean() {
+export function ocean(color) {
+  const tint=new T.Color(color??0x000000);
   const mat=new T.ShaderMaterial({
-    uniforms:{time:{value:0}},
+    uniforms:{time:{value:0},tint:{value:tint},tinted:{value:color?.8:0}},
     vertexShader:`
       varying vec2 point;
       void main(){
@@ -13,6 +14,8 @@ export function ocean() {
     fragmentShader:`
       varying vec2 point;
       uniform float time;
+      uniform vec3 tint;
+      uniform float tinted;
       float hash(vec2 p) {
         vec3 a=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
         a+=dot(a,a.yzx+33.33);
@@ -32,7 +35,7 @@ export function ocean() {
         col+=vec3(.00,.023,.024)*smoothstep(.48,.58,n);
         col+=vec3(.08,.18,.17)*smoothstep(.79,.82,v*.67+n*.33);
         col+=vec3(.64,.85,.83)*smoothstep(.912,.942,v*.82+n*.18);
-        gl_FragColor=vec4(col,1.);
+        gl_FragColor=vec4(mix(col,tint,tinted),1.);
         #include <colorspace_fragment>
       }`
   });

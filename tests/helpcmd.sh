@@ -124,7 +124,9 @@ COMMANDS="$(public_commands)"
 NAMES="$(printf '%s\n' "$COMMANDS" | /usr/bin/awk '{ for (i = 1; i <= NF; i++) if (i != 2) print $i }' | /usr/bin/sort -u)"
 [ -n "$NAMES" ] || { echo "no commands found in $TEAMCTL"; exit 2; }
 CTO_SUBS="$(/usr/bin/sed -n 's/^CTO_SUBCOMMANDS="\(.*\)"/\1/p' "$LIB/cto.sh")"
-POLICY_KEYS_CODE="$(/usr/bin/sed -n 's/^POLICY_KEYS="\(.*\)"/\1/p' "$LIB/policy.sh")"
+POLICY_KEYS_CODE="$(. "$LIB/breaker-policy.sh"
+  . "$LIB/policy.sh"
+  printf '%s\n' "$POLICY_KEYS")"
 MEMORY_SUBS="$(body_of cmd_memory | /usr/bin/awk '/^    [a-z]+\)/ { s = $1; sub(/\)/, "", s); print s }' | /usr/bin/tr '\n' ' ')"
 
 echo "== the spec: one file, every command, alias and sub-command"
@@ -144,7 +146,11 @@ for n in $(spec_names | /usr/bin/grep '^policy ' | /usr/bin/tr ' ' '_'); do
   k="${n#policy_}"
   case " $POLICY_KEYS_CODE preset " in *" $k "*) ;; *) out="$out extra:$n" ;; esac
 done
-report "policy stanzas are exactly POLICY_KEYS (lib/policy.sh:118) plus preset" "$out"
+report "policy stanzas are exactly POLICY_KEYS plus preset" "$out"
+run_tc "$WORK/repo" _complete -- policy breaker-
+completed="$(printf '%s\n' "$OUT" | /usr/bin/cut -f 1 | /usr/bin/sort)"
+expected="$(printf '%s\n' breaker-agent-limits breaker-check breaker-token-limit)"
+report "completion offers all three Breaker policy keys" "$([ "$RC" -eq 0 ] && [ "$completed" = "$expected" ] || echo ' incorrect keys')"
 out=""
 for s in $MEMORY_SUBS; do spec_names | /usr/bin/grep -Fxq -- "memory $s" || out="$out memory-$s"; done
 for n in $(spec_names | /usr/bin/grep '^memory ' | /usr/bin/tr ' ' '_'); do

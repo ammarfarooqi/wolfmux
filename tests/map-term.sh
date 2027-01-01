@@ -42,6 +42,10 @@ from feed import Feed
 from runtime import MapRuntime
 from server import KEY_HEADER, MapHandler, MapServer
 from term_standing import Standing
+import term_touch
+import touch
+from key_place import KeyPlace
+from test_touch import Key, message_of
 
 BROWSER = os.environ.get("WOLFMUX_PREVIEW_CHROMIUM") and shutil.which("node")
 REAL_TMUX = live.TMUX or shutil.which("tmux")
@@ -1899,6 +1903,432 @@ class Panes(Case):
         reached("done")
         self.assertEqual(page.wait(SECONDS), 0)
 
+
+class Touch(Panes):
+    """One touch, one agent. The key is made of software, and the app's side is a request on the native path."""
+    person = True
+
+    def setUp(self):
+        super().setUp()
+        self.patch(patch.object(MapHandler, "says_person", lambda handler: handler.one_header(term.PERSON_HEADER) == "1"))
+        self.key = Key(self.root)
+        self.serve()
+        self.switch()
+        self.enroll()
+        self.rights = self.httpd.terminals.touch
+
+    def enroll(self):
+        for name in ("KEY_PARENT", "KEY_OWNER"):  # Set back after the test.
+            self.patch(patch.object(touch, name, getattr(touch, name)))
+        self.place = KeyPlace(self.root).use()
+        self.place.store(self.key.public)
+
+    def native(self, path, body):
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            raw = json.dumps(body).encode()
+            ours.sendall(f"POST {path} HTTP/1.1\r\nContent-Length: {len(raw)}\r\n\r\n".encode() + raw)
+            server.NativeHandler(theirs, server.NATIVE_ADDRESS, self.httpd)
+            theirs.close()
+            answer = b"".join(iter(lambda: ours.recv(65536), b""))
+        head, _, body = answer.partition(b"\r\n\r\n")
+        return int(head.split()[1]), json.loads(body)
+
+    def ask(self, access="read", role="reader", ticket="t" * 43, project=PROJECT, team="default"):
+        return self.native("/terminal/ask", {"project": project, "team": team, "role": role, "access": access, "ticket": ticket})
+
+    def answer(self, asked, key=None):
+        return self.native("/terminal/answer", {"id": asked["id"], "signature": (key or self.key).sign(message_of(asked))})
+
+    def collect(self, ticket="t" * 43):
+        self.secret = None
+        status, answer = self.call("collect", {}, self.headers(**{term.TICKET_HEADER: ticket}))
+        if status == 200:
+            self.secret = answer["secret"]
+        return status, answer
+
+    def touched(self, access="read", role="reader"):
+        status, asked = self.ask(access, role)
+        self.assertEqual(status, 200, asked)
+        self.assertEqual(self.answer(asked), (200, {"state": "open"}))
+        status, answer = self.collect()
+        self.assertEqual(status, 200, answer)
+        return answer
+
+    def try_open(self, role="reader"):
+        return self.call("open", {"project": PROJECT, "team": "default", "role": role, "cols": 100, "rows": 30})
+
+    def assert_refused(self, answer, status, error):
+        self.assertEqual((answer[0], answer[1].get("error")), (status, error), answer)
+
+    def assert_closed(self):
+        self.assert_refused(self.collect(), 403, "grant")
+        self.assertIsNone(self.rights._right)
+
+    def later(self, seconds):
+        """The clock of the right goes on, and no other clock."""
+        self.patch(patch.object(term_touch, "time", lambda: time.time() + seconds))
+
+    def test_what_is_signed_names_the_agent_the_pane_and_the_right(self):
+        _, asked = self.ask("type")
+        body = json.loads(asked["body"])
+        item, = body["list"]["items"]
+        pane = self.identity(self.pane_of("reader"))
+        self.assertEqual(item, {
+            "agent": f"{PROJECT}/default/reader", "access": "type", "tmux": SOCKET, "pane": pane["pane_id"],
+            "pid": pane["pane_pid"], "started": pane["pane_started"], "server": self.rights._server, "lasts": 3600})
+        self.assertEqual(body["list"]["kind"], "terminal")
+        for part in ("reader", PROJECT, "read this terminal and type into it", "1 hour"):
+            self.assertIn(part, body["text"])
+        self.assertIn("Nothing can be typed", json.loads(self.ask("read")[1]["body"])["text"])
+
+    def test_a_touch_to_read_shows_the_screen_and_takes_no_key(self):
+        answer = self.touched("read")
+        self.assertEqual(answer["touch"], {"agent": f"{PROJECT}/default/reader", "access": "read"})
+        self.assertAlmostEqual(answer["until"], time.time() + 3600, delta=5)
+        self.open()
+        output = self.read()
+        self.assert_refused(self.type(b"x"), 403, "touch")
+        self.assert_refused(self.call(f"{self.number}/focus", {"focused": True}), 403, "touch")
+        self.assertEqual(self.call(f"{self.number}/resize", {"cols": 90, "rows": 20})[0], 200)
+        self.assertEqual(self.keys(), b"")
+        self.assertEqual(self.call("state")[1]["state"], "open")
+        self.assertEqual(self.call(f"{self.number}/close", {})[0], 200)
+        self.assertEqual(output.end(), "closed")
+        self.assert_refused(self.try_open(), 403, "grant")
+        text = touch.answers(str(self.data))[-1]["text"]
+        self.assertIn("reader", text)
+        self.assertIn("read this terminal", text)
+
+    def test_a_touch_to_type_types_only_for_the_person(self):
+        self.touched("type")
+        self.person = False
+        self.assert_refused(self.try_open(), 403, "person")
+        self.person = True
+        self.open()
+        self.read()
+        self.assertEqual(self.type(b"x")[0], 200)
+        wait_for(lambda: self.keys() == b"x", "the key did not arrive")
+        self.person = False
+        self.assert_refused(self.type(b"y"), 403, "person")
+        self.assertEqual(self.keys(), b"x")
+
+    def test_the_right_is_for_one_agent_and_one_open(self):
+        self.touched("type")
+        self.assert_refused(self.try_open("writer"), 403, "touch")
+        self.open()
+        self.assert_refused(self.try_open(), 403, "touch")
+        for path in (f"{'0' * 16}/resize", f"{'0' * 16}/in", f"{'0' * 16}/close"):
+            self.assert_refused(self.call(path, {}), 403, "touch")
+        self.assertEqual(Output(self.httpd.server_port, "0" * 16, self.headers()).status, 403)
+
+    def test_of_two_opens_at_once_one_wins(self):
+        self.touched()
+        target = self.rights._right.target
+        self.assertEqual([self.rights.start_open(self.secret, target) for _ in range(2)], [True, False])
+        self.rights.end_open(self.secret, None)
+        found = []
+        threads = [Thread(target=lambda: found.append(self.try_open()[0])) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sorted(found), [200, 403, 403, 403])
+
+    def test_only_the_ticket_of_the_press_collects_and_once(self):
+        asked = self.ask()[1]
+        self.assertEqual(self.collect()[0], 403)  # No touch yet.
+        self.assertEqual(self.answer(asked)[0], 200)
+        self.assertEqual([self.collect(ticket)[0] for ticket in ("u" * 43, "", "t" * 43, "t" * 43)], [403, 403, 200, 403])
+
+    def test_of_two_collects_at_once_one_wins(self):
+        self.answer(self.ask()[1])
+        headers, found = self.headers(**{term.TICKET_HEADER: "t" * 43}), []
+        threads = [Thread(target=lambda: found.append(self.call("collect", {}, headers)[0])) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sorted(found), [200, 403, 403, 403])
+
+    def test_a_right_that_nobody_collects_or_opens_in_time_is_over(self):
+        self.answer(self.ask()[1])
+        self.later(31)
+        self.assertEqual(self.collect()[0], 403)
+        self.patch(patch.object(term_touch, "time", time.time))
+        self.touched()
+        self.later(31)
+        self.assert_refused(self.try_open(), 403, "grant")
+
+    def test_the_page_cannot_reach_the_native_path_and_a_browsers_server_gives_nothing(self):
+        for path in server.NATIVE_TOUCH_PATHS:
+            connection = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=20)
+            self.addCleanup(connection.close)
+            connection.request("POST", path, b"{}", self.headers())
+            self.assertGreaterEqual(connection.getresponse().status, 400)
+        self.answer(self.ask()[1])
+        self.httpd.terminals.standing = None
+        self.assertEqual(self.collect()[0], 403)
+        self.assertEqual(self.ask()[0], 403)
+
+    def test_a_signature_works_once_in_time_and_only_from_the_key(self):
+        other = Key(self.root, "other")
+        asked = self.ask()[1]
+        self.assertEqual(self.answer(asked, other)[0], 409)
+        self.assertEqual(self.answer(asked)[0], 409)  # The number is used up.
+        self.assert_closed()
+        asked = self.ask()[1]
+        self.assertEqual(self.answer(asked)[0], 200)
+        self.assertEqual(self.answer(asked)[0], 409)
+        self.collect()
+        asked = self.ask()[1]
+        self.later(200)
+        self.assertEqual(self.answer(asked)[0], 409)
+
+    def test_a_newer_question_ends_the_older_one_and_not_the_right_that_runs(self):
+        first = self.ask()[1]
+        second = self.ask("type")[1]
+        self.assertEqual(self.answer(first)[0], 409)
+        self.assertEqual(self.answer(second)[0], 200)
+        self.collect()
+        self.open()
+        self.ask()
+        self.assertEqual(self.type(b"x")[0], 200)
+
+    def test_an_accepted_touch_ends_the_terminal_before_it(self):
+        self.touched("type")
+        self.open()
+        output = self.read()
+        first = self.secret
+        self.touched("read", "writer")
+        self.assertEqual(output.end(), "locked")
+        self.assertNotEqual(self.secret, first)
+        self.open("writer")
+
+    def test_an_answer_list_and_a_terminal_cannot_stand_in_for_each_other(self):
+        asked = self.ask()[1]
+        plan = {"v": 1, "id": asked["id"], "kind": "unblock", "items": [{"n": 0, "task": "t1", "title": "x", "reason": "y"}]}
+        answers = touch.challenge(str(self.data), plan, "x", time.time())
+        self.assertEqual(self.native("/terminal/answer", {
+            "id": asked["id"], "signature": self.key.sign(message_of(answers))})[0], 409)
+        self.assert_closed()
+        asked = self.ask()[1]
+        proof = touch.accept(str(self.data), json.loads(asked["body"])["list"], self.key.sign(message_of(asked)), time.time())
+        tree = Path(self.root) / "tree"  # A copy, because teamctl has one fixed place for the key.
+        for part in ("bin", "config"):
+            shutil.copytree(LIBRARY.parent.parent / part, tree / part, symlinks=True,
+                            ignore=shutil.ignore_patterns("build", "node_modules"))
+        self.place.use_in(tree)
+        teamctl = str(tree / "bin/teamctl")
+        with open(tree / "config/wolfmux/lib/operator.sh", "a") as library:  # As if the Mac app called, not an agent.
+            library.write("\noperator_under_agent() { return 1; }\noperator_refuse_in_check() { return 0; }\n")
+        agent = ("TEAM_ROLE", "BEADS_ACTOR", "TMUX", "TMUX_PANE", "BEADS_DIR")
+        environment = {name: value for name, value in os.environ.items()
+                       if name not in agent and not name.startswith("WOLFMUX_")}
+        environment |= {"WOLFMUX_HOME": str(tree / "config/wolfmux"), "WOLFMUX_DATA": str(self.data),
+                        "WOLFMUX_TMUX_SOCKET": SOCKET}
+        subprocess.run(["git", "init", "-q", str(tree)], check=True, timeout=COMMAND_SECONDS)  # teamctl wants a project.
+        for words, given, reason in (
+                (("item", "0"), json.dumps(proof), b"The project is not the one you confirmed."),
+                (("answer", asked["id"]), proof["signature"], b"this list is no longer waiting")):
+            done = subprocess.run([teamctl, "map", "touch", *words], input=given.encode(), env=environment, cwd=tree,
+                                  capture_output=True, timeout=COMMAND_SECONDS)
+            self.assertEqual((done.returncode, done.stdout), (77, b""), done)
+            self.assertIn(reason, done.stderr)
+
+    def test_a_changed_question_file_or_a_record_that_cannot_be_written_opens_nothing(self):
+        asked = self.ask()[1]
+        path = self.data / "map/touch" / f"open-{asked['id']}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "number": "0" * 64}))
+        self.assertEqual(self.answer(asked)[0], 409)
+        self.assert_closed()
+        asked = self.ask()[1]
+        (self.data / "map/touch/answers.jsonl").unlink(missing_ok=True)
+        (self.data / "map/touch/answers.jsonl").mkdir()
+        self.assertEqual(self.answer(asked)[0], 409)
+        self.assert_closed()
+
+    def test_an_agent_started_again_during_the_touch_stays_closed(self):
+        asked = self.ask()[1]
+        self.record("reader", **self.identity(self.pane_of("writer")))
+        self.feed._recorded_state()
+        self.assert_refused(self.answer(asked), 409, "not_running")
+        self.assert_closed()
+
+    def test_the_process_is_compared_at_the_open_too(self):
+        self.touched()
+        self.record("reader", **self.identity(self.pane_of("writer")))
+        self.feed._recorded_state()
+        self.assert_refused(self.try_open(), 403, "touch")
+
+    def test_a_right_that_ends_during_an_open_touches_no_pane(self):
+        for role in ("reader", "writer"):
+            self.touched("type")
+            terminals, look = self.httpd.terminals, self.httpd.terminals._proven_record
+
+            def look_and_lock(agent):
+                record = look(agent)
+                self.rights.end()
+                return record
+
+            with patch.object(terminals, "_proven_record", look_and_lock), patch.object(term, "Session") as session:
+                self.assert_refused(self.try_open(role), 403, "grant")
+            session.assert_not_called()
+
+    def test_a_lock_or_the_switch_during_the_look_at_the_pane_cancels_the_question(self):
+        terminals, look = self.httpd.terminals, self.httpd.terminals._proven_record
+
+        def look_and_lock(agent):
+            record = look(agent)
+            terminals.end_touch()
+            return record
+
+        with patch.object(terminals, "_proven_record", look_and_lock):
+            self.assert_refused(self.ask(), 409, "ended")
+        self.assertIsNone(self.rights._plan)
+        self.assertEqual(self.ask()[0], 200)
+
+    def test_a_new_question_ends_the_older_one_also_when_it_is_refused(self):
+        asked = self.ask()[1]
+        self.assertEqual(self.ask(role="nobody")[0], 404)
+        self.assertEqual(self.answer(asked)[0], 409)
+        self.assert_closed()
+
+    def test_a_private_screen_is_refused_before_and_after_the_touch_and_at_the_open(self):
+        private = lambda: patch.object(self.httpd.live, "is_private_pane", lambda *_: True)
+        with private():
+            self.assert_refused(self.ask(), 403, "private")
+        asked = self.ask()[1]
+        with private():
+            self.assert_refused(self.answer(asked), 403, "private")
+        self.assert_closed()
+        self.touched()
+        with private():
+            self.assert_refused(self.try_open(), 403, "private")
+        self.open()
+        output = self.read()
+        with private():
+            self.assertEqual(output.end(), "private")
+        wait_for(lambda: self.rights._right is None, "the right outlived its terminal")
+        self.assert_refused(self.try_open(), 403, "grant")
+
+    def test_a_touch_never_opens_the_cto_leads_screen(self):
+        with patch.object(term, "cto_lead", lambda _: f"{PROJECT}/default/reader"):
+            answer = self.ask()
+            self.assert_refused(answer, 403, "touch_private")
+            self.assertIn("Settings", answer[1]["text"])
+        asked = self.ask()[1]
+        with patch.object(term, "cto_lead", lambda _: f"{PROJECT}/default/reader"):
+            self.assert_refused(self.answer(asked), 403, "touch_private")
+        self.touched()
+        with patch.object(term, "cto_lead", lambda _: f"{PROJECT}/default/reader"):
+            self.assert_refused(self.try_open(), 403, "touch_private")
+
+    def test_lock_the_app_and_the_switch_end_the_right_and_the_question(self):
+        ends = (lambda: self.call("lock", {}), lambda: self.native("/terminal/end", {}), lambda: self.standing.turn_on())
+        for end in ends:
+            asked = self.ask()[1]
+            end()
+            self.assertEqual(self.answer(asked)[0], 409)
+            self.standing.turn_off()
+            self.touched()
+            self.open()
+            output = self.read()
+            end()
+            self.assertEqual(output.end(), "locked")
+            self.assert_refused(self.try_open(), 403, "grant")
+            self.standing.turn_off()
+
+    def test_with_the_switch_on_no_touch_is_asked(self):
+        self.standing.turn_on()
+        self.assert_refused(self.ask(), 409, "switch_on")
+
+    def test_a_page_that_hides_ends_the_right_but_not_the_question_in_the_app(self):
+        self.touched()
+        self.open()
+        output = self.read()
+        asked = self.ask()[1]
+        self.assertEqual(self.call("close", {})[0], 200)
+        self.assertEqual(output.end(), "closed")
+        self.assert_refused(self.try_open(), 403, "grant")
+        self.assertEqual(self.answer(asked)[0], 200)
+
+    def test_a_code_ends_the_right_by_touch(self):
+        self.touched()
+        self.open()
+        output = self.read()
+        self.unlock()
+        self.assertEqual(output.end(), "locked")
+        self.assertIsNone(self.rights._right)
+        self.open("writer")
+
+    def test_an_hour_ends_it_during_the_output_and_half_an_hour_without_a_key(self):
+        self.patch(patch.object(term, "TICK_SECONDS", 0.1))
+        for access, seconds, reason in (("read", 3601, "expired"), ("type", 1801, "idle")):
+            self.touched(access)
+            self.open()
+            output = self.read()
+            with patch.object(term_touch, "time", lambda: time.time() + seconds):
+                self.assertEqual(output.end(), reason)
+            self.assert_refused(self.try_open(), 403, "grant")
+        self.touched("read")
+        self.open()
+        with patch.object(term_touch, "time", lambda: time.time() + 1801):
+            self.assertEqual(self.call("state")[1]["state"], "open")  # Who only reads types no key.
+
+    def test_other_pages_see_that_a_terminal_is_open(self):
+        self.touched()
+        self.secret = None
+        status, seen = self.call("state")
+        self.assertEqual((status, seen["state"]), (200, "none"))
+        self.assertAlmostEqual(seen["open_until"], time.time() + 3600, delta=5)
+
+    def test_bad_requests_and_names_are_refused(self):
+        for fields in ({"access": "all"}, {"ticket": "short"}, {"access": ""}):
+            self.assertEqual(self.ask(**fields)[0], 409, fields)
+        self.assertEqual(self.ask(role="nobody")[0], 404)
+        self.assertEqual(self.native("/terminal/ask", {"project": PROJECT})[0], 400)
+        self.assertEqual(self.native("/terminal/answer", {"id": "x", "signature": 1})[0], 400)
+        for name in ("a\nb", "a\u202eb", "a\u200bb", "a" * 101, " a", "a\u2028b", "",
+                     "x Project: other", "a\u3164b", "a\u0301", "a" * 49):
+            with self.assertRaises(term_touch.TouchRefused, msg=repr(name)):
+                term_touch._shown_name(name)
+        self.assertEqual(term_touch._shown_name("a" * 48), "a" * 48)
+
+    @unittest.skipUnless(BROWSER, "set WOLFMUX_PREVIEW_CHROMIUM, and NODE_PATH to a folder with playwright")
+    def test_in_the_app_an_enrolled_key_still_uses_one_app_wide_question(self):
+        self.patch(patch.object(MapHandler, "says_person", lambda _: True))  # The Mac app says this, never the page.
+        self.serve(server.load_assets(LIBRARY / "map/web"))
+        self.switch()
+        self.rights = self.httpd.terminals.touch
+        page, reached, go = self.work_the_page("1440", "app-with-key")
+
+        reached("cancelled without opening")
+        self.assertFalse(self.call("state")[1].get("standing"))
+        self.assertFalse(self.httpd.terminals._sessions)
+        self.assert_closed()
+        go()
+
+        reached("approve app typing")
+        self.assertFalse(self.call("state")[1].get("standing"))
+        self.standing.turn_on()  # What the app does after the proof.
+        go()
+
+        reached("typing turned off")
+        self.assertFalse(self.call("state")[1].get("standing"))
+        wait_for(lambda: not self.httpd.terminals._sessions, "a terminal outlived the typing switch")
+        go()
+        self.assertEqual(page.wait(SECONDS), 0, page.stderr.read())
+        self.assert_closed()
+
+    def test_without_a_key_the_app_hears_that_none_is_set_up(self):
+        self.place.file.unlink()
+        self.assert_refused(self.ask(), 409, "setup")
+
+
+for name in dir(Panes):  # They run once, with the class they stand in.
+    if name.startswith("test_"):
+        setattr(Touch, name, None)
 
 unittest.main(argv=["map-term", *sys.argv[1:]])
 PY

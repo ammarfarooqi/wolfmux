@@ -68,13 +68,17 @@ struct GitHubRepository: Equatable, Sendable {
     let state: String?
     let login: String?
     let source: LoginSource?
-    /// The login whose token GitHub refused, in the state "expired".
+    /// The login whose sign-in expired, even if another account can read.
     var refused: String?
 
     var accountDescription: String? {
         if state == "expired" { return SettingsWords.expiredGitHubSignIn(refused) }
         if let login, let source {
-            return SettingsWords.githubAccount(login, source: source)
+            let account = SettingsWords.githubAccount(login, source: source)
+            if state == "ok", let refused {
+                return account + "\nThe GitHub sign-in of \(refused) has expired. Sign in again on this Mac."
+            }
+            return account
         }
         switch state {
         case "no_account": return SettingsWords.noGitHubAccount

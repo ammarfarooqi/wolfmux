@@ -3,6 +3,24 @@ import { createTerminalGrant } from './terminal-transport.mjs';
 const POLL_INTERVAL = 10_000;
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
+const STAYS_CLOSED = 'The terminal stays closed. Press the button again.';
+
+/** One question to the Mac app about one agent. Returns '' when the grant is open, or the words to show. */
+export async function askForTouch(app, grant, { project, team, role }, access) {
+  const before = grant.generation;
+  const ticket = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const answer = await app.postMessage({ project, team, role, access, ticket }).catch(() => null);
+  if (answer?.state === 'cancelled') return 'You cancelled, so this terminal stays closed.';
+  if (answer?.state !== 'open') return answer?.text || STAYS_CLOSED;
+  if (before !== grant.generation) return 'Terminals were locked meanwhile.';
+  try {
+    await grant.collect(ticket, project + '/' + team + '/' + role, access);
+  } catch (error) {
+    return error.message || STAYS_CLOSED;
+  }
+  return grant.open ? '' : STAYS_CLOSED;
+}
+
 export function createTerminalAccess(request, host) {
   const banner = document.createElement('aside');
   banner.className = 'map-terminal-grant';
@@ -40,6 +58,8 @@ export function createTerminalAccess(request, host) {
   let version = 0;
   // Only the Mac app has this. The page can ask it for the prompt; the app alone decides and tells the server.
   const app = globalThis.webkit?.messageHandlers?.askTyping;
+  const touchApp = globalThis.webkit?.messageHandlers?.askTerminal;
+  let touchReady = false;
 
   function paint() {
     banner.hidden = !standing && !openUntil && !message;
@@ -114,8 +134,28 @@ export function createTerminalAccess(request, host) {
     return standing ? 'on' : 'failed';
   }
 
+  // Whether a key for Touch ID is set up. Without one the app asks as before.
+  async function lookForTouch() {
+    const answer = await touchApp?.postMessage('state').catch(() => null);
+    const isReady = answer?.state === 'ready';
+    if (isReady === touchReady) return;
+    touchReady = isReady;
+    changed();
+  }
+
+  // The right of a touch is for one terminal, so it ends with it.
+  function endTouch() {
+    if (!grant.touch) return;
+    version += 1;
+    grant.forget();
+    openUntil = null;
+    paint();
+    changed();
+  }
+
   async function refresh(active) {
     const before = version;
+    lookForTouch();
     try {
       const data = await request('/state', { signal: active.controller.signal });
       if (active === polling && before === version) {
@@ -206,6 +246,10 @@ export function createTerminalAccess(request, host) {
     get needsApp() { return Boolean(app) && !standing && !grant.open; },
     get hasApp() { return Boolean(app); },
     askApp,
+    // This release uses the app's standing typing question for every terminal.
+    get needsTouch() { return false; },
+    askTouch: (target, how) => askForTouch(touchApp, grant, target, how),
+    endTouch,
     waitForPageClose() { return pageClosing; },
     start() {
       if (polling) return;

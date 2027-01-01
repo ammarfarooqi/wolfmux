@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="105" height="87" viewBox="0 0 104 85"><defs>
+<linearGradient id="brass"><stop stop-color="#9c460d"/><stop offset=".15" stop-color="#ffcf1f"/><stop offset=".37" stop-color="#fff7ac"/><stop offset=".55" stop-color="#ffcc2e"/><stop offset=".8" stop-color="#ec7d0c"/><stop offset="1" stop-color="#ffd44c"/></linearGradient>
+<linearGradient id="base" x2="0" y2="1"><stop stop-color="#6d5848"/><stop offset=".5" stop-color="#281925"/><stop offset="1" stop-color="#44242a"/></linearGradient></defs>
+<ellipse cx="52" cy="73" rx="46" ry="10" fill="#2c131e" opacity=".5"/><rect x="7" y="55" width="90" height="22" rx="11" fill="url(#base)" stroke="#190f1e" stroke-width="2"/>
+<ellipse cx="52" cy="61" rx="43" ry="11" fill="url(#brass)"/><ellipse cx="52" cy="59" rx="39" ry="10" fill="#603419"/>
+<path d="M48 12h8v18h-8" fill="url(#brass)"/><rect x="41" y="8" width="22" height="9" rx="4" fill="url(#brass)" stroke="#783010"/><ellipse cx="52" cy="9" rx="10" ry="3" fill="#fff491"/>
+<path d="M15 54q5-33 37-33t37 33q8 10-37 11T15 54" stroke="#803d0b" stroke-width="2" fill="url(#brass)"/>
+<path d="M16 53q35 8 72 0M16 57q35 9 72 0" stroke="#a6530e" stroke-width="1.3" fill="none"/>
+<path d="M28 42q3-10 16-14" stroke="#fffbd9" stroke-width="5" stroke-linecap="round" fill="none"/>
+<path d="M9 18l10 8M22 6l7 12M96 18l-10 8M83 6l-7 12" stroke="#ffdf64" stroke-width="4" stroke-linecap="round"/></svg>

@@ -161,7 +161,7 @@ lib_eval() {
     cd "$PROJECT" || exit 1
     bash -c '
       set -euo pipefail
-      for m in provider-env common registry tmuxctl worktree disk reclaim finish beads policy approvals agents views dashboard doctor brand notify inbox layout guard store; do
+      for m in provider-env common registry tmuxctl worktree disk reclaim finish destroy-plan beads policy approvals agents views dashboard doctor brand notify inbox layout guard store; do
         [ -r "$WOLFMUX_HOME/lib/$m.sh" ] || continue
         . "$WOLFMUX_HOME/lib/$m.sh"
       done
@@ -299,6 +299,32 @@ check "and it is listed with the honest reason: there is no record of how its le
   'teamctl teams 2>&1 | why_in crash | grep -qE "^  holding [0-9.]+ (KB|MB|GB): no record of how the lead ended \(crash, kill or reboot\), 0 tasks open, 0 lanes held$"'
 check "a second sweep still does not destroy it: an absence never becomes a finish" \
   'teamctl reclaim --all-teams >/dev/null 2>&1; listed crash && [ -d "$(state_of crash)" ]'
+
+# ------------------------------------------------------------------------------------
+echo "== a finished lane whose process outlives its pane"
+team_with deaf d1 d2
+(trap "" HUP; exec sleep 600) &
+DEAF=$!
+sleep 0.3
+REC="$(state_of deaf)/agents/d1.json"
+D1_DIR="$(dir_of deaf d1)"; D2_DIR="$(dir_of deaf d2)"
+/bin/cp "$REC" "$WORK/rec.stopped"
+jq --arg p "$DEAF" --arg u "$(TZ=UTC LC_ALL=C ps -o lstart= -p "$DEAF" | xargs)" '.pane_pid = $p | .pane_started_utc = $u' "$REC" >"$WORK/rec" && cat "$WORK/rec" >"$REC"
+FIN_DEAF="$(teamctl finish --team deaf 2>&1)"
+check "a stopped record whose process still runs: finish touches nothing, and names the process" \
+  '[ -d "$D1_DIR" ] && [ -d "$D2_DIR" ] && [ "$(jq -r .pane_pid "$REC")" = "$DEAF" ] && listed deaf && printf "%s" "$FIN_DEAF" | grep -q "its process $DEAF still runs.*Nothing was touched"'
+# The same process, now behind a pane that finish itself closes. restart refuses while the record names the process.
+cat "$WORK/rec.stopped" >"$REC"
+teamctl restart d1 --team deaf >/dev/null 2>&1
+sleep 1
+jq --arg p "$DEAF" --arg u "$(TZ=UTC LC_ALL=C ps -o lstart= -p "$DEAF" | xargs)" '.pane_pid = $p | .pane_started_utc = $u' "$REC" >"$WORK/rec" && cat "$WORK/rec" >"$REC"
+FIN_DEAF="$(teamctl finish --team deaf 2>&1)"
+check "finish keeps that lane, its record and the team, and names the process" \
+  '[ -d "$D1_DIR" ] && [ "$(jq -r .pane_pid "$REC")" = "$DEAF" ] && listed deaf && printf "%s" "$FIN_DEAF" | grep -q "d1: NOT parked.*kill $DEAF"'
+check "and takes the other one" '[ -n "$D2_DIR" ] && [ ! -e "$D2_DIR" ]'
+kill "$DEAF"; wait "$DEAF" 2>/dev/null
+teamctl finish --team deaf >/dev/null 2>&1
+check "once that process ended, finish takes the lane and the team" '[ -n "$D1_DIR" ] && [ ! -e "$D1_DIR" ] && ! listed deaf'
 
 # ------------------------------------------------------------------------------------
 echo "== a team that finished while one lane holds an open PR"

@@ -14,24 +14,32 @@ import re
 import secrets
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
 from threading import BoundedSemaphore, Lock, Thread
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 from urllib.parse import parse_qs, unquote
 
 from chat import MapChat
+from threads import MapThreads
 from asks import MapAsks
+from board import PATH as BOARD_PATH, BoardReads
 from commands import MAX_BODY_BYTES as MAX_COMMANDS_BYTES, CommandRefused, MapCommands, parse_body
+from hire import MapHire
 from live import LiveScreens
 from rules import Rules
+from team_options import TeamOptions
 from runtime import (
     LOOPBACK, PROBE_PATH, PROOF_HEADER, WAIT_SECONDS, MapRuntime, accept_probe,
     answering, endpoint_url, try_lock, wait_for_lock,
 )
+from schedules_read import PATH as SCHEDULES_PATH, read_schedules
 from term import MAX_TERM_BODY, PERSON_HEADER, TERM_PATH, TERM_PREFIX, TICKET_HEADER, RIGHT_HEADER, TermRefused, Terminals
 from term_standing import Standing, StandingProblem
+from term_touch import TouchRefused
+from search import MapSearch
 from send import MAX_BODY_BYTES, MapSender, Refused, parse_request
 
 KEY_HEADER = "X-Wolfmux-Map-Key"
@@ -56,6 +64,13 @@ NATIVE_ADDRESS = (CHANNEL_HOST, 1)
 CHANNEL_ADDRESSES = {b"r": (CHANNEL_HOST, 0), b"n": NATIVE_ADDRESS}
 NATIVE_SWITCH_PATH = "/typing"
 MAX_NATIVE_BODY = 64
+# One touch for one agent's terminal (term_touch.py): the names of each request's fields.
+NATIVE_TOUCH_PATHS = {
+    "/terminal/ask": ("project", "team", "role", "access", "ticket"),
+    "/terminal/answer": ("id", "signature"),
+    "/terminal/end": (),
+}
+MAX_NATIVE_TOUCH_BODY = 4096
 ALREADY_RUNNING = 3
 # The number of what the Mac app and this server say to each other. Raise it, here and
 # ServerCommand.interface in the app, when one can no longer work with the other's older side.
@@ -84,6 +99,7 @@ CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".mjs": "text/javascript; charset=utf-8",
     ".json": JSON,
+    ".mp3": "audio/mpeg",
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -217,6 +233,7 @@ class MapServer(ThreadingHTTPServer):
         self.feed = feed
         self.assets = assets
         self.rules = rules
+        self.team_options = None  # start() sets it; without it the page says that the list cannot be read
         # Other local accounts and pages can reach the port. Only holders of
         # this server's key can read the feed.
         self.key = secrets.token_urlsafe(32)
@@ -236,8 +253,12 @@ class MapServer(ThreadingHTTPServer):
         self.sender = MapSender(feed)
         self.commands = MapCommands(feed)
         self.asks = MapAsks(feed)
+        self.search = MapSearch(feed)
+        self.board = BoardReads()
         self.terminals = Terminals(feed, self.live)
         self.chat = MapChat(feed)
+        self.threads = MapThreads(feed)
+        self.hire = MapHire(feed)
 
     @property
     def endpoint(self):
@@ -297,6 +318,7 @@ class MapServer(ThreadingHTTPServer):
 
     def server_close(self):
         self.terminals.close()
+        self.board.close()
         super().server_close()
 
     def service_actions(self):
@@ -633,12 +655,13 @@ class MapHandler(BaseHTTPRequestHandler):
             # Before note_api_request: a forgotten live view must not keep the server alive.
             self.serve_agent(query, self.server.live.request)
             return
-        if path == "/api/chat":
+        if path in ("/api/chat", "/api/threads"):  # Both may carry words: same rules.
             origins = self.headers.get_all("Origin", [])
             if not self.is_same_origin() or (origins and origins != [f"http://{self.headers['Host']}"]):
                 self.send_error(403)
                 return
-            status, body = self.server.chat.request(query)
+            reader = self.server.chat if path == "/api/chat" else self.server.threads
+            status, body = reader.request(query)
             self.respond(status, JSON, body)
             return
         if path == COMMANDS_PATH:
@@ -647,17 +670,26 @@ class MapHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/asks":
             # And this one as long as the page is open.
-            self.respond(200, JSON, json.dumps(self.server.asks.response()).encode("utf-8"))
+            status, data = self.server.asks.query_response(query) if query else (200, self.server.asks.response())
+            self.respond(status, JSON, json.dumps(data).encode("utf-8"))
+            return
+        if path == BOARD_PATH:
+            status, body = self.server.board.request(self.server.feed, query)
+            self.respond(status, JSON, json.dumps(body).encode("utf-8"))
             return
         if path == "/api/session":
             self.serve_session()
             return
-        if path == "/api/coming":
+        if path == SCHEDULES_PATH:
+            self.serve_schedules()
+            return
+        if path in ("/api/coming", "/api/search"):
             origins = self.headers.get_all("Origin", [])
             if origins and origins != [f"http://{self.headers['Host']}"]:
                 self.send_error(403)
                 return
-        if path not in ("/api/snapshot", "/api/events", "/api/agent", "/api/rules", "/api/coming"):
+        if path not in ("/api/snapshot", "/api/events", "/api/agent", "/api/rules",
+                        "/api/coming", "/api/search", "/api/breaker", "/api/hire", "/api/team-options"):
             self.send_error(404)
             return
         if not self.server.note_api_request():
@@ -669,8 +701,18 @@ class MapHandler(BaseHTTPRequestHandler):
         if path == "/api/rules":
             self.serve_rules()
             return
+        if path == "/api/team-options":
+            self.serve_team_options()
+            return
         if path == "/api/coming":
             self.serve_coming()
+            return
+        if path == "/api/search":
+            self.serve_search(query)
+            return
+        if path == "/api/hire":
+            status, body = self.server.hire.response(query)
+            self.respond(status, JSON, body)
             return
         cursors = parse_qs(query, keep_blank_values=True).get("after", [])
         if path == "/api/events" and len(cursors) > 1:
@@ -683,11 +725,32 @@ class MapHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     self.send_error(400)
                     return
+            elif path == "/api/breaker":
+                if self.command != "GET" or query:
+                    self.send_error(400)
+                    return
+                result = self.server.feed.breaker()
             else:
                 result = self.server.feed.snapshot()
             body = json.dumps(result, allow_nan=False).encode("utf-8")
         except Exception:
             self.send_error(500)
+            return
+        self.respond(200, JSON, body)
+
+    def serve_schedules(self):
+        origins = self.headers.get_all("Origin", [])
+        if origins and origins != [f"http://{self.headers['Host']}"]:
+            self.send_error(403)
+            return
+        if self.server.runtime is None or not self.server.note_api_request():
+            self.send_error(503)
+            return
+        try:
+            schedules = read_schedules(self.server.runtime.shared, int(time()))
+            body = json.dumps(schedules, allow_nan=False).encode("utf-8")
+        except (OSError, sqlite3.Error, ValueError):
+            self.send_error(503)
             return
         self.respond(200, JSON, body)
 
@@ -710,6 +773,27 @@ class MapHandler(BaseHTTPRequestHandler):
             self.send_error(503)
         else:
             self.respond(200, JSON, json.dumps({"token": self.server.sender.tokens.new()}).encode("ascii"))
+
+    def serve_search(self, query):
+        try:
+            status, body = self.server.search.request(query)
+            body = json.dumps(body, allow_nan=False).encode("utf-8") if status == 200 else None
+        except Exception:
+            status, body = 500, None
+        if body is None:
+            self.send_error(status)
+        else:
+            self.respond(200, JSON, body)
+
+    def serve_team_options(self):
+        try:
+            if self.server.team_options is None:
+                raise ValueError("no options")
+            body = self.server.team_options.response()
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            self.send_error(503)
+            return
+        self.respond(200, JSON, body)
 
     def serve_rules(self):
         try:
@@ -810,6 +894,9 @@ class NativeHandler(BaseHTTPRequestHandler):
         self.answer(200, self.server.terminals.standing.state())
 
     def do_POST(self):
+        if self.path in NATIVE_TOUCH_PATHS:
+            self.serve_touch(NATIVE_TOUCH_PATHS[self.path])
+            return
         standing = self.server.terminals.standing
         try:
             length = int(self.headers.get("Content-Length", ""))
@@ -825,6 +912,32 @@ class NativeHandler(BaseHTTPRequestHandler):
             self.answer(409, {"text": str(problem)})
             return
         self.answer(200, standing.state())
+
+    def serve_touch(self, names):
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+            wanted = json.loads(self.rfile.read(length)) if 0 < length <= MAX_NATIVE_TOUCH_BODY else None
+        except (OSError, ValueError, RecursionError):
+            wanted = None
+        if (not isinstance(wanted, dict) or wanted.keys() != set(names)
+                or any(not isinstance(value, str) for value in wanted.values())):
+            self.answer(400, {"error": "bad_request", "text": "The map does not know this request."})
+            return
+        terminals = self.server.terminals
+        try:
+            if self.path == "/terminal/ask":
+                body = terminals.ask_touch(**wanted)
+            elif self.path == "/terminal/answer":
+                body = terminals.answer_touch(wanted["id"], wanted["signature"])
+            else:
+                terminals.end_touch()
+                body = {"ok": True}
+        except TermRefused as refusal:
+            self.answer(refusal.status, refusal.body)
+        except TouchRefused as refusal:
+            self.answer(409, {"error": refusal.code, "text": str(refusal)})
+        else:
+            self.answer(200, body)
 
     def answer(self, status, body):
         raw = json.dumps(body).encode("utf-8")
@@ -964,6 +1077,7 @@ def prepare_server(args, runtime, stack, idle_timeout=None, channel=None):
         MapServer(args.port, feed, assets, rules) if channel is None
         else ChannelServer(channel, feed, assets, rules)
     )
+    server.team_options = TeamOptions(args.data_dir, args.teamctl)
     server.register(runtime, idle_timeout)
     return server
 

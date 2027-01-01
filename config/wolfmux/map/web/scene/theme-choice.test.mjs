@@ -12,6 +12,7 @@ import * as animalMoves from './animal-moves.js';
 import * as figureReactions from './figure-reactions.js';
 import { fullBudget, lightBudget } from './frame-budget.mjs';
 import { createMapStatus } from '../ui/empty-state.mjs';
+import { stepLabel } from '../ui/live-activity.mjs';
 
 const { createContext, SourceTextModule, SyntheticModule } = vm;
 
@@ -40,11 +41,12 @@ function syntheticModule(context, specifier, bindings) {
 
 const script = await readFile(new URL('../main.js', import.meta.url), 'utf8');
 const archipelagoImports = ['./themes/archipelago.js', './themes/coast/panel.js'];
+const fallbackImports = [...archipelagoImports, './themes/islands.js', './scene/index.js'];
 const interfaceUrl = 'http://127.0.0.1/assets/themes/coast/interface.css';
 
 async function startPage(search, {
   missingModule, missingStylesheet = false, accessKey = null, fetch, onCreatePanel, onNotice,
-  canvas = new EventTarget(), onPanelSnapshot, onStatus,
+  canvas = new EventTarget(), onPanelSnapshot, onStatus, onRulesReader,
 } = {}) {
   const chosen = { imports: [], sheets: [] };
   const sceneClasses = new Set();
@@ -65,7 +67,8 @@ async function startPage(search, {
   function createPanel(panel, options) {
     chosen.panel = panel;
     onCreatePanel?.(options);
-    return { setConnection() {}, setSnapshot: onPanelSnapshot };
+    const navigation = onRulesReader ? { root: { append() {} } } : undefined;
+    return { setConnection() {}, setSnapshot: onPanelSnapshot, navigation };
   }
   const context = createContext({
     URL,
@@ -98,14 +101,27 @@ async function startPage(search, {
     },
   });
   const exports = new Map([
-    ['./ui/terminal-access.mjs', { createTerminalAccess: () => ({ start() {}, pause() {}, pageExit() {} }) }],
+    ['./map-sounds.mjs', await import('../map-sounds.mjs')],
+    ['./themes/choice.mjs', await import('../themes/choice.mjs')],
+    ['./themes/custom.mjs', await import('../themes/custom.mjs')],
+    ['./ui/terminal-access.mjs', { createTerminalAccess: () => ({ start() {}, pause() {}, pageExit() {}, watchDialog() {} }) }],
+    ['./ui/breaker.mjs', { createBreakerView: () => {} }],
+    ['./ui/act.mjs', { canAct: () => false, act: async () => 'off' }],
     ['./scene/index.js', { createScene(_host, { theme }) { chosen.theme = theme.name; return { canvas, setSnapshot() {} }; } }],
     ['./scene/github-marks.mjs', { sceneGithubMarks: () => [] }],
     ['./themes/islands.js', { name: 'islands', palette: {} }],
     ['./themes/placeholder.js', { name: 'placeholder', palette: {} }],
+    ['./themes/plain-palette.mjs', { palette: {} }],
     ['./themes/archipelago.js', { name: 'archipelago', palette: {}, createWorld() {} }],
+    ['./ui/monitor-view.mjs', { mountMonitor: () => ({ setSnapshot() {}, setConnection() {} }) }],
     ['./ui/coming.mjs', { createComingView: () => ({ element: {}, start() {}, pause() {} }) }],
+    ['./ui/threads.mjs', { createMessagesView: () => ({ hasUnsentText: () => false, setUnread() {} }) }],
+    ['./ui/parcel-line.mjs', { createParcelLine: () => ({ entry() {}, restore() {} }) }],
     ['./ui/empty-state.mjs', { createMapStatus }],
+    ['./ui/map-bar.mjs', { createMapBar: () => ({ set() {} }), unavailableMapDetail: () => ({}) }],
+    ['./ui/search.mjs', { createSearchView: () => ({}) }],
+    ['./ui/rules-view.mjs', { createRulesView: (read) => { onRulesReader?.(read); return {}; } }],
+    ['./ui/schedules.mjs', { createSchedulesView: () => ({}) }],
     ['./ui/index.js', { createPanel: (_host, options) => createPanel('default', options) }],
     ['./themes/coast/panel.js', { createPanel: (_host, options) => createPanel('coast', options) }],
   ]);
@@ -132,7 +148,7 @@ async function startPage(search, {
 for (const search of ['', '?theme=', '?theme=archipelago', '?theme=unknown', '?theme=__proto__']) {
   test(`${search || 'no theme'} starts Archipelago using the fixed assets`, async () => {
     assert.deepEqual(await startPage(search), {
-      theme: 'archipelago', panel: 'coast', imports: archipelagoImports, sheets: [interfaceUrl],
+      theme: 'archipelago', panel: 'coast', imports: [...archipelagoImports, './scene/index.js'], sheets: [interfaceUrl],
     });
   });
 }
@@ -140,7 +156,7 @@ for (const search of ['', '?theme=', '?theme=archipelago', '?theme=unknown', '?t
 for (const theme of ['islands', 'placeholder']) {
   test(`explicit ${theme} keeps its own panel and skips the Coast assets`, async () => {
     assert.deepEqual(await startPage(`?theme=${theme}`), {
-      theme, panel: 'default', imports: [], sheets: [],
+      theme, panel: 'default', imports: [`./themes/${theme}.js`, './scene/index.js'], sheets: [],
     });
   });
 }
@@ -148,14 +164,14 @@ for (const theme of ['islands', 'placeholder']) {
 for (const missingModule of archipelagoImports) {
   test(`unavailable ${missingModule} starts Islands`, async () => {
     assert.deepEqual(await startPage('', { missingModule }), {
-      theme: 'islands', panel: 'default', imports: archipelagoImports, sheets: [],
+      theme: 'islands', panel: 'default', imports: fallbackImports, sheets: [],
     });
   });
 }
 
 test('unavailable Coast stylesheet starts Islands without keeping the failed link', async () => {
   assert.deepEqual(await startPage('?theme=archipelago', { missingStylesheet: true }), {
-    theme: 'islands', panel: 'default', imports: archipelagoImports, sheets: [],
+    theme: 'islands', panel: 'default', imports: fallbackImports, sheets: [],
   });
 });
 
@@ -266,7 +282,7 @@ test('rules uses the authenticated GET and passes the request signal through', a
   let requestRules;
   await startPage('?theme=archipelago', {
     accessKey: 'fixture-map-key',
-    onCreatePanel: (options) => { requestRules = options.requestRules; },
+    onRulesReader: (read) => { requestRules = read; },
     fetch: async (path, options) => {
       assert.equal(path, '/api/rules');
       assert.equal(options.method ?? 'GET', 'GET');
@@ -307,6 +323,7 @@ function rendererFixture() {
 test('the Islands scene exposes the actual canvas it mounts', async () => {
   const { canvas, context, threeModule } = rendererFixture();
   const modules = new Map([
+    ['../ui/live-activity.mjs', { stepLabel }],
     ['../vendor/three.module.min.js', threeModule],
     ['./activity.js', activity],
     ['./batches.js', { createBatches() {}, disposeObject() {} }],
@@ -339,6 +356,7 @@ test('the Islands scene exposes the actual canvas it mounts', async () => {
 test('the themed scene exposes its canvas and updates step tools while activity stays working', async () => {
   const { canvas, context, threeModule } = rendererFixture();
   const modules = new Map([
+    ['../ui/live-activity.mjs', { stepLabel }],
     ['../vendor/three.module.min.js', threeModule],
     ['./activity.js', activity],
     ['./playback.js', playback],

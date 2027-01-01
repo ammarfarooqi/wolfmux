@@ -673,7 +673,7 @@ def _git_env(more):
 
 def _git(tree, end, *command, git_dir=None, env=None):
     if monotonic() >= end:
-        raise _GitFailed
+        raise subprocess.TimeoutExpired("git", 0)
     process = subprocess.Popen(
         [GIT_PATH, "--no-pager", "--git-dir=" + (git_dir or os.path.join(tree, ".git")), "--work-tree=" + tree,
          "-C", tree, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *command],
@@ -701,8 +701,9 @@ def _kill_group(process):
 def _read_all(handle, end):
     parts, size = [], 0
     while size <= GIT_OUTPUT:
-        if not select.select([handle], [], [], max(0.0, end - monotonic()))[0]:
-            raise _GitFailed
+        remaining = end - monotonic()
+        if remaining <= 0 or not select.select([handle], [], [], remaining)[0]:
+            raise subprocess.TimeoutExpired("git", max(0.0, remaining))
         part = os.read(handle, 65536)
         if not part:
             return b"".join(parts)

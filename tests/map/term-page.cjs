@@ -1,9 +1,10 @@
 // The real page against the real server, for tests/map-term.sh, which plays the human and the agent.
 // It says a word on stdout when a step is ready and goes on when a line comes back on stdin.
-// Run: node term-page.cjs ORIGIN KEY WIDTH SCREENSHOT_DIR [switch|app]
+// Run: node term-page.cjs ORIGIN KEY WIDTH SCREENSHOT_DIR [switch|app|app-with-key]
 const assert = require('node:assert/strict');
 const { createInterface } = require('node:readline');
 const { chromium } = require('playwright');
+const { selectMapAgent } = require('./map-search-page.cjs');
 
 const [origin, key, width, output, scenario] = process.argv.slice(2);
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -30,10 +31,7 @@ async function run(browser) {
   const context = await browser.newContext({ viewport: { width: Number(width), height: width === '390' ? 844 : 900 } });
   const page = await openPage(context, errors);
   try {
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill('reader');
-    await directory.getByRole('button', { name: /^reader / }).click();
+    await selectMapAgent(page, 'reader');
     const picture = page.getByLabel('Agent screen');
     await picture.waitFor({ state: 'visible' });
     await picture.press('Enter');
@@ -109,10 +107,7 @@ async function runWithTheSwitch(browser) {
   const page = await openPage(context, errors);
   const code = page.getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
   const press = async () => {
-    await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill('reader');
-    await directory.getByRole('button', { name: /^reader / }).click();
+    await selectMapAgent(page, 'reader');
     await page.getByLabel('Agent screen').getByText('reader ready').waitFor();
     const opened = page.waitForResponse((answer) => answer.url().endsWith('/api/term/open'));
     await page.getByLabel('Agent screen').press('Enter');
@@ -166,12 +161,7 @@ async function runInTheApp(browser) {
   const pane = page.getByRole('region', { name: 'Agent pane' });
   const button = page.getByRole('button', { name: 'Open with Touch ID or password' });
   const choose = async (role) => {
-    if (!await page.getByRole('region', { name: 'Directory' }).isVisible()) {
-      await page.getByRole('button', { name: 'Find teams and agents' }).click();
-    }
-    const directory = page.getByRole('region', { name: 'Directory' });
-    await directory.getByRole('searchbox').fill(role);
-    await directory.getByRole('button', { name: new RegExp(`^${role} `) }).first().click();
+    await selectMapAgent(page, role);
   };
   const asked = async (count) => {
     const end = Date.now() + 15000;
@@ -193,7 +183,7 @@ async function runInTheApp(browser) {
     await button.click();
     await asked(1);
     await page.screenshot({ path: `${output}/asking-${width}.png` });
-    await page.locator('.bay-agent-screen-button').click({ force: true });  // A second press while the prompt is open.
+    await page.locator('.bay-agent-screen-button:not([data-how])').click({ force: true });  // A second press while the prompt is open.
     await page.waitForTimeout(500);
     await asked(1);
     answer('cancelled');
@@ -268,11 +258,113 @@ async function runInTheApp(browser) {
   }
 }
 
+// The Mac app has a Touch ID key, and the browser can ask only for app-wide typing.
+async function runInTheAppWithKey(browser) {
+  const errors = [];
+  const questions = [];
+  const perAgentQuestions = [];
+  const terminalRequests = [];
+  let keyChecks = 0;
+  let answer;
+  const context = await browser.newContext({ viewport: { width: Number(width), height: 900 }, reducedMotion: 'reduce' });
+  await context.exposeFunction('madeUpPrompt', (body) => {
+    questions.push(body);
+    return new Promise((done) => { answer = done; });
+  });
+  await context.exposeFunction('madeUpTouch', (body) => {
+    if (body === 'state') {
+      keyChecks += 1;
+      return { state: 'ready' };
+    }
+    perAgentQuestions.push(body);
+    return { state: 'cancelled' };
+  });
+  await context.addInitScript(() => {
+    window.webkit = { messageHandlers: {
+      askTyping: { postMessage: (body) => window.madeUpPrompt(body) },
+      askTerminal: { postMessage: (body) => window.madeUpTouch(body) },
+    } };
+  });
+  const page = await openPage(context, errors);
+  page.on('request', (request) => {
+    if (/\/api\/term\/(open|ask)$/.test(request.url())) terminalRequests.push(request.url().split('/').pop());
+  });
+  const pane = page.getByRole('region', { name: 'Agent pane' });
+  const live = page.locator('.bay-terminal-layout[data-state="live"]');
+  const press = async (role) => {
+    await selectMapAgent(page, role);
+    const picture = pane.getByLabel('Agent screen');
+    await picture.getByText(`${role} ready`).waitFor();
+    await picture.click();
+  };
+  const asked = async (count) => {
+    const end = Date.now() + 15000;
+    while (questions.length < count && Date.now() < end) await page.waitForTimeout(25);
+    assert.equal(questions.length, count, 'the number of prompts');
+  };
+  const ready = (role) => live.locator('.xterm-rows').getByText(`${role} ready`).waitFor();
+  try {
+    await selectMapAgent(page, 'reader');
+    await pane.getByText('This lets you type into every agent in this app, until you turn typing off.').waitFor();
+    const end = Date.now() + 15000;
+    while (!keyChecks && Date.now() < end) await page.waitForTimeout(25);
+    assert.ok(keyChecks > 0, 'the app did not report the installed key');
+    assert.equal(await pane.getByRole('button', { name: 'Only read' }).count(), 0);
+    assert.equal(await pane.getByRole('button', { name: 'Read and type' }).count(), 0);
+
+    await press('reader');
+    await asked(1);
+    answer('cancelled');
+    await pane.getByText('You cancelled, so this screen stays locked. Press again to open it.').waitFor();
+    assert.deepEqual(terminalRequests, []);
+    assert.equal(await live.count(), 0);
+    await step('cancelled without opening');
+
+    await press('writer');
+    await asked(2);
+    await step('approve app typing');
+    answer('on');
+    await ready('writer');
+    await press('reader');
+    await ready('reader');
+    await asked(2);
+
+    // A fresh page with the switch already on opens both agents without asking.
+    await page.reload();
+    const turnOff = page.getByRole('button', { name: 'Turn typing off' });
+    await turnOff.waitFor();
+    await press('writer');
+    await ready('writer');
+    await press('reader');
+    await ready('reader');
+    await asked(2);
+
+    const switchedOff = page.waitForResponse((response) => response.url().endsWith('/api/term/off'));
+    await turnOff.click();
+    assert.equal((await switchedOff).status(), 200);
+    await live.waitFor({ state: 'hidden' });
+    await step('typing turned off');
+    await press('writer');
+    await asked(3);
+    answer('cancelled');
+    await pane.getByText('You cancelled, so this screen stays locked. Press again to open it.').waitFor();
+    assert.equal(await live.count(), 0);
+    assert.deepEqual(questions, [null, null, null]);
+    assert.deepEqual(perAgentQuestions, []);
+    assert.deepEqual(terminalRequests, ['open', 'open', 'open', 'open']);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.blocked), []);
+  } catch (error) {
+    console.error(errors, questions, perAgentQuestions, (await page.locator('body').innerText().catch(() => '')).slice(0, 1500));
+    throw error;
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.WOLFMUX_PREVIEW_CHROMIUM,
     args: ['--enable-unsafe-swiftshader', '--use-mock-keychain', '--password-store=basic'] });
   try {
-    await ({ switch: runWithTheSwitch, app: runInTheApp }[scenario] ?? run)(browser);
+    await ({ switch: runWithTheSwitch, app: runInTheApp, 'app-with-key': runInTheAppWithKey }[scenario] ?? run)(browser);
   } finally {
     await browser.close();
   }

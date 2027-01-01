@@ -44,6 +44,9 @@ memory-tidy|A daily clean-up of the memory of the CTO team|*|Whether the memory 
 output-offload|Long command output goes to a log|*|How much of a long output agents see changes.
 branch-template|Names of new branches|*|New branches get other names.
 layout|How the panes of the team are arranged|*|The panes of the team are arranged in another way at once.
+breaker-token-limit|New tokens per agent session|*|Sets the default session limit for this team. Zero turns it off.
+breaker-agent-limits|New tokens for individual agents|*|Use comma-separated role=limit pairs. Zero turns the limit off for that role. Use off to clear all overrides.
+breaker-check|Send runaway warnings to the team lead|on|Wolfmux reads agent transcripts in the background and warns the team lead when a threshold is reached.
 human-pane-typing|Notices in a screen that you use|idle|Wolfmux can type a notice into a screen that you are using.
 WOLFMUX_LEAD_MODEL|The model of new leads, for all teams|*|New leads start on this model. It can use more of your plan.
 WOLFMUX_LEAD_PERMISSIONS|How leads ask, for all teams|skip|Leads run every command without asking you.

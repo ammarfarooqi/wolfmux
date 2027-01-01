@@ -138,6 +138,7 @@ fi
 S="$(new_src)"
 run_install "$S" "$WORK/l1.log"
 check "clean tree installs" "[ $RC -eq 0 ] && [ -x '$HOME_N/bin/teamctl' ]"
+check "clean tree omits the Breaker test module" "[ ! -e '$HOME_N/.config/wolfmux/map/test_breaker.py' ]"
 CLEAN_FILES="$(home_files "$HOME_N")"
 
 # 2. conflict marker in an installed file

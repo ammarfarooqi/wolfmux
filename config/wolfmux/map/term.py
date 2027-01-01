@@ -20,10 +20,11 @@ import live
 from term_grant import QUIET_SECONDS, Grant, NoticeFailed
 from term_session import Session
 from term_standing import StandingProblem
+from term_touch import Target, TouchRights
 from term_window import WindowError, WindowTaken
 
 TERM_PREFIX = "/api/term/"
-TERM_PATH = re.compile(r"/api/term/(?:(ask|open|lock|session|close|off)|([0-9a-f]{16})/(in|resize|focus|close))")
+TERM_PATH = re.compile(r"/api/term/(?:(ask|open|lock|session|close|off|collect)|([0-9a-f]{16})/(in|resize|focus|close))")
 OUT_PATH = re.compile(r"/api/term/([0-9a-f]{16})/out")
 STATE_PATH = "/api/term/state"
 RIGHT_HEADER = "X-Map-Term"
@@ -128,7 +129,8 @@ class Terminals:
         self._stop = Event()
         self._ticking = False
         self._quiet = {}  # The last key of a CTO lead's screen under the app's switch, on both clocks.
-        self.grant = Grant(self._end_all)
+        self.grant = Grant(self._end_all, on_new=self.end_touch)
+        self.touch = TouchRights(lambda: feed.data_dir)  # The app's made-up map has no folder.
         self.standing = None  # The app's switch. Only the server that the app started has one.
 
     def request(self, method, path, body, ticket, secret, runtime, person=False):
@@ -149,11 +151,14 @@ class Terminals:
         if action in ("session", "close", "off"):
             _fields(body)
             return getattr(self, f"_all_{action}")()
-        self._need_right(secret)
+        if action == "collect":
+            _fields(body)
+            return self._collect(ticket)
+        by_touch = self._need_right(secret, action or session_action, number)
         if action == "open" or session_action == "in":
-            self._need_person(secret, person)
+            self._need_person(secret, person, by_touch)
         if action == "open":
-            return self._open(secret, *_fields(body, "project", "team", "role", "cols", "rows"))
+            return self._open(secret, by_touch, *_fields(body, "project", "team", "role", "cols", "rows"))
         return getattr(self, f"_{session_action}")(self._session(number), body)
 
     def read(self, path, secret):
@@ -161,14 +166,14 @@ class Terminals:
         match = OUT_PATH.fullmatch(path)
         if match is None:
             raise _no_terminal()
-        self._need_right(secret)
+        self._need_right(secret, "out", match[1])
         session = self._session(match[1])
         self._need_first_reader(session)
         reader = session.attach_reader()
         with self._lock:
             self._readers = {**self._readers, reader: session}
         try:
-            self._need_right(secret)  # Locked since the first question: that lock could not see this reader.
+            self._need_right(secret, "out", match[1])  # Locked since the first question: that lock could not see this reader.
         except TermRefused:
             self.leave(session, reader)
             raise
@@ -200,13 +205,21 @@ class Terminals:
 
     # --- requests ----------------------------------------------------------------------------------
 
-    def _need_right(self, secret):
+    def _need_right(self, secret, action, number=None):
+        """A code or the switch opens every agent. A touch opened one, and only for what it named.
+        True for a touch: the caller keeps that answer, because the right can end while the request still runs."""
+        self._check_touch()
+        if self.touch.holds(secret):
+            if not self.touch.allows(secret, action, number):
+                raise TermRefused(403, "touch", "Your touch does not allow this. Ask for a new one.")
+            return True
         if not self.grant.accepts(secret):
             raise _locked()
+        return False
 
-    def _need_person(self, secret, person):
+    def _need_person(self, secret, person, by_touch):
         """A right without an end types only for the person, not for a fault in the page."""
-        if not person and self.grant.is_standing(secret):
+        if not person and (by_touch or self.grant.is_standing(secret)):
             raise TermRefused(403, "person", "Click the screen and type again.")
 
     def _all_session(self):
@@ -216,7 +229,7 @@ class Terminals:
         return answer
 
     def _all_close(self):
-        """The page hides or goes. The right stays."""
+        """The page hides or goes. The right stays, but not one by touch."""
         self._end_all("closed")
         return {"ok": True}
 
@@ -238,8 +251,14 @@ class Terminals:
         return session
 
     def _state(self, ticket, secret):
+        self._check_touch()
+        by_touch = self.touch.state(secret)
+        if by_touch is not None:
+            return {**by_touch, "open_until": by_touch["until"]}
         try:
-            return self.grant.state(ticket, secret)
+            answer = self.grant.state(ticket, secret)
+            until = self.touch.until()
+            return answer if until is None else {**answer, "open_until": until}
         except NoticeFailed:
             raise TermRefused(503, "notice", "This Mac could not show the notice that terminals are open, "
                                              "so they stay locked. Ask again.") from None
@@ -257,7 +276,7 @@ class Terminals:
         except OSError:
             raise TermRefused(503, "unavailable", "Terminals cannot be opened on this map.") from None
 
-    def _open(self, secret, project, team, role, cols, rows):
+    def _open(self, secret, by_touch, project, team, role, cols, rows):
         cols, rows = _whole(cols, *COLS), _whole(rows, *ROWS)
         if not all(isinstance(name, str) and name for name in (project, team, role)):
             raise _bad()
@@ -265,19 +284,31 @@ class Terminals:
         with self._opening:
             record = self._proven_record(agent)
             is_cto = agent == cto_lead(self._feed.data_dir)
+            if by_touch:
+                self._need_touched(is_cto)
             if is_cto and not self.grant.may_open_cto_lead(secret):
                 raise TermRefused(403, "unlock", "This screen needs an unlock of its own.")
-            base = [live.TMUX, "-N", "-L", live.socket_name(getattr(self._feed, "socket_path", None))]
-            self._make_room(agent, project, team)
-            number = secrets.token_hex(8)
-            folder = Path(self._feed.data_dir) / "state" / project
-            folder = folder if team == "default" else folder / "teams" / team
+            base = [live.TMUX, "-N", "-L", self._socket()]
+            if by_touch and not self.touch.start_open(secret, self._target(agent, record)):
+                if not self.touch.holds(secret):
+                    raise _locked()
+                raise TermRefused(403, "touch", "Your touch was for another terminal, or it is used up. Ask for a new one.")
+            opened = None
             try:
-                session = Session(base, number, agent, record, folder / "agents" / f"{role}.json", cols, rows)
-            except WindowTaken:
-                raise TermRefused(409, "other_map", "This team is open in another map.") from None
-            except (WindowError, OSError):
-                raise TermRefused(503, "tmux", "The terminal could not be opened. Try again.") from None
+                self._make_room(agent, project, team)
+                number = secrets.token_hex(8)
+                folder = Path(self._feed.data_dir) / "state" / project
+                folder = folder if team == "default" else folder / "teams" / team
+                try:
+                    session = Session(base, number, agent, record, folder / "agents" / f"{role}.json", cols, rows)
+                except WindowTaken:
+                    raise TermRefused(409, "other_map", "This team is open in another map.") from None
+                except (WindowError, OSError):
+                    raise TermRefused(503, "tmux", "The terminal could not be opened. Try again.") from None
+                opened = number
+            finally:
+                if by_touch:
+                    self.touch.end_open(secret, opened)
             with self._lock:
                 self._sessions = {**self._sessions, number: session}
                 if is_cto and self.grant.is_standing(secret):
@@ -288,11 +319,78 @@ class Terminals:
             session.end("map_ended")
         if start:
             Thread(target=self._tick, daemon=True).start()
-        if not self.grant.accepts(secret):  # Locked while this one opened: the lock could not see it yet.
+        # Locked while this one opened: the lock could not see it yet.
+        if not (self.touch.allows(secret, "out", number) if by_touch else self.grant.accepts(secret)):
             self._drop(session, "locked")
-            self._need_right(secret)
+            raise _locked()
+        if by_touch and session.reason is not None:
+            self.touch.ended(number)
         size = session.size
         return {"id": number, "shared": session.shared, "cols": size[0], "rows": size[1]}
+
+    # --- one touch for one agent ----------------------------------------------------------------------
+
+    def ask_touch(self, project, team, role, access, ticket):
+        """The app asks, on its own path: what its sheet shows and the finger signs."""
+        turn = self.touch.drop_question()
+        if not all(isinstance(name, str) and name and "/" not in name for name in (project, team, role)):
+            raise _bad()
+        if self.standing is None:
+            raise _locked()
+        if self.grant.is_switch_on():
+            raise TermRefused(409, "switch_on", "Typing into agents is on, so this terminal opens without a touch.")
+        agent = f"{project}/{team}/{role}"
+        record = self._proven_record(agent)
+        self._need_touched(agent == cto_lead(self._feed.data_dir))
+        return self.touch.prepare(self._target(agent, record), access, ticket, turn)
+
+    def answer_touch(self, number, signature):
+        """The signature is good and the pane is still the one that was signed: the page may collect."""
+        plan, turn = self.touch.take(number, signature)
+        agent = plan.target.agent
+        record = self._proven_record(agent)
+        self._need_touched(agent == cto_lead(self._feed.data_dir))
+        if self._target(agent, record) != plan.target:
+            raise TermRefused(409, "not_running", "This agent was started again meanwhile. Press the button again.")
+        self.grant.drop()
+        self._end_sessions("locked")
+        self.touch.give(plan, turn)
+        return {"state": "open"}
+
+    def end_touch(self):
+        """Lock, the switch, another right, or the app: the Mac sleeps, its screen locks, or the app ends."""
+        number = self.touch.end()
+        with self._lock:
+            session = self._sessions.get(number)
+        if session is not None:
+            self._drop(session, "locked")
+
+    def _collect(self, ticket):
+        answer = self.touch.collect(ticket) if self.standing is not None else None
+        if answer is None:
+            raise _locked()
+        return answer
+
+    @staticmethod
+    def _need_touched(is_cto):
+        if is_cto:
+            raise TermRefused(403, "touch_private", "A touch does not open this lead's screen. Turn on \"Let me type into "
+                                                    "agents\" in the app's Settings, or use the code.")
+
+    def _socket(self):
+        return live.socket_name(getattr(self._feed, "socket_path", None))
+
+    def _target(self, agent, record):
+        return Target(agent, self._socket(), *self._screens.recorded_pane(record))
+
+    def _check_touch(self):
+        over = self.touch.check()
+        if over is None:
+            return
+        with self._lock:
+            session = self._sessions.get(over[0])
+        if session is not None:
+            self._drop(session, over[1])
 
     def _proven_record(self, agent):
         try:
@@ -367,6 +465,7 @@ class Terminals:
         repeated, refusal = session.type(seq, data)
         if not repeated and (refusal is None or refusal.typed):
             self.grant.key_typed()
+            self.touch.key_typed(session.number)
             self._key_typed(session)
         if refusal is not None:
             raise _not_typed(refusal, repeated)
@@ -399,12 +498,20 @@ class Terminals:
     # --- ends --------------------------------------------------------------------------------------
 
     def _drop(self, session, reason):
+        self.touch.ended(session.number)
         session.end(reason)
         with self._lock:
             self._sessions = {number: kept for number, kept in self._sessions.items() if kept is not session}
             self._quiet = {number: last for number, last in self._quiet.items() if number in self._sessions}
 
     def _end_all(self, reason):
+        if reason == "closed":
+            self.touch.end_right()
+        else:
+            self.touch.end()
+        self._end_sessions(reason)
+
+    def _end_sessions(self, reason):
         with self._lock:
             sessions = {*self._sessions.values(), *self._readers.values()}
         # Side by side: each waits for its window.
@@ -429,6 +536,7 @@ class Terminals:
         """Runs only while a terminal is open."""
         while not self._stop.wait(TICK_SECONDS):
             self.grant.check()
+            self._check_touch()
             with self._lock:
                 sessions = list(self._sessions.values())
                 if not sessions:

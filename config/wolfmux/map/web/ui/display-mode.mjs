@@ -1,4 +1,6 @@
 const preferenceKey = 'wolfmux-map-detail';
+const choices = [['auto', 'Automatic'], ['full', 'Full'], ['light', 'Light']];
+const knownChoice = (choice) => choices.some(([value]) => value === choice);
 
 export function displayPolicy(choice, status) {
   return {
@@ -7,7 +9,7 @@ export function displayPolicy(choice, status) {
   };
 }
 
-export function createDisplayMode(apply, doc = document) {
+export function createDisplayMode(apply, doc = document, appPreference, inline = false) {
   const element = doc.createElement('div');
   element.className = 'bay-render-mode';
   const picker = doc.createElement('details');
@@ -18,6 +20,11 @@ export function createDisplayMode(apply, doc = document) {
   element.append(picker, note);
   const summary = doc.createElement('summary');
   summary.className = 'bay-card';
+  const modeLabel = inline ? doc.createElement('span') : summary;
+  if (inline) {
+    modeLabel.setAttribute('data-map-detail-mode', '');
+    summary.append(modeLabel);
+  }
   const menu = doc.createElement('div');
   menu.className = 'bay-render-menu bay-card';
   menu.setAttribute('role', 'group');
@@ -28,11 +35,15 @@ export function createDisplayMode(apply, doc = document) {
   picker.append(summary, menu);
 
   let choice = 'auto';
-  try {
-    const stored = doc.defaultView.localStorage.getItem(preferenceKey);
-    if (stored === 'light' || stored === 'full') choice = stored;
-  } catch {
-    // The switch remains usable in a browser that blocks storage.
+  if (appPreference) {
+    if (knownChoice(appPreference.choice)) choice = appPreference.choice;
+  } else {
+    try {
+      const stored = doc.defaultView.localStorage.getItem(preferenceKey);
+      if (knownChoice(stored)) choice = stored;
+    } catch {
+      // The switch remains usable in a browser that blocks storage.
+    }
   }
   let machine;
   let requested;
@@ -44,7 +55,7 @@ export function createDisplayMode(apply, doc = document) {
 
   function showAppliedMode() {
     const label = appliedMode === 'light' ? 'Light' : appliedMode === 'full' ? 'Full' : 'Map detail';
-    summary.textContent = label;
+    modeLabel.textContent = label;
     summary.setAttribute('aria-label', {
       light: 'Map detail: Light, your choice', full: 'Map detail: Full',
     }[appliedMode] ?? label);
@@ -78,23 +89,32 @@ export function createDisplayMode(apply, doc = document) {
     );
   }
 
-  for (const [value, title] of [['auto', 'Automatic'], ['full', 'Full'], ['light', 'Light']]) {
+  function setChoice(value) {
+    if (!knownChoice(value) || (value === choice && !loadError)) return false;
+    choice = value;
+    requested = undefined;
+    show();
+    return true;
+  }
+
+  for (const [value, title] of choices) {
     const button = doc.createElement('button');
     button.type = 'button';
     button.textContent = title;
     button.addEventListener('click', () => {
       picker.open = false;
       summary.focus();
-      if (value === choice && !loadError) return;
-      choice = value;
-      requested = undefined;
+      if (!setChoice(value)) return;
+      if (appPreference) {
+        appPreference.choose(choice);
+        return;
+      }
       try {
         if (choice === 'auto') doc.defaultView.localStorage.removeItem(preferenceKey);
         else doc.defaultView.localStorage.setItem(preferenceKey, choice);
       } catch {
         // Keep the explicit preference for this page.
       }
-      show();
     });
     controls.set(value, button);
     menu.append(button);
@@ -110,7 +130,8 @@ export function createDisplayMode(apply, doc = document) {
   show();
 
   return {
-    element,
+    element, button: summary,
+    setChoice,
     setOverviewDetail(detail) {
       overviewNote = {
         loading: 'Loading detailed figures…',

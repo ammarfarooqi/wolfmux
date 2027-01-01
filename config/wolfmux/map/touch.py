@@ -8,10 +8,13 @@ is worth nothing, because any program of the same user can say it.
     challenge()  the list, its text and a one-time number, for the app to show and sign
     accept()     raises Refused unless the signature is good; a number works for one try only
     signed_item()   checks the same signature once more, for one answer, just before it is sent
-    enroll()     stores the public key; the caller has proven the person at a terminal and the word
+    stored_key() the public key and its date, from the one place that only an administrator can write
+    ask_test(), take_test()   one touch that changes nothing, after the key was set up
     ask_change(), take_change(), spend()   the same for one settings change (lib/settings-proof.sh)
 
 The first signed line says what the signature is for, so one for a list is none for a setting.
+The Mac app has the public key stored by one fixed command behind the administrator window of macOS
+(TouchSetup.swift). Nothing here writes it, moves its place or takes a key from anywhere else.
 The touch does not protect against other programs that run under your account. The prompt and the
 text show the same short code, and answers() and changes() list all that was ever accepted.
 """
@@ -29,12 +32,12 @@ import secrets
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import unicodedata
 
 PURPOSE = "wolfmux map: send this answer list as the human"
 SETTINGS_PURPOSE = "wolfmux settings: change this one setting as the human"
+TEST_PURPOSE = "wolfmux touch id: a test that changes nothing"
 KEY_PURPOSE = "wolfmux settings: this key of this provider"
 LIFE = 120
 CLOCK_SLACK = 5
@@ -51,8 +54,12 @@ P256_HEAD = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d0301070342000
 P256_LENGTH = len(P256_HEAD) + 64
 SIGNATURE_LIMIT = 72
 
-KEY_FILE = "key.json"
-OFFER_FILE = "offered.pub"
+# Fixed: no argument, variable or setting leads anywhere else, and there is no second place.
+KEY_PARENT = "/Library/Application Support"
+KEY_FOLDER = "Wolfmux"
+KEY_OWNER = 0
+KEY_LIMIT = 4096
+TEST_FILE = "test.json"
 ANSWERS_FILE = "answers.jsonl"
 USED_FILE = "settings.jsonl"
 USED_WAIT = 10
@@ -259,13 +266,27 @@ def _pem(content):
     return f"-----BEGIN PUBLIC KEY-----\n{lines}-----END PUBLIC KEY-----\n"
 
 
-def _openssl(arguments, given=b""):
+def _openssl(arguments, given=b"", fds=()):
     try:
         done = subprocess.run([OPENSSL, *arguments], input=given, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              env={"PATH": "/usr/bin:/bin"}, timeout=OPENSSL_SECONDS, check=False)
+                              env={"PATH": "/usr/bin:/bin"}, timeout=OPENSSL_SECONDS, check=False, pass_fds=fds)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refused(f"{OPENSSL} could not check the signature") from error
     return done.returncode, done.stdout
+
+
+@contextlib.contextmanager
+def _in_pipe(content):
+    """The number of a pipe that holds these few bytes. No other program can change them, unlike a file."""
+    out, into = os.pipe()
+    try:
+        try:
+            os.write(into, content)
+        finally:
+            os.close(into)
+        yield out
+    finally:
+        os.close(out)
 
 
 def _is_signed(public, signed, signature):
@@ -275,50 +296,117 @@ def _is_signed(public, signed, signature):
         return False
     if not 0 < len(content) <= SIGNATURE_LIMIT:
         return False
-    with tempfile.TemporaryDirectory(prefix="wolfmux-touch-") as place:
-        key, proof = os.path.join(place, "key.pem"), os.path.join(place, "signature")
-        with open(key, "w", encoding="ascii") as target:
-            target.write(_pem(_key_bytes(public)))
-        with open(proof, "wb") as target:
-            target.write(content)
-        code, said = _openssl(["dgst", "-sha256", "-verify", key, "-signature", proof], signed)
+    with _in_pipe(_pem(_key_bytes(public)).encode("ascii")) as key, _in_pipe(content) as proof:
+        code, said = _openssl(["dgst", "-sha256", "-verify", f"/dev/fd/{key}", "-signature", f"/dev/fd/{proof}"],
+                              signed, (key, proof))
     return code == 0 and said.strip() == b"Verified OK"
 
 
-def offered(data):
-    """The public key the app made and wants to use. It has no power until enroll()."""
-    with _folder(data) as folder:
-        text = _read(folder, OFFER_FILE)
-    if text is None:
-        raise Refused("the Mac app has offered no key yet")
-    _key_bytes(text.strip())
-    return text.strip()
+def _only_root_writes(fd, kind):
+    info = os.fstat(fd)
+    return kind(info.st_mode) and info.st_uid == KEY_OWNER and not stat.S_IMODE(info.st_mode) & 0o022
 
 
-def enroll(data, public, now):
-    """Only after the proof of a person at a terminal and the word. Returns the key's name."""
-    content = _key_bytes(public)
-    if _openssl(["pkey", "-pubin", "-noout"], _pem(content).encode())[0] != 0:
-        raise Refused("this is not a key of the Mac app")
-    with _folder(data) as folder:
-        _write(folder, KEY_FILE, {"v": 1, "key": public, "enrolled": int(now)})
-        for name in os.listdir(folder):
-            if name.startswith(("open-", "change-")):
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(name, dir_fd=folder)
-    return key_name(public)
+def _open_part(name, folder=None):
+    """A folder of the key's place. None when it is not there."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Refused("the place of the Touch ID key is not a plain folder") from error
+    if not _only_root_writes(fd, stat.S_ISDIR):
+        os.close(fd)
+        raise Refused("the place of the Touch ID key can be changed without an administrator")
+    return fd
 
 
-def _has_key(data):
-    """Is there a key file at all? One that cannot be read is an error later, not "no key"."""
-    return os.path.lexists(os.path.join(data, "map", "touch", KEY_FILE))
+def _open_key(folder, name):
+    try:
+        return os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Refused("the Touch ID key is not a plain file") from error
 
 
-def _enrolled(folder):
-    text = _read(folder, KEY_FILE)
-    if text is None:
+def _key_file():
+    """The text and the date of this user's key file, or None. Every step is checked on what is open."""
+    parent = _open_part(KEY_PARENT)
+    if parent is None:
+        return None
+    try:
+        folder = _open_part(KEY_FOLDER, parent)
+    finally:
+        os.close(parent)
+    if folder is None:
+        return None
+    try:
+        fd = _open_key(folder, f"touch-{os.getuid()}.json")
+    finally:
+        os.close(folder)
+    if fd is None:
+        return None
+    if not _only_root_writes(fd, stat.S_ISREG) or os.fstat(fd).st_nlink != 1:
+        os.close(fd)
+        raise Refused("the Touch ID key can be changed without an administrator")
+    with os.fdopen(fd, "rb") as source:
+        return source.read(KEY_LIMIT + 1), int(os.fstat(fd).st_mtime)
+
+
+def stored_key():
+    """{"key", "name", "since"} of the key that was set up, or None. Read anew each time."""
+    found = _key_file()
+    if found is None:
+        return None
+    content, since = found
+    try:
+        text = content.decode("ascii")
+    except UnicodeDecodeError as error:
+        raise Refused("the Touch ID key cannot be read") from error
+    if len(content) > KEY_LIMIT:
+        raise Refused("the Touch ID key cannot be read")
+    public = _parsed(text, "the Touch ID key", {"v": int, "key": str})["key"]
+    _key_bytes(public)
+    return {"key": public, "name": key_name(public), "since": since}
+
+
+def _enrolled():
+    stored = stored_key()
+    if stored is None:
         raise Refused("Touch ID is not set up")
-    return _parsed(text, KEY_FILE, {"key": str})["key"]
+    return stored["key"]
+
+
+# --- one test touch -----------------------------------------------------------------------------
+
+def test_message(data, number, ends):
+    """The bytes of the test touch. TouchSetup.swift builds the same ones."""
+    return "\n".join([TEST_PURPOSE, "v1", f"data {data}", f"number {number}", f"ends {ends}", ""]).encode()
+
+
+def ask_test(data, now):
+    asked = {"v": 1, "data": _place(data), "number": secrets.token_hex(32), "ends": int(now) + LIFE,
+             "key": key_name(_enrolled())}
+    with _folder(data) as folder:
+        _write(folder, TEST_FILE, asked)
+    return asked
+
+
+def take_test(data, signature, now):
+    """Return only when the stored key signed the last test, in time. The number is used up either way."""
+    with _folder(data) as folder:
+        text = _take(folder, TEST_FILE)
+    if text is None:
+        raise Refused("there is no open test: start it again in the app")
+    asked = _parsed(text, TEST_FILE, {"number": str, "ends": int, "key": str})
+    if not asked["ends"] - LIFE - CLOCK_SLACK <= now <= asked["ends"]:
+        raise Refused("the test touch is too old: start it again in the app")
+    public = _enrolled()
+    signed = test_message(_place(data), asked["number"], asked["ends"])
+    if not hmac.compare_digest(asked["key"], key_name(public)) or not _is_signed(public, signed, signature):
+        raise Refused("the signature does not fit the key that was set up")
+    return "the key works"
 
 
 # --- one list -----------------------------------------------------------------------------------
@@ -359,7 +447,7 @@ def challenge(data, plan, text, now, human="human", seen=()):
     asked = {"v": 1, "id": plan["id"], "data": _place(data), "number": secrets.token_hex(32),
              "ends": int(now) + LIFE, "body": _canonical({"count": len(items), "human": human, "list": plan, "seen": list(seen), "text": text})}
     with _folder(data) as folder:
-        public = _enrolled(folder)
+        public = _enrolled()
         asked = {**asked, "key": key_name(public)}
         _write(folder, f"open-{plan['id']}.json", asked)
     return asked
@@ -377,7 +465,7 @@ def accept(data, plan, signature, now):
             raise Refused("there is no open question for this list: open it again in the app")
         asked = _parsed(text, name, {"id": str, "number": str, "ends": int, "body": str, "key": str})
         body = _parsed(asked["body"], name, {"count": int, "list": dict, "text": str})
-        public = _enrolled(folder)
+        public = _enrolled()
         if not asked["ends"] - LIFE - CLOCK_SLACK <= now <= asked["ends"]:
             raise Refused("the touch is too old: open the list again in the app")
         if asked["id"] != plan["id"] or _canonical(body["list"]) != _canonical(plan) or body["count"] != len(items):
@@ -396,7 +484,7 @@ def signed_item(data, proof, place, now):
     kinds = {"id": str, "body": str, "number": str, "ends": int, "key": str, "signature": str}
     proof = _parsed(proof, "the proof", kinds)
     with _folder(data) as folder:
-        public = _enrolled(folder)
+        public = _enrolled()
     if not proof["ends"] - LIFE - CLOCK_SLACK <= now <= proof["ends"] + SENDING:
         raise Refused("the touch is too old: prepare the list again")
     signed = message(_place(data), proof["id"], digest(proof["body"]), proof["number"], proof["ends"])
@@ -508,12 +596,12 @@ def _checked_change(change):
 
 def ask_change(data, change, now):
     """What the app gets to show and to sign. Nothing is changed by asking."""
-    if not _has_key(data):  # nothing can be signed: only to show, and nothing is written
+    if stored_key() is None:  # nothing can be signed: only to show, and nothing is written
         return {"v": 1, "id": "", "data": _place(data), "number": "", "ends": 0, "key": "", "body": _canonical(_checked_change(change))}
     asked = {"v": 1, "id": secrets.token_urlsafe(16), "data": _place(data), "number": secrets.token_hex(32),
              "ends": int(now) + LIFE, "body": _canonical(_checked_change(change))}
     with _folder(data) as folder:
-        asked = {**asked, "key": key_name(_enrolled(folder))}
+        asked = {**asked, "key": key_name(_enrolled())}
         _clear_old_changes(folder, now)
         _write(folder, f"change-{asked['id']}.json", asked)
     return asked
@@ -538,7 +626,7 @@ def take_change(data, change_id, signature, now):
         if text is None:
             raise Refused("there is no open question for this change: choose it again in the app")
         asked = _parsed(text, name, {"id": str, "number": str, "ends": int, "body": str, "key": str})
-        public = _enrolled(folder)
+        public = _enrolled()
     if not asked["ends"] - LIFE - CLOCK_SLACK <= now <= asked["ends"]:
         raise Refused("the touch is too old: choose the change again in the app")
     signed = settings_message(_place(data), change_id, digest(asked["body"]), asked["number"], asked["ends"])
@@ -632,18 +720,6 @@ def _change(line):
 
 # --- for lib/settings-proof.sh ------------------------------------------------------------------
 
-def _enroll_offered(data, name, now):
-    public = offered(data)
-    if not hmac.compare_digest(key_name(public), name):
-        raise Refused("the Mac app offers another key now: start again")
-    return enroll(data, public, now)
-
-
-def _enrolled_name(data):
-    with _folder(data) as folder:
-        return key_name(_enrolled(folder))
-
-
 COMMANDS = {
     "ask": lambda data, now: _canonical(ask_change(data, json.loads(sys.stdin.read(FILE_LIMIT)), now)),
     "take": lambda data, now, change_id: _canonical(take_change(data, change_id, sys.stdin.read(1024), now)),
@@ -653,9 +729,9 @@ COMMANDS = {
     "log": lambda data, now: "\n".join(_canonical(line) for line in changes(data)),
     "item": lambda data, now, place: _canonical(signed_item(data, sys.stdin.read(FILE_LIMIT), place, now)),
     "answers": lambda data, now: "\n".join(_canonical(line) for line in answers(data)),
-    "offered": lambda data, now: key_name(offered(data)),
-    "enrolled": lambda data, now: _enrolled_name(data),
-    "enroll": lambda data, now, name: _enroll_offered(data, name, now),
+    "key": lambda data, now: _canonical(stored_key() or {"none": True}),
+    "test": lambda data, now: _canonical(ask_test(data, now)),
+    "tested": lambda data, now: take_test(data, sys.stdin.read(1024), now),
 }
 
 

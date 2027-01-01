@@ -1,0 +1,114 @@
+.wm-focus-view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--paper, #fafffd);
+  background: #0c263b;
+  color-scheme: dark;
+  font: 500 15px/1.44 system-ui, sans-serif;
+  pointer-events: auto;
+}
+.wm-focus-view[open] { display: flex; flex-direction: column; overflow: hidden }
+.wm-focus-view::backdrop { background: #0c263b }
+.wm-focus-view .wm-focus-header {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px clamp(12px, 4vw, 54px);
+  border-bottom: 1px solid var(--line, #294b5b);
+  background: #0a2235;
+}
+.wm-focus-header nav { display: flex; gap: 6px; flex-wrap: wrap }
+:is(.bay-ui, .wm-ui) .wm-focus-header button,
+:is(.bay-ui, .wm-ui) button.wm-focus-entry {
+  min-height: 44px;
+  padding: 5px 10px;
+  border: 1px solid var(--line, #294b5b);
+  border-radius: 8px;
+}
+.wm-focus-header nav button:first-child { color: var(--mint, #75f5c2) }
+.wm-focus-header button:disabled { opacity: .55; cursor: default }
+.wm-focus-view :focus-visible { outline: 3px solid var(--warm, #ffd16b); outline-offset: 2px }
+.wm-focus-content {
+  flex: 1;
+  overflow: auto;
+  width: 100%;
+  min-height: 0;
+  padding: clamp(12px, 4vw, 54px);
+}
+.wm-focus-identity, .wm-focus-layout { max-width: 1300px; margin-inline: auto }
+.wm-focus-identity {
+  grid-area: identity;
+  width: 100%;
+  display: grid;
+  gap: 8px;
+}
+.wm-focus-identity h1 {
+  margin: 0;
+  font-size: clamp(26px, 4vw, 48px);
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.wm-focus-identity p { margin: 2px 0 0; color: var(--muted, #bad0db); overflow-wrap: anywhere }
+.wm-focus-portrait {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: clamp(125px, 26vh, 275px);
+  overflow: hidden;
+  border: 1px solid var(--line, #294b5b);
+  border-radius: 14px;
+  background: #071c2d;
+  color: var(--mint, #75f5c2);
+}
+.wm-focus-portrait[hidden] { display: none }
+.wm-focus-portrait :is(img, canvas, svg) { width: 100%; height: 100%; object-fit: contain }
+.wm-focus-layout {
+  display: grid;
+  grid-template-columns: minmax(225px, 1fr) minmax(0, 2.45fr);
+  grid-template-areas: "identity terminal" "details terminal";
+  grid-template-rows: auto 1fr;
+  gap: 14px;
+  align-items: start;
+}
+.wm-focus-details { grid-area: details; display: grid; gap: 10px }
+.wm-focus-terminal { grid-area: terminal }
+.wm-focus-card, .wm-focus-terminal {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  border: 1px solid var(--line, #294b5b);
+  border-radius: 12px;
+  background: #0a2235;
+}
+.wm-focus-layout h2 { margin: 0 0 8px; font-size: 15px; font-weight: 650 }
+.wm-focus-layout p { margin: 0 }
+.wm-focus-layout ol { padding-inline-start: 1.25em; margin: 0 }
+.wm-focus-layout li + li { margin-top: .65em }
+.wm-focus-age { display: block; color: var(--muted, #bad0db); font-size: 12px }
+.wm-focus-layout meter { width: min(100%, 220px); margin-top: 6px }
+.wm-focus-terminal .bay-agent-pane { margin: 0; --pane-height: min(56dvh, 600px) }
+.wm-focus-terminal .bay-live-screen { min-block-size: min(42dvh, 480px); max-block-size: min(56dvh, 600px) }
+.wm-focus-terminal .bay-agent-stage[data-phase="idle"] { min-block-size: min(28dvh, 340px) }
+.wm-focus-wait { color: var(--warm, #ffd16b); padding-top: 8px }
+.wm-focus-view > .map-terminal-grant { position: static; align-self: flex-end; margin: 8px 12px }
+@media (max-width: 650px) {
+  .wm-focus-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "identity" "terminal" "details";
+    grid-template-rows: auto;
+  }
+  .wm-focus-identity { grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 12px }
+  .wm-focus-portrait { height: 110px }
+  .wm-focus-terminal .bay-agent-stage[data-phase="idle"] { min-block-size: 80px }
+}
+.wm-focus-notes { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line, #294b5b) }
+.wm-focus-card ol { list-style: none; padding: 0 }

@@ -22,6 +22,8 @@ from types import MappingProxyType
 
 from asks import (FIRST_VERSION, MAX_SHOWN, MAX_SHOWN_CHARS, asker_problem, digest, human_name, locked_out,
                   request_rows, stores)
+from breaker import BreakerRead, agent_states
+from git_activity import GitActivity
 from github import GitHub
 from live import pane_record
 from request_card import FIELDS as CARD_FIELDS
@@ -132,19 +134,21 @@ class FeedClosed(Exception):
 
 def _require_store(path):
     try:
-        mode = os.lstat(path).st_mode
+        info = os.lstat(path)
     except (FileNotFoundError, NotADirectoryError):
         raise StoreProblem("Store missing") from None
     except OSError:
         raise StoreProblem("Store unreadable") from None
-    if stat.S_ISLNK(mode):
+    if stat.S_ISLNK(info.st_mode):
         raise StoreProblem("Store unreadable")
-    if not stat.S_ISREG(mode):
+    if not stat.S_ISREG(info.st_mode):
         raise StoreProblem("Store missing")
+    return info
 
 
-def _open_store(path, mode):
-    db = sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True, timeout=0.05)
+def _open_store(path, mode, *, check_same_thread=True):
+    db = sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True, timeout=0.05,
+                         check_same_thread=check_same_thread)
     try:
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA schema_version").fetchone()  # The first read is what opens the file.
@@ -154,11 +158,11 @@ def _open_store(path, mode):
     return db
 
 
-@contextmanager
-def _store(path):
+def _store_connection(path, *, check_same_thread=True):
+    options = {} if check_same_thread else {"check_same_thread": False}
     _require_store(path)
     try:
-        db = _open_store(path, "ro")
+        db = _open_store(path, "ro", **options)
     except sqlite3.OperationalError as error:
         if "unable to open database file" not in str(error):
             raise
@@ -166,8 +170,14 @@ def _store(path):
         # another SQLite closed it last, or it is a copy. With mode=rw and query_only no row can change and
         # no store is made. SQLite may make -wal and -shm, and may move pending content into the store on closing.
         _require_store(path)
-        db = _open_store(path, "rw")
+        db = _open_store(path, "rw", **options)
     db.row_factory = sqlite3.Row
+    return db
+
+
+@contextmanager
+def _store(path):
+    db = _store_connection(path)
     try:
         db.execute("BEGIN")
         version = db.execute("SELECT schema_version FROM meta").fetchone()
@@ -387,6 +397,9 @@ def _project(spec, *, recorded=False):
                 "state": state,
                 "model": agent.get("model"), "branch": agent.get("branch"),
                 "context_percent": int(context[1]) if context else None,
+                "context_text": agent.get("context"), "model_label": agent.get("label"), "engine": agent.get("family"),
+                # "exited" and "auth-failed" are both "stopped" above; the Monitor says which.
+                "stopped_as": agent["state"] if state == "stopped" and agent["state"] != "stopped" else None,
                 "cpu_percent": agent.get("cpu_percent"), "rss_kb": agent.get("rss_kb"),
                 "wrote_at": _iso(wrote_at) if wrote_at is not None else None,
                 "tasks": [], "approval": None, "doing": None,
@@ -731,7 +744,9 @@ class Feed:
         self._thread = None
         projects, records = self._recorded_state()
         self._agent_index = MappingProxyType(records)
+        self._breaker = BreakerRead()
         self._github = GitHub(self._github_places)
+        self._git_activity = GitActivity()
         self._cache = {
             "at": _iso(time()), "projects": projects, "trouble": [], "blocked": [],
             "problems": [{"project": None, "what": "Live state is still being read."}, *self._folder_problems()],
@@ -801,7 +816,8 @@ class Feed:
                     }
                     records[key].update({
                         "role": role, "waiting": None,
-                        "_project": path.name, "_team": name, "_store": path / "store.db",
+                        "_activity_branch": record.get("branch"),
+                        "_project": path.name, "_team": name, "_store": path / "store.db", "_state_dir": team_path,
                         "_address": role if name == "default" else f"{name}.{role}",
                         "open": dict.fromkeys(_OPEN_FIELDS),
                     })
@@ -846,6 +862,11 @@ class Feed:
         with self._lock:
             return self._agent_index
 
+    def breaker(self):
+        with self._lock:
+            records, projects = self._agent_index, self._cache['projects']
+        return self._breaker.collect(records, agent_states(projects))
+
     def pane_records(self) -> Mapping[str, dict]:
         """The separate lookup of /api/live, from the same registry walk."""
         return self._pane_index
@@ -880,9 +901,13 @@ class Feed:
             pass
         return result
 
-    def human_requests(self) -> dict:
+    def human_requests(self, *, summary=False, focus=None) -> dict:
         """Read fresh request states even when the dashboard refresh is still running."""
+        from asks import focused_request, request_summaries
+
         batches, unread = {}, []
+        summaries = []
+        selected = None
         cutoff = _iso(time() - 86400)
         request_stores = stores(self)
         locked = locked_out(self, request_stores)
@@ -896,10 +921,20 @@ class Feed:
                     if key in locked:
                         unread.append(key)
                     else:
+                        project_summary = request_summaries(db, key) if summary else []
+                        project_focus = focused_request(db, focus[1]) if focus and focus[0] == key else None
                         batches[key] = request_rows(db, cutoff)
+                        summaries.extend(project_summary)
+                        if project_focus is not None:
+                            selected = _request_item(key, path.parent, project_focus)
             except (OSError, sqlite3.Error, StoreProblem, ValueError):
                 unread.append(key)
-        return _request_page(batches, unread, request_stores)
+        page = _request_page(batches, unread, request_stores)
+        if summary:
+            page["summary"] = summaries
+        if focus:
+            page["focus"] = selected
+        return page
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -922,7 +957,8 @@ class Feed:
         recent = self._with_github_lines(recent, github["events"])
         served_at = _iso(time(), timespec="milliseconds")
         stale_seconds = max(0, int(_timestamp(served_at) - _timestamp(cache["at"])))
-        return {**cache, "github": github["github"], "prs": github["prs"],
+        activity = self._git_activity.view(self._agent_index, self._pane_index)
+        return {**cache, "activity_events": activity, "github": github["github"], "prs": github["prs"],
                 "trouble": [*cache["trouble"], *github["trouble"]],
                 "served_at": served_at, "stale_seconds": stale_seconds, "recent_events": recent}
 
@@ -943,6 +979,7 @@ class Feed:
             if self._process is not None:
                 self._kill_group(self._process)
             thread = self._thread
+        self._git_activity.close()
         self._github.close(CLOSE_TIMEOUT)
         if thread is not None:
             thread.join(CLOSE_TIMEOUT)
@@ -1190,6 +1227,8 @@ class Feed:
                     "task": task["id"], "title": task["title"], "since": task["since"],
                     "why": row["why"], "agent_running": state == "running" if state is not None else None,
                 })
+        for agent in agents.values():
+            agent["tasks_known"] = True
         return trouble, blocked, version < 3 or not can_count_done or not can_read_class
 
     def _mail_preview(self, project, row, endpoint, identities):

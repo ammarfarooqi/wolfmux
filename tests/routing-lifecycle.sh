@@ -103,6 +103,17 @@ wait_for_lead_request_server() {
   return 1
 }
 
+wait_for_rotation_lock_release() {
+  local lock="$1/rotate.lock" deadline=$((SECONDS + 20)) kind='' started='' pid=''
+  while [ -d "$lock" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 0.1; done
+  [ -d "$lock" ] || return 0
+  if [ -r "$lock/by" ]; then read -r kind started _ <"$lock/by" || true; fi
+  if [ -r "$lock/pid" ]; then read -r pid <"$lock/pid" || true; fi
+  printf 'routing-lifecycle: %s still held after 20s (kind: %s, PID: %s, acquired: %s)\n' \
+    "$lock" "${kind:-unknown}" "${pid:-unknown}" "${started:-unknown}" >&2
+  return 1
+}
+
 tc start opus --no-attach --skip-beads || exit 1
 agents="$(find "$WOLFMUX_DATA/state" -name agents -type d | head -1)"
 wait_for_lead_request_server || exit 1
@@ -295,8 +306,13 @@ out="$(as lead task choices 'specific mechanical task' --class mechanical --spaw
 check 'a specific task can staff a lane with mixed ordinary classes' '[ "$rc" -eq 0 ] && [ "$(agent choices .route_why)" = "Fixture reason" ]'
 out="$(as lead restart choices)"; rc=$?
 check 'restart refuses ambiguous active classes' '[ "$rc" -eq 64 ] && [[ "$out" = *"multiple ready task classes"* ]]'
+# The rotate command returns when the replacement launches. Its watcher keeps
+# the lock until the stub acknowledges the first prompt.
+choices_run="$(dirname "$agents")/run/choices"
+touch "$choices_run/test-accept-rotation" || exit 1
 out="$(as lead rotate choices --now)"; rc=$?
 check 'rotation can relaunch a recorded model for compatible mixed work' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
+wait_for_rotation_lock_release "$choices_run" || exit 1
 out="$(as lead restart choices --model haiku --why 'This model serves both assignments')"; rc=$?
 check 'restart can recover mixed work with a compatible explicit choice and reason' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
 as lead close "$choice2" -r 'fixture complete' >/dev/null || exit 1
@@ -306,6 +322,7 @@ out="$(as lead restart choices --why 'Fresh decision')"; rc=$?
 check 'a fresh restart reason is recorded' '[ "$rc" -eq 0 ] && [ "$(agent choices .route_why)" = "Fresh decision" ]'
 out="$(as lead rotate choices --now)"; rc=$?
 check 'rotation preserves an earlier exception without reusing its reason as authorization' '[ "$rc" -eq 0 ] && [ "$(agent choices .model)" = haiku ]'
+wait_for_rotation_lock_release "$choices_run" || exit 1
 
 as choices tasks >/dev/null || exit 1
 choices_sid="$(agent choices .session_id)"
@@ -318,6 +335,7 @@ check 'status preserves the pending model when the launch family serves a differ
 out="$(as lead rotate choices --now)"; rc=$?
 as choices tasks >/dev/null
 check 'rotation applies an approved pending model after an answer from the old model' '[ "$rc" -eq 0 ] && [ "$(agent choices .launched_model)" = sonnet ] && [ "$(agent choices .session_id)" != "$choices_sid" ]'
+wait_for_rotation_lock_release "$choices_run" || exit 1
 
 choices_sid="$(agent choices .session_id)"
 mkdir -p "$(dirname "$agents")/auth" "$WOLFMUX_CLAUDE_PROJECTS/fixture"

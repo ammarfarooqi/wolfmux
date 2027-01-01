@@ -419,6 +419,7 @@ export function createChat(requestChat, requestSend) {
   return {
     section,
     revealComposer,
+    hasUnsentText: () => [...threads.values()].some(({ draft }) => Boolean(draft)),
     follow(receiver, active) {
       const next = receiver?.id ?? null;
       const changed = next !== (current?.receiver.id ?? null);

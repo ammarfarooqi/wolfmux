@@ -92,7 +92,8 @@ codex_notify_record() {
   [ -n "$JQ_BIN" ] || return 0
   id="$(printf '%s' "${1:-}" | "$JQ_BIN" -r 'select(.type == "agent-turn-complete") | .["thread-id"] // empty' 2>/dev/null || true)"
   [ -n "$id" ] || return 0
-  ( codex_notify_load && codex_record_thread "$INBOX_ROLE" "$id" ) >/dev/null 2>&1 || true
+  ( codex_notify_load && codex_record_thread "$INBOX_ROLE" "$id" &&
+    _breaker_can_queue && _breaker_detach codex "$id" Stop ) >/dev/null 2>&1 || true
   return 0
 }
 

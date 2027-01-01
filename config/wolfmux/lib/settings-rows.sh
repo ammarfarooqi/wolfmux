@@ -60,7 +60,7 @@ settings_catalog() {
 2|reader-model|team|policy|2||Reading helper model|Choose the model used for reading helpers.|Agent restart|
 2|restore-on-limit|team|policy|2||Restore at usage limit|Report the limit or use another model when restoring a lead.|Next command|
 2|WOLFMUX_RESTORE_ON_LIMIT|owner|config|2||Default restore at usage limit|Choose what to do when restoring a lead at its usage limit.|Next command|
-2|model|team|agent-model|2||Agent models|See what each agent starts on next.|Agent restart, or at once with the "switch now" choice|
+2|model|team|agent-model|2||Agent models|Choose the model an agent starts with.|Agent restart, or sooner if you choose to switch now|
 2|WOLFMUX_MODEL_POLICY|owner|config|2||Model versions|Follow the newest models or use the built-in versions.|New agents|
 2|WOLFMUX_FABLE_MODEL|owner|config|2|advanced|Fable model ID|Fix the alias to an exact model ID.|New agents|
 2|WOLFMUX_OPUS_MODEL|owner|config|2|advanced|Opus model ID|Fix the alias to an exact model ID.|New agents|
@@ -110,6 +110,9 @@ settings_catalog() {
 5|worker-rotation|team|policy|1||Worker conversation rotation|Start a fresh conversation when a worker's old one is full.|Next command|
 5|lead-rotation|team|policy|1||Lead conversation rotation|Start a fresh conversation when a lead's old one is full.|Next command|
 5|context-budget|team|policy|1||Lead context budget|Size at which a lead gets a fresh conversation.|Next command|
+5|breaker-token-limit|team|policy|1||Runaway check token limit|Set the default new-token limit for each agent session. Set zero to turn the limit off.|Next reading|
+5|breaker-agent-limits|team|policy|1||Runaway check limits by agent|Use role=limit pairs separated by commas. Use zero for a role with no limit or off to clear the overrides.|Next reading|
+5|breaker-check|team|policy|1||Runaway warnings to the lead|Read agent transcripts in the background and warn the lead when a threshold is reached.|Next agent hook|
 5|task-context|team|policy|1||Conversation per task|Start a fresh conversation for each task.|Next command|
 5|output-offload|team|policy|1||Long command logs|Write long command output to a log.|Off: next command. On: agent restart|
 5|WOLFMUX_OFFLOAD|owner|config|2||Default long command logs|Write long command output to a log.|Off: next command. On: agent restart|
@@ -137,8 +140,8 @@ settings_catalog() {
 7|layout|team|layout|1||Pane layout|Arrange a team's terminal panes.|At once; the owner default: next command|
 7|WOLFMUX_LAYOUT|owner|config|2||Default pane layout|Arrange a team's terminal panes.|At once; the owner default: next command|
 7|WOLFMUX_SPLASH|owner|config|2||Wolf splash picture|Show the wolf when a team opens.|Next command|
-7|map-scene|app|app-text|2||Map scene|Choose the world the Map shows.|Decided with the build: this setting does not exist yet|
-7|map-detail|app|app-detail|2||Map detail|Choose automatic, light or full detail.|At once|
+7|map-scene|app|app-scene|2||Map scene|Choose the world the Map shows.|At once|
+7|map-detail|app|app-detail|2||Map detail|Choose automatic, light or full detail for Archipelago.|At once|
 7|WOLFMUX_MAP_GITHUB|owner|config|2||GitHub alerts on the Map|Checks pull requests using a GitHub account found on this Mac.|At once|
 7|WOLFMUX_MAP_GITHUB_LOGINS|owner|config|2|advanced|GitHub accounts|The Map finds an account for each repository. An override is optional.|At once|
 7|appearance|app|app-info|1|shown|Light or dark|Follows macOS appearance.|-|

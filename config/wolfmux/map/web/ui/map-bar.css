@@ -1,0 +1,192 @@
+.map-bar {
+  --bar-surface: var(--wm-surface, var(--glass, #0c263c));
+  --bar-line: var(--wm-border, var(--line, #7893a5));
+  --bar-ink: var(--wm-foreground, var(--bay-ink, #fff));
+  --bar-muted: var(--wm-muted, var(--muted, #a7c8db));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  color: var(--bar-ink);
+  font: 600 14px/1.25 system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.bay-ui .map-bar {
+  --bar-surface: var(--glass, #0c263c);
+  --bar-line: var(--line, #7893a5);
+  --bar-ink: var(--paper, #eff9fc);
+  --bar-muted: var(--muted, #a7c8db);
+}
+
+.bay-ui .bay-header:has(.map-bar) {
+  left: 22px;
+  right: 22px;
+  max-width: none;
+  z-index: 3;
+}
+.wm-map-header {
+  grid-area: overview;
+  position: relative;
+  z-index: 3;
+}
+.wm-ui:has(.wm-map-header) {
+  grid-template-areas:
+    'overview overview overview'
+    'directory . detail'
+    'legend legend detail'
+    'activity activity activity';
+}
+.wm-map-header .wm-overview {
+  flex: none;
+  align-self: center;
+  flex-wrap: nowrap;
+  height: 44px;
+  gap: 8px;
+  padding-block: 0;
+}
+.wm-map-header .wm-overview h1 {
+  font: 700 14px/1.1 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.wm-bar-summary {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+}
+.wm-bar-summary .wm-freshness { grid-column: 1 / -1; margin-inline-start: 0; }
+.wm-map-header .wm-freshness { position: relative; padding: 0; }
+.map-bar-brand .map-wolf { width: 26px; height: 26px; color: var(--wm-accent); flex: none; }
+.map-bar-brand .wm-home {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  background: transparent;
+}
+
+.map-bar-brand { flex: none; min-width: 44px; pointer-events: auto; }
+.bay-ui .map-bar .map-bar-brand .bay-brand { height: 44px; min-height: 44px; padding-block: 0; }
+.map-bar-brand .bay-brand svg { width: 28px; height: 28px; }
+.map-bar-brand .bay-brand strong { font-size: 15px; line-height: 1.08; }
+.map-bar-brand .bay-brand span { font-size: 10px; line-height: 1.15; }
+
+.map-bar .map-bar-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0 12px;
+  margin: 0;
+  border: 1px solid var(--bar-line);
+  border-radius: 11px;
+  background: var(--bar-surface);
+  color: var(--bar-ink);
+  box-shadow: none;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.map-bar .map-bar-button:hover { filter: brightness(1.12); }
+.map-bar .map-bar-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.map-bar .map-bar-attention[data-has-requests],
+.map-bar .map-bar-attention.bay-urgent {
+  color: #3b250e;
+  border-color: #ffd27d;
+  background: #ffcf65;
+  font-weight: 750;
+}
+.map-bar .map-bar-attention:not([data-has-requests]):not(.bay-urgent) { color: var(--bar-muted); }
+.map-bar .map-bar-attention > svg,
+.map-bar .map-bar-attention > .map-questions-alert-indicator { display: none; }
+.map-bar .map-bar-attention .map-questions-entry-label { display: inline; }
+.map-bar-count {
+  min-width: 1.45em;
+  text-align: center;
+  border-radius: 5px;
+  padding-inline: 3px;
+  background: color-mix(in srgb, var(--bar-ink) 12%, transparent);
+}
+.map-bar > .map-bar-search { margin-inline-start: auto; }
+
+.map-bar-more { position: relative; }
+.map-bar-menu {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(300px, calc(100vw - 24px));
+  max-height: min(75dvh, 480px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--bar-line);
+  border-radius: 12px;
+  background: var(--bar-surface);
+  box-shadow: 0 8px 26px #0005;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.map-bar-menu[hidden], .map-bar-description[hidden] { display: none; }
+.map-bar-menu .map-bar-button {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: start;
+  align-content: center;
+  gap: 2px 6px;
+  padding: 5px 9px;
+  border-color: transparent;
+  background: transparent;
+  white-space: normal;
+}
+.map-bar-menu .map-bar-button:hover,
+.map-bar-menu .map-bar-button:focus-visible { background: color-mix(in srgb, var(--bar-ink) 12%, var(--bar-surface)); }
+.map-bar-description { display: block; flex-basis: 100%; color: var(--bar-muted); font-size: 12px; font-weight: 500; }
+.map-bar-menu .bay-render-mode { position: static; }
+.map-bar-menu .bay-render-mode summary::marker,
+.map-bar-menu .bay-render-mode summary::-webkit-details-marker { display: none; }
+.map-bar-menu .bay-render-menu,
+.map-bar-menu .bay-render-note { position: static; width: auto; margin: 4px 8px; }
+.map-bar-menu .bay-render-menu { display: grid; gap: 4px; padding: 4px; }
+.map-bar-menu details:not([open]) .bay-render-menu { display: none; }
+.map-bar-menu .bay-render-menu button {
+  min-height: 44px;
+  border: 1px solid var(--bar-line);
+  border-radius: 8px;
+  background: var(--bar-surface);
+  color: inherit;
+}
+.map-bar-menu .bay-render-menu button[aria-pressed="true"] { font-weight: 800; }
+.map-bar-menu .bay-card.map-bar-button { border-color: transparent; }
+.map-bar-detail > [data-map-detail-mode] { color: var(--bar-muted); }
+.map-bar-warnings .wm-breaker-button-short { display: none; }
+.map-bar-warnings .wm-breaker-button-label { display: inline; }
+
+@media (max-width: 1100px) {
+  .map-bar { gap: 6px; }
+  .bay-ui .bay-header:has(.map-bar) { left: 12px; right: 12px; }
+  .bay-ui .map-bar-brand .bay-brand { min-width: 44px; padding-inline: 7px; }
+  .map-bar-brand .bay-brand > div, .wm-map-header .wm-overview > :not(.wm-home) { display: none; }
+  .wm-map-header .wm-overview { padding-inline: 0; }
+  .map-bar > .map-bar-attention { margin-inline-start: auto; }
+  .map-bar-menu { left: calc(-44px - 6px); }
+}
+
+@media (max-width: 760px) {
+  .wm-ui:has(.wm-map-header) {
+    grid-template: 'overview' auto '.' minmax(0, 1fr) 'body' auto 'legend' auto 'activity' auto / minmax(0, 1fr);
+  }
+}

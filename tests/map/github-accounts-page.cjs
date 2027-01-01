@@ -2,12 +2,11 @@
 const assert = require('node:assert/strict');
 const { createInterface } = require('node:readline');
 const { chromium } = require('playwright');
+const { openMapSearch } = require('./map-search-page.cjs');
 
 const [url, theme] = process.argv.slice(2);
 const ISLANDS = theme === 'islands';
-const ALERTS = ISLANDS ? '.map-alerts-entry' : '.bay-alerts-entry';
 const DRAWER = ISLANDS ? '.wm-alert-drawer' : '.bay-drawer';
-const DIRECTORY = ISLANDS ? '.wm-drawer-button' : 'button[aria-label="Find teams and agents"]';
 const SHOP = 'example-org/shop';
 
 const answers = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -39,21 +38,27 @@ async function main() {
         return last === JSON.stringify(wanted);
       }).catch((error) => { throw new Error(`wanted ${JSON.stringify(wanted)}, last ${last}: ${error.message}`); });
     }
-    const alerts = page.locator(ALERTS).filter({ visible: true });
+    const attention = page.getByRole('button', { name: /^What needs me / });
+    const indicator = attention.locator('.map-questions-alert-indicator:not([hidden])');
+    const drawer = page.locator(DRAWER).filter({ visible: true });
     async function warned(text) {
-      await alerts.first().waitFor();
-      if (!await page.locator(DRAWER).filter({ visible: true }).count()) await alerts.first().click();
-      await page.locator(DRAWER).getByText(text, { exact: true }).first().waitFor();
+      await indicator.waitFor({ state: 'attached' });
+      if (!await drawer.count()) {
+        await attention.click();
+        await page.getByRole('dialog', { name: 'What needs me' })
+          .getByRole('button', { name: /^Approvals and alerts / }).click();
+      }
+      await drawer.getByText(text, { exact: true }).first().waitFor();
     }
 
     // Nothing is set, and only the second account can read the repository.
     await page.goto(url.replace('/#', '/?theme=' + theme + '#'));
     await served(true, 'ok', 'ok', 'two', 'detected');
-    assert.equal(await alerts.count(), 0, 'on by default, and nothing to warn about');
+    assert.equal(await indicator.count(), 0, 'on by default, and nothing to warn about');
 
     await ask('settings two');
     await served(true, 'ok', 'ok', 'two', 'set');
-    assert.equal(await alerts.count(), 0);
+    assert.equal(await indicator.count(), 0);
 
     await ask('settings one');
     await served(true, 'ok', 'no_access', null, null);
@@ -85,11 +90,11 @@ async function main() {
     await ask('says two quiet');
     await ask('accounts all');
     await served(true, 'ok', 'ok', 'two', 'detected');
-    await alerts.first().waitFor({ state: 'hidden' });
+    await indicator.waitFor({ state: 'detached' });
     await page.keyboard.press('Escape');
-    await page.locator(DIRECTORY).filter({ visible: true }).first().click();
+    const search = await openMapSearch(page);
     // The pull request has an agent, so it is on the agent's card; the directory says that the repository was read.
-    const directory = page.locator('.map-github-directory').filter({ visible: true });
+    const directory = search.locator('.map-github-directory');
     await directory.locator('.map-github-row').filter({ hasText: SHOP }).filter({ hasText: 'Checked' }).waitFor();
     assert.equal(await directory.getByText('No agent branch has an open pull request.').count(), 0);
 

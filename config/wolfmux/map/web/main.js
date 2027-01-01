@@ -1,11 +1,21 @@
-import { createScene } from './scene/index.js';
 import { sceneGithubMarks } from './scene/github-marks.mjs';
-import * as islands from './themes/islands.js';
-import * as placeholder from './themes/placeholder.js';
+import { palette as plainPalette } from './themes/plain-palette.mjs';
+import { mountMonitor } from './ui/monitor-view.mjs';
 import { createPanel as createDefaultPanel } from './ui/index.js';
 import { createComingView } from './ui/coming.mjs';
+import { createMessagesView } from './ui/threads.mjs';
 import { createMapStatus } from './ui/empty-state.mjs';
+import * as mapActs from './ui/act.mjs';
 import { createTerminalAccess } from './ui/terminal-access.mjs';
+import { addPicker, dressPage, loadChoice, ownLook } from './themes/choice.mjs';
+import { renameSnapshot } from './themes/custom.mjs';
+import { createParcelLine } from './ui/parcel-line.mjs';
+import { createBreakerView } from './ui/breaker.mjs';
+import { createMapBar, unavailableMapDetail } from './ui/map-bar.mjs';
+import { createSearchView } from './ui/search.mjs';
+import { createRulesView } from './ui/rules-view.mjs';
+import { createSchedulesView } from './ui/schedules.mjs';
+import { createMapSounds } from './map-sounds.mjs';
 
 const keyName = 'wolfmux-map-key';
 const fragment = new URLSearchParams(window.location.hash.slice(1));
@@ -23,11 +33,13 @@ if (fragmentKey !== null) {
 
 const sceneHost = document.querySelector('#scene');
 const panelHost = document.querySelector('#panel');
-const defaultTheme = 'archipelago';
-const requested = new URLSearchParams(window.location.search).get('theme');
-const selectedTheme = requested === 'islands' || requested === 'placeholder' || requested === 'archipelago'
-  ? requested : defaultTheme;
-let look = selectedTheme === 'placeholder' ? placeholder : islands;
+const options = new URLSearchParams(window.location.search);
+const choice = await loadChoice(options, window);
+const selectedTheme = choice.base;
+// Minimal draws no 3D, so the 3D code is loaded only for the themes that draw a scene.
+const minimal = selectedTheme === 'minimal';
+let look = minimal ? { palette: plainPalette }
+  : selectedTheme === 'placeholder' ? await import('./themes/placeholder.js') : null;
 let createPanel = createDefaultPanel;
 if (selectedTheme === 'archipelago') {
   let css;
@@ -50,9 +62,10 @@ if (selectedTheme === 'archipelago') {
     css?.remove();
   }
 }
-const theme = look.createWorld ? look : {
-  ...look, palette: { ...placeholder.palette, ...look.palette, ui: look.palette.ui },
-};
+look ??= await import('./themes/islands.js');
+const theme = ownLook(look.createWorld ? look : {
+  ...look, palette: { ...plainPalette, ...look.palette, ui: look.palette.ui },
+}, choice.own);
 
 const { palette } = theme;
 const colors = {
@@ -72,14 +85,20 @@ for (const [name, color] of Object.entries(colors)) {
   if (color) document.documentElement.style.setProperty(`--map-ui-${name}`, color);
 }
 
+dressPage(document, choice);
+const sounds = createMapSounds(window, document);
+
 function select(agentId, event) {
   scene.select(agentId);
   panel.select(agentId, event);
 }
 
-const scene = createScene(sceneHost, {
+const makeScene = minimal
+  ? (await import('./themes/minimal.js')).createMinimalScene : (await import('./scene/index.js')).createScene;
+const scene = makeScene(sceneHost, {
   theme, overlay: panelHost,
   onSelect: select,
+  onCharacterPress: sounds.character,
   onSelectTeam: (teamId) => {
     scene.select(null);
     panel.selectTeam?.(teamId);
@@ -94,14 +113,31 @@ const scene = createScene(sceneHost, {
   onOverflow: (count) => panel.setOverflow?.(count),
   onZoomLevel: (level) => panel.setZoom?.(level),
 });
-const displayMode = scene.setRenderMode
-  ? (await import('./ui/display-mode.mjs')).createDisplayMode(scene.setRenderMode)
-  : null;
+const detailMenu = scene.setRenderMode ? await import('./ui/display-mode.mjs') : null;
+const appDetail = window.webkit?.messageHandlers?.mapDetailChoice;
+const displayMode = detailMenu?.createDisplayMode(scene.setRenderMode, document, appDetail && {
+  choice: window.wolfmuxMapDetail ?? options.get('detail'),
+  choose: (choice) => appDetail.postMessage(choice),
+}, true) ?? null;
+if (appDetail && displayMode) window.addEventListener('wolfmux-map-detail', () => displayMode.setChoice(window.wolfmuxMapDetail));
 const coming = createComingView((signal) => request('/api/coming', signal, { denyOnForbidden: false }));
 const terminalAccess = createTerminalAccess(requestTerminal, panelHost);
+const messagesView = createMessagesView((query, signal) => request(`/api/threads?${query}`, signal), {
+  requestChat, requestSend,
+});
+const parcelLine = createParcelLine({
+  request: (path, signal) => request(path, signal),
+  showQuestion: (trigger, key) => panel.showParcelQuestion?.(trigger, key),
+  getRequests: () => panel.parcelRequests?.(),
+  showAlerts: () => panel.showParcelAlerts?.(),
+  showActivity: () => panel.showParcelActivity?.(),
+  onEvents: (events) => panel.addParcelEvents?.(events),
+  watchDialog: terminalAccess.watchDialog,
+});
 const panel = createPanel(panelHost, {
+  sharedNavigation: true,
+  messages: messagesView,
   coming: coming.element,
-  displayMode: displayMode?.element,
   visibleSignals: () => scene.visibleSignals?.() ?? [],
   getAnimalActivity: (animal) => scene.getAnimalActivity?.(animal),
   onSelect: select,
@@ -112,16 +148,66 @@ const panel = createPanel(panelHost, {
   requestAgent: (agentId, signal) => request(`/api/agent?agent=${encodeURIComponent(agentId)}`, signal),
   requestLive,
   terminalAccess,
+  parcelLine,
   requestSend,
   requestChat,
-  requestRules: (signal) => request('/api/rules', signal),
+  requestHire: (project, team, signal) => request(`/api/hire?${new URLSearchParams({ project, team })}`, signal),
+  mapActs,
+  requestTeamOptions: (signal) => request('/api/team-options', signal),
   modelColors: theme.modelColors,
   modelBadges: theme.modelBadges,
   requestCommands: (signal) => commandRequest(signal),
   submitCommands: (payload, signal) => commandRequest(signal, payload),
-  requestAsks: (signal) => request('/api/asks', signal, { denyOnForbidden: false }),
+  requestAsks: (signal, key) => {
+    const params = new URLSearchParams({ summary: '1' });
+    if (key) {
+      const [project, id] = JSON.parse(key);
+      params.set('project', project);
+      params.set('id', id);
+    }
+    return request('/api/asks?' + params, signal, { denyOnForbidden: false });
+  },
 });
+const hasUnsentText = () => panel.hasUnsentText?.() || messagesView.hasUnsentText();
+if (appDetail) window.wolfmuxMapHasUnsentText = hasUnsentText;
+const navigation = panel.navigation;
+let bar;
+let searchView;
+let mapSnapshot;
+if (navigation) {
+  const { root, container, brand, attention } = navigation;
+  bar = createMapBar(container, brand, attention);
+  navigation.focusSearch = () => bar.focus('search');
+  const mount = (id, view) => {
+    bar.set(id, view.button);
+    root.append(view.dialog);
+    terminalAccess.watchDialog(view.dialog);
+  };
+  const teamId = (project, name) => mapSnapshot?.projects?.find(({ id }) => id === project)?.teams.find((team) => team.name === name)?.id;
+  searchView = createSearchView((query, signal) => request(`/api/search?${query}`, signal, { denyOnForbidden: false }), {
+    getSnapshot: () => mapSnapshot,
+    getSignals: () => panel.inspectSignal ? scene.visibleSignals?.() ?? [] : [],
+    hasTeam: (project, name) => Boolean(teamId(project, name)),
+    onTeam: (project, name) => panel.jumpFromSearch({ team: teamId(project, name) }),
+    onJump: (target, event) => panel.jumpFromSearch(target, event),
+  });
+  mount('search', searchView);
+  messagesView.setUnread(null);
+  if (panel.showRecentMail) messagesView.addRecentMail(panel.showRecentMail);
+  mount('messages', messagesView);
+  mount('schedules', createSchedulesView((signal) => request('/api/schedules', signal, { denyOnForbidden: false })));
+  mount('rules', createRulesView((signal) => request('/api/rules', signal)));
+  bar.set('board', parcelLine.entry({}, 'Board'));
+  const detail = displayMode ?? unavailableMapDetail(document);
+  bar.set('detail', detail.button, detail.element);
+}
+parcelLine.restore();
+addPicker(panelHost, {
+  window, choice, accessKey, teamNames: () => knownTeams, hasUnsentText, sounds,
+}, bar && ((button) => bar.set('theme', button))).catch(() => {}); // The Map works without the button.
 const mapStatus = createMapStatus(panelHost.querySelector(':scope > :is(.wm-ui, .bay-ui)'));
+const monitor = mountMonitor(panelHost, bar && ((button) => bar.set('agents', button)));
+createBreakerView(panelHost, (signal) => request('/api/breaker', signal), bar && ((button) => bar.set('warnings', button)));
 
 function setSceneUnavailable(unavailable) {
   sceneHost.classList.toggle('wm-scene-unavailable', unavailable);
@@ -136,8 +222,10 @@ if (scene.canvas) {
 }
 
 let cursor = null;
+let knownTeams = [];
 let polling = null;
 let lastSnapshotAt = null;
+let lastEventUpdate = null;
 let lastSnapshotData = null;
 let githubSnapshot;
 let lastGithubMarks = '[]';
@@ -310,12 +398,16 @@ async function pollSnapshot(signal) {
   displayMode?.setMachineStatus(snapshot.machine_status);
   // Keep PRs out of the existing trouble marks and courier stream. GitHub
   // scene labels use only the approved per-agent facts.
+  mapSnapshot = snapshot;
+  knownTeams = (snapshot.projects ?? []).flatMap(({ teams }) => teams.map(({ name }) => name));
+  searchView?.setProjects();
   scene.setSnapshot({
-    ...snapshot,
+    ...renameSnapshot(snapshot, choice.own?.names ?? {}),
     trouble: snapshot.trouble?.filter(({ kind }) => kind !== 'github_pr'),
     recent_events: snapshot.recent_events?.filter(({ kind }) => kind !== 'github_pr'),
   });
   panel.setSnapshot(snapshot);
+  monitor.setSnapshot(snapshot);
   mapStatus.setSnapshot(snapshot);
   githubSnapshot = snapshot.github?.on ? snapshot : undefined;
   updateGithubMarks();
@@ -340,6 +432,7 @@ async function pollEvents(signal, session) {
   const result = await response.json();
   if (signal.aborted) return;
   cursor = result.cursor;
+  lastEventUpdate = Date.now();
   scene.setEventConnection?.(true);
   // Keep the first boundary across every page of the backlog. Older servers
   // have a whole-second HTTP Date, so treat that ambiguous second as history.
@@ -359,13 +452,14 @@ async function pollEvents(signal, session) {
   if (earlier.length) panel.addEvents(earlier, { highlight: false, githubEventsId });
   if (!live.length) return;
   const sceneEvents = live.filter(({ kind }) => kind !== 'github_pr');
-  const accepted = sceneEvents.length ? scene.playEvents(sceneEvents) ?? sceneEvents : [];
-  panel.addEvents([...accepted, ...live.filter(({ kind }) => kind === 'github_pr')], { githubEventsId });
+  if (sceneEvents.length) scene.playEvents(sceneEvents);
+  panel.addEvents([...sceneEvents, ...live.filter(({ kind }) => kind === 'github_pr')], { githubEventsId });
 }
 
 function setConnection(events, snapshot) {
-  panel.setConnection(events, lastSnapshotAt, snapshot);
+  panel.setConnection(events, lastSnapshotAt, snapshot, lastEventUpdate);
   mapStatus.setConnection(events, snapshot);
+  monitor.setConnection(snapshot);
 }
 
 function repeat(session, poll, interval) {

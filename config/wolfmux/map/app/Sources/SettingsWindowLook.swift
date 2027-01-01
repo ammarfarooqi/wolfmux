@@ -149,6 +149,7 @@ enum SettingsWords {
     }
 
     static func savedOtherwise(_ value: String) -> String { "Saved, but Wolfmux now says: \(value.plain)" }
+    static let invalidKey = "Enter a key with 8 to 512 characters and no spaces or line breaks."
     static let keyInAnswer = "The key was not saved: the answer was not safe to show."
     static let keyStateUnknown = "It is not known whether a key is stored."
 
@@ -183,6 +184,8 @@ enum SettingsWords {
     static let useTouch = "Continue with Touch ID"
     static let waitingForTouch = "Waiting for Touch ID…"
     static let noSensor = "This Mac has no Touch ID sensor ready. Make this change in a terminal:"
+    static let sensorUnavailable = "This Mac has no Touch ID sensor ready."
+    static let touchNotSetUp = "Touch ID is not set up yet. Set it up in Safety, Touch ID."
     static let touchFailed = "You can make this change in a terminal instead:"
     static let noReason = "Wolfmux refused this change without a reason."
     static let unreadableAnswer = "Wolfmux answered with something this app cannot read. Nothing was changed."

@@ -1,0 +1,69 @@
+.mon-trigger { min-height:46px; padding:0 14px; cursor:pointer; font:inherit; font-weight:700 }
+#panel .mon {
+  --mon-surface:var(--wm-surface, #0c263b); --mon-text:var(--wm-foreground, var(--paper, #f4efe3));
+  --mon-sub:var(--wm-muted, var(--muted, #a9bccb)); --mon-edge:var(--wm-border, var(--line, #2d5069));
+  --mon-accent:var(--wm-accent, var(--mint, #7fd8b4)); --mon-alert:var(--wm-danger, var(--danger, #ff9b8a));
+  width:min(1180px, calc(100vw - 20px)); height:min(820px, calc(100dvh - 20px)); max-width:none; max-height:none;
+  padding:18px; border:1px solid var(--mon-edge); border-radius:16px; background:var(--mon-surface); color:var(--mon-text);
+  flex-direction:column; gap:12px; overflow:hidden; box-sizing:border-box;
+}
+#panel .mon[open] { display:flex }
+.mon::backdrop { background:#0009 }
+.mon * { box-sizing:border-box }
+.mon :is(h2, h3, h4, p, ul, dl, dd) { margin:0; padding:0; overflow-wrap:anywhere }
+.mon ul { list-style:none }
+.mon-header { display:flex; justify-content:space-between; align-items:center; gap:12px }
+.mon-header h2 { font-size:24px }
+.mon :is(button, input, select) { font:inherit; font-size:14px; color:inherit; background:var(--mon-surface);
+  border:1px solid var(--mon-edge); border-radius:6px; padding:8px 11px; min-height:38px }
+.mon button { cursor:pointer }
+.mon :focus-visible { outline:3px solid var(--mon-accent); outline-offset:1px }
+.mon-filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.mon-filters input[type=search] { flex:1 1 180px }
+.mon-check { display:flex; gap:6px; align-items:center; font-size:14px }
+.mon-check input { min-height:0 }
+.mon-status, .mon-hint, .mon-note, .mon-label, .mon-team { font-size:13px; color:var(--mon-sub) }
+.mon-body { display:grid; grid-template-columns:minmax(0, 1fr) 280px; gap:12px; min-height:0; flex:1 }
+.mon-list, .mon-detail { overflow:auto; min-height:0 }
+.mon-list { padding:3px }
+.mon-columns, .mon .mon-row { display:grid; gap:0 8px; align-items:center;
+  grid-template-columns:minmax(150px, 1.5fr) 88px 52px 44px 56px 74px minmax(80px, 1.6fr) 150px }
+.mon-columns { position:sticky; top:-3px; z-index:1; background:var(--mon-surface); padding:4px 9px; font-size:12px; color:var(--mon-sub) }
+.mon-rows li { border-top:1px solid var(--mon-edge) }
+.mon .mon-row { width:100%; min-height:34px; padding:5px 8px; text-align:left; border-color:transparent; font-size:13px }
+.mon .mon-row[aria-pressed=true] { border-color:var(--mon-accent); box-shadow:inset 4px 0 0 var(--mon-accent) }
+.mon-who, .mon-cell { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.mon-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.mon-trouble { color:var(--mon-alert); font-weight:700 }
+.mon-trouble.mon-quiet { color:var(--mon-sub); font-weight:400 }
+.mon-summary { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px }
+.mon .mon-jump { min-height:28px; padding:3px 9px; font-size:13px; color:var(--mon-alert); text-decoration:underline }
+.mon-group { margin-top:10px; scroll-margin-top:24px }
+.mon-group summary { cursor:pointer; font-weight:700; padding:8px }
+.mon-group h3 { font-size:14px; padding:8px }
+.mon [hidden] { display:none }
+.mon-detail { border:1px solid var(--mon-edge); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:10px }
+.mon-facts { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:4px 10px; font-size:13px }
+.mon-facts dt { color:var(--mon-sub) }
+.mon-tasks { font-size:13px }
+/* Less room: CPU and memory stay in the detail pane and the task takes their place. */
+@media (min-width:801px) and (max-width:1200px) {
+  .mon-columns, .mon .mon-row { grid-template-columns:minmax(150px, 1.5fr) 88px 52px 74px minmax(80px, 1.6fr) 150px }
+  .mon-head-cpu, .mon-head-memory, .mon-cpu, .mon-memory { display:none }
+}
+/* Narrow: no column heads; each value carries its name and the row wraps. */
+@media (max-width:1100px) {
+  .mon-body { display:flex; flex-direction:column; overflow:auto }
+  .mon-list, .mon-detail { overflow:visible; flex:none }
+}
+@media (max-width:800px) {
+  .mon-columns { display:none }
+  .mon .mon-row { display:flex; flex-wrap:wrap; gap:2px 12px }
+  .mon-who, .mon-task { flex:1 0 100% }
+  .mon-cell:empty { display:none }
+  .mon-label { position:static; width:auto; height:auto; clip-path:none }
+}
+@media (max-width:480px) {
+  #panel .mon { padding:12px; overflow:auto }
+  .mon-body { flex:none; overflow:visible }
+}

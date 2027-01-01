@@ -284,6 +284,7 @@ cmd_run() {
   local log rc=0
   if [ "${1:-}" = "--" ]; then shift; fi
   [ "$#" -gt 0 ] || die_usage "teamctl run -- <command> [args...]"
+  if [ -n "${WM_CALLER_GIT+x}" ]; then set -- /usr/bin/env "${WM_CALLER_GIT[@]}" "$@"; fi # bin/teamctl took them away
   offload_enabled || exec "$@"
   log="$(offload_next_log "$(offload_run_dir)")" || exec "$@"
   if ! : >"$log" 2>/dev/null; then exec "$@"; fi

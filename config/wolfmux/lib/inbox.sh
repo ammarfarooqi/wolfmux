@@ -1147,8 +1147,16 @@ _inbox_stop_watched() {
 # or scheduled wake-up fired, which Claude Code delivers as a prompt). Nothing of it is
 # shown to the human, which is why the Stop hook leaves a watched pane's notices to it.
 cmd_inbox_prompt() {
-  local notices
-  /bin/cat >/dev/null 2>&1 || true
+  local notices input
+  if [ -n "${WOLFMUX_RUN_DIR:-}" ] && [ -d "$WOLFMUX_RUN_DIR/rotation-start" ]; then
+    input="$(/bin/cat 2>/dev/null || true)"
+    if ! rotate_worker_prompt_admit "$WOLFMUX_RUN_DIR" "$input"; then
+      printf '%s\n' '{"decision":"block","reason":"Wolfmux already started this rotation conversation."}'
+      return 0
+    fi
+  else
+    /bin/cat >/dev/null 2>&1 || true
+  fi
   if ! _inbox_hook_ready; then
     if [ -n "$INBOX_NOT_HERE" ]; then inbox_not_you || true; fi
     return 0

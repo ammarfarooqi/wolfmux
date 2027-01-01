@@ -121,9 +121,11 @@
 # meta.json) > environment > ~/.config/wolfmux/config > the defaults below.
 
 POLICY_KEYS="mail-front lead-permissions worker-permissions browser-writes worker-spawn worker-isolation worker-context lead-context context-exclude lead-teams disk-guard disk-min-gb link-node-modules auto-prune auto-reclaim branch-template human-pane-typing lead-wake orphan-steward lead-model team-memory restore-on-limit output-offload worker-rotation lead-rotation context-budget reader-model model-routing model-guard task-contract review-gate task-context clocks autonomy stop-gate memory-tidy check-path"
+POLICY_KEYS="$POLICY_KEYS ${breaker_policy_keys:-}"
 
 policy_default() {
   case "$1" in
+    breaker-*) breaker_policy_default "$1" ;;
     lead-permissions) printf '%s\n' "${WOLFMUX_LEAD_PERMISSIONS:-skip}" ;;
     worker-permissions) printf '%s\n' "${WOLFMUX_WORKER_PERMISSIONS:-skip}" ;;
     browser-writes) printf '%s\n' "${WOLFMUX_BROWSER_WRITES:-ask}" ;;
@@ -182,6 +184,7 @@ restore_on_limit_valid() {
 }
 
 policy_valid() { # <key> <value>
+  case "$1" in breaker-*) breaker_policy_valid "$@"; return ;; esac
   # The keys that are not a choice out of a fixed set.
   if [ "$1" = "branch-template" ]; then
     branch_template_valid "$2"
@@ -274,6 +277,7 @@ policy_valid() { # <key> <value>
 
 policy_choices() {
   case "$1" in
+    breaker-*) breaker_policy_choices "$1" ;;
     lead-permissions) printf 'skip|ask\n' ;;
     worker-permissions) printf 'skip|lead|ask\n' ;;
     browser-writes) printf 'ask|allow\n' ;;
@@ -342,6 +346,9 @@ policy_get() {
 policy_effective() {
   local key="$1" value="$2"
   [ -n "$value" ] || value="$(policy_default "$key")"
+  case "$key" in
+    breaker-*) if breaker_policy_valid "$key" "$value"; then printf '%s\n' "$value"; else breaker_policy_default "$key"; fi; return ;;
+  esac
   if [ "$key" = "branch-template" ]; then
     # Empty, or anything unusable, means the built-in shape: a stored template that can no
     # longer be expanded must never stop a spawn.
@@ -445,6 +452,10 @@ policy_value_check() {
 # both go through it. Needs a loaded project, and for a team's key a loaded team.
 policy_rules() {
   case "$1" in
+    breaker-agent-limits)
+      policy_value_check "$1" "$2"
+      breaker_policy_roles_exist "$2"
+      ;;
     orphan-steward) _policy_steward_value_check "$2" ;;
     mail-front)
       policy_valid "$1" "$2" || die_usage "mail-front must be $(policy_choices "$1")"
@@ -875,11 +886,9 @@ team_founder() {
 # record names is alive; any pane tagged lead in the team's session is alive. Every doubt reads as
 # running, the side on which nobody but the team's own lead may act.
 team_lead_running() {
-  local session pane pid started p
+  local session pane p
   pane="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_id 2>/dev/null || true)"
-  pid="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_pid 2>/dev/null || true)"
-  started="$(reg_field "$WOLFMUX_LEAD_ROLE" pane_started 2>/dev/null || true)"
-  if [ -n "$pid" ] && [ -n "$started" ] && [ "$(_identity_started "$pid")" = "$started" ]; then return 0; fi
+  if agent_process_alive "$WOLFMUX_LEAD_ROLE"; then return 0; fi
   session="$(session_name_for_project)"
   tm_session_exists "$session" || return 1
   if [ -n "$pane" ] && [ "$(tm_pane_state "$pane")" = "running" ]; then return 0; fi
@@ -1891,6 +1900,7 @@ cmd_policy() {
     return 0
   fi
   case " $POLICY_KEYS " in *" $key "*) ;; *) die_usage "unknown policy '$key' (known: $POLICY_KEYS)" ;; esac
+  case "$key" in breaker-*) die "'$key' requires the signed team setting in Wolfmux Settings." 77 ;; esac
   [ -n "$value" ] || die_usage "usage: teamctl policy $key <$(policy_choices "$key")>"
   # Whether notices may be typed in front of the human is the human's call. A lead that is
   # not being woken has every reason to want it back on, and its pane IS the human's.

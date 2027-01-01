@@ -104,6 +104,7 @@ scenario() {
   ) | sed -E -e "s|$w|<work>|g" -e "s|$tree|<tree>|g" -e "s|wm-coff-$label-$$|<socket>|g" \
     -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?Z?/<ts>/g' \
     -e 's/[0-9]{8}-[0-9]{6}/<ts>/g' -e 's/[0-9]+(s|m|h|d) ago/<ago>/g' \
+    -e 's/^(  disk    )[0-9.]+ GB free /\1<n> GB free /' \
     -e 's/%[0-9]+/%<pane>/g' -e 's/[0-9a-f]{12}/<hash>/g' -e 's/project-[0-9a-f]{6}/project-<id>/g'
   local f
   for f in lead backend review-lead; do
@@ -112,6 +113,33 @@ scenario() {
       -e 's/[0-9]{8}-[0-9]{6}/<ts>/g' -e 's/[0-9a-f]{12}/<hash>/g' -e 's/project-[0-9a-f]{6}/project-<id>/g' \
       -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?Z?/<ts>/g' "$w/$f.proto"
   done >"$w.proto"
+}
+
+# Four planned changes since v1.28.0 are taken out of this tree's text, and nothing else: whole lines
+# with their exact wording, so any other line, also one right behind the routing table, still differs.
+#   a5130392  the Astra model is GPT-6.3, it was GPT-6.2
+#   8d8c2b5b  status counts live workers by model; "next:" names the task command and a "code route:" line follows
+#   8d8c2b5b  a lead's prompt ends with the section "Task model routing": a blank line, the heading, a
+#             blank line, one sentence, a blank line and one indented "class  models" row per task class
+#   t1047     the lead's line on founding a team names two steps: destroy stops it, then --purge deletes it
+planned_out() {
+  sed -E -e 's/GPT-6\.3 Astra/GPT-6.2 Astra/g' \
+    -e '/^  models  live workers · Claude [0-9]+ · GPT [0-9]+ · other [0-9]+$/d' \
+    -e "s/^next:          teamctl task backend '<title>' --class code --spawn\$/next:          teamctl spawn backend glm53 · teamctl status · teamctl attach/" \
+    -e '/^- You may found a further team and hand work over to it: /s/ \(teamctl destroy --team <new-name> --yes stops it, then teamctl destroy --team <new-name> --purge\); the human is told each time\.$/ (teamctl destroy --team <new-name> --purge); the human is told each time./' \
+    -e '/^code route:    [a-z0-9:. →-]+ · teamctl models · teamctl status · teamctl attach$/d' "$1" |
+    awk '
+      function flush() { if (held) print ""; held = 0 }
+      part == 1 && $0 == "" { part = 2; next }
+      part == 2 && $0 == sentence { part = 3; next }
+      part == 3 && $0 == "" { part = 4; next }
+      part == 4 && /^    (mechanical|code|review|writing|security|reading|design|security-review|security-reviewed) +[a-z0-9:. →-]+$/ { next }
+      { part = 0 }
+      $0 == "## Task model routing" { held = 0; part = 1; next }
+      $0 == "" { flush(); held = 1; next }
+      { flush(); print }
+      END { flush() }
+    ' sentence='For each task class, teamctl starts the first available model in this ladder. See `teamctl models` for the current policy.'
 }
 
 passed=0
@@ -130,25 +158,28 @@ scenario "$REPO" new >"$WORK/new.txt"
 check "the old tree ran (task, review team)" 'grep -q "^task t[0-9]" "$WORK/old.txt" && grep -A3 "== status of review" "$WORK/old.txt" | grep -q .'
 check "this tree ran (task, review team)" 'grep -q "^task t[0-9]" "$WORK/new.txt"'
 check "the human got a message in the scenario (badge shows a number)" 'sed -n "/^== badge/,/^\[exit/p" "$WORK/new.txt" | grep -q "[1-9]"'
-check "every output and exit code is the same" 'diff "$WORK/old.txt" "$WORK/new.txt"'
+planned_out "$WORK/new.txt" >"$WORK/new.cmp.txt"
+planned_out "$WORK/new.proto" >"$WORK/new.cmp.proto"
+check "every output and exit code is the same, but for the planned changes" 'diff "$WORK/old.txt" "$WORK/new.cmp.txt"'
 check "lead and worker protocol text was found" '[ "$(grep -c "Wolfmux protocol" "$WORK/new.proto")" -ge 3 ]'
-check "prompt assembly is byte-identical (the old tree was given this tree's protocol file, so this compares how the prompt is put together, not the file)" 'cmp "$WORK/old.proto" "$WORK/new.proto"'
+check "prompt assembly is byte-identical but for the planned changes (the old tree was given this tree's protocol file, so this compares how the prompt is put together, not the file)" 'cmp "$WORK/old.proto" "$WORK/new.cmp.proto"'
 # The file itself is pinned (t111 round 2): the line above cannot see a change of TEAM_PROTOCOL.md. A
 # CTO-only sentence added to it without a condition would reach every agent of a team that has no CTO,
 # and the comparison above would still pass. So the file's sha256 is held here.
 # It differs from v1.28.0 on purpose, by these changes (named by subject, shas moved on 2026-12-08):
 # the mail read gate and `teamctl wait` text (t83), "team message" for "Beads message" (t96),
 # `teamctl unblock` (t105), and "the CTO team is the one voice to the human" with `teamctl cto attach`
-# (v1.29.2).
-PROTOCOL_SHA256="5cbd95b02f17c35e61b56d353a715f990ab94fd1826f912620e4447fe0d27c39"
+# (v1.29.2), and the text about question cards and "teamctl ask --withdraw" (v1.30.1, no word about the CTO team),
+# and the two steps of deleting a team (t1047: destroy, then --purge).
+PROTOCOL_SHA256="670661c78f539b002701749ed575ef7a67b13c30e01fa8d5984392329fe7a92e"
 check "TEAM_PROTOCOL.md is the pinned one (changed? check that it holds no CTO-only wording outside a condition, then update PROTOCOL_SHA256 in tests/cto-off.sh)" '[ "$(/usr/bin/shasum -a 256 "$REPO/config/wolfmux/TEAM_PROTOCOL.md" | cut -d" " -f1)" = "$PROTOCOL_SHA256" ]'
 check "no CTO directory was created" '[ ! -e "$WORK/new/data/cto" ]'
 check "no CTO policy or state was stored" '! grep -rqE "policy_memory_tidy|policy_autonomy" "$WORK/new/data/state"'
 if [ "$failed" -gt 0 ]; then
   echo "--- diff (old, new)"
-  diff "$WORK/old.txt" "$WORK/new.txt" | head -60
+  diff "$WORK/old.txt" "$WORK/new.cmp.txt" | head -60
   echo "--- protocol diff"
-  diff "$WORK/old.proto" "$WORK/new.proto" | head -40
+  diff "$WORK/old.proto" "$WORK/new.cmp.proto" | head -40
 fi
 
 printf '\ncto-off: %s passed, %s failed, 0 skipped\n' "$passed" "$failed"

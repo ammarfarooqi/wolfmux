@@ -9,6 +9,7 @@ import subprocess
 from tempfile import mkdtemp
 import unittest
 
+from key_place import KeyPlace
 from test_touch import Key
 import touch
 
@@ -39,6 +40,7 @@ class SettingsCase(unittest.TestCase):
             shutil.copytree(REPO / part, cls.tree / part, symlinks=True)
         with open(cls.tree / "config/wolfmux/lib/operator.sh", "a") as module:
             module.write(SEAM % {"work": cls.base})
+        cls.place = KeyPlace(cls.base).use().use_in(cls.tree)
         cls.key = Key(cls.base)
         cls.foreign = Key(cls.base, "foreign")
 
@@ -49,7 +51,7 @@ class SettingsCase(unittest.TestCase):
         self.stand("app")
         (self.base / "tty").write_text("kqzvmx\n")
         (self.data / "map").mkdir(mode=0o700)
-        touch.enroll(self.data, self.key.public, 1_800_000_000)
+        self.place.store(self.key.public)
 
     # --- the made-up machine ---
     def stand(self, where):

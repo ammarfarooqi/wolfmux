@@ -4,6 +4,23 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+map_python=python3
+if [ "$(uname -s)" = Darwin ]; then
+  map_python=/usr/bin/python3  # Use the Mac app's interpreter, even if PATH has a newer one.
+fi
+"$map_python" -I -B - "$REPO/config/wolfmux/map" <<'PY_IMPORTS'
+from importlib import import_module
+from pathlib import Path
+import sys
+
+folder = Path(sys.argv[1])
+sys.path.insert(0, str(folder))
+modules = sorted(folder.glob("*.py"))
+for path in modules:
+    import_module(path.stem)
+print(f"  pass  Python {sys.version.split()[0]} imports all {len(modules)} Map modules")
+PY_IMPORTS
+
 web_tests=()
 while IFS= read -r -d '' path; do
   web_tests+=("$path")
@@ -53,6 +70,12 @@ signal.signal(signal.SIGINT, signal.default_int_handler)
 repo = Path(sys.argv[1])
 source = repo / "config/wolfmux"
 teamctl = repo / "bin/teamctl"
+server_modules = (
+    "server.py", "runtime.py", "touch.py", "live.py", "send.py", "rules.py", "asks.py",
+    "commands.py", "chat.py", "threads.py", "request_card.py", "search.py", "schedules_read.py",
+    "board.py", "hire.py", "hire_templates.py", "team_options.py",
+    *(path.name for path in (source / "map").glob("term*.py")),
+)
 KEY_HEADER = "X-Wolfmux-Map-Key"
 # Contract checks start with a fixed PATH. On Apple Silicon tmux is usually
 # installed under Homebrew's prefix, which may be absent from that PATH.
@@ -211,8 +234,7 @@ with tempfile.TemporaryDirectory(prefix="wolfmux-map-test-") as temporary:
     web.mkdir(parents=True)
     shutil.copytree(source / "lib", conf / "lib")
     shutil.copytree(source / "help", conf / "help")
-    for name in ("server.py", "runtime.py", "live.py", "send.py", "rules.py", "asks.py", "commands.py", "chat.py", "request_card.py",
-                 *(path.name for path in (source / "map").glob("term*.py"))):
+    for name in server_modules:
         shutil.copy(source / "map" / name, map_dir)
     (map_dir / "steps.py").write_text("PRIVATE = None\n")
     (web / "index.html").write_text("<!doctype html><title>Map test</title>")
@@ -232,6 +254,15 @@ import fcntl
 import os
 from pathlib import Path
 import stat
+
+class StoreProblem(Exception):
+    pass
+
+def _store(path):
+    raise StoreProblem("The fixture has no store")
+
+def _team_dirs(path):
+    return ()
 
 class Feed:
     def __init__(self, data_dir, teamctl, socket_path=None):
@@ -536,8 +567,9 @@ sys.exit(server.main())
     # The real feed with a dashboard that hangs: its whole process group must end.
     real = root / "real"
     real.mkdir()
-    for name in ("server.py", "runtime.py", "feed.py", "github.py", "github_answer.py", "live.py", "send.py", "rules.py", "asks.py", "commands.py", "chat.py", "request_card.py",
-                 *(path.name for path in (source / "map").glob("term*.py"))):
+    for name in (*server_modules, "feed.py", "github.py", "github_answer.py", "steps.py",
+                 "git_activity.py", "breaker.py", "breaker_settings.py", "breaker_state.py",
+                 "breaker_transcript.py"):
         shutil.copy(source / "map" / name, real)
     hanging = root / "hanging-teamctl"
     hanging.write_text("""#!/bin/sh

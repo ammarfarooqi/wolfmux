@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wolfmux Map · Pick your sounds</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0 auto; max-width:1180px; padding:4% 3%; background:#f7f4eb; color:#102837; font:16px/1.4 system-ui,sans-serif}
+  h1 {font-size:clamp(32px,5vw,60px); line-height:1.06; letter-spacing:-.04em; margin:.18em 0 .35em}
+  h2,p {margin:0}
+  small {font-size:12px; text-transform:uppercase; font-weight:700; letter-spacing:.09em; color:#236662}
+  main {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:16px; margin:30px 0 16px}
+  .kept {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr)); gap:10px; margin:10px 0 24px}
+  .kept article {justify-items:center; padding:10px; gap:5px; align-content:start}
+  .kept h2 {font-size:15px; text-align:center; margin-bottom:4px; min-height:2.8em; display:grid; align-items:center}
+  .kept img {width:64px; padding:2px}
+  .kept button {width:100%; padding:9px 10px}
+  .kept button span {display:none}
+  .kept button svg {max-width:60%}
+  h2.section {margin-top:24px; font-size:20px}
+  main {margin-top:12px}
+  @media(max-width:640px) {
+    .kept {display:flex; overflow-x:auto; padding-bottom:6px}
+    .kept article {flex:0 0 142px}
+    label span {min-width:40px; padding:9px}
+  }
+  article,footer {display:grid; align-items:center; gap:10px; border-radius:18px; padding:16px; background:#fff; box-shadow:0 3px 10px #1028370a}
+  article {grid-template-columns:minmax(0,1fr)}
+  main article {scroll-margin-bottom:130px}
+  article header,fieldset,button,footer div {display:flex; align-items:center; gap:12px}
+  img {width:30%; padding:4px; background:#e5f4f1; border-radius:14px}
+  button {justify-content:center; color:#fff; background:#185c5a; border:0; border-radius:12px; padding:10px 12px; cursor:pointer; font:600 15px system-ui}
+  button:hover {background:#164a49}
+  button span {text-align:left}
+  button b {display:flex; gap:8px; align-items:center}
+  button b::before {content:""; width:10px; height:12px; background:currentColor; clip-path:polygon(0 0,100% 50%,0 100%)}
+  button svg {flex:1; max-width:28%; height:24px; margin-left:auto; stroke:currentColor; stroke-width:3; opacity:.8}
+  button.playing {color:#102837; background:#ffc54d}
+  button.playing b::before {clip-path:none; height:10px}
+  fieldset {padding:4px 0 0; border:0; margin:0; gap:6px}
+  legend,label input {position:absolute; width:1px; height:1px; clip-path:inset(50%)}
+  strong {margin-right:auto; font-size:14px}
+  label span {display:block; min-width:46px; text-align:center; border-radius:9px; background:#edf2f1; padding:9px 13px; cursor:pointer; font-size:15px; font-weight:600}
+  label input:focus-visible + span,button:focus-visible {outline:3px solid #1579ad}
+  label input:checked + span {background:#ffc54d}
+  footer {position:sticky; bottom:6px; box-shadow:0 1px 14px #10283720}
+  #choices {min-width:0; flex:1; padding:10px 8px; font:15px monospace; color:inherit; border:1px solid #b6c9c7; border-radius:8px}
+  #status {font-weight:500; color:#236662}
+  @media(max-width:560px) {fieldset label span {min-width:38px; padding:8px} footer {gap:5px; padding:10px} footer p {font-size:14px} main {margin-top:16px}}
+</style>
+<header><small>Wolfmux Map · Round 3</small><h1>Pick your sounds</h1>
+<p>Seven sounds are kept. Pick A, B, C or None for the other eight, then copy your choices before closing this page.</p></header>
+<h2 class="section">Kept</h2>
+<section class="kept" aria-label="Kept sounds"><!-- kept --></section>
+<h2 class="section">Choose a sound</h2>
+<main><!-- cards --></main>
+<footer>
+  <p><strong id="progress"></strong> <span id="status" role="status"></span></p>
+  <div><input id="choices" readonly aria-label="All picks"><button id="copy">Copy picks</button></div>
+</footer>
+<script>
+  const clips = document.querySelectorAll('audio');
+  for (const clip of clips) {
+    const button = clip.previousElementSibling;
+    const label = button.getAttribute('aria-label');
+    button.onclick = () => {
+      const start = clip.paused;
+      for (const other of clips) if (!other.paused) other.pause();
+      if (start) {
+        clip.currentTime = 0;
+        clip.play().catch(error => {
+          if (error.name !== 'AbortError') message.textContent = 'Unable to play this clip.';
+        });
+      }
+    };
+    clip.onplay = () => {
+      button.classList.add('playing');
+      button.setAttribute('aria-label', label.replace('Play', 'Stop'));
+    };
+    clip.onpause = () => {
+      button.classList.remove('playing');
+      button.setAttribute('aria-label', label);
+    };
+  }
+
+  const output = document.querySelector('#choices');
+  const message = document.querySelector('#status');
+  function update() {
+    const cards = [...document.querySelectorAll('main article')];
+    let count = 0;
+    output.value = cards.map(card => {
+      const pick = card.querySelector('input:checked');
+      if (pick) count++;
+      return card.dataset.key + '=' + (pick?.value ?? '–');
+    }).join(', ');
+    document.querySelector('#progress').textContent = count + ' of ' + cards.length + ' picked';
+    message.textContent = '';
+  }
+  update();
+  document.addEventListener('change', update);
+  output.onclick = () => output.select();
+  document.querySelector('#copy').onclick = async () => {
+    output.select();
+    try {
+      await navigator.clipboard.writeText(output.value);
+      message.textContent = 'Copied';
+    } catch {
+      message.textContent = document.execCommand('copy') ? 'Copied' : 'Select the line and copy it manually.';
+    }
+  };
+</script>
+</html>

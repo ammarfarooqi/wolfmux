@@ -27,6 +27,7 @@ from github_answer import _Unread, _iso, read_answer
 from live import _fixed_tool
 
 ROUND_SECONDS = 60
+EXPIRED_RECHECK_SECONDS = 15 * 60
 WANTED_SECONDS = 30
 CALL_SECONDS = 20
 WAITS = (60, 120, 240, 480, 900)
@@ -326,7 +327,7 @@ class _Repo:
         self.capped = False
         self.checked = None
         self.login = self.source = None  # What the last good answer came through, "detected" or "set".
-        self.refused = None  # The login whose token GitHub refused, in the state "expired".
+        self.refused = {}  # Expired sign-ins and when each may be checked again beside a working reader.
         self.passed = frozenset()  # Accounts without a token when it was their turn.
         self.start = None  # Nothing from before the first good read makes an Activity line.
         self.fails = 0
@@ -588,10 +589,13 @@ class GitHub:
             if override is None and not accounts:
                 whole = "no_login"
                 repo.state = "no_account" if repo.checked else repo.state
+                repo.refused.clear()
                 continue
             if not self._read(generation, gh, repo, override, accounts, tokens):
                 return
             self._publish(generation, asked, skipped, rows, whole)
+            if repo.state == "ok" and not self._recheck_expired(generation, gh, repo, tokens):
+                return
         self._publish(generation, asked, skipped, rows, whole)
 
     def _signed_in(self, generation, logins):
@@ -608,9 +612,9 @@ class GitHub:
     def _read(self, generation, gh, repo, override, accounts, tokens) -> bool:
         """Read one repository, if it is due, through the first account that can. False: the settings changed.
 
-        "This account cannot read it" goes on to the next one, and so does an account without a token. No
-        answer, a refused token or a limit says nothing about the account, so it ends the search until the
-        next try. When an account without a token has one again, there is one search from the start.
+        A denied repository, an expired sign-in or a skipped account without a token allows the next
+        account. No answer or a limit ends the search until the next try. When an account without a
+        token has one again, there is one search from the start.
         """
         order = [override] if override else repo.candidates(accounts)
         if self._is_paused(order[0]):
@@ -629,6 +633,8 @@ class GitHub:
         elif self._now() < repo.wait_until:
             return True
         passed, state = repo.passed - back, "no_account"
+        refused = {login: due for login, due in repo.refused.items() if login in order}
+        expired = False
         for login in order:
             if self._is_paused(login):
                 state = "limited"
@@ -647,19 +653,52 @@ class GitHub:
             answer = self._ask(generation, gh, repo, login, "set" if override else "detected", tokens[login])
             if answer is None:
                 return False
+            if answer == "expired":
+                refused[login] = self._now() + EXPIRED_RECHECK_SECONDS
+                expired = True
+                continue
+            if answer in ("ok", "no_access"):
+                refused.pop(login, None)
             if answer != "no_access":
                 state = answer
                 break
             if override:
                 state = answer
+        else:
+            if expired:
+                state = "expired"
         with self._lock:
             self._follow_settings()
             if generation is not self._generation:
                 return False
-            repo.passed, repo.refused = passed, login if state == "expired" else None
+            repo.passed, repo.refused = passed, refused
             if state != "ok":
                 repo.failed(state, self._now())
         repo.link(self._wall())
+        return True
+
+    def _recheck_expired(self, generation, gh, repo, tokens) -> bool:
+        """Check whether a sign-in still needs attention without changing the working answer."""
+        for login, due in list(repo.refused.items()):
+            now = self._now()
+            if now < due or self._is_paused(login):
+                continue
+            if login not in tokens:
+                if now < self._tokenless.get(login, (0, float("-inf")))[1]:
+                    continue
+                self._get_token(generation, gh, login, tokens)
+            if generation is not self._generation:
+                return False
+            token = tokens[login]
+            answer = "unreachable"
+            if token:
+                answer = self._ask(generation, gh, repo, login, "detected", token, keep_answer=False)
+            if answer is None:
+                return False
+            if answer in ("ok", "no_access"):
+                del repo.refused[login]
+            else:
+                repo.refused[login] = self._now() + EXPIRED_RECHECK_SECONDS
         return True
 
     def _is_paused(self, login):
@@ -697,9 +736,9 @@ class GitHub:
                 for project, has_one in sorted(projects.items()) if not has_one]
         return order[:MAX_REPOS], order[MAX_REPOS:], rows
 
-    def _ask(self, generation, gh, repo, login, source, token) -> str | None:
-        """Ask for one repository through one login, and store a good answer. A failure keeps the last facts
-        and their age. The state, or None: the settings changed."""
+    def _ask(self, generation, gh, repo, login, source, token, *, keep_answer=True) -> str | None:
+        """Ask for one repository through one login. Store a good answer when requested.
+        Return the state, or None if the settings changed."""
         asked_at, state = self._wall(), "ok"
         try:
             if not token:
@@ -720,6 +759,10 @@ class GitHub:
                 self._pause(login, WAITS[min(repo.fails, len(WAITS) - 1)])
             if state != "ok":
                 return state
+            if limit["remaining"] < POINTS_KEPT:
+                self._pause(login, min(max(limit["reset"] - self._wall(), ROUND_SECONDS), MAX_PAUSE_SECONDS))
+            if not keep_answer:
+                return state
             if repo.login not in (None, login):
                 key = repo.name.lower()
                 self._forget({key})
@@ -728,8 +771,6 @@ class GitHub:
             repo.state, repo.fails, repo.wait_until = "ok", 0, float("-inf")
             repo.capped, repo.checked = capped, _iso(self._wall())
             repo.login, repo.source = login, source
-            if limit["remaining"] < POINTS_KEPT:
-                self._pause(login, min(max(limit["reset"] - self._wall(), ROUND_SECONDS), MAX_PAUSE_SECONDS))
             repo.take(facts, asked_at)
             return state
 
@@ -810,7 +851,7 @@ class GitHub:
                 "repo": repo.name, "project": project, "capped": repo.capped, "checked_at": repo.checked,
                 "state": "not_checked" if repo in skipped else repo.state,
                 "login": repo.login, "login_source": repo.source,
-                "refused_login": repo.refused if repo.state == "expired" else None,
+                "refused_login": next(iter(repo.refused), None) if repo.state in ("ok", "expired") else None,
             } for project in dict.fromkeys(place.project for place in repo.places))
             prs.extend(_shown(repo, fact, *repo.links[number])
                        for number, fact in sorted(repo.facts.items(), reverse=True) if number in repo.links)

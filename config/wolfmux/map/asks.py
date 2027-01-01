@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+from urllib.parse import parse_qs
 import sqlite3
 from time import sleep
 
@@ -148,6 +149,28 @@ def request_rows(db, cutoff):
     return ([_question(row) for row in pending], [_question(row) for row in receipts],
             pending[0]["total"] if pending else 0)
 
+def request_summaries(db, project):
+    """The whole open queue, with only the bounded text needed for a list."""
+    rows = db.execute(f"""
+        SELECT a.msg_id, a.asker, a.task_id, m.created_at,
+            CAST(substr(m.subject, 1, 200) AS BLOB) AS subject,
+            substr(json_extract({_CARD}, '$.action'), 1, 200) AS action
+        FROM ask a JOIN msg m ON m.id = a.msg_id
+        WHERE a.recipient = ? AND a.state = 'open' AND a.answer_msg_id IS NULL
+        ORDER BY m.created_at, a.msg_id
+    """, (human_name(),))
+    return [{"project": project, "id": f'm{row["msg_id"]}', "asker": row["asker"],
+             "task": f't{row["task_id"]}' if row["task_id"] else "", "at": row["created_at"],
+             "title": row["action"] if isinstance(row["action"], str) and row["action"]
+             else row["subject"].decode("utf-8", "replace")} for row in rows]
+
+
+def focused_request(db, identifier):
+    row = db.execute(_COLUMNS.format("") + """
+        WHERE a.msg_id = ? AND a.recipient = ? AND a.state = 'open' AND a.answer_msg_id IS NULL
+    """, (int(identifier[1:]), human_name())).fetchone()
+    return _question(row) if row is not None else None
+
 
 def problem(project: str, item: dict, now: dict | None) -> tuple[str, str] | None:
     """Why this item cannot be answered as the human saw it: (code, text), or None."""
@@ -237,3 +260,18 @@ class MapAsks:
             **self._feed.human_requests(),
             "refused_characters": REFUSED_IN_TEXT,  # The page names one of these before it sends an answer.
         }
+
+    def query_response(self, query):
+        try:
+            fields = parse_qs(query, keep_blank_values=True, max_num_fields=3)
+        except ValueError:
+            return 400, {"error": "Invalid question lookup."}
+        if set(fields) not in ({"summary"}, {"summary", "project", "id"}) or fields["summary"] != ["1"]:
+            return 400, {"error": "Invalid question lookup."}
+        focus = None
+        if "project" in fields:
+            project, ids = fields["project"], fields["id"]
+            if len(project) != 1 or len(ids) != 1 or not PROJECT.fullmatch(project[0]) or not ID.fullmatch(ids[0]):
+                return 400, {"error": "Invalid question lookup."}
+            focus = project[0], ids[0]
+        return 200, {**self._feed.human_requests(summary=True, focus=focus), "refused_characters": REFUSED_IN_TEXT}

@@ -63,6 +63,31 @@ test('Light is an explicit choice and survives reopening the map', async () => {
   assert.equal(store.size, 0);
 });
 
+test('the app supplies the active detail preference and receives menu choices', async () => {
+  const storage = new Map([['wolfmux-map-detail', 'full']]);
+  const modes = [];
+  const changes = [];
+  const view = createDisplayMode((mode) => modes.push(mode), documentWith(storage), {
+    choice: 'light',
+    choose: (choice) => changes.push(choice),
+  });
+  await flush();
+  assert.deepEqual(modes, ['light']);
+  assert.equal(view.setChoice('unknown'), false);
+  view.setChoice('full');
+  await flush();
+  assert.deepEqual(modes, ['light', 'full']);
+  assert.deepEqual(changes, []);
+  const [picker] = view.element.children;
+  const [, menu] = picker.children;
+  const [, , , light] = menu.children;
+  light.dispatchEvent(new Event('click'));
+  await flush();
+  assert.deepEqual(changes, ['light']);
+  assert.deepEqual(modes, ['light', 'full', 'light']);
+  assert.equal(storage.get('wolfmux-map-detail'), 'full');
+});
+
 test('a failed mode switch keeps the applied label and shows its error outside the closed menu', async () => {
   const store = new Map([['wolfmux-map-detail', 'light']]);
   let failFull = true;

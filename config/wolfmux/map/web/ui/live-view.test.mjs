@@ -236,3 +236,23 @@ test('a view without a request callback does not make a request', async () => {
   await select('bay/keeper');
   assert.equal(calls.length, 0);
 });
+
+test('Focus displays a single screen control without starting a read on entry', async () => {
+  const { calls, view } = harness();
+  view.useSingleControl(true);
+  view.follow('bay/keeper', true);
+  assert.equal(view.resume.textContent, 'Show screen');
+  assert.equal(view.resume.hidden, false);
+  assert.equal(view.hide.hidden, true);
+  assert.equal(calls.length, 0);
+
+  view.resume.click();
+  await pass(300);
+  assert.equal(calls.length, 1);
+  assert.equal(view.resume.hidden, true);
+  assert.equal(view.hide.hidden, false);
+  view.hide.click();
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(view.resume.hidden, false);
+  assert.equal(view.hide.hidden, true);
+});

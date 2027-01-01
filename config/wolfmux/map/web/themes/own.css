@@ -1,0 +1,15 @@
+/* An own theme's colours in the Archipelago panel. Only the ones it sets are replaced. */
+html[data-own-panel] :is(.bay-ui, .bay-label) { --glass: var(--own-panel); }
+html[data-own-text] :is(.bay-ui, .bay-label) { --paper: var(--own-text); }
+html[data-own-muted] :is(.bay-ui, .bay-label) { --muted: var(--own-muted); }
+html[data-own-accent] :is(.bay-ui, .bay-label) { --mint: var(--own-accent); }
+html[data-own-warn] :is(.bay-ui, .bay-label) { --warm: var(--own-warn); }
+html[data-own-danger] :is(.bay-ui, .bay-label) { --danger: var(--own-danger); }
+
+html[data-map-motion='off'] *,
+html[data-map-motion='off'] *::before,
+html[data-map-motion='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

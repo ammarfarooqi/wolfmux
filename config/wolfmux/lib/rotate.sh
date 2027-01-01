@@ -19,10 +19,14 @@
 #                              "<who> <epoch> <token>"; older than WOLFMUX_ROTATE_LOCK_STALE seconds, it is
 #                              taken over. The token (pid and a random number of the taker) is handed to the
 #                              detached process, which proves with it that a rotation took the lock for it
+#   rotation-start/<id>/       watch holds <deadline-epoch> <task-id, or -> for that launch,
+#                              beside acknowledgments ready, accepted, and notified
 
 WOLFMUX_HANDOVER_CHARS="${WOLFMUX_HANDOVER_CHARS:-12000}"
 WOLFMUX_ROTATE_WAIT="${WOLFMUX_ROTATE_WAIT:-120}"
 WOLFMUX_ROTATE_LOCK_STALE="${WOLFMUX_ROTATE_LOCK_STALE:-600}"
+WOLFMUX_ROTATE_START_WAIT="${WOLFMUX_ROTATE_START_WAIT:-180}"
+WOLFMUX_ROTATE_START_RETRY="${WOLFMUX_ROTATE_START_RETRY:-15}"
 # One cap per part, so no part can push another out. Their sum stays under the whole cap.
 _ROTATE_CAP_TASK=2500
 _ROTATE_CAP_CHECKPOINT=1200
@@ -332,24 +336,31 @@ _rotate_lock_release() {
   /bin/rm -rf "$1" 2>/dev/null || true
 }
 
-# _rotate_internal_gate <role> <token> - the entry of _rotate-run and _rotate-auto, before anything is
-# written. They are started detached by a rotation of <role> that took run/<role>/rotate.lock (a Stop
-# hook of that agent, or its own teamctl rotate), and inherit its TEAM_ROLE and TMUX_PANE: the caller
-# must be <role> itself, never the lead, and the lock must hold the token that rotation handed over.
-# Anyone else typing them (a worker for the lead or another worker, the lead for a worker: the lead
-# uses teamctl rotate) is refused with 77. The detached process has left the pane, so the pane proof
-# cannot be asked of it; the role it names and the token are.
+# _rotate_internal_gate <role> <token> [manager] - the detached runner proves it
+# holds this role's rotation lock. A manager request also proves that the caller
+# that took the lock already passed require_manager in cmd_rotate. A detached
+# child has left the pane, so it cannot prove that ancestry again.
 _rotate_internal_gate() {
-  local why=""
+  local why="" lock kind="" ignored
+  lock="$(run_dir "$1")/rotate.lock"
   caller_resolve
   if [ "$1" = "$WOLFMUX_LEAD_ROLE" ]; then
     why="the lead is not rotated"
+  elif [ "${3:-}" = manager ]; then
+    _policy_refuse_in_check rotate
+    if [ -r "$lock/by" ]; then read -r kind ignored <"$lock/by" || true; fi
+    if [ "$kind" != manager ] || { [ -n "$CALLER_ROLE" ] && [ "$CALLER_ROLE" != "$WOLFMUX_LEAD_ROLE" ]; }; then
+      why="no manager requested this rotation of '$1'"
+    fi
   elif [ -z "$CALLER_ROLE" ] || [ "$CALLER_ROLE" != "$1" ]; then
     why="it runs only as '$1' itself, started by a rotation of '$1' (you are ${CALLER_ROLE:-the operator})"
-  elif [ ! -d "$(run_dir "$1")/rotate.lock" ]; then
-    why="no rotation of '$1' holds its rotate.lock"
-  elif [ -z "${2:-}" ] || [ "$(_rotate_lock_token "$(run_dir "$1")/rotate.lock")" != "$2" ]; then
-    why="the rotate.lock of '$1' was not taken for this process"
+  fi
+  if [ -z "$why" ]; then
+    if [ ! -d "$lock" ]; then
+      why="no rotation of '$1' holds its rotate.lock"
+    elif [ -z "${2:-}" ] || [ "$(_rotate_lock_token "$lock")" != "$2" ]; then
+      why="the rotate.lock of '$1' was not taken for this process"
+    fi
   fi
   [ -n "$why" ] || return 0
   die "teamctl ${TEAMCTL_ARGS:-_rotate} is internal and was not run: $why. To rotate a worker: teamctl rotate <role> (the lead, or a worker for itself)." 77
@@ -446,6 +457,56 @@ _rotate_figure() {
   printf '%s\n' "${line#context: }" | /usr/bin/sed 's/^$/not measured/'
 }
 
+# The manager waits only for the replacement to be launched. The detached
+# owner writes this receipt before waiting for a prompt, and keeps the lock.
+_rotate_manager_reply() {
+  printf '%s %s\n%s\n' "$2" "$3" "$4" | _reg_write_atomic "$1/rotate.reply"
+}
+
+_rotate_reply_is_ours() {
+  local token ignored
+  [ -r "$1/rotate.reply" ] && read -r token ignored <"$1/rotate.reply" && [ "$token" = "$2" ]
+}
+
+# Parent and watcher arbitrate a failed receipt. The parent claims it after
+# printing it. If no parent claims it, the watcher claims it to alert the lead.
+_rotate_manager_claim_reply() {
+  [ "$(_rotate_lock_token "$1/rotate.lock")" = "$2" ] &&
+    /bin/mkdir "$1/rotate.lock/reply-taken" 2>/dev/null
+}
+
+_rotate_wait_restarted() {
+  local dir="$1" token="$2" role="$3" wait="${WOLFMUX_ROTATE_REPLY_WAIT:-15}" until rc received text reply
+  case "$wait" in '' | *[!0-9]* | 0*) wait=15 ;; esac
+  [ "$wait" -le 30 ] 2>/dev/null || wait=15
+  until=$((SECONDS + wait))
+  while :; do
+    if [ -r "$dir/rotate.reply" ]; then
+      reply="$(/bin/cat "$dir/rotate.reply")" || reply=""
+      { read -r received rc; text="$(/bin/cat)"; } <<<"$reply"
+      if [ "$received" = "$token" ]; then
+        printf '%s\n' "$text" || return "$rc"
+        if [ "$rc" -ne 0 ]; then
+          _rotate_manager_claim_reply "$dir" "$token" || true
+          while [ "$(_rotate_lock_token "$dir/rotate.lock")" = "$token" ] && [ "$SECONDS" -lt "$until" ]; do
+            sleep 0.1
+          done
+        fi
+        return "$rc"
+      fi
+    fi
+    if [ "$(_rotate_lock_token "$dir/rotate.lock")" != "$token" ]; then
+      _rotate_reply_is_ours "$dir" "$token" && continue
+      die "rotation of '$role' ended before reporting a restart (log: $(short_path "$dir/rotate.log"))"
+    fi
+    if [ "$SECONDS" -ge "$until" ]; then
+      say "rotation still pending for $role (log: $(short_path "$dir/rotate.log"))"
+      return 0
+    fi
+    sleep 0.1
+  done
+}
+
 # cmd_rotate <role> [--reason <text>] [--now]
 cmd_rotate() {
   local role="" reason="" now=0 by
@@ -477,33 +538,80 @@ cmd_rotate() {
     require_manager rotate "$role"
   fi
   by="$(if [ -n "$CALLER_ROLE" ]; then team_identity "$TEAM" "$CALLER_ROLE"; else printf 'operator'; fi)"
-  local dir rc=0
+  local dir kind=manager
   dir="$(run_dir_ensure "$role")"
   if [ "${CALLER_ROLE:-}" = "$role" ] && _rotate_guarded "$dir" "$(reg_field "$role" session_id)"; then
     # The loop guard of the automatic path, for a worker rotating itself: without it, a confused worker
     # could rotate every turn. The lead is not held back by it.
     die "not rotated: this conversation was started by a rotation and has not been under its rotate threshold since, so a fresh one would start just as full and a rotation would not help. Commit, end your turn with where you stand, and tell your lead: the lead can still rotate it (teamctl rotate $role)."
   fi
-  _rotate_lock_take "$dir/rotate.lock" rotate ||
+  [ "${CALLER_ROLE:-}" != "$role" ] || kind=worker
+  _rotate_lock_take "$dir/rotate.lock" "$kind" ||
     die "a rotation of '$role' is already under way ($dir/rotate.lock, ${ROTATE_LOCK_AGE:-?} s old; taken over after ${WOLFMUX_ROTATE_LOCK_STALE} s)"
-  if [ -n "$CALLER_ROLE" ] && [ "$CALLER_ROLE" = "$role" ]; then
+  if [ "$kind" = worker ]; then
     # A worker rotating itself runs this inside its own tool call: the restart would end the process
     # that runs it, and its turn cannot end while it waits. A detached process does it; it waits for
     # the turn end as the default does (or not, with --now).
     : >"$dir/memory/rotate-due" 2>/dev/null || true
-    _rotate_detach "$dir/rotate.log" "$TEAMCTL_SELF" _rotate-run "$role" "${reason:-asked by $by}" "$by" "$now" "$ROTATE_LOCK_TOKEN"
+    WOLFMUX_ROOT="$ROOT" _rotate_detach "$dir/rotate.log" "$TEAMCTL_SELF" --team "$TEAM" \
+      _rotate-run "$role" "${reason:-asked by $by}" "$by" "$now" "$ROTATE_LOCK_TOKEN"
     say "rotation started: end your turn (wolfmux replaces this conversation once it has ended; log: $(short_path "$dir/rotate.log"))"
     return 0
   fi
-  # In a subshell: whatever ends it (a die, another module's EXIT trap), the lock goes after it.
-  (ROTATE_HAVE_LOCK=1 rotate_run "$role" "${reason:-asked by $by}" "$by" "$now" "") || rc=$?
-  _rotate_lock_release "$dir/rotate.lock" "$ROTATE_LOCK_TOKEN"
-  return "$rc"
+  if ! (cd "$dir" && WOLFMUX_ROOT="$ROOT" _rotate_detach "$dir/rotate.log" "$TEAMCTL_SELF" --team "$TEAM" \
+    _rotate-run "$role" "${reason:-asked by $by}" "$by" "$now" "$ROTATE_LOCK_TOKEN" manager); then
+    _rotate_lock_release "$dir/rotate.lock" "$ROTATE_LOCK_TOKEN"
+    die "could not start the rotation of '$role'"
+  fi
+  _rotate_wait_restarted "$dir" "$ROTATE_LOCK_TOKEN" "$role"
 }
 
-# cmd_rotate_detached <role> <reason> <by> <now> <token> - internal (`teamctl _rotate-run`), detached by
-# a worker's own `teamctl rotate`, which already holds run/<role>/rotate.lock.
+# The authorized caller starts this process in its role's run directory. This
+# lets the watcher claim cleanup before loading the project or entering its gate.
+_rotate_run_manager() (
+  local role="$1" reason="$2" by="$3" now="$4" token="$5" dir base kind stamped actual loaded=0
+  _policy_refuse_in_check rotate
+  known_role_name "$role" || die "invalid role for a detached rotation" 77
+  dir="$(pwd -P)" && base="$(cd -P "$WOLFMUX_DATA" && pwd -P)" || die "rotation run directory is unavailable"
+  case "$dir" in
+    "$base/state/"*/run/"$role") ;;
+    *) die "detached rotation must start in the run directory for '$role'" 77 ;;
+  esac
+  if [ -z "$token" ] || ! read -r kind stamped actual <"$dir/rotate.lock/by" ||
+    [ "$kind" != manager ] || [ "$actual" != "$token" ]; then
+    die "no manager request owns the rotation lock for '$role'" 77
+  fi
+  trap '_rotate_manager_finish "$?" "$role" "$dir" "$token" "$reason" "$loaded"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf '%s\n' "$$" >"$dir/rotate.lock/pid"
+  require_tools
+  load_project
+  [ "$(cd -P "$(run_dir "$role")" && pwd -P)" = "$dir" ] || die "rotation request loaded the wrong run directory" 77
+  loaded=1
+  _rotate_internal_gate "$role" "$token" manager
+  (ROTATE_HAVE_LOCK=1 rotate_run "$role" "$reason" "$by" "$now" "" 0 "$token")
+)
+
+_rotate_manager_finish() {
+  local rc="$1" role="$2" dir="$3" token="$4" reason="$5" loaded="$6" last until
+  [ "$(_rotate_lock_token "$dir/rotate.lock")" = "$token" ] || return 0
+  if ! _rotate_reply_is_ours "$dir" "$token"; then
+    last="$(/usr/bin/tail -n 1 "$dir/rotate.log" 2>/dev/null || true)"
+    _rotate_manager_reply "$dir" "$token" "$rc" "${last:-rotation exited before replying}" || true
+    if [ "$loaded" = 1 ] && [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ]; then
+      until=$((SECONDS + 2))
+      while [ ! -d "$dir/rotate.lock/reply-taken" ] && [ "$SECONDS" -lt "$until" ]; do sleep 0.1; done
+      if _rotate_manager_claim_reply "$dir" "$token"; then _rotate_failed "$role" "$dir" "$reason"; fi
+    fi
+  fi
+  _rotate_lock_release "$dir/rotate.lock" "$token"
+}
+
+# cmd_rotate_detached <role> <reason> <by> <now> <token> [manager] - internal;
+# cmd_rotate already took the lock, whose lifetime belongs to this process.
 cmd_rotate_detached() {
+  if [ "${6:-}" = manager ]; then _rotate_run_manager "$@"; return; fi
   local role="${1:-}" dir rc=0
   require_role_arg "$role"
   role="$ROLE_ARG"
@@ -511,8 +619,9 @@ cmd_rotate_detached() {
   load_project
   _rotate_internal_gate "$role" "${5:-}"
   dir="$(run_dir "$role")"
-  (ROTATE_HAVE_LOCK=1 rotate_run "$role" "$2" "$3" "$4" "") || rc=$?
-  [ "$rc" -eq 0 ] || _rotate_failed "$role" "$dir" "$2"
+  printf '%s\n' "$$" >"$dir/rotate.lock/pid" 2>/dev/null || true
+  (ROTATE_HAVE_LOCK=1 rotate_run "$role" "$2" "$3" "$4") || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ]; then _rotate_failed "$role" "$dir" "$2"; fi
   _rotate_lock_release "$dir/rotate.lock" "${5:-}"
   return "$rc"
 }
@@ -549,7 +658,7 @@ teamctl rotate $1 : a fresh conversation in the same worktree and branch, with a
 # cmd_rotate_auto <role> <reason> <session> <token> - internal (`teamctl _rotate-auto`), detached from a
 # Stop hook that already holds run/<role>/rotate.lock. Policy, task and family are asked here.
 cmd_rotate_auto() {
-  local role="${1:-}" reason="${2:-}" dir
+  local role="${1:-}" reason="${2:-}" dir rc=0
   require_role_arg "$role"
   role="$ROLE_ARG"
   require_tools
@@ -567,7 +676,8 @@ cmd_rotate_auto() {
   _rotate_internal_gate "$role" "${4:-}"
   dir="$(run_dir "$role")"
   # In a subshell: whatever ends it (a die, another module's EXIT trap), the lock goes after it.
-  (_rotate_auto_body "$role" "$reason") || _rotate_failed "$role" "$dir" "$reason"
+  (_rotate_auto_body "$role" "$reason") || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 75 ] || _rotate_failed "$role" "$dir" "$reason"
   _rotate_lock_release "$dir/rotate.lock" "${4:-}"
 }
 
@@ -607,6 +717,199 @@ _rotate_unrotated() {
     /bin/mv -f "$tmp" "$1" 2>/dev/null || /bin/rm -f "$tmp" 2>/dev/null || true
 }
 
+# A rotation always has work to resume or a hand-over to read, even for a worker
+# whose ordinary spawn and restart deliberately leave the prompt empty.
+rotate_worker_prompt() {
+  printf '%s' '[wolfmux rotation] Continue from the hand-over above. If it is missing, read "$WOLFMUX_RUN_DIR/memory/handover.md". Run `teamctl mail` for current work. If a task is already claimed, continue it from the current state and do not start over.'
+}
+
+# Bind before respawn, under the project lock, so even an immediate first prompt can
+# acknowledge this exact conversation. Old hooks cannot acknowledge the successor.
+rotate_worker_start_arm() {
+  local dir="$1/rotation-start/$2" sid="$2" wait="$WOLFMUX_ROTATE_START_WAIT"
+  valid_session_id "$sid" || return 1
+  case "$wait" in '' | *[!0-9]* | 0*) wait=180 ;; esac
+  [ "$wait" -le 300 ] 2>/dev/null || wait=180
+  /bin/mkdir -p "$dir" &&
+    printf '%s %s\n' "$(($(now_epoch) + wait))" "${3:--}" | _reg_write_atomic "$dir/watch" &&
+    printf '%s\n' "$sid" | _reg_write_atomic "$1/rotate.lock/start-session"
+}
+
+# A commanded stop retires the watch. A pane that exits by itself stays watched.
+rotate_worker_start_cancel() {
+  local sid
+  sid="$(reg_field "$1" session_id)"
+  valid_session_id "$sid" || return 0
+  /bin/rm -f "$(run_dir "$1")/rotation-start/$sid/watch" 2>/dev/null || true
+}
+
+# The hook runs before the first model request, including a request that will
+# take a long time. The atomic receipt also rejects a queued recovery prompt if
+# an earlier submission reached Claude in the meantime.
+rotate_worker_start_hook() {
+  local sid dir
+  [ -d "$HOOK_RUN/rotation-start" ] || return 0
+  sid="$(hook_input .session_id)"
+  valid_session_id "$sid" || return 0
+  dir="$HOOK_RUN/rotation-start/$sid"
+  [ -d "$dir" ] || return 0
+  case "$HOOK_EVENT" in
+    SessionStart)
+      if [ "$HOOK_SOURCE" = startup ] || [ "$HOOK_SOURCE" = resume ]; then
+        : >"$dir/ready" 2>/dev/null || true
+      fi
+      ;;
+    PostToolUse | Stop) /bin/mkdir "$dir/accepted" 2>/dev/null || true ;;
+  esac
+  return 0
+}
+
+# The inbox prompt hook admits or rejects the submission before it takes any
+# notices. Parallel submission hooks cannot coordinate a delivery with a block.
+rotate_worker_prompt_admit() {
+  local HOOK_INPUT="$2" sid dir
+  [ -z "$(hook_input .agent_id)" ] || return 0
+  sid="$(hook_input .session_id)"
+  valid_session_id "$sid" || return 0
+  dir="$1/rotation-start/$sid"
+  [ -d "$dir" ] || return 0
+  if ! /bin/mkdir "$dir/accepted" 2>/dev/null && [ -d "$dir/accepted" ] &&
+    [ "$(hook_input .prompt)" = "$(rotate_worker_prompt)" ]; then return 1; fi
+  printf 'busy\n' >"$1/state" 2>/dev/null || true
+  return 0
+}
+
+rotate_worker_prompt_watched() {
+  local sid
+  [ -d "$HOOK_RUN/rotation-start" ] || return 1
+  sid="$(hook_input .session_id)"
+  valid_session_id "$sid" && [ -d "$HOOK_RUN/rotation-start/$sid" ]
+}
+
+# Startup and a transcript file alone are insufficient. Require a main-conversation
+# user prompt or an assistant reply/tool request in the new transcript when a hook
+# did not leave a receipt (e.g. the CLI took a positional prompt without the hook).
+_rotate_worker_accepted() {
+  local dir="$1/rotation-start/$2" transcript found
+  [ ! -d "$dir/accepted" ] || return 0
+  transcript="$(session_transcript "$2" "$3")"
+  [ -n "$transcript" ] || return 1
+  found="$("$JQ_BIN" -nRr 'first(inputs | fromjson? | objects |
+    select(.isSidechain != true and .isMeta != true) |
+    select((.type == "user" and (.message.content | type == "string" or
+      (type == "array" and any(.[]; .type == "text")))) or
+      (.type == "assistant" and .isApiErrorMessage != true)) | true) // false' <"$transcript" 2>/dev/null)" || return 1
+  [ "$found" = true ] || return 1
+  /bin/mkdir "$dir/accepted" 2>/dev/null || true
+}
+
+# The screen is a safety check for input, never evidence of a started turn.
+_rotate_worker_prompt_is_empty() {
+  local pane="$1" cursor="$2" y="${2#*:}" role="$3" rows above prompt below name
+  [ "${cursor%:*}" = 2 ] && [ "$y" -gt 0 ] || return 1
+  rows="$(tmx capture-pane -p -J -e -t "$pane" -S "$((y - 1))" -E "$((y + 1))" 2>/dev/null)" || return 1
+  {
+    IFS= read -r above && IFS= read -r prompt && IFS= read -r below || return 1
+  } <<<"$rows"
+  above="$(tm_visible_text "$above")"
+  below="$(tm_visible_text "$below")"
+  prompt="$(tm_visible_text "$prompt")"
+  name="$(agent_claude_name "$role")"
+  above="${above//$_TM_NBSP/ }"
+  above="${above/ $name /}"
+  above="${above//[[:space:]]/}"
+  below="${below//[[:space:]]/}"
+  # A known single-row Claude composer, with a border on each side. In a
+  # multiline draft the cursor may be over a blank row, and a modal may
+  # have no row of its own. Neither is a safe destination for Enter.
+  [[ "$prompt" == "❯$_TM_NBSP"* && "$above" == ─* && "$below" == ─* &&
+    -z "${above//─/}" && -z "${below//─/}" ]]
+}
+
+# Retry in the existing conversation and share the lock with other Wolfmux input.
+_rotate_worker_retry() {
+  local role="$1" dir="$2" sid="$3" workdir="$4" pane="$5" pid="$6" buffer="wolfmux-rotation-$3" rc=1
+  local cursor cutoff pane_matches client_on_pane map_recent
+  [ -e "$dir/rotation-start/$sid/ready" ] && [[ "$pane" == %* ]] &&
+    _rotate_num "${pane#%}" && _rotate_num "$pid" || return 1
+  nudge_begin "$role" || return 1
+  cursor="$(tmx display-message -p -t "$pane" '#{cursor_x}:#{cursor_y}' 2>/dev/null)" || cursor=""
+  if [[ "$cursor" =~ ^[0-9]+:[0-9]+$ ]] && [ "$(reg_field "$role" session_id)" = "$sid" ] &&
+    [ "$(_rotate_pane_pid "$pane")" = "$pid" ] && [ "$(tm_pane_state "$pane")" = running ] &&
+    ! inbox_human_pane "$role" "$pane" && ! WOLFMUX_NUDGE_COLLISION_CHECK=1 _notice_pane_busy "$role" "$pane" 120 &&
+    _rotate_worker_prompt_is_empty "$pane" "$cursor" "$role" &&
+    ! _rotate_worker_accepted "$dir" "$sid" "$workdir"; then
+    # Use one tmux queue: recheck the target, cursor and client selection before
+    # bracketed paste and Enter. A terminal client selecting the pane holds the
+    # retry, as does recent map use. The cursor was read before checking the draft.
+    cutoff=$(($(now_epoch) - 120))
+    pane_matches="#{&&:#{==:#{pane_pid},$pid},#{&&:#{!=:#{pane_in_mode},1},#{==:#{cursor_x}:#{cursor_y},$cursor}}}"
+    client_on_pane="#{L:#{?#{&&:#{==:#{pane_pid},$pid},#{!=:#{client_name},#{@wolfmux_map_client}}},1,}}"
+    map_recent="#{&&:#{!=:#{@wolfmux_map_use},},#{>:#{@wolfmux_map_use},$cutoff}}"
+    # Spend one attempt even if the queue refuses it or tmux fails after pasting.
+    rc=0
+    tmx set-buffer -b "$buffer" "$(rotate_worker_prompt)" \; if-shell -F -t "$pane" \
+      "#{&&:$pane_matches,#{&&:#{==:$client_on_pane,},#{==:$map_recent,0}}}" \
+      "paste-buffer -p -d -b $buffer -t '$pane'; send-keys -t '$pane' Enter" "delete-buffer -b $buffer" || true
+  fi
+  nudge_end "$role"
+  return "$rc"
+}
+
+# Shared by the rotation waiter and status in case the command that waited was
+# interrupted. The receipt serializes them and only a failed store write reopens it.
+rotate_worker_start_stall() {
+  local role="$1" sid="$2" workdir="$3" dir watch deadline task receipt hint=""
+  valid_session_id "$sid" || return 0
+  dir="$(run_dir "$role")"
+  watch="$dir/rotation-start/$sid/watch"
+  [ -r "$watch" ] && read -r deadline task <"$watch" || return 0
+  _rotate_num "$deadline" || return 0
+  [ "$(now_epoch)" -ge "$deadline" ] && ! _rotate_worker_accepted "$dir" "$sid" "$workdir" || return 0
+  _rotate_worker_watch_active "$role" "$sid" "$watch" || return 0
+  receipt="$dir/rotation-start/$sid/notified"
+  if /bin/mkdir "$receipt" 2>/dev/null; then
+    if ! _rotate_worker_watch_active "$role" "$sid" "$watch" || _rotate_worker_accepted "$dir" "$sid" "$workdir"; then
+      /bin/rmdir "$receipt" 2>/dev/null || true
+      return 0
+    fi
+    [ "$TEAM" = "$WOLFMUX_DEFAULT_TEAM" ] || hint=" --team $TEAM"
+    if ! memory_store_lead_message "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" "$(team_identity "$TEAM" "$role")" \
+      "$role: rotation start stalled" \
+      "$role's new conversation ($sid) has not taken a first prompt. Task: $([ "$task" = - ] && printf 'none in progress' || printf '%s' "$task"). Open its pane and submit a prompt to continue from its hand-over ($dir/memory/handover.md). If the pane has exited, try: teamctl rotate $role$hint --now" >/dev/null 2>&1; then
+      /bin/rmdir "$receipt" 2>/dev/null || true
+    fi
+  fi
+  printf '%s\n' "$task"
+}
+
+_rotate_worker_watch_active() {
+  [ -r "$3" ] && [ "$(reg_field "$1" session_id)" = "$2" ] && [ "$(reg_field "$1" state)" != stopped ]
+}
+
+_rotate_worker_wait_start() {
+  local role="$1" dir="$2" sid="$3" deadline="$4" workdir="$5" now next attempts=0 pane pid retry="$WOLFMUX_ROTATE_START_RETRY"
+  case "$retry" in '' | *[!0-9]* | 0*) retry=15 ;; esac
+  [ "$retry" -le 60 ] 2>/dev/null || retry=15
+  next=$(($(now_epoch) + retry))
+  SESSION="$(session_name_for_project)"
+  pane="$(reg_field "$role" pane_id)"
+  pid="$(reg_field "$role" pane_pid)"
+  while _rotate_worker_watch_active "$role" "$sid" "$dir/rotation-start/$sid/watch"; do
+    _rotate_worker_accepted "$dir" "$sid" "$workdir" && return 0
+    now="$(now_epoch)"
+    [ "$now" -lt "$deadline" ] || return 1
+    if [ "$now" -ge "$next" ] && [ "$attempts" -lt 2 ]; then
+      if _rotate_worker_retry "$role" "$dir" "$sid" "$workdir" "$pane" "$pid"; then
+        attempts=$((attempts + 1))
+      fi
+      next=$((now + retry))
+    fi
+    /bin/sleep 1
+  done
+  return 2
+}
+
 # _rotate_switch <role> <run-dir> <file> <task> <workdir> <old-session> <transcript> <reason> <by> - the
 # hand-over, the marks the new conversation and the loop guard read, then the restart. Run in a subshell.
 _rotate_switch() {
@@ -615,17 +918,19 @@ _rotate_switch() {
   # What must outlive the restart is written before it: the restart may end the pane this runs from.
   [ -z "$6" ] || printf '%s\n' "$6" >>"$2/memory/rotated"
   reg_set "$1" rotated_from "$6"
-  event_log rotate "$1" "from ${6:-?}: $8"
   : >"$2/memory/handover.pending"
   # The permission to restart goes to _agent_restart in this process only: a plain shell variable of this
   # subshell, never exported (main() drops any ROTATE_ACTING that comes in from the environment).
   ROTATE_ACTING=1
+  local ROTATE_WORKER_TASK
+  ROTATE_WORKER_TASK="$(printf '%s' "$4" | "$JQ_BIN" -r '.id // empty')"
   _agent_restart automatic "$1" >/dev/null
 }
 
-# rotate_run <role> <reason> <by> <now 0|1> [<task-json>] [<require-task 0|1>]
+# rotate_run <role> <reason> <by> <now 0|1> [<task-json>] [<require-task 0|1>] [<manager-token>]
 rotate_run() {
-  local role="$1" reason="$2" by="$3" now="$4" task="${5:-}" require="${6:-0}" dir workdir old_session transcript file old_fig new_fig lead was_from err lost
+  local role="$1" reason="$2" by="$3" now="$4" task="${5:-}" require="${6:-0}" manager_token="${7:-}"
+  local dir workdir old_session transcript file old_fig new_fig lead was_from err lost lost_note="" sid deadline task_id previous start_rc=0
   # Whoever calls it: the lead is never rotated (its restart is the lead's own, or the founder's, call).
   [ "$role" != "$WOLFMUX_LEAD_ROLE" ] || die "the lead is not rotated (restart it: teamctl restart lead)" 77
   dir="$(run_dir_ensure "$role")"
@@ -660,16 +965,39 @@ rotate_run() {
     die "the restart of '$role' failed (${err:-no message}): not rotated, the old conversation goes on (handover.pending and its rotated line taken back)"
   fi
   [ -z "$err" ] || printf '%s\n' "$err" >&2
-  _rotate_note_new "$dir" "$(reg_field "$role" session_id)"
   /bin/rm -f "$dir/memory/rotate-fired" 2>/dev/null || true
   # t114: the count is read for the messages below, then the note goes: the new conversation has no crons
   lost="$(_rotate_crons_count "$dir/memory")"
   _rotate_crons_clear "$dir/memory"
+  read -r sid <"$dir/rotate.lock/start-session" && valid_session_id "$sid" &&
+    read -r deadline task_id <"$dir/rotation-start/$sid/watch" || die "cannot read the rotation start record for '$role'"
+  for previous in "$dir/rotation-start/"*; do
+    [ "${previous##*/}" != "$sid" ] && valid_session_id "${previous##*/}" || continue
+    /bin/rm -rf "$previous" 2>/dev/null || true
+  done
+  _rotate_note_new "$dir" "$sid"
+  if [ "$lost" != "?" ] && [ "${#lost}" -le 6 ] && [ "$lost" -gt 0 ]; then
+    lost_note=". $lost session cron(s) were running at its last turn end and are gone"
+  fi
+  if [ -n "$manager_token" ]; then
+    _rotate_manager_reply "$dir" "$manager_token" 0 \
+      "restarted: $role, waiting for its first prompt (log: $(short_path "$dir/rotate.log"))$lost_note" || true
+  fi
+  _rotate_worker_wait_start "$role" "$dir" "$sid" "$deadline" "$workdir" || start_rc=$?
+  case "$start_rc" in
+    1)
+      rotate_worker_start_stall "$role" "$sid" "$workdir" >/dev/null
+      if ! _rotate_worker_accepted "$dir" "$sid" "$workdir"; then
+        say "rotation start stalled: $role (task: $task_id; open its pane to continue from the hand-over)"
+        return 75
+      fi
+      ;;
+    2) say "rotation start watch ended: $role was stopped or restarted while waiting for its first prompt"; return 75 ;;
+  esac
+  event_log rotate "$role" "from ${old_session:-?}: $reason"
   context_measured "$STATE_DIR" worker
   new_fig="about ${CM_FIRST:-?} at its first request (measured for this team), limit $(reg_field "$role" compact_window 2>/dev/null)"
-  say "rotated: $role   (hand-over: $(short_path "$file"); the old conversation: teamctl restart $role --resume ${old_session:-?})$(
-    if [ "$lost" != "?" ] && [ "${#lost}" -le 6 ] && [ "$lost" -gt 0 ]; then printf '; %s session cron(s) were running at its last turn end and are gone' "$lost"; fi
-  )"
+  say "rotated: $role   (hand-over: $(short_path "$file"); the old conversation: teamctl restart $role --resume ${old_session:-?})$lost_note"
   if [ "$by" != "$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")" ]; then
     lead="$(team_identity "$TEAM" "$WOLFMUX_LEAD_ROLE")"
     memory_store_lead_message "$lead" "$(team_identity "$TEAM" "$role")" "$role: rotated ($reason)" \

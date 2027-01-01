@@ -1,20 +1,28 @@
 import Accessibility
+import Combine
 import SwiftUI
 
-/// What the settings window shows and does, without any view. Values come only from `source`, or from
-/// what `writer` read back.
+/// What the settings window shows and does, without any view.
 @MainActor
 final class SettingsStore: ObservableObject {
     enum Phase: Equatable { case loading, ready, failed(String) }
 
     enum Note: Equatable {
         case saved
+        case keySaved(Date)
         case problem(String)
 
         var text: String {
             switch self {
             case .saved: SettingsWords.saved
+            case .keySaved(let date): "Saved \(date.formatted(date: .abbreviated, time: .shortened))"
             case .problem(let text): text
+            }
+        }
+        var isSaved: Bool {
+            switch self {
+            case .saved, .keySaved: true
+            case .problem: false
             }
         }
     }
@@ -45,6 +53,7 @@ final class SettingsStore: ObservableObject {
     /// It is past the finger: nothing stops it any more.
     @Published private(set) var isSending = false
     @Published private(set) var asking: Asking?
+    @Published private(set) var pendingScene: String?
     @Published var section = SettingsSection.providers { didSet { if section != oldValue { forgetKeys() } } }
     @Published var search = "" { didSet { if search != oldValue { forgetKeys() } } }
     @Published var drafts: [String: String] = [:]
@@ -58,6 +67,8 @@ final class SettingsStore: ObservableObject {
     private let source: SettingsSource
     private let writer: SettingsWriter
     private let github: GitHubRepositories
+    private let mapPreferences: SettingsMapPreferences?
+    private var mapPreferenceUpdates: AnyCancellable?
     private var isOpen = false
     private var reading = 0
     private var readingTeams = 0
@@ -65,11 +76,19 @@ final class SettingsStore: ObservableObject {
     /// For VoiceOver: what a change led to appears far from the control. Made up in the checks.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     private var sending: Task<Void, Never>?
+    private var pendingKey: SettingsKey?
+    private var keyExpiry: Task<Void, Never>?
 
-    init(source: SettingsSource, writer: SettingsWriter, github: GitHubRepositories = NoRepositories()) {
+    init(source: SettingsSource, writer: SettingsWriter, github: GitHubRepositories = NoRepositories(),
+         mapPreferences: SettingsMapPreferences? = nil) {
         self.source = source
         self.github = github
         self.writer = writer
+        self.mapPreferences = mapPreferences
+        mapPreferenceUpdates = mapPreferences?.updates.sink { [weak self] _ in
+            guard let self, let mapPreferences = self.mapPreferences else { return }
+            rows = rows.map { Self.readingMapPreference($0, values: mapPreferences.values) }
+        }
     }
 
     var isBusy: Bool { working != nil || asking != nil }
@@ -162,12 +181,22 @@ final class SettingsStore: ObservableObject {
         do {
             let list = try await source.list(for: asked)
             guard mine == reading else { return }  // A later reading knows better.
-            (rows, unreadable, phase) = (list.rows, list.unreadable, .ready)
+            let shown = list.rows.map { Self.readingMapPreference($0, values: mapPreferences?.values ?? [:]) }
+            (rows, unreadable, phase) = (shown, list.unreadable, .ready)
+            let storedKeys = Set(shown.filter { $0.control == .key(isStored: true) }.map(\.id))
+            for (id, note) in notes where !storedKeys.contains(id) {
+                if case .keySaved = note { notes[id] = nil }
+            }
         } catch {
             guard mine == reading else { return }
             (rows, unreadable) = ([], 0)
             phase = .failed(SettingsStore.text(of: error, or: SettingsWords.listUnreadable))
         }
+    }
+
+    private static func readingMapPreference(_ row: SettingsRow, values: [SettingsMapPreferences.Option: String]) -> SettingsRow {
+        guard let option = SettingsMapPreferences.option(for: row), let value = values[option] else { return row }
+        return row.reading(.init(value: value, source: value == option.defaultValue ? .default : .own))
     }
 
     private static func text(of error: Error, or other: String) -> String {
@@ -214,10 +243,15 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    func canChange(_ row: SettingsRow) -> Bool { row.control != .shown && writer.canChange(row) }
+    func canChange(_ row: SettingsRow) -> Bool {
+        guard row.control != .shown else { return false }
+        if row.place == .app { return mapPreferences != nil && SettingsMapPreferences.option(for: row) != nil }
+        return writer.canChange(row)
+    }
 
     func canGoBack(_ row: SettingsRow) -> Bool {
-        guard canChange(row), row.kind != .key, writer.canGoBack(row) else { return false }
+        guard canChange(row), row.kind != .key,
+              SettingsMapPreferences.option(for: row) != nil || writer.canGoBack(row) else { return false }
         return row.isOwn(at: place)
     }
 
@@ -231,6 +265,15 @@ final class SettingsStore: ObservableObject {
             return
         }
         send(row, .word(word))
+    }
+
+    func changeModel(_ row: SettingsRow, _ edit: AgentModelChange) {
+        guard case .agentModels(let agents) = row.control, agents.contains(where: { $0.role == edit.role }) else { return }
+        send(row, .model(edit))
+    }
+
+    func modelOptions(for role: String) async throws -> AgentModelOptions {
+        try await source.modelOptions(for: role, at: place)
     }
 
     func saveDraft(of row: SettingsRow) {
@@ -249,14 +292,62 @@ final class SettingsStore: ObservableObject {
     /// The field is empty again before the key leaves, whatever becomes of it.
     func saveKey(of row: SettingsRow) {
         let typed = typedKeys.removeValue(forKey: row.id)
-        guard let key = typed.flatMap(SettingsKey.init(typed:)) else { return }
-        send(row, .key(key))
+        guard let typed, case .key(let isStored) = row.control else { return }
+        guard let key = SettingsKey(typed: typed) else { return tell(row, .problem(SettingsWords.invalidKey)) }
+        send(row, .key(key, replacing: isStored))
     }
 
-    func goBack(_ row: SettingsRow) { send(row, .backToDefault) }
+    func startTypingKey(in row: SettingsRow) {
+        typedKeys = typedKeys.filter { $0.key == row.id }
+    }
+
+    func goBack(_ row: SettingsRow) {
+        if row.kind == .key { forgetKeys() }
+        send(row, .backToDefault)
+    }
+
+    func changeSceneAnyway(_ row: SettingsRow) {
+        guard isOpen, !isBusy, canChange(row), SettingsMapPreferences.option(for: row) == .scene,
+              let mapPreferences, let pendingScene else { return }
+        self.pendingScene = nil
+        mapPreferences.set(.scene, to: pendingScene)
+        tell(row, .saved)
+    }
 
     private func send(_ row: SettingsRow, _ value: SettingsChange.Value) {
         guard isOpen, !isBusy, canChange(row) else { return }
+        if let option = SettingsMapPreferences.option(for: row), let mapPreferences {
+            let desired: String
+            switch value {
+            case .word(let word): desired = word
+            case .backToDefault: desired = option.defaultValue
+            default: return
+            }
+            if option == .scene { pendingScene = nil }
+            guard option.choices.contains(desired) else { return tell(row, .problem(SettingsWords.cannotBeSet)) }
+            if option == .scene, desired != mapPreferences.value(for: .scene), let checkScene = mapPreferences.checkSceneChange {
+                working = row.id
+                sending = Task {
+                    let check = await checkScene()
+                    working = nil
+                    guard isOpen, !Task.isCancelled else { return }
+                    switch check {
+                    case .clear:
+                        mapPreferences.set(option, to: desired)
+                        tell(row, .saved)
+                    case .unsentText:
+                        pendingScene = desired
+                        tell(row, .problem("You have unsent text on the Map. Send or clear it, then choose again."))
+                    case .noAnswer:
+                        tell(row, .problem("The Map does not answer. Try again in a moment."))
+                    }
+                }
+            } else {
+                mapPreferences.set(option, to: desired)
+                tell(row, .saved)
+            }
+            return
+        }
         notes[row.id] = nil
         run(SettingsChange(id: row.id, place: reach(of: row), value: value), on: row, touch: nil)
     }
@@ -276,7 +367,7 @@ final class SettingsStore: ObservableObject {
 
     /// The person has read the question and wants to go on.
     func useTouch() {
-        guard let asking, working == nil, asking.failure == nil, asking.touch.hasSensor, asking.isRead else { return }
+        guard let asking, working == nil, asking.failure == nil, asking.touch.canConfirm, asking.isRead else { return }
         run(asking.change, on: asking.row, touch: asking.touch)
     }
 
@@ -287,11 +378,17 @@ final class SettingsStore: ObservableObject {
 
     /// While the finger is awaited this only asks the writer to stop: what it then says still counts.
     func cancelTouch() {
-        if working == nil { asking = nil } else { sending?.cancel() }
+        discardPendingKey()
+        if working == nil { asking = nil } else if !isSending { sending?.cancel() }
     }
 
     private func run(_ change: SettingsChange, on row: SettingsRow, touch: SettingsTouch?) {
         working = row.id
+        if touch == nil, let key = change.key {
+            typedKeys = [:]
+            pendingKey = key
+            expire(key, on: row, at: key.expires)
+        }
         sending = Task {
             let outcome = await writer.write(change, touch: touch) { [weak self] in self?.isSending = true }
             await finish(SettingsStore.withoutKey(outcome, of: change), change, on: row)
@@ -304,14 +401,25 @@ final class SettingsStore: ObservableObject {
     private func finish(_ outcome: SettingsOutcome, _ change: SettingsChange, on row: SettingsRow) async {
         let wasStopped = Task.isCancelled
         (working, isSending) = (nil, false)
+        if case .needsTouch(let touch) = outcome, let key = change.key, key === pendingKey,
+           isOpen, !wasStopped, touch.canConfirm {
+            expire(key, on: row, at: min(key.expires, touch.keyDeadline ?? key.expires))
+        } else if change.key != nil {
+            discardPendingKey()
+        }
         switch outcome {
         case .saved(let now):
             asking = nil
             drafts[row.id] = nil
             if row.id == GitHubSettings.logins { forgetLogins(savedIn: now.value) }
             rows = rows.map { $0.id == row.id ? $0.reading(now) : $0 }
-            if case .word(let wanted) = change.value, wanted != now.value {
+            if case .model(let edit) = change.value,
+               AgentModel.read(now.value).first(where: { $0.role == edit.role })?.model != edit.model {
+                tell(row, .problem(SettingsWords.changedUnread))
+            } else if case .word(let wanted) = change.value, wanted != now.value {
                 tell(row, .problem(SettingsWords.savedOtherwise(now.value)))
+            } else if change.key != nil {
+                if isOpen, !wasStopped, now.value == SettingsRow.keyWords.stored { tell(row, .keySaved(Date())) }
             } else {
                 tell(row, .saved)
             }
@@ -340,7 +448,7 @@ final class SettingsStore: ObservableObject {
 
     /// An answer that repeats the key is not shown.
     private static func withoutKey(_ outcome: SettingsOutcome, of change: SettingsChange) -> SettingsOutcome {
-        guard case .key(let key) = change.value else { return outcome }
+        guard let key = change.key else { return outcome }
         switch outcome {
         case .saved(let now):
             let isState = [SettingsRow.keyWords.stored, SettingsRow.keyWords.none].contains(now.value)
@@ -353,10 +461,39 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    private func forgetKeys() { typedKeys = [:] }
+    private func expire(_ key: SettingsKey, on row: SettingsRow, at deadline: Date) {
+        keyExpiry?.cancel()
+        keyExpiry = Task { [weak self, weak key] in
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+            catch { return }
+            guard let self, let key, key === pendingKey else { return }
+            discardPendingKey()
+            if !isSending {
+                cancelTouch()
+                asking = nil
+                tell(row, .problem(SettingsWords.questionTooOld))
+            }
+        }
+    }
+
+    private func discardPendingKey() {
+        pendingKey?.discard()
+        pendingKey = nil
+        keyExpiry?.cancel()
+        keyExpiry = nil
+    }
+
+    private func forgetKeys() {
+        typedKeys = [:]
+        if pendingKey != nil {
+            cancelTouch()
+            asking = nil
+        }
+    }
 
     private func forgetTyped() {
         drafts = [:]
+        pendingScene = nil
         (loginDrafts, newLogin) = ([:], NewLogin())
         forgetKeys()
     }

@@ -1,17 +1,20 @@
-.bay-ui .bay-header .bay-rules-trigger {
+.bay-header:not(:has(.map-bar)) .bay-rules-trigger {
   min-height:46px;
   justify-content:center;
   padding:0 14px;
   border-radius:14px;
 }
 
-.bay-ui .bay-rules {
+.bay-rules {
+  border:1px solid var(--wm-border, var(--line));
+  border-radius:14px;
+  background:var(--wm-surface, var(--glass));
   width:min(1120px, calc(100% - 32px));
   max-width:none;
   max-height:calc(100dvh - 32px);
   padding:22px;
   overflow:auto;
-  color:var(--paper);
+  color:var(--wm-foreground, var(--paper));
   font:inherit;
 }
 
@@ -30,31 +33,31 @@
 .bay-rules-header h2 { font-size:24px }
 .bay-rules-rule h3 { font-size:23px; line-height:1.2 }
 
-.bay-ui .bay-rules button {
+.bay-rules button {
   min-height:40px;
   padding:8px 12px;
   border-radius:9px;
   overflow-wrap:anywhere;
 }
 
-.bay-ui .bay-rules-header button,
-.bay-ui .bay-rules-retry,
-.bay-ui .bay-rules-navigation button {
-  border:1px solid var(--line);
+.bay-rules-header button,
+.bay-rules-retry,
+.bay-rules-navigation button {
+  border:1px solid var(--wm-border, var(--line));
   background:#ffffff0c;
 }
 
-.bay-ui .bay-rules .bay-rules-search {
+.bay-rules .bay-rules-search {
   width:100%;
   padding:10px 12px;
-  border:1px solid var(--line);
+  border:1px solid var(--wm-border, var(--line));
   border-radius:9px;
   background:#ffffff0f;
   cursor:text;
   font-size:16px;
 }
 
-.bay-rules-search::placeholder, .bay-rules-status { color:var(--muted) }
+.bay-rules-search::placeholder, .bay-rules-status { color:var(--wm-muted, var(--muted)) }
 
 .bay-rules-content {
   display:grid;
@@ -69,19 +72,19 @@
   max-height:min(55dvh, 34rem);
   overflow:auto;
   padding:7px;
-  border:1px solid var(--line);
+  border:1px solid var(--wm-border, var(--line));
   border-radius:12px;
   background:#ffffff06;
 }
 
-.bay-ui .bay-rules-content nav button {
+.bay-rules-content nav button {
   width:100%;
   align-items:flex-start;
 }
 
-.bay-ui .bay-rules-content button:is([aria-pressed="true"], [aria-current="true"]) {
+.bay-rules-content button:is([aria-pressed="true"], [aria-current="true"]) {
   background:#75f5c21c;
-  color:var(--mint);
+  color:var(--wm-accent, var(--mint));
 }
 
 .bay-rules-content .bay-rules-rule {
@@ -89,19 +92,19 @@
   overflow-wrap:anywhere;
 }
 
-.bay-rules-rule:focus-visible { outline:2px solid var(--warm); outline-offset:-3px }
+.bay-rules-rule:focus-visible { outline:2px solid var(--wm-accent, var(--warm)); outline-offset:-3px }
 
 .bay-rules-rule > * + * { margin-top:14px }
 .bay-rules-rule p { max-width:62ch; white-space:pre-wrap }
 .bay-rules-rule > p { margin-top:14px; font-size:16px; line-height:1.55 }
-.bay-rules-summary { font-weight:650; color:var(--mint) }
-.bay-rules-details { padding-top:12px; border-top:1px solid var(--line); color:var(--muted) }
+.bay-rules-summary { font-weight:650; color:var(--wm-accent, var(--mint)) }
+.bay-rules-details { padding-top:12px; border-top:1px solid var(--wm-border, var(--line)); color:var(--wm-muted, var(--muted)) }
 .bay-rules-details p + p { margin-top:4px }
 .bay-rules-navigation { display:flex; gap:8px }
-.bay-ui .bay-rules-navigation button:disabled { opacity:.42; cursor:default; filter:none }
+.bay-rules-navigation button:disabled { opacity:.42; cursor:default; filter:none }
 
 @media (max-width:700px) {
-  .bay-ui .bay-rules {
+  .bay-rules {
     width:calc(100% - 20px);
     max-height:calc(100dvh - 20px);
     padding:14px;

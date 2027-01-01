@@ -1026,6 +1026,7 @@ print("== one touch in place of the word")
 import base64
 import threading
 
+import key_place
 import test_touch
 import touch
 
@@ -1039,7 +1040,7 @@ os.environ["TMPDIR"] = str(work / "tmp")
 made = work / "keys"
 made.mkdir()
 key, foreign = test_touch.Key(made), test_touch.Key(made, "foreign")
-touch.enroll(data, key.public, time.time())
+key_place.KeyPlace(work).use().use_in(tree).store(key.public)
 CODE = r"[A-Z2-7]{3}-[A-Z2-7]{3}"
 
 
@@ -1158,7 +1159,6 @@ late = {**asked, "ends": int(time.time()) - 601}
 check("later than 10 minutes after the signed end: 77", send_item(proof_of(late)).returncode == 77)
 elsewhere = work / "data2"
 (elsewhere / "map").mkdir(parents=True, mode=0o700)
-touch.enroll(elsewhere, key.public, time.time())
 check("another data folder: 77", send_item(json.dumps(good), WOLFMUX_DATA=str(elsewhere)).returncode == 77)
 check("a caller with a role: 77", all(teamctl(*words, given=json.dumps(good), TEAM_ROLE="lead").returncode == 77
                                       for words in (["list"], ["answer", asked["id"]], ["item", "0"])))
