@@ -9,6 +9,56 @@
   cursor: pointer;
 }
 
+.wm-team-actions,
+.bay-ui .bay-team-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wm-team-actions { margin-top: 8px; }
+.bay-ui .bay-team-actions { padding: 0 20px 14px; }
+
+.wm-ui .wm-detail button.parcel-entry,
+.bay-ui .bay-drawer button.parcel-entry {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-size: inherit;
+}
+.wm-ui .wm-detail button.parcel-entry {
+  color: var(--wm-foreground);
+  background: var(--wm-accent-wash);
+  border-color: var(--wm-border);
+}
+.wm-ui .wm-detail button.parcel-entry:hover {
+  background: color-mix(in srgb, var(--wm-accent) 19%, var(--wm-surface));
+}
+.wm-ui .wm-detail button.parcel-entry:active {
+  background: color-mix(in srgb, var(--wm-accent) 27%, var(--wm-surface));
+}
+.wm-ui .wm-detail button.parcel-entry:focus-visible {
+  outline-color: var(--wm-accent);
+  outline-offset: 2px;
+}
+.bay-ui .bay-drawer button.parcel-entry {
+  color: var(--paper);
+  background: color-mix(in srgb, var(--paper) 8%, var(--ink));
+  border-color: var(--muted);
+}
+.bay-ui .bay-drawer button.parcel-entry:hover {
+  background: color-mix(in srgb, var(--paper) 15%, var(--ink));
+  filter: none;
+}
+.bay-ui .bay-drawer button.parcel-entry:active {
+  background: color-mix(in srgb, var(--paper) 23%, var(--ink));
+}
+.bay-ui .bay-drawer button.parcel-entry:focus-visible {
+  outline-color: var(--warm);
+  outline-offset: 2px;
+}
+
 .parcel-line,
 .parcel-sheet {
   --paper: #fdf7e7;

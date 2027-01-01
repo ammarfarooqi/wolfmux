@@ -1,3 +1,39 @@
+/* The team panel entry. The sheet has its own controls below. */
+.wm-ui button.wm-add-agent,
+.bay-ui button.bay-add-agent {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-weight: 650;
+}
+.wm-ui button.wm-add-agent {
+  color: var(--wm-surface);
+  background: var(--wm-accent-ink);
+  box-shadow: none;
+}
+.wm-ui button.wm-add-agent:hover {
+  background: color-mix(in srgb, var(--wm-accent-ink) 90%, var(--wm-foreground));
+}
+.wm-ui button.wm-add-agent:active {
+  background: color-mix(in srgb, var(--wm-accent-ink) 75%, var(--wm-foreground));
+}
+.bay-ui button.bay-add-agent {
+  color: var(--ink);
+  background: var(--mint);
+}
+.bay-ui button.bay-add-agent:hover {
+  background: color-mix(in srgb, var(--mint) 83%, var(--paper));
+  filter: none;
+}
+.bay-ui button.bay-add-agent:active {
+  background: color-mix(in srgb, var(--mint) 88%, var(--ink));
+}
+.wm-ui button.wm-add-agent:focus-visible,
+.bay-ui button.bay-add-agent:focus-visible {
+  outline-offset: 2px;
+}
+
 /* "Add agent" inside the shared sheet (sheet.css). */
 .wm-hire { display: grid; gap: 14px; min-width: 0; }
 .wm-hire-task { display: grid; gap: 14px; }

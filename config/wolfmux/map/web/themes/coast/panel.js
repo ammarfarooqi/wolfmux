@@ -419,7 +419,6 @@ export function createPanel(host, {
 
   function teamBody(info, list) {
     const { team, project } = info;
-    if (parcelLine) list.append(parcelLine.entry({ team: team.id, name: team.name }, 'Task board'));
     const totals = processTotals(team.agents);
     const statbar = div('statbar');
     const stats = [
@@ -432,6 +431,12 @@ export function createPanel(host, {
       statbar.append(stat);
     }
     drawer.insertBefore(statbar, list);
+    if (hire || parcelLine) {
+      const actions = div('team-actions');
+      if (hire) actions.append(button('add-agent', 'add-agent', null, () => hire.open(project.id, team.name), 'Add agent'));
+      if (parcelLine) actions.append(parcelLine.entry({ team: team.id, name: team.name }, 'Task board'));
+      drawer.insertBefore(actions, list);
+    }
     if (canAct('team-end') && team.name !== 'cto' && (totals.running || !totals.known)) {
       list.append(button('end-team', 'row', null, () => openEndTeam({
         act: mapActs.act, project: project.id, projectName: known(project.name), team: team.name, totals,
@@ -452,11 +457,6 @@ export function createPanel(host, {
       focus.append(div('sub', [known(team.focus.id), known(role)].join(' · ')));
     }
     list.append(focus);
-    if (hire) {
-      list.append(row('add-agent', 'Add agent', 'A new teammate for this team',
-        () => hire.open(project.id, team.name)));
-    }
-
     const [{ running, stopped, notKnown }] = groupDirectory([{ ...project, teams: [team] }]);
     for (const agent of [...running, ...notKnown]) list.append(roster(agent));
     if (stopped.length && team.state !== 'stopped') {

@@ -664,8 +664,13 @@ export function createPanel(host, {
     }
     else if (teamInfo) {
       const parts = renderTeam(teamInfo.team, teamInfo.project, goToAgent);
-      if (hire) parts[0].append(action('wm-clear', 'Add agent', () => hire.open(teamInfo.project.id, teamInfo.team.name)));
-      if (parcelLine) parts[0].append(parcelLine.entry({ team: teamInfo.team.id, name: teamInfo.team.name }, 'Task board'));
+      if (hire || parcelLine) {
+        const actions = element('div', 'wm-team-actions');
+        if (hire) actions.append(action('wm-surface wm-add-agent', 'Add agent',
+          () => hire.open(teamInfo.project.id, teamInfo.team.name)));
+        if (parcelLine) actions.append(parcelLine.entry({ team: teamInfo.team.id, name: teamInfo.team.name }, 'Task board'));
+        parts[0].append(actions);
+      }
       replaceList(details, parts, detail.heading);
     }
     else if (!detail.region.hidden) details.replaceChildren(element('p', 'wm-empty', 'Details ' + UNKNOWN));
