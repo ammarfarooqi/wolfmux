@@ -8,7 +8,8 @@ import { createIslandEvents } from './island-events.js';
 import { createIslandLayout } from './island-layout.js';
 import { createIslandWorld } from './island-world.js';
 import { createLayout } from './layout.js';
-import { observeOverlay } from './overlay.js';
+import { observeOverlay, overlayObstacle } from './overlay.js';
+import { createGithubMarkNodes } from './github-marks.mjs';
 import { createThemedScene } from './themed-scene.js';
 import { createFigureReactions, tryReaction } from './figure-reactions.js';
 
@@ -27,12 +28,8 @@ function displayText(name, problems, theme) {
   return `${[...markers].join(' ')} ${name}`;
 }
 
-function unavailable(host) {
-  const notice = document.createElement('p');
-  notice.className = 'wm-map-unavailable';
-  notice.textContent = 'The 3D map requires WebGL 2. Team details are available in the panel.';
-  host.append(notice);
-  return { setSnapshot() {}, playEvents() {}, select() {}, focusTeam() {}, flyTo() {}, zoom() {}, dispose: () => notice.remove() };
+function unavailable() {
+  return { setSnapshot() {}, playEvents() {}, select() {}, focusTeam() {}, flyTo() {}, zoom() {}, dispose() {} };
 }
 
 export function createScene(canvasHost, config) {
@@ -41,7 +38,7 @@ export function createScene(canvasHost, config) {
     try {
       return createThemedScene(canvasHost, config);
     } catch {
-      return unavailable(canvasHost);
+      return unavailable();
     }
   }
   const islands = Boolean(theme.layoutHints);
@@ -49,7 +46,7 @@ export function createScene(canvasHost, config) {
   try {
     renderer = new WebGLRenderer({ antialias: true, alpha: islands });
   } catch {
-    return unavailable(canvasHost);
+    return unavailable();
   }
 
   const world = new Scene();
@@ -72,6 +69,17 @@ export function createScene(canvasHost, config) {
   const layout = islands ? createIslandLayout(theme) : createLayout();
   const camera = createCamera(canvas, invalidate, click);
   const labels = createLabels(canvasHost, camera);
+  const markNodes = createGithubMarkNodes(labels.appendMark);
+  const islandBounds = new WeakMap();
+  let githubMarks = [];
+
+  function boundsForIsland(room) {
+    if (!islandBounds.has(room)) islandBounds.set(room, {
+      min: { x: room.x - room.width / 2, y: 0, z: room.z - room.depth / 2 },
+      max: { x: room.x + room.width / 2, y: 0, z: room.z + room.depth / 2 },
+    });
+    return islandBounds.get(room);
+  }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const couriers = islands
     ? createIslandEvents(world, labels, theme, reducedMotion, onInspectEvent, onOverflow)
@@ -164,7 +172,15 @@ export function createScene(canvasHost, config) {
     const eventLabels = couriers.update(now, view);
     if (islandView) islandView.tick(now, !reducedMotion.matches);
     viewportLabels();
-    labels.draw([...staticLabels, ...(islandView?.boardLabels ?? []), ...eventLabels]);
+    const marks = markNodes(githubMarks, (id) => {
+      const member = agents.get(id);
+      if (!member || !islandView?.actors.has(id)) return null;
+      return { anchor: member.label, island: boundsForIsland(member.seat.room) };
+    });
+    labels.draw([...staticLabels, ...(islandView?.boardLabels ?? []), ...eventLabels], {
+      marks, markIslands: marks.length ? map.rooms.map(boundsForIsland) : [],
+      markObstacles: islandView?.markObstacles, fallbackReserved: markControls,
+    });
     const restoreReaction = reactions.moving()
       ? tryReaction(() => reactions.prepare(now, camera.camera), reactions.clear)
       : null;
@@ -192,8 +208,23 @@ export function createScene(canvasHost, config) {
     if (camera.setInsets(insets)) {
       fitCurrent();
       invalidate();
-    }
+    } else if (githubMarks.length) invalidate();
   });
+
+  function markControls() {
+    const area = canvasHost.getBoundingClientRect();
+    const controls = overlay?.querySelectorAll(
+      '.wm-overview, .wm-controls, .wm-legend, .wm-activity, .wm-dock, .wm-directory, .wm-detail, .map-coming',
+    ) ?? [];
+    return [...controls].map((node) => overlayObstacle(node, area)).filter(Boolean);
+  }
+
+  function setGithubMarks(value) {
+    if (!islands) return;
+    if (!value.length && githubMarks.length) canvas.title = '';
+    githubMarks = value;
+    invalidate();
+  }
 
   function resize() {
     const width = canvasHost.clientWidth;
@@ -265,7 +296,8 @@ export function createScene(canvasHost, config) {
   function hover(event) {
     if (event.buttons) return;
     const rect = canvas.getBoundingClientRect();
-    const seat = pickAgent({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const seat = pickAgent(point);
     const id = seat?.agent.id ?? null;
     if (id !== hovered) {
       hovered = id;
@@ -274,7 +306,8 @@ export function createScene(canvasHost, config) {
     const task = seat && currentTask(seat.agent)?.title;
     const detail = seat?.agent.state == null && seat ? 'Live state not known'
       : seat?.activity === 'still' ? lastWrite(seat.agent, sampleAt) : '';
-    canvas.title = [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
+    const markTitle = githubMarks.length ? labels.markTooltip(point) : undefined;
+    canvas.title = markTitle ?? [seat?.agent.role, task, detail].filter(Boolean).join(' · ');
   }
 
   function addRoom(room, snapshotTrouble) {
@@ -490,6 +523,7 @@ export function createScene(canvasHost, config) {
   canvas.addEventListener('pointerdown', () => { fitOnResize = false; }, options);
   canvas.addEventListener('wheel', () => { fitOnResize = false; }, { ...options, passive: true });
   canvas.addEventListener('keydown', () => { fitOnResize = false; }, options);
+  canvas.addEventListener('webglcontextrestored', invalidate, options);
   if (islands) {
     canvas.addEventListener('pointermove', hover, options);
     canvas.addEventListener('pointerleave', () => {
@@ -517,7 +551,7 @@ export function createScene(canvasHost, config) {
     canvas.remove();
   }
 
-  return { setSnapshot, playEvents, select, focusTeam, flyTo, zoom: camera.zoomBy, dispose,
+  return { canvas, setSnapshot, setGithubMarks, playEvents, select, focusTeam, flyTo, zoom: camera.zoomBy, dispose,
     react: (figure) => tryReaction(() => reactions.react(figure)) ?? false,
   };
 }

@@ -4,6 +4,23 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+web_tests=()
+while IFS= read -r -d '' path; do
+  web_tests+=("$path")
+done < <(find "$REPO/config/wolfmux/map/web" -type f -name '*.test.mjs' -print0)
+if command -v node >/dev/null 2>&1; then
+  node --experimental-vm-modules --test "${web_tests[@]}"
+else
+  for path in "${web_tests[@]}"; do
+    printf '  skip  %s needs Node.js\n' "${path#"$REPO/"}"
+  done
+fi
+if [ -n "${WOLFMUX_PREVIEW_CHROMIUM:-}" ] && command -v node >/dev/null 2>&1; then
+  node --experimental-websocket "$REPO/config/wolfmux/map/web/ui/dev/scene-lost-check.mjs"
+else
+  echo "  skip  the lost WebGL picture: needs Node.js and WOLFMUX_PREVIEW_CHROMIUM"
+fi
+
 python3 -B - "$REPO" <<'PY'
 from contextlib import contextmanager, redirect_stderr
 import hashlib
@@ -519,7 +536,7 @@ sys.exit(server.main())
     # The real feed with a dashboard that hangs: its whole process group must end.
     real = root / "real"
     real.mkdir()
-    for name in ("server.py", "runtime.py", "feed.py", "live.py", "send.py", "rules.py", "asks.py", "commands.py", "chat.py", "request_card.py",
+    for name in ("server.py", "runtime.py", "feed.py", "github.py", "github_answer.py", "live.py", "send.py", "rules.py", "asks.py", "commands.py", "chat.py", "request_card.py",
                  *(path.name for path in (source / "map").glob("term*.py"))):
         shutil.copy(source / "map" / name, real)
     hanging = root / "hanging-teamctl"

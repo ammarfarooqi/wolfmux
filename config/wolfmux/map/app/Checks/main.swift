@@ -11,11 +11,15 @@ import WebKit
 //   map-check --picture <app> <home> <picture.png>
 //                                   the window over the trial app's server and the data of that home
 //   map-check --about <app>         print what the About window calls this build
+//   map-check --needs <home> <homebrew> <folder>
+//                                   the alert and the window text that name the command to get Wolfmux,
+//                                   for that home and that made-up Homebrew folder, with a picture of each
 //   map-check --given-up            count the descriptors left by requests the page gave up early
 //   map-check --rules               who counts as the person at the window
 //   map-check --titlebar <folder>   pictures of the title bar sign
 //   map-check --settings <settings.json> <folder> <resources> [logic|pictures|page]
 //                                   the settings window against made-up rows, with pictures of its states
+//   map-check --links <resources>   which links leave the map: real clicks and scripts, no browser opened
 //   map-check --switch <home> <step>...
 //                                   as the main program of a signed copy of the app: the switch, step by step
 //   map-check --touch <home> <key.pem> <picture.png>    one list through the sheet, with a software key
@@ -48,6 +52,10 @@ if arguments.count == 3, arguments[1] == "--installed" { checkServer(.installed(
 if arguments.count == 4, arguments[1] == "--trial" {
     checkServer(.trial(app: URL(fileURLWithPath: arguments[2]), home: arguments[3]), home: arguments[3])
 }
+if arguments.count == 5, arguments[1] == "--needs" {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    MainActor.assumeIsolated { checkNeeds(home: arguments[2], homebrew: arguments[3], pictures: arguments[4]) }
+}
 if arguments.count == 2, arguments[1] == "--given-up" { checkGivenUpRequests() }
 if arguments.count == 2, arguments[1] == "--rules" { MainActor.assumeIsolated { checkRules() } }
 if arguments.count >= 4, arguments[1] == "--switch" {
@@ -55,9 +63,10 @@ if arguments.count >= 4, arguments[1] == "--switch" {
 }
 let onlyTitleBar = arguments.count == 3 && arguments[1] == "--titlebar"
 let onlySettings = (5...6).contains(arguments.count) && arguments[1] == "--settings"
+let onlyLinks = arguments.count == 3 && arguments[1] == "--links"
 let onlyPicture = arguments.count == 5 && arguments[1] == "--picture"
 let seconds = arguments.count == 5 ? Double(arguments[3]) ?? 0 : 0
-guard onlyTitleBar || onlySettings || arguments.count == 5, onlyTitleBar || onlySettings || onlyPicture || Double(arguments[3]) != nil else {
+guard onlyTitleBar || onlySettings || onlyLinks || arguments.count == 5, onlyTitleBar || onlySettings || onlyLinks || onlyPicture || Double(arguments[3]) != nil else {
     FileHandle.standardError.write(Data("usage: map-check <resources> <frames.js> <seconds> <picture.png>\n".utf8))
     exit(64)
 }
@@ -89,7 +98,7 @@ func checkServer(_ command: ServerCommand, home: String) -> Never {
     guard home != ServerCommand.accountHome else { fail("give a throwaway home, not your own") }
     do {
         let server = try MapServerProcess(command: command) { end in
-            print("says \(end.text)\(end.takeOver.map { " | \($0)" } ?? "")")
+            print("says \(end.whole)\(end.takeOver.map { " | \($0)" } ?? "")")
             exit(0)
         }
         DispatchQueue.global().async {
@@ -188,6 +197,7 @@ func savePicture(of map: MapWindow) async throws {
 @MainActor
 func run() async throws {
     if onlyTitleBar { try await savePictures(to: arguments[2]) }
+    if onlyLinks { try await checkLinks(resources: arguments[2]) }
     if onlySettings { try await SettingsWindowChecks.run() }
     let command = onlyPicture
         ? ServerCommand.trial(app: URL(fileURLWithPath: arguments[2]), home: arguments[3])
@@ -231,6 +241,7 @@ func run() async throws {
     print("checks \(checks as? String ?? "none")")
     try await checkPerson(on: map, presence, server.channel)
     try await checkAsk(on: map, presence)
+    try await checkAnswerAsk(on: map, presence)
     if seconds > 0 {
         let source = try String(contentsOfFile: arguments[2], encoding: .utf8)
         let frames = try await map.webView.callAsyncJavaScript(source, arguments: ["seconds": seconds], contentWorld: .page)

@@ -132,6 +132,9 @@ refused 'a $( ) value is refused through the command' 64 set WOLFMUX_HUMAN '$(id
 refused "a number out of range is refused" 64 set WOLFMUX_RESTORE_MIN_FREE 96
 refused "a number with a leading zero is refused" 64 set WOLFMUX_STALL_AFTER 010
 refused "a huge number is refused" 64 set WOLFMUX_HISTORY_KEEP 99999999999999999999
+for value in shop=login example-org/shop example-org/shop= /shop=x example-org/=x a/..=x a/b=-x -a/b=x a/b=x, ,a/b=x 'a/b=x, c/d=y' a/b/c=x a/b=x=y a/b=x,A/B=y; do
+  refused "the login list [$value] is refused" 64 set WOLFMUX_MAP_GITHUB_LOGINS "$value"
+done
 refused "a word list is no value" 64 set WOLFMUX_NOTIFY 'all|lead'
 for name in WOLFMUX_HOME WOLFMUX_DATA WOLFMUX_CONFIG_KEYS WOLFMUX_CONFIG_LOADED PATH '' 'WOLFMUX_NOTIFY WOLFMUX_SPLASH' '$(id)' WOLFMUX_GLM_MODEL WOLFMUX_SOL_MODEL; do
   refused "unknown name [$name] is refused" 64 set "$name" on
@@ -156,6 +159,7 @@ for key in $KEYS; do
     WOLFMUX_WORKER_ISOLATION | WOLFMUX_LEAD_TEAMS | WOLFMUX_AUTO_PRUNE | WOLFMUX_AUTO_RECLAIM | WOLFMUX_LEAD_WAKE) good=off ;;
     WOLFMUX_ORPHAN_STEWARD) good=night-watch ;; WOLFMUX_DISK_GUARD) good=warn ;; WOLFMUX_DISK_MIN_GB) good=33 ;;
     WOLFMUX_RESTORE_ON_LIMIT) good=sonnet ;; WOLFMUX_WORKER_CONTEXT) good=lean ;; WOLFMUX_LEAD_CONTEXT) good=trim ;;
+    WOLFMUX_MAP_GITHUB) good=on ;; WOLFMUX_MAP_GITHUB_LOGINS) good='example-org/shop.js=some-login,b/c=d' ;;
     WOLFMUX_CONTEXT_EXCLUDE) good='**/rules/zh/**' ;; WOLFMUX_BRANCH_TEMPLATE) good='x-{role}-{ts}' ;;
     WOLFMUX_HUMAN_PANE_TYPING) good=idle ;; WOLFMUX_TERMINAL) good='My Term 2.app' ;; WOLFMUX_HUMAN) good=boss ;;
     WOLFMUX_WORKER_COMPACT_WINDOW) good=300000 ;; WOLFMUX_GLM_CONTEXT) good=1m ;; WOLFMUX_*_CONTEXT) good=150000 ;;

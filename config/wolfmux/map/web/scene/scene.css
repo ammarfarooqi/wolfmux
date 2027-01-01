@@ -36,6 +36,58 @@ html, body {
   color: var(--map-ui-foreground);
 }
 
+.wm-map-github-mark {
+  --mark-fill: var(--map-ui-surface, #fff6de);
+  --mark-ink: var(--map-ui-foreground, #203639);
+  --mark-muted: var(--map-ui-muted, #435854);
+  --mark-line: var(--map-ui-border, #c4b693);
+  --mark-alert: var(--map-ui-danger, #943b29);
+  --mark-pass: var(--map-ui-accent, #245a4d);
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  color: var(--mark-ink);
+  font: 600 13px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.wm-map-github-full, .wm-map-github-compact {
+  position: absolute;
+  inset: 0 auto auto 0;
+  inline-size: max-content;
+  padding: 7px 10px;
+  border: 1px solid var(--mark-line);
+  border-radius: 10px;
+  background: var(--mark-fill);
+  box-shadow: 0 4px 6px #06263d20, 0 10px 27px #001b3330;
+}
+.wm-map-github-compact { padding: 4px 8px; border-radius: 8px; }
+.wm-map-github-mark:not([data-form="compact"]) .wm-map-github-compact,
+.wm-map-github-mark[data-form="compact"] .wm-map-github-full { visibility: hidden; }
+.wm-map-github-mark strong { display: flex; gap: 6px; align-items: center; font-size: 14px; }
+.wm-map-github-mark bdi { max-width: 126px; overflow: hidden; text-overflow: ellipsis; }
+.wm-map-github-mark small { color: var(--mark-muted); font-size: 13px; font-weight: 500; }
+.wm-map-github-compact small {
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--mark-fill);
+  background: var(--mark-alert);
+  font-weight: 650;
+}
+.wm-map-github-mark[data-stale] .wm-map-github-compact small { background: var(--mark-muted); }
+.wm-map-github-mark svg { width: 16px; height: 16px; fill: none; stroke: var(--mark-alert); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wm-map-github-mark span { display: block; margin-top: 2px; color: var(--mark-alert); }
+.wm-map-github-mark[data-stale] span { color: var(--mark-muted); }
+.wm-map-github-mark[data-stale] svg { stroke: var(--mark-muted); }
+.wm-map-github-mark[data-kind="passed"] .wm-map-github-full { padding: 4px 9px; }
+.wm-map-github-mark[data-kind="passed"] strong { color: var(--mark-muted); font-size: 13px; font-weight: 550; }
+.wm-map-github-mark[data-kind="passed"] svg { width: 14px; height: 14px; stroke: var(--mark-pass); }
+.wm-map-github-mark::after { position: absolute; content: ''; border: 6px solid transparent; }
+.wm-map-github-mark[data-side="above"]::after { top: 100%; left: calc(var(--mark-arrow, 50%) - 6px); border-top-color: var(--mark-fill); }
+.wm-map-github-mark[data-side="below"]::after { bottom: 100%; left: calc(var(--mark-arrow, 50%) - 6px); border-bottom-color: var(--mark-fill); }
+.wm-map-github-mark[data-side="right"]::after { right: 100%; top: calc(var(--mark-arrow, 50%) - 6px); border-right-color: var(--mark-fill); }
+.wm-map-github-mark[data-side="left"]::after { left: 100%; top: calc(var(--mark-arrow, 50%) - 6px); border-left-color: var(--mark-fill); }
+
 .wm-map-label {
   position: absolute;
   box-sizing: border-box;
@@ -81,12 +133,6 @@ html, body {
 .wm-map-problem {
   color: var(--map-ui-danger);
   border-color: var(--map-ui-danger);
-}
-
-.wm-map-unavailable {
-  margin: 1rem;
-  color: var(--map-ui-foreground);
-  background: var(--map-ui-background);
 }
 
 .wm-map-leader {

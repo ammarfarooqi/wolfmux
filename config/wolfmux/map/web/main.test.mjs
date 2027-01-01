@@ -8,10 +8,12 @@ const original = await readFile(new URL('./main.js', import.meta.url), 'utf8');
 const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const substitutes = {
   './scene/index.js': 'export const createScene = () => globalThis.mapTest.scene;',
+  './scene/github-marks.mjs': `export { sceneGithubMarks } from ${JSON.stringify(new URL('./scene/github-marks.mjs', import.meta.url).href)};`,
   './themes/islands.js': 'export const palette = {};',
   './themes/placeholder.js': 'export const palette = {};',
   './ui/index.js': 'export const createPanel = (_host, options) => { globalThis.mapTest.options = options; return globalThis.mapTest.panel; };',
   './ui/coming.mjs': 'export const createComingView = () => ({ start() {}, pause() {} });',
+  './ui/empty-state.mjs': `export { createMapStatus } from ${JSON.stringify(new URL('./ui/empty-state.mjs', import.meta.url).href)};`,
   './ui/terminal-access.mjs': 'export const createTerminalAccess = () => ({ start() {}, pause() {}, pageExit() {} });',
 };
 // Run the real entry point and its timers with observable rendering boundaries.
@@ -21,27 +23,37 @@ const at = (offset) => new Date(START + offset).toISOString();
 const event = (key, offset) => ({ key, at: at(offset) });
 let instance = 0;
 
-async function harness(t) {
+async function harness(t, snapshot = { at: at(0), projects: [] }) {
   const log = [];
   const couriers = [];
+  const githubMarks = [];
+  const batches = [];
+  const scenes = [];
+  const panels = [];
   const pending = [];
   const notices = [];
+  const sceneHost = { classList: { toggle() {} } };
+  const panelRoot = { prepend() {} };
   const window = Object.assign(new EventTarget(), { location: { hash: '', search: '?theme=placeholder' } });
   const document = Object.assign(new EventTarget(), {
     hidden: false,
-    querySelector: () => ({}),
-    createElement: () => ({ setAttribute() {} }),
+    querySelector: (selector) => selector === '#scene' ? sceneHost : { querySelector: () => panelRoot },
+    createElement: () => ({ setAttribute() {}, append() {} }),
     body: { append: (element) => notices.push(element.textContent) },
     documentElement: { style: { setProperty() {} } },
   });
+  panelRoot.ownerDocument = document;
   const scene = {
-    setSnapshot() {},
+    canvas: new EventTarget(),
+    setSnapshot(value) { scenes.push(value); },
+    setGithubMarks(value) { githubMarks.push(value); },
     playEvents(events) { couriers.push(...events); },
   };
   const panel = {
-    setSnapshot() {},
+    setSnapshot(value) { panels.push(value); },
     setConnection() {},
-    addEvents(events, { highlight = true } = {}) {
+    addEvents(events, { highlight = true, githubEventsId } = {}) {
+      batches.push({ events, highlight, githubEventsId });
       for (const event of events) log.push({ event, highlight });
     },
   };
@@ -54,14 +66,14 @@ async function harness(t) {
   Object.assign(globalThis, { window, document, mapTest: { scene, panel } });
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
   t.mock.method(globalThis, 'fetch', async (path) => {
-    if (path === '/api/snapshot') return Response.json({ at: at(0) });
+    if (path === '/api/snapshot') return Response.json(snapshot);
     return new Promise((resolve) => pending.push({ path, resolve }));
   });
-  const reply = async (path, { cursor, events = [], received_at, date, status = 200 } = {}) => {
+  const reply = async (path, { cursor, events = [], received_at, date, status = 200, github } = {}) => {
     const request = pending.shift();
     assert.equal(request?.path, path);
     const headers = date === undefined ? {} : { date: new Date(START + date).toUTCString() };
-    request.resolve(Response.json({ cursor, events, received_at }, { status, headers }));
+    request.resolve(Response.json({ cursor, events, received_at, github }, { status, headers }));
     await setImmediate();
   };
   const tick = async (ms) => {
@@ -73,7 +85,8 @@ async function harness(t) {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   await import(`${moduleUrl(entry)}#test-${++instance}`);
-  return { log, couriers, pending, reply, tick, visible, notices, requestChat: globalThis.mapTest.options.requestChat };
+  return { log, batches, couriers, githubMarks, scenes, panels, pending, reply, tick, visible, notices,
+    requestChat: globalThis.mapTest.options.requestChat };
 }
 
 test('chat distinguishes a private thread from a dead page key and stops requests with a dead key', async (t) => {
@@ -121,6 +134,53 @@ test('tab return logs multiple pages of earlier events with their time and anima
     { event: afterReturn, highlight: true },
   ]);
   assert.deepEqual(map.couriers, [afterReturn]);
+});
+
+test('GitHub alerts and events reach the panel without triggering scene activity', async (t) => {
+  const github = { ...event('pull-request', 1_000), kind: 'github_pr' };
+  const message = { ...event('message', 1_000), kind: 'message' };
+  const trouble = [{ kind: 'github_pr' }, { kind: 'approval' }];
+  const snapshot = { at: at(0), projects: [], trouble, recent_events: [github, message] };
+  const map = await harness(t, snapshot);
+  await map.reply('/api/events', { cursor: 'initial', received_at: at(0), events: [github, message] });
+
+  assert.deepEqual(map.couriers, [message]);
+  assert.deepEqual(map.scenes, [{ ...snapshot, trouble: [trouble[1]], recent_events: [message] }]);
+  assert.deepEqual(map.panels, [snapshot]);
+  assert.deepEqual(map.log, [message, github].map((event) => ({ event, highlight: true })));
+});
+
+test('both sides of an Activity poll carry the response GitHub events ID to the panel', async (t) => {
+  const map = await harness(t);
+  const earlier = { ...event('old', -100), kind: 'github_pr' };
+  const live = { ...event('live', 100), kind: 'github_pr' };
+  await map.reply('/api/events', { cursor: 'next', received_at: at(0), events: [earlier, live],
+    github: { events_id: 'another-login' } });
+  assert.deepEqual(map.batches, [
+    { events: [earlier], highlight: false, githubEventsId: 'another-login' },
+    { events: [live], highlight: true, githubEventsId: 'another-login' },
+  ]);
+});
+
+test('scene marks use the approved PR facts and clear when the feature is turned off', async (t) => {
+  const agent = { id: 'project/team/agent', role: 'agent', state: 'running' };
+  const team = { id: 'project/team', agents: [agent] };
+  const pr = { project: 'project', repo: 'example-team/project', number: 7, agent: agent.id,
+    checks: { failed: 2, state: 'failed' }, checked_at: at(0), state: 'open' };
+  const snapshot = {
+    at: at(0), projects: [{ id: 'project', teams: [team] }], prs: [pr],
+    trouble: [{ ...pr, kind: 'github_pr', reasons: ['checks'] }],
+    github: { on: true, state: 'ok', repos: [{ project: 'project', repo: pr.repo, state: 'ok' }] },
+  };
+  const map = await harness(t, snapshot);
+  await map.reply('/api/events', { cursor: 'start', received_at: at(0) });
+  assert.deepEqual(map.githubMarks, [[{ id: agent.id, role: 'agent', kind: 'alert', number: 7,
+    reasons: ['2 checks failed'], problem: '', age: '' }]]);
+  assert.deepEqual(map.scenes[0].trouble, []);
+
+  snapshot.github = { on: false, state: 'off', repos: [] };
+  await map.tick(2_000);
+  assert.deepEqual(map.githubMarks.at(-1), []);
 });
 
 test('a failed event poll resets the cutoff before the next successful read', async (t) => {

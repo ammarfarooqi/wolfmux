@@ -31,6 +31,7 @@
 .bay-ui .bay-header { max-width:calc(100% - 432px) }
 .bay-brand-slot { display:flex }
 .bay-ui .bay-render-mode { position:relative; flex:none }
+.bay-render-mode > details { position:relative }
 .bay-render-note {
   position:absolute; z-index:1; top:calc(100% + 3px); left:0;
   width:max-content; max-width:min(230px,calc(100vw - 12px));
@@ -54,8 +55,15 @@
 @media(max-width:899px) {
   .bay-ui .bay-header { gap:6px }
   .bay-ui .bay-header .bay-rules-trigger { padding:0 9px }
+  .bay-ui .bay-render-mode { position:static }
   .bay-render-mode summary { padding:0 6px }
-  .bay-render-note { left:auto; right:0 }
+  .bay-render-note { top:calc(100% + var(--bay-note-gap,6px)); max-width:min(230px,calc(100vw - 24px)) }
+  /* Leave room for the 44px alerts button and the gap below it. */
+  .bay-header:has(.bay-alerts-entry:not([hidden])) .bay-render-note { margin-block-start:50px }
+}
+@media(max-width:359px) {
+  /* Match the alert slot below the second row of controls. */
+  .bay-ui:has(.bay-controls .map-questions-entry) .bay-render-note { --bay-note-gap:58px }
 }
 .bay-ui .bay-brand { padding:9px 16px 9px 12px; gap:12px; min-height:53px }
 .bay-brand strong { display:block; letter-spacing:-.45px; font-size:17px }
@@ -82,6 +90,20 @@
 .bay-ui .bay-section { padding:15px 20px; border-top:1px solid var(--line); overflow-wrap:anywhere }
 .bay-ui .bay-kicker { font-size:11px; text-transform:uppercase; letter-spacing:1.25px; font-weight:700; color:var(--muted) }
 .bay-ui .bay-scroll { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#758ca0 transparent; padding-bottom:8px }
+/* The macOS overlay scrollbar can disappear while the end of an agent's panel is still below the fold. */
+.bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll) { scrollbar-color:#758ca0 #1b384a }
+/* The live terminal already scrolls its newest row into the available space. */
+.bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll):not(:has(.bay-terminal-layout[data-state="live"])) {
+  scroll-padding-block:8px;
+}
+@supports selector(::-webkit-scrollbar) {
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll) { scrollbar-width:auto; scrollbar-color:auto }
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll)::-webkit-scrollbar { width:11px }
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll)::-webkit-scrollbar-track { background:#1b384a }
+  .bay-ui :is(.bay-agent-drawer,.bay-agent-drawer > .bay-scroll)::-webkit-scrollbar-thumb {
+    background:#758ca0; border:2px solid #1b384a; border-radius:8px;
+  }
+}
 .bay-ui .bay-statbar { display:flex; padding:0 20px 16px; justify-content:space-between; font-size:12px; color:var(--muted); gap:12px }
 .bay-ui .bay-statbar b { display:block; font-size:19px; color:white; font-weight:650; font-variant-numeric:tabular-nums }
 .bay-ui .bay-row { display:flex; width:100%; border-top:1px solid var(--line); padding:9px 20px; gap:10px; border-radius:0; line-height:1.33 }
@@ -274,6 +296,10 @@
 .bay-label.bay-agent,.bay-label.bay-human { padding:4px 9px; border-radius:9px; background:#0c263cee }
 .bay-label.bay-agent strong,.bay-label.bay-human strong { max-width:136px; font-size:13px; font-weight:650 }
 .bay-label.bay-agent::after,.bay-label.bay-human::after { position:absolute; content:""; top:100%; border:5px solid transparent; border-top-color:#0c263cee }
+.wm-map-github-mark {
+  --mark-fill:rgba(10,34,53,.955); --mark-ink:#fafffd; --mark-muted:#bad0db;
+  --mark-line:rgba(190,236,255,.17); --mark-alert:#ff8969; --mark-pass:#75f5c2;
+}
 .bay-label[data-activity="working"] strong::before { content:""; display:inline-block; height:7px; width:7px; background:var(--mint); border-radius:50%; margin-right:6px; vertical-align:2px }
 .bay-label[data-activity="review"] strong::before { content:"\2713"; color:#dabaff; margin-right:5px }
 .bay-label:is([data-activity="blocked"],[data-activity="urgent"],[data-activity="approval"],.bay-human) { --muted:#52361d; background:var(--warm); color:#3b2514; border-color:#ffe2a0 }
@@ -287,6 +313,15 @@
   .bay-ui .bay-controls button { padding:0 10px }
   .bay-ui .bay-header .bay-brand { padding:7px; min-height:46px }
   .bay-ui .bay-brand>div,.bay-ui .bay-controls .bay-word,.bay-ui .bay-recent { display:none }
+}
+/* On very short windows the heading and summary can fill the entire drawer. */
+@media(max-height:360px) {
+  .bay-ui .bay-drawer.bay-agent-drawer:has(> .bay-scroll) {
+    top:12px; bottom:auto; max-height:calc(100% - 24px);
+    overflow-y:auto; overscroll-behavior:contain;
+  }
+  .bay-ui .bay-agent-drawer > * { flex-shrink:0 }
+  .bay-ui .bay-agent-drawer > .bay-scroll { overflow:visible }
 }
 
 /* Keep the route intact. Only the subject yields space in the compact log. */
@@ -317,6 +352,8 @@
 }
 .bay-ui .bay-event-log .bay-event-title { display:block; margin:2px 0 0!important; white-space:normal }
 .bay-ui .bay-event-log .bay-event-what { white-space:normal }
+.bay-ui .map-github-section { padding:14px 20px }
+.bay-ui .bay-event-log .bay-github-event { display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:start; gap:0 }
 @media(max-height:780px) {
   .bay-ui .bay-footer:not(.bay-zoom) { bottom:9px }
   .bay-ui .bay-event-strip { padding:3px 5px }

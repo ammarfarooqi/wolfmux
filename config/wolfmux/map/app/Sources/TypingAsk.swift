@@ -5,7 +5,6 @@ import WebKit
 @MainActor
 final class TypingAsk: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "askTyping"
-    private static let port = 0  // What WebKit says for an address without a port.
 
     enum Reply: String { case on, cancelled, failed }
 
@@ -26,7 +25,7 @@ final class TypingAsk: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(
         _ controller: WKUserContentController, didReceive message: WKScriptMessage
     ) async -> (Any?, String?) {
-        guard message.name == TypingAsk.name, message.body is NSNull, TypingAsk.isOwn(message.frameInfo) else {
+        guard message.name == TypingAsk.name, message.body is NSNull, OwnPage.sent(message) else {
             return (Reply.failed.rawValue, nil)
         }
         return (await answer().rawValue, nil)
@@ -42,11 +41,5 @@ final class TypingAsk: NSObject, WKScriptMessageHandlerWithReply {
         case .cancelled: return .cancelled
         case .failed: return .failed
         }
-    }
-
-    private static func isOwn(_ frame: WKFrameInfo) -> Bool {
-        let origin = frame.securityOrigin
-        return frame.isMainFrame && PageLoader.isOwnPage(frame.request.url)
-            && origin.`protocol` == PageLoader.scheme && origin.host == PageLoader.home.host && origin.port == port
     }
 }

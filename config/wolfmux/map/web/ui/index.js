@@ -3,6 +3,10 @@ import {
   createSnapshotFreshness, mergeEvents, messageConnectionText, sortTasks, stateLabel, timeSince,
 } from './model.mjs';
 import { alertCount, createWorkList, needsHuman, workCount } from './commands.mjs';
+import {
+  agentPullRequests, filterGithubEventBatch, githubAgentCard, githubDirectory, githubEventCopy, githubEventDetails,
+  githubEventLines, updateGithubAges,
+} from './github.mjs';
 
 const MODEL_KEY = [
   ['opus', 'Opus', '◆'], ['fable', 'Fable', '▲'], ['sonnet', 'Sonnet', '●'],
@@ -255,6 +259,7 @@ export function createPanel(host, {
   let selectedTeam = null;
   let selectedEvent = null;
   let events = [];
+  let githubEventsId;
   let agents = new Map();
   let teams = new Map();
   let needs = [];
@@ -443,7 +448,9 @@ export function createPanel(host, {
       project.id, team.id, team.name, team.state, stoppedTeam, memberKeys(running), memberKeys(notKnown), memberKeys(stopped),
     ]);
     const issues = known ? [] : snapshot?.problems ?? [];
-    const signature = JSON.stringify([known, issues, filtering, groupKeys]);
+    const github = snapshot?.github?.on ? [snapshot.github, snapshot.prs, search.value, [...agents.keys()],
+      snapshot.projects.map(({ id, name }) => [id, name])] : null;
+    const signature = JSON.stringify([known, issues, filtering, groupKeys, github]);
     if (signature === directorySignature) return;
     directorySignature = signature;
     const open = new Set(directoryWasFiltered ? [] :
@@ -527,6 +534,11 @@ export function createPanel(host, {
         rendered.push(pendingIssues);
       }
     }
+    const githubSection = githubDirectory(snapshot, search.value);
+    if (githubSection) {
+      for (const link of githubSection.querySelectorAll('[data-github-link]')) link.dataset.focusKey = link.dataset.githubLink;
+      rendered.push(githubSection);
+    }
     replaceList(groups, rendered, search);
   }
 
@@ -534,20 +546,34 @@ export function createPanel(host, {
     const agentInfo = agents.get(selected);
     const waiting = agentInfo && commands?.questions.waitingLink(agentInfo.project.id, agentInfo.team.id, agentInfo.agent.role);
     const teamInfo = teams.get(selectedTeam);
-    const title = selectedEvent ? 'Courier details' : selectedTeam ? 'Team details' : 'Agent details';
+    const githubEvent = selectedEvent?.kind === 'github_pr';
+    const title = githubEvent ? 'Pull request activity' : selectedEvent ? 'Courier details' :
+      selectedTeam ? 'Team details' : 'Agent details';
     detail.region.hidden = !(selected || selectedTeam || selectedEvent);
     detail.region.setAttribute('aria-label', title);
     detail.heading.textContent = title;
-    const eventLabels = selectedEvent ? [selectedEvent.from, selectedEvent.to, selectedEvent.by].map(eventEndpoint) : [];
+    const eventLabels = githubEvent ? githubEventLines(selectedEvent, snapshot) :
+      selectedEvent ? [selectedEvent.from, selectedEvent.to, selectedEvent.by].map(eventEndpoint) : [];
+    const prs = agentInfo ? agentPullRequests(snapshot, agentInfo.agent.id) : [];
     const signature = JSON.stringify([selected, selectedTeam, agentInfo?.agent, agentInfo?.team.name,
-      agentInfo?.project.id, teamInfo?.team, teamInfo?.project.id, selectedEvent, eventLabels, waiting?.dataset.questionKey]);
+      agentInfo?.project.id, teamInfo?.team, teamInfo?.project.id, selectedEvent, eventLabels, waiting?.dataset.questionKey,
+      prs, prs.length ? snapshot.github : null]);
     if (signature === detailSignature) return;
     detailSignature = signature;
-    if (selectedEvent) details.replaceChildren(...renderCourier(selectedEvent, eventEndpoint, now));
+    if (githubEvent) {
+      const card = githubEventDetails(selectedEvent, snapshot);
+      for (const link of card.querySelectorAll('[data-github-link]')) link.dataset.focusKey = link.dataset.githubLink;
+      replaceList(details, [card], detail.heading);
+    }
+    else if (selectedEvent) details.replaceChildren(...renderCourier(selectedEvent, eventEndpoint, now));
     else if (agentInfo) {
       const parts = renderAgent(agentInfo.agent, agentInfo.team, agentInfo.project, now);
       if (waiting) parts[0].append(waiting);
-      details.replaceChildren(...parts);
+      if (prs.length) parts.splice(1, 0, githubAgentCard(snapshot.github, prs));
+      for (const link of parts.flatMap((part) => [...part.querySelectorAll('[data-github-link]')])) {
+        link.dataset.focusKey = link.dataset.githubLink;
+      }
+      replaceList(details, parts, detail.heading);
     }
     else if (teamInfo) details.replaceChildren(...renderTeam(teamInfo.team, teamInfo.project, goToAgent));
     else if (!detail.region.hidden) details.replaceChildren(element('p', 'wm-empty', 'Details ' + UNKNOWN));
@@ -630,7 +656,11 @@ export function createPanel(host, {
   }
 
   function renderActivity() {
-    const labels = events.map((event) => describeEvent(event, activityActor));
+    const labels = events.map((event) => {
+      if (event.kind !== 'github_pr') return describeEvent(event, activityActor);
+      const { heading, detail } = githubEventLines(event, snapshot);
+      return heading + ' · ' + detail;
+    });
     const signature = JSON.stringify([events, labels]);
     if (signature === activitySignature) return;
     activitySignature = signature;
@@ -642,7 +672,8 @@ export function createPanel(host, {
       });
       button.dataset.focusKey = event.key;
       button.title = labels[index];
-      button.append(element('span', 'wm-event-subject', labels[index]));
+      button.append(event.kind === 'github_pr' ? githubEventCopy(event, snapshot) :
+        element('span', 'wm-event-subject', labels[index]));
       row.append(button);
       return row;
     });
@@ -669,6 +700,7 @@ export function createPanel(host, {
   function updateAge() {
     const text = snapshotFreshness.text({ label: 'Agents ', staleAfter: AGENT_DATA_OLD_AFTER });
     if (dataAge.textContent !== text) dataAge.textContent = text;
+    updateGithubAges(root);
   }
 
   function updateTimes(now) {
@@ -681,6 +713,15 @@ export function createPanel(host, {
   function setSnapshot(value) {
     const now = Date.now();
     snapshot = value;
+    const eventsId = value.github?.events_id;
+    if (!value.github?.on || (eventsId !== undefined && eventsId !== githubEventsId)) {
+      events = events.filter(({ kind }) => kind !== 'github_pr');
+      if (selectedEvent?.kind === 'github_pr') selectedEvent = null;
+    }
+    if (eventsId !== undefined) githubEventsId = eventsId;
+    if (value.github?.on) {
+      events = mergeEvents(events, (value.recent_events ?? []).filter(({ kind }) => kind === 'github_pr'));
+    }
     commands?.snapshot(value);
     snapshotFreshness.observe(value);
     agents = new Map();
@@ -720,7 +761,8 @@ export function createPanel(host, {
     updateTimes(now);
   }
 
-  function addEvents(incoming) {
+  function addEvents(incoming, { githubEventsId: responseId } = {}) {
+    incoming = filterGithubEventBatch(incoming, snapshot?.github?.on, githubEventsId, responseId);
     if (!incoming.length) return;
     events = mergeEvents(events, incoming);
     renderActivity();

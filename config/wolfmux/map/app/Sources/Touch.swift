@@ -117,6 +117,9 @@ struct TouchCommands {
 
     var keyFolder: String { dataFolder + "/map/touch" }
 
+    /// Only for what the page offers. Whether the key counts is checked by teamctl, at each list and each answer.
+    var isEnrolled: Bool { FileManager.default.fileExists(atPath: keyFolder + "/key.json") }
+
     func question() throws -> TouchQuestion? {
         try TouchQuestion.read(run(["map", "touch", "list"], limit: TouchCommands.secondsToRead), dataFolder: dataFolder)
     }

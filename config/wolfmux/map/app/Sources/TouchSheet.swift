@@ -9,6 +9,9 @@ final class TouchSheet: NSObject {
     static let warning = "Touch the sensor only when the prompt shows this same code. "
         + "Never touch for a prompt you did not just ask for."
     private static let wordStillWorks = "The word in a terminal still works: teamctl map confirm"
+    /// teamctl takes the signature for each answer for that long (SENDING in touch.py).
+    static let maybeSent = "Some answers may have been sent, and the rest may still be sent for about 10 minutes. "
+        + "Look at the map before you try again."
     /// A list opened longer ago gets a new number first, so that the touch is not too late.
     private static let enoughSeconds = 45.0
     /// A new list cannot be confirmed by a click that was meant for the one before it.
@@ -68,10 +71,17 @@ final class TouchSheet: NSObject {
             switch result {
             case .success(let found?): self.show(found, note: "")
             case .success(nil): if quietly { return self.set(.empty, note: "") }; self.end("No answer list waits. Prepare one on the map first.")
-            case .failure(let problem): if quietly { return self.set(.empty, note: "") }; self.end(problem.text)
+            case .failure(let problem): if quietly { return self.set(.empty, note: "") }; self.end(problem.text + "\n" + TouchSheet.wordStillWorks)
             }
             if let parent, self.window.sheetParent == nil { parent.beginSheet(self.window) }
         }
+    }
+
+    /// A person who pressed the button on the page is told when there is nothing to show. A script is not, and
+    /// neither of them changes a sheet that is on screen.
+    func openFromPage(over parent: NSWindow?, isPressed: Bool) {
+        guard state == .empty else { return }
+        open(over: parent, quietly: !isPressed)
     }
 
     @objc func confirm(_ sender: Any?) {
@@ -85,7 +95,7 @@ final class TouchSheet: NSObject {
                 self.askForTouch(fresh)
             case .success(let fresh?): self.show(fresh, note: "The list has changed. Read it again.")
             case .success(nil): self.end("This list is no longer waiting. Nothing was sent.")
-            case .failure(let problem): self.end(problem.text)
+            case .failure(let problem): self.end(problem.text + "\n" + TouchSheet.wordStillWorks)
             }
         }
     }
@@ -110,7 +120,7 @@ final class TouchSheet: NSObject {
             // The number may be used up, so the next click needs a new one.
             case .failure(let problem):
                 self?.end(problem.text + "\n" + (problem.maybeSent
-                    ? "Some answers may have been sent. Look at the map before you try again."
+                    ? TouchSheet.maybeSent
                     : TouchSheet.wordStillWorks))
             }
         }

@@ -10,8 +10,11 @@ import { createOverviewQuality } from './overview-quality.mjs';
 import { createAnimalMoves } from './animal-moves.js';
 import { createHeroLayer } from './hero-layer.js';
 import { createFigureReactions, tryReaction } from './figure-reactions.js';
+import { createGithubMarkNodes } from './github-marks.mjs';
+import { observeOverlay, overlayObstacle } from './overlay.js';
 
 const attentionKinds = new Set(['blocked', 'approval', 'lead_down']);
+const controlsSelector = '.bay-header, .bay-controls, .bay-render-menu, .map-coming, .bay-footer, .bay-drawer, .bay-alerts-entry';
 const replayTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 function describeTeam(team, members) {
@@ -88,6 +91,8 @@ export function createThemedScene(host, {
   let focus = 'machine';
   let overviewKey = null;
   let followOverview = true;
+  let githubMarks = [];
+  const markNodes = createGithubMarkNodes((node) => labels.appendMark(node));
 
   const reactions = createFigureReactions({
     scene, target: reactionTarget, invalidate, reduced: () => motion.matches,
@@ -444,9 +449,17 @@ export function createThemedScene(host, {
       const earlier = replay.kind === 'message' ? 'Earlier message' : 'Earlier activity';
       replayMark.textContent = `${earlier} · ${replayTime.format(new Date(replay.at))}`;
     }
-    const strip = overlayObstacle(overlay?.querySelector('.bay-event-strip'));
-    labels.draw(positions(), {
-      tags, reserved: strip ? [strip] : [], obstacles: tags.length ? tagObstacles() : [],
+    const strip = overlayObstacle(overlay?.querySelector('.bay-event-strip'), host.getBoundingClientRect());
+    const items = positions();
+    const marks = markNodes(githubMarks, (id) => {
+      const member = agents.get(id);
+      if (!member || !world.agent(id)?.labelAnchor || (focus === 'agent' && selected !== id) ||
+          (focus === 'team' && teamId !== member.team)) return null;
+      return { anchor: signs.get(id), island: world.team(member.team)?.bounds };
+    });
+    labels.draw(items, {
+      tags, marks, markIslands: marks.length ? [...teams.keys()].map((id) => world.team(id)?.bounds).filter(Boolean) : [],
+      reserved: strip ? [strip] : [], obstacles: tags.length || marks.length ? tagObstacles() : [],
       fallbackReserved: controlObstacles,
     });
     const reacting = reactions.moving();
@@ -532,22 +545,15 @@ export function createThemedScene(host, {
     };
   }
 
-  function overlayObstacle(node, origin) {
-    if (!node || node.hidden) return null;
-    const rect = node.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    const hostRect = origin ?? host.getBoundingClientRect();
-    return {
-      left: rect.left - hostRect.left, right: rect.right - hostRect.left,
-      top: rect.top - hostRect.top, bottom: rect.bottom - hostRect.top,
-    };
+  function setGithubMarks(value) {
+    if (!value.length && githubMarks.length) canvas.title = '';
+    githubMarks = value;
+    invalidate();
   }
 
   function controlObstacles() {
     const hostRect = host.getBoundingClientRect();
-    const controls = overlay?.querySelectorAll(
-      '.bay-header, .bay-controls, .bay-render-menu, .map-coming, .bay-footer, .bay-drawer',
-    ) ?? [];
+    const controls = overlay?.querySelectorAll(controlsSelector) ?? [];
     return [replayMark, ...controls].map((node) => overlayObstacle(node, hostRect)).filter(Boolean);
   }
 
@@ -747,12 +753,18 @@ export function createThemedScene(host, {
 
   const observer = new ResizeObserver(resize);
   observer.observe(host);
+  const overlayObserver = observeOverlay(overlay, host, () => {
+    if (githubMarks.length) invalidate();
+  }, controlsSelector);
   canvas.addEventListener('pointerdown', () => { followOverview = false; }, options);
   canvas.addEventListener('wheel', () => { followOverview = false; }, { ...options, passive: true });
   canvas.addEventListener('pointermove', (event) => {
     if (!world || event.buttons) return;
     const rect = canvas.getBoundingClientRect();
-    pointerAt(event.clientX - rect.left, event.clientY - rect.top);
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    canvas.title = githubMarks.length ? labels.markTooltip({ x, y }) ?? '' : '';
+    pointerAt(x, y);
     const target = figureAtPointer();
     hovered = target?.id ?? null;
     const next = target?.signal?.id ?? null;
@@ -765,6 +777,7 @@ export function createThemedScene(host, {
   }, options);
   canvas.addEventListener('pointerleave', () => {
     hovered = hoveredSignal = null;
+    canvas.title = '';
     canvas.classList.remove('wm-figure-hit');
     highlight();
     invalidate();
@@ -785,6 +798,7 @@ export function createThemedScene(host, {
   }, options);
   window.addEventListener('focus', invalidate, options);
   window.addEventListener('blur', invalidate, options);
+  canvas.addEventListener('webglcontextrestored', invalidate, options);
   motion.addEventListener('change', () => {
     syncAnimalAvailability();
     playback.setReduced(motion.matches, performance.now());
@@ -798,6 +812,7 @@ export function createThemedScene(host, {
     disposed = true;
     listeners.abort();
     observer.disconnect();
+    overlayObserver.dispose();
     clearTimeout(hourTimer);
     clearTimeout(activityTimer);
     scheduler.cancel();
@@ -813,7 +828,7 @@ export function createThemedScene(host, {
     replayMark.remove();
   }
 
-  return { setSnapshot, playEvents, setReplayAllowed, select, focusTeam, flyTo, locateEvent, zoom, dispose,
+  return { canvas, setSnapshot, setGithubMarks, playEvents, setReplayAllowed, select, focusTeam, flyTo, locateEvent, zoom, dispose,
     setRenderMode: theme.loadCast ? setRenderMode : undefined,
     visibleSignals: () => (world?.signals ?? []).filter((signal) => signal.visible()),
     react,

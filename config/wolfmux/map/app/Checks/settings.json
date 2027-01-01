@@ -413,6 +413,44 @@
    "command": null
   },
   {
+   "id": "WOLFMUX_MAP_GITHUB",
+   "section": 7,
+   "name": "GitHub alerts on the Map",
+   "help": "Checks pull requests using a GitHub account found on this Mac.",
+   "where": "owner",
+   "proof": true,
+   "slice": 2,
+   "advanced": false,
+   "shown_only": false,
+   "kind": "bool",
+   "value": "on",
+   "source": "default",
+   "default": "on",
+   "takes_effect": "At once",
+   "command": null,
+   "choices": [
+    "on",
+    "off"
+   ]
+  },
+  {
+   "id": "WOLFMUX_MAP_GITHUB_LOGINS",
+   "section": 7,
+   "name": "GitHub accounts",
+   "help": "The Map finds an account for each repository. An override is optional.",
+   "where": "owner",
+   "proof": true,
+   "slice": 2,
+   "advanced": true,
+   "shown_only": false,
+   "kind": "text",
+   "value": "example-org/site=made-up-second",
+   "source": "own",
+   "default": "",
+   "takes_effect": "At once",
+   "command": null
+  },
+  {
    "id": "disk-min-gb",
    "section": 8,
    "name": "Free space to start an agent",

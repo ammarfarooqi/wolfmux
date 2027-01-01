@@ -22,6 +22,9 @@ struct SettingsRowView: View {
                 Spacer(minLength: 0)
                 SettingsControl(store: store, row: row, hint: hint)
             }
+            if case .logins(let logins) = row.control {
+                SettingsLogins(store: store, row: row, logins: logins, hint: hint, canChange: isChangeable).disabled(store.isBusy)
+            }
             facts
             if store.canGoBack(row) {
                 Button(SettingsWords.backToDefault) { store.goBack(row) }
@@ -58,7 +61,7 @@ struct SettingsRowView: View {
         guard !row.isShownOnly, row.section != .fixed else { return [] }
         let isKey = row.kind == .key
         let source = isKey || row.value == nil ? nil : SettingsWords.source(row, at: store.place)
-        let other = isKey || row.source == .default ? nil : row.defaultValue.map(SettingsWords.defaultIs)
+        let other = isKey || row.id == GitHubSettings.logins || row.source == .default ? nil : row.defaultValue.map(SettingsWords.defaultIs)
         return [
             [SettingsWords.forWhom(row, at: store.place), source, other].compactMap { $0 }.joined(separator: " · "),
             effect,
@@ -111,7 +114,9 @@ struct SettingsControl: View {
     private var name: String { row.name.plain }
 
     var body: some View {
-        if store.canChange(row) {
+        if case .logins = row.control {
+            EmptyView()  // The per-repository accounts stand below the row heading.
+        } else if store.canChange(row) {
             control
                 .disabled(store.isBusy)
                 .accessibilityHint(hint)
@@ -143,6 +148,7 @@ struct SettingsControl: View {
             }
             .labelsHidden()
             .fixedSize()
+        case .logins: EmptyView()  // A list needs the whole width: it stands below.
         case .number: typed(width: SettingsLayout.numberField)
         case .text: typed(width: SettingsLayout.textField)
         case .key(let isStored): key(isStored: isStored)

@@ -249,7 +249,7 @@ async function mockTerminal({ privateFixture = false, longPicture = false, stand
 
 async function waitFor(predicate, message) {
   for (let attempt = 0; attempt < 120; attempt += 1) {
-    if (predicate()) return;
+    if (await predicate()) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.fail(message);
@@ -1242,6 +1242,111 @@ async function checkHideContrast(browser) {
   }
 }
 
+async function checkAgentPanelScroll(browser) {
+  const task = { id: 't12', title: 'Verify gift-wrap checkout', status: 'in_progress', class: 'code' };
+  const fixtureTeam = snapshot.projects[0].teams[0];
+  const queuedTasks = Array.from({ length: 20 }, (_, i) => ({
+    id: `t${i + 13}`, title: `Check checkout totals for sample order ${i + 1}`, status: 'open', class: 'code',
+  }));
+  const sample = {
+    ...snapshot,
+    projects: [{ id: project, teams: [{
+      ...fixtureTeam, agents: [{ ...agent, branch: 'checkout', tasks: [task, ...queuedTasks] }],
+    }] }],
+  };
+  const api = await mockTerminal({ longPicture: true, sample });
+  const failures = [];
+  try {
+    for (const theme of ['islands', 'archipelago']) {
+      const islands = theme === 'islands';
+      const sizes = [[1440, 900], [1440, 600], [320, 700]];
+      if (!islands) sizes.push([1440, 300]);
+      for (const [width, height] of sizes) {
+        const label = `${theme}-${width}x${height}`;
+        const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2,
+          reducedMotion: 'reduce' });
+        try {
+          const page = await context.newPage();
+          page.setDefaultTimeout(8000);
+          await page.goto(`${api.origin}/?theme=${theme}#key=terminal-fixture`);
+          if (!islands) await openFixtureAgent(page, agent.role);
+          else {
+            await page.getByRole('button', { name: 'Directory', exact: true }).click();
+            await page.locator('.wm-member').filter({ hasText: agent.role }).click();
+          }
+          const scroll = islands ? '.wm-detail-body' : height <= 360 ? '.bay-drawer' : '.bay-drawer > .bay-scroll';
+          const lastRow = page.locator('.wm-detail-body .wm-task').last();
+          const ping = page.getByRole('button', { name: 'Ping ' + team + ' ' + agent.role, exact: true });
+          if (!islands) await page.getByLabel('Agent screen').waitFor();
+          const measure = (control) => control.evaluate((node, selector) => {
+            const pane = node.closest(selector);
+            const box = pane.getBoundingClientRect();
+            const rect = node.getBoundingClientRect();
+            return { left: box.left, top: box.top, bottom: box.bottom, controlBottom: rect.bottom,
+              scrollTop: pane.scrollTop, overflow: pane.scrollHeight - pane.clientHeight,
+              rail: pane.offsetWidth - pane.clientWidth,
+              thumb: getComputedStyle(pane, '::-webkit-scrollbar-thumb').backgroundColor,
+              fits: rect.top >= Math.max(0, box.top) - 1 && rect.bottom <= Math.min(innerHeight, box.bottom) + 1 };
+          }, scroll);
+          const initial = await measure(islands ? lastRow : ping);
+          await page.screenshot({ path: join(output, `${label}-panel.png`) });
+          console.log(label, 'initial', initial);
+          assert.ok(initial.bottom <= height && initial.bottom > initial.top, 'panel has a viewport-sized scroll area');
+
+          const wheelTo = async (control) => {
+            const from = await measure(control);
+            if (!from.fits) {
+              await page.mouse.move(from.left + 4, (from.top + from.bottom) / 2);
+              await page.mouse.wheel(0, Math.max(1, from.controlBottom - from.bottom + 12));
+              await waitFor(async () => (await measure(control)).fits, 'wheel reveals the whole control');
+              assert.ok((await measure(control)).scrollTop > from.scrollTop, 'the agent panel itself scrolls');
+            }
+          };
+          if (islands) {
+            assert.ok(initial.overflow > 0, 'the Islands fixture exercises an overflowing agent panel');
+            await wheelTo(lastRow);
+            await page.screenshot({ path: join(output, `${label}-reached.png`) });
+            console.log(label, 'wheel reveals the last task row');
+            continue;
+          }
+          await wheelTo(ping);
+
+          const controls = page.locator(scroll).locator('button:enabled:visible, a[href]:visible, summary:visible, [tabindex="0"]:visible');
+          const last = controls.last();
+          await wheelTo(last);
+          for (const control of [ping, last]) {
+            await control.evaluate((node, selector) => {
+              const pane = node.closest(selector);
+              const stops = [...pane.querySelectorAll('button, a[href], summary, [tabindex="0"]')].filter((item) =>
+                item.getClientRects().length && item.tabIndex >= 0 && !item.disabled);
+              stops[stops.indexOf(node) - 1].focus({ preventScroll: true });
+              pane.scrollTop = 0;
+            }, scroll);
+            await page.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab');
+            assert.equal(await control.evaluate((node) => document.activeElement === node), true, 'Tab focuses the control');
+            assert.ok((await measure(control)).fits, 'the focused control is fully in view');
+            if (control === ping) await page.screenshot({ path: join(output, `${label}-ping.png`) });
+          }
+          await page.screenshot({ path: join(output, `${label}-reached.png`) });
+          if (initial.overflow > 0 && engine === 'chromium') {
+            assert.ok(initial.rail >= 6 && initial.thumb !== 'rgba(0, 0, 0, 0)',
+              'content below the fold has a visible scrollbar');
+          }
+          console.log(label, 'scrollbar, wheel and Tab passed');
+        } catch (error) {
+          console.log(label, 'failed:', error.message);
+          failures.push(new Error(label, { cause: error }));
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  } finally {
+    await api.close();
+  }
+  if (failures.length) throw new AggregateError(failures, 'Agent panel scrolling');
+}
+
 async function checkStanding(browser) {
   await checkStandingRight(browser);
   await checkPressDuringRead(browser, true);
@@ -1312,9 +1417,11 @@ async function checkMacSharedWidths(widths) {
     if (process.env.TERMINAL_STANDING_ONLY) return await checkStanding(browser);
     if (process.env.TERMINAL_PRESS_ONLY) return await checkPressDuringRead(browser);
     if (process.env.TERMINAL_CONTRAST_ONLY) return await checkHideContrast(browser);
+    if (process.env.TERMINAL_AGENT_SCROLL_ONLY) return await checkAgentPanelScroll(browser);
     if (process.env.TERMINAL_NEWEST_ONLY) return await checkNewestTerminalLayouts(browser);
     await checkPressDuringRead(browser);
     await checkHideContrast(browser);
+    await checkAgentPanelScroll(browser);
     for (const width of [1440, 390]) await checkUnlockOverlay(browser, width);
     console.log(engine + ': screen unlock overlay passed at 1440 and 390.');
     await checkCancelAndSwitch(browser);

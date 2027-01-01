@@ -1,6 +1,14 @@
 const panels = '.wm-overview, .wm-directory, .wm-activity, .wm-trouble, .wm-detail, .wm-dock, .wm-legend, .wm-needs';
 
-export function observeOverlay(overlay, canvasHost, change) {
+export function overlayObstacle(node, area) {
+  if (!node || node.hidden || getComputedStyle(node).visibility === 'hidden') return null;
+  const rect = node.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  return { left: rect.left - area.left, right: rect.right - area.left,
+    top: rect.top - area.top, bottom: rect.bottom - area.top };
+}
+
+export function observeOverlay(overlay, canvasHost, change, selectors = panels) {
   if (!overlay) return { measure() {}, dispose() {} };
 
   const observed = new Set();
@@ -14,7 +22,7 @@ export function observeOverlay(overlay, canvasHost, change) {
     const area = canvasHost.getBoundingClientRect();
     if (!area.width || !area.height) return;
     const insets = { left: 0, right: 0, top: 0, bottom: 0 };
-    const elements = new Set(overlay.querySelectorAll(panels));
+    const elements = new Set(overlay.querySelectorAll(selectors));
     for (const element of observed) {
       if (!elements.has(element)) {
         resize.unobserve(element);

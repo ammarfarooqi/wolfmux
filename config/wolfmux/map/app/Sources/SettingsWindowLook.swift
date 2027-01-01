@@ -44,6 +44,7 @@ enum SettingsWords {
         case .context: "Context and memory"
         case .notifications: "Notifications and waking"
         case .appearance: "Appearance and Map"
+        case .github: "GitHub"
         case .disk: "Disk and clean-up"
         case .advanced: "Advanced"
         case .fixed: "Not changeable here"
@@ -59,6 +60,7 @@ enum SettingsWords {
         case .context: "text.book.closed"
         case .notifications: "bell"
         case .appearance: "map"
+        case .github: "arrow.triangle.pull"
         case .disk: "internaldrive"
         case .advanced: "slider.horizontal.3"
         case .fixed: "lock"
@@ -89,6 +91,29 @@ enum SettingsWords {
     static let inTerminal = "Change this in the terminal for now:"
     static let nextVersion = "This version cannot change this."
     static let copy = "Copy Command"
+
+    // The logins of GitHub's repositories.
+    static let automaticLogin = "Choose automatically"
+    static let lookingForLogin = "Finds a signed-in GitHub account automatically."
+    static let otherLogin = "Use another account"
+    static let noGitHubAccount = "No signed-in account can see this repository."
+    static let noGitHubAccess = "The account you chose cannot see this repository."
+    static func expiredGitHubSignIn(_ login: String?) -> String {
+        (login.map { "The GitHub sign-in of \($0)" } ?? "A GitHub sign-in") + " has expired. Run gh auth login on this Mac."
+    }
+    static func githubAccount(_ login: String, source: GitHubRepository.LoginSource) -> String {
+        source == .detected ? "\(login), found automatically" : "\(login), set by you"
+    }
+    static let login = "Login name"
+    static let addRepository = "Add a repository override"
+    static let repositoryToAdd = "Repository to add"
+    static let loginToAdd = "Login name for the added repository"
+    static let repository = "owner/name"
+    static let add = "Add"
+    static let badLogin = "A GitHub login has letters, digits and hyphens only."
+    static let badRepository = "Write the repository as owner/name."
+    static let loginsMoved = "The logins have changed since they were shown. Choose the change again."
+    static let tooManyLogins = "That is more than this setting can hold. Take a repository away first."
 
     static func realName(_ id: String) -> String { "Real name: \(id.plain)" }
     static func takesEffect(_ when: String) -> String { "Takes effect: \(when.plain)" }

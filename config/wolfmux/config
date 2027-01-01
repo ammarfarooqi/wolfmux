@@ -307,3 +307,11 @@
 #WOLFMUX_WATCH_QUIET=120
 # Seconds between two banners about a stuck agent (WOLFMUX_INBOX_STALL_NOTIFY).
 #WOLFMUX_INBOX_STALL_NOTIFY_DEBOUNCE=120
+
+# --- map ---
+# Only you can set these, from your own terminal outside tmux or in the Mac app.
+# Read pull request status from GitHub. On by default; "off" turns it off.
+#WOLFMUX_MAP_GITHUB=on
+# The map finds the gh login for each repository by itself. Name one here only to override that.
+# Example: example-org/shop=some-login,example-org/site=other-login
+#WOLFMUX_MAP_GITHUB_LOGINS=

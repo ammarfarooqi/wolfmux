@@ -1,5 +1,6 @@
 // Run with node --test config/wolfmux/map/web/ui/model.test.mjs. Uses generated data only.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -7,6 +8,11 @@ import {
   messageConnectionText,
   snapshotAge, sortTasks, stateLabel, timeSince,
 } from './model.mjs';
+import { alertCount, drawerAlerts, workCount } from './commands.mjs';
+import { agentPullRequests, githubAgeText, pullRequestFacts } from './github.mjs';
+import { sceneGithubMarks } from '../scene/github-marks.mjs';
+
+const githubFixture = JSON.parse(readFileSync(new URL('../../../../../tests/map/github-snapshot.json', import.meta.url)));
 
 const NOW = '2026-12-29T09:30:00.000Z';
 const BEFORE = '2026-12-29T09:27:30.000Z';
@@ -191,6 +197,86 @@ test('activity uses the real reporting actor when available', () => {
     'reader reported: Paper');
   assert.equal(describeEvent({ kind: 'task_assigned', from: 'lead', subject: 'Paper' }, label), 'lead assigned: Paper');
   assert.equal(describeEvent({ kind: 'message', from: null, subject: null }, label), 'not known sent a message: not known');
+});
+
+test('GitHub PRs count once per row below approvals and stay out of the attention cycle', () => {
+  const { on, off } = githubFixture;
+  const approval = { kind: 'approval', agent: on.trouble[0].agent };
+  const leadDown = { kind: 'lead_down' };
+  const others = [{ kind: 'human_ask' }, { kind: 'blocked' }];
+  const prs = on.trouble.slice(0, 2);
+  const snapshot = { ...on, trouble: [...prs, approval, leadDown, ...others] };
+  assert.equal(workCount(snapshot), 3);
+  const denied = on.github.repos.find(({ state }) => state === 'no_access').repo;
+  assert.equal(alertCount(snapshot), 5);
+  assert.deepEqual(drawerAlerts(snapshot), [approval, leadDown, ...prs, {
+    kind: 'github_status', key: denied.toLowerCase(), text: `The GitHub account you chose cannot see ${denied}.`,
+  }]);
+  assert.deepEqual(attentionTargets(snapshot.trouble).map(({ item }) => item), [approval, others[0]]);
+  assert.equal(alertCount({ ...snapshot, github: off.github }), 2);
+});
+
+test('the scene shows linked PR alerts before passing checks and suppresses stale ticks', () => {
+  const { on, off } = githubFixture;
+  const { project, team, agent } = on.prs[0];
+  const tides = { id: team + '/tides', role: 'tides', state: 'running' };
+  const alpha = { id: agent, role: 'alpha', state: 'running' };
+  const bravo = { id: on.prs[1].agent, role: 'bravo', state: 'running' };
+  const charlie = { id: on.prs.at(-1).agent, role: 'charlie', state: 'running' };
+  const projects = [{ id: project, teams: [{ id: team, agents: [alpha, bravo, tides] }] },
+    { id: on.prs.at(-1).project, teams: [{ id: on.prs.at(-1).team, agents: [charlie] }] }];
+  const prs = on.prs.map((pr) => pr.number === 106 ? { ...pr, agent: tides.id } : pr);
+  const snapshot = { ...on, projects, prs };
+  const sample = Date.parse(on.github.checked_at);
+  const [checks, changes, passed] = sceneGithubMarks(snapshot, sample);
+  assert.deepEqual([checks.id, changes.id, passed.id], [alpha.id, bravo.id, tides.id]);
+  assert.deepEqual(checks.reasons, ['2 checks failed', 'Merge conflict']);
+  assert.deepEqual(changes.reasons, ['Changes requested']);
+  assert.equal(passed.kind, 'passed');
+  assert.equal(passed.role, 'tides');
+  assert.deepEqual(sceneGithubMarks({ ...snapshot, github: off.github }, sample), []);
+  const old = sceneGithubMarks(snapshot, sample + 181_000);
+  assert.deepEqual(old.map(({ id }) => id), [alpha.id, bravo.id]);
+  assert.equal(old[0].age, 'Last checked 3 min ago');
+  const noLogin = sceneGithubMarks({ ...snapshot, github: { ...snapshot.github, state: 'no_login' } }, sample);
+  assert.equal(noLogin[0].problem, 'GitHub login is unavailable');
+  assert.deepEqual(noLogin.map(({ id }) => id), [alpha.id, bravo.id]);
+  const urgent = [...snapshot.trouble, { kind: 'approval', agent: alpha.id }, { kind: 'blocked', agent: bravo.id }];
+  assert.deepEqual(sceneGithubMarks({ ...snapshot, trouble: urgent }, sample).map(({ id }) => id), [tides.id]);
+  const mixed = [...prs, { ...on.prs[2], agent: tides.id }];
+  assert.deepEqual(sceneGithubMarks({ ...snapshot, prs: mixed }, sample).map(({ id }) => id), [alpha.id, bravo.id]);
+  mixed[mixed.length - 1] = { ...mixed.at(-1), state: 'merged' };
+  assert.deepEqual(sceneGithubMarks({ ...snapshot, prs: mixed }, sample).map(({ id }) => id), [alpha.id, bravo.id, tides.id]);
+});
+
+test('GitHub Activity identifies each PR and distinguishes seen time from GitHub time', () => {
+  const lines = githubFixture.on.recent_events.map((event) => describeEvent(event, () => 'alpha'));
+  assert.match(lines[0], /^Pull request opened · #106/);
+  assert.doesNotMatch(lines[0], /\bseen\b/);
+  for (const [index, label] of ['Review asked', 'Checks passed', 'Checks failed', 'Merge conflict', 'Changes requested'].entries()) {
+    assert.ok(lines[index + 1].startsWith(label));
+    assert.match(lines[index + 1], /\bseen\b/);
+  }
+  assert.match(lines.at(-1), /merged.*#109/i);
+  assert.doesNotMatch(lines.at(-1), /\bseen\b/);
+});
+
+test('GitHub facts cover drafts, merged requests, check states, and the stale threshold', () => {
+  const { on, off, no_gh, no_login } = githubFixture;
+  const facts = new Map(on.prs.map((pr) => [pr.number, pullRequestFacts(pr)]));
+  assert.deepEqual(facts.get(101), ['Open', 'Checks failed (2 failed, 1 running, 5 passed)', 'Merge conflict']);
+  assert.deepEqual(facts.get(102), ['Draft', 'Checks passed (6 passed)', 'Changes requested']);
+  assert.ok(facts.get(103).includes('Review asked (2)'));
+  assert.match(facts.get(104)[1], /^Checks waiting/);
+  assert.match(facts.get(105)[1], /^Checks cancelled/);
+  assert.ok(facts.get(106).includes('Approved'));
+  assert.deepEqual(facts.get(107), ['Open', 'No checks', 'Merge conflict not known yet']);
+  assert.deepEqual(facts.get(109), ['Merged']);
+  assert.deepEqual(agentPullRequests(on, 'shop-1a2b3c/web/alpha').map(({ number }) => number), [101, 103, 105, 106, 107, 109]);
+  for (const snapshot of [off, no_gh, no_login]) assert.deepEqual(agentPullRequests(snapshot, 'shop-1a2b3c/web/alpha'), []);
+  assert.equal(githubAgeText(on.prs[0].checked_at, Date.parse('2026-01-15T10:03:00Z')), '');
+  assert.equal(githubAgeText(on.prs[0].checked_at, Date.parse('2026-01-15T10:03:01Z')), 'Last checked 3 min ago');
+  assert.equal(githubAgeText(on.prs.at(-1).checked_at, Date.parse('2026-01-15T10:00:00Z')), 'Last checked 8 min ago');
 });
 
 test('non-string state values display as unknown', () => {

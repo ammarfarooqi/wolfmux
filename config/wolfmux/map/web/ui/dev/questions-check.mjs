@@ -113,6 +113,75 @@ await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 const address = 'http://127.0.0.1:' + server.address().port;
 let browser;
 
+async function checkConfirmationCopy(browser) {
+  for (const inApp of [false, true]) {
+    asks = fixture.slice();
+    unread = [];
+    waiting = null;
+    recent = [];
+    posted = [];
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      if (inApp) await page.addInitScript(() => {
+        const initialState = new Promise((resolve) => {
+          window.setConfirmationState = (state) => {
+            window.confirmationState = state;
+            resolve(state);
+          };
+        });
+        window.webkit = { messageHandlers: { confirmAnswers: { async postMessage(message) {
+          if (message !== 'state') throw new Error('Unexpected app request: ' + message);
+          if (window.confirmationState === 'failed') throw new Error('Could not read Touch ID state');
+          return window.confirmationState ?? initialState;
+        } } } };
+      });
+      await page.goto(address + '/?theme=archipelago#key=fixture-key');
+      await page.getByRole('button', { name: 'What needs me 3', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'What needs me' });
+      const card = (index) => dialog.getByRole('region', { name: fixture[index].subject, exact: true });
+      const prepare = dialog.getByRole('button', { name: 'Prepare answers', exact: true });
+      const terminal = dialog.getByText('Next, confirm in Terminal.', { exact: true });
+      const neutral = dialog.getByText('Next, check and confirm.', { exact: true });
+      await card(0).getByRole('button', { name: /^Yes\b/ }).click();
+      await prepare.waitFor();
+      if (!inApp) {
+        await terminal.waitFor();
+        continue;
+      }
+
+      await neutral.waitFor({ timeout: 8000 });
+      await page.evaluate(() => window.setConfirmationState('setup'));
+      await terminal.waitFor({ timeout: 8000 });
+      await prepare.waitFor();
+      await page.evaluate(() => window.setConfirmationState('failed'));
+      await neutral.waitFor({ timeout: 8000 });
+      await prepare.waitFor();
+
+      await card(1).getByRole('button', { name: 'Write my own reply', exact: true }).click();
+      const field = card(1).getByRole('textbox', { name: 'Your reply', exact: true });
+      const draft = 'Amber by the stairs';
+      await field.fill(draft);
+      await field.evaluate((node) => node.setSelectionRange(0, 5));
+      await page.evaluate(() => window.setConfirmationState('ready'));
+      const checkAndSend = dialog.getByRole('button', { name: 'Check and send…', exact: true });
+      await checkAndSend.waitFor({ timeout: 8000 });
+      assert.equal(await field.inputValue(), draft);
+      assert.deepEqual(await field.evaluate((node) => [node === document.activeElement, node.selectionStart, node.selectionEnd]),
+        [true, 0, 5]);
+      assert.equal(await checkAndSend.isDisabled(), true);
+      await dialog.getByText('Add your written reply before preparing answers.', { exact: true }).waitFor();
+      await card(1).getByRole('button', { name: 'Add reply', exact: true }).click();
+      await dialog.getByText('Next, check your answers and send them.', { exact: true }).waitFor();
+      await checkAndSend.click();
+      await dialog.getByRole('button', { name: 'Confirm with Touch ID', exact: true }).waitFor();
+      assert.equal(posted.length, 1);
+    } finally {
+      await page.close();
+    }
+  }
+  console.log('Answer confirmation copy follows browser and app states and keeps the focused draft.');
+}
+
 async function checkRefusedCharacters(browser) {
   assert.deepEqual(answerRefusals, refusedAnswers.map(([, name]) => ['bad_reason', hiddenMessage(name)]));
   asks = fixture.slice();
@@ -395,6 +464,7 @@ try {
     executablePath: process.env.CHROME_BINARY || undefined,
     args: ['--use-mock-keychain', '--password-store=basic', '--enable-unsafe-swiftshader'],
   });
+  if (!process.env.QUESTIONS_SLOTS_ONLY && !process.env.QUESTIONS_POSITION_ONLY) await checkConfirmationCopy(browser);
   if (!process.env.QUESTIONS_POSITION_ONLY && (!process.env.QUESTIONS_SLOTS_ONLY ||
       process.env.QUESTIONS_SLOTS_ONLY === 'trailing')) await checkRefusedCharacters(browser);
   const slotFailures = [];

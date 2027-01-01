@@ -11,11 +11,11 @@ private func expect(_ holds: Bool, _ what: String) {
 
 private let lighthouse = SettingsPlace.Project(root: "/made-up/lighthouse", name: "lighthouse")
 private let observatory = SettingsPlace.Project(root: "/made-up/observatory", name: "observatory")
-private let harbor = SettingsPlace(project: lighthouse, team: "harbor")
+let harbor = SettingsPlace(project: lighthouse, team: "harbor")
 private let madeUpKey = "made-up-key-4711"
 
 /// Rows from the fixture, and what the made-up writer changed in them.
-private final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked Sendable {
+final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked Sendable {
     enum Behaviour { case ready, noSensor, touchFails, refuses, repeatsTheKey, readsBackOther, waits, longList, shortList, unclear, moves }
 
     private let lock = NSLock()
@@ -57,6 +57,9 @@ private final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked S
         return try SettingsList.read(JSONSerialization.data(withJSONObject: answer), for: place)
     }
 
+    /// Somebody else changes a value while the window shows the old one.
+    func moves(_ id: String, to value: String) { lock.withLock { changed[id] = .init(value: value, source: .own) } }
+
     func canChange(_ row: SettingsRow) -> Bool { !isLocked }
     func canGoBack(_ row: SettingsRow) -> Bool { !isLocked }
 
@@ -69,7 +72,7 @@ private final class MadeUpSettings: SettingsSource, SettingsWriter, @unchecked S
         }
         if row["proof"] as? Bool == true, touch == nil {
             return .needsTouch(SettingsTouch(
-                ticket: "made-up-ticket", from: row["value"] as? String ?? "", to: SettingsWindowChecks.word(of: change),
+                ticket: "made-up-ticket", from: lock.withLock { changed[change.id]?.value } ?? row["value"] as? String ?? "", to: SettingsWindowChecks.word(of: change),
                 forWhom: "team harbor of lighthouse", loosens: "A worker can then change files outside its own folder.",
                 command: "teamctl policy \(change.id) off --team harbor", hasSensor: behaviour != .noSensor,
                 list: madeUpList(behaviour)))
@@ -118,17 +121,17 @@ enum SettingsWindowChecks {
         }
     }
 
-    private static func opened(_ fixture: String, _ behaviour: MadeUpSettings.Behaviour = .ready,
-                               at place: SettingsPlace = harbor) async -> (MadeUpSettings, SettingsStore) {
+    static func opened(_ fixture: String, _ behaviour: MadeUpSettings.Behaviour = .ready,
+                               at place: SettingsPlace = harbor, github: GitHubRepositories = NoRepositories()) async -> (MadeUpSettings, SettingsStore) {
         let made = MadeUpSettings(fixture)
         made.behaviour = behaviour
-        let store = SettingsStore(source: made, writer: made)
+        let store = SettingsStore(source: made, writer: made, github: github)
         await store.open()
         await store.choose(place)
         return (made, store)
     }
 
-    private static func row(_ id: String, in store: SettingsStore) -> SettingsRow {
+    static func row(_ id: String, in store: SettingsStore) -> SettingsRow {
         guard let row = store.rows.first(where: { $0.id == id }) else { fail("no row \(id)") }
         return row
     }
@@ -137,17 +140,18 @@ enum SettingsWindowChecks {
 
     static func reading(_ fixture: String) async throws {
         let (made, store) = await opened(fixture)
-        expect(store.phase == .ready && store.unreadable == 0 && store.rows.count == 25, "rows: \(store.rows.count) \(store.phase)")
+        expect(store.phase == .ready && store.unreadable == 0 && store.rows.count == 27, "rows: \(store.rows.count) \(store.phase)")
         expect(made.readings.first == SettingsPlace(project: lighthouse), "the first view is not for all teams of the first project")
         let controls: [(String, SettingsRow.Control)] = [
             ("worker-isolation", .onOff(isOn: true)), ("WOLFMUX_METERED", .onOff(isOn: false)),
             ("worker-permissions", .choice(["skip", "lead", "ask"])), ("context-budget", .number),
             ("branch-template", .text), ("glm-key", .key(isStored: true)), ("kimi-key", .key(isStored: false)),
-            ("claude", .shown), ("disk-min-gb", .shown), ("WOLFMUX_STORE", .shown), ("map-scene", .shown)]
+            ("claude", .shown), ("disk-min-gb", .shown), ("WOLFMUX_STORE", .shown), ("map-scene", .shown),
+            (GitHubSettings.alerts, .onOff(isOn: true))]
         for (id, control) in controls { expect(row(id, in: store).control == control, "\(id): \(row(id, in: store).control)") }
 
         let sections = SettingsSection.allCases.flatMap { section in store.groups(of: section).flatMap(\.rows) }
-        expect(Set(sections.map(\.id)) == Set(store.rows.map(\.id)).subtracting(["map-typing"]) && sections.count == 24,
+        expect(Set(sections.map(\.id)) == Set(store.rows.map(\.id)).subtracting(["map-typing"]) && sections.count == 26,
                "a row stands nowhere, or twice")
         expect(store.groups(of: .advanced).flatMap(\.rows).map(\.id)
                == ["WOLFMUX_KIMI_CONTEXT", "WOLFMUX_APPROVAL_TIMEOUT", "WOLFMUX_HISTORY_DAYS"], "advanced")
@@ -460,6 +464,8 @@ extension SettingsWindowChecks {
             }),
             ("h-found", .ready, false, { $0.search = "worker" }),
             ("h-nothing", .ready, false, { $0.search = "submarine" }),
+            ("l-github", .ready, false, GitHubChecks.show),
+            ("l-github-small", .ready, true, GitHubChecks.show),
             ("i-advanced", .ready, false, { $0.section = .advanced }),
             ("j-fixed", .ready, false, { $0.section = .fixed })]
         for (name, how, small, setup) in states {
@@ -556,7 +562,7 @@ extension SettingsWindowChecks {
         (made.behaviour, made.isLocked) = (how, locked)
         guard let teamctl = SettingsTeamctl(command: .installed(home: "/nowhere")) else { fail("no teamctl") }
         let writer: any SettingsWriter = real ? TouchSettings(teamctl: teamctl, source: made) : made
-        let settings = SettingsWindow(typing: TypingSwitch(right: TypingOff()), source: made, writer: writer)
+        let settings = SettingsWindow(typing: TypingSwitch(right: TypingOff()), source: made, writer: writer, github: MadeUpRepositories())
         await settings.store.open()
         await settings.store.choose(harbor)
         await setup(settings.store)
@@ -617,7 +623,7 @@ extension SettingsWindowChecks {
     /// The app as it starts, with a page that tries every way it has to open, read or drive the settings.
     static func pageStaysOut() async throws {
         var shown: MapWindow?
-        let app = AppDelegate(command: .madeUp(resources: URL(fileURLWithPath: arguments[4])), show: { shown = $0 }, refuse: { fail($0) })
+        let app = AppDelegate(command: .madeUp(resources: URL(fileURLWithPath: arguments[4])), show: { shown = $0 }, refuse: { fail($0.text) })
         app.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         guard let map = shown else { fail("no map") }
         drawWithoutScreen(map.webView)
@@ -677,6 +683,7 @@ extension SettingsWindowChecks {
             await touching(arguments[2])
             await refusedBecauseItMoved(arguments[2])
             await keys(arguments[2])
+            try await GitHubChecks.run(arguments[2])
             try await deciding(arguments[2])
             await telling(arguments[2])
             try await readingToTheEnd(arguments[2])

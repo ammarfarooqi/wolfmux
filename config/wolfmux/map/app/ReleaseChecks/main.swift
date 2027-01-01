@@ -159,8 +159,8 @@ func start(_ command: ServerCommand, asks: Bool) {
             print("ready")
             quitWhenInputEnds()
         }
-    }, refuse: { text in
-        print("says \(text)")
+    }, refuse: { end in
+        print("says \(end.whole)")
         exit(0)
     })
     if picture != nil { pressButtons(of: delegate) }
@@ -199,12 +199,13 @@ case ("--press", 4):
     picture = arguments[3]
     MainActor.assumeIsolated { start(.realData(home: arguments[2]), asks: true) }
 case ("--texts", 2):
+    let setup = WolfmuxSetup.find(home: "/made-up", homebrew: [])
     for status in Int32(0)...5 {
         for hasTools in [true, false] {
-            print("\(status) \(hasTools) \(MapServerProcess.text(status: status, crashed: false, isInstalled: true, hasTools: hasTools))")
+            print("\(status) \(hasTools) \(MapServerProcess.end(status: status, crashed: false, isInstalled: true, hasTools: hasTools, setup: setup).text)")
         }
     }
-    print("signal \(MapServerProcess.text(status: 1, crashed: true, isInstalled: true, hasTools: true))")
+    print("signal \(MapServerProcess.end(status: 1, crashed: true, isInstalled: true, hasTools: true, setup: setup).text)")
 case ("--menu", 3):
     MainActor.assumeIsolated { pressMenu(version: arguments[2]) }
 default:

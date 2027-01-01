@@ -11,6 +11,7 @@ if [ "$(uname -s)" != Darwin ] || ! command -v swiftc >/dev/null 2>&1; then
 fi
 bash "$REPO/config/wolfmux/map/app/build.sh" --check >/dev/null
 python3 -B - "$REPO" <<'PY'
+import atexit
 import json
 import os
 from pathlib import Path
@@ -48,9 +49,48 @@ def app(home, until=None, trial=None, **extra):
     return out
 
 
+def names_a_command(said):
+    """The sentence and one command under it. Which one depends on the Homebrew of this Mac."""
+    lines = said.splitlines()
+    return ("needs a newer Wolfmux. To " in lines[0] and "run this command in Terminal" in lines[0]
+            and any(line in (install, upgrade, script) for line in lines))
+
+
+formula = "ammarfarooqi/wolfmux/wolfmux"
+into_home = 'bash "$(brew --prefix wolfmux)/libexec/install.sh"'
+install, upgrade = f"brew install {formula} && {into_home}", f"brew update && brew upgrade {formula} && {into_home}"
+script = "curl -fsSL https://raw.githubusercontent.com/ammarfarooqi/wolfmux/main/get.sh | bash"
+readme = (repo / "README.md").read_text().splitlines()
+assert f"brew install {formula}" in readme and script in readme, "the README names other commands"
+assert into_home in (repo / "packaging/homebrew/tap/README.md").read_text(), "the formula has another setup command"
+with tempfile.TemporaryDirectory() as root:
+    # What is there: a Wolfmux in the home folder, Homebrew, and Wolfmux from Homebrew.
+    for number, (there, brew, keg, verb, command) in enumerate((
+            (False, True, False, "install", install), (False, False, False, "install", script),
+            (True, True, True, "update", upgrade), (True, True, False, "update", script),
+            (False, True, True, "update", upgrade))):
+        place = Path(root) / str(number)
+        place.mkdir()
+        for made, path in ((there, "home/.config/wolfmux/lib/common.sh"), (brew, "brew/bin/brew"), (keg, "brew/opt/wolfmux/x")):
+            if made:
+                (place / path).parent.mkdir(parents=True)
+                (place / path).touch()
+        said = subprocess.run([check, "--needs", place / "home", place / "brew", place], capture_output=True, text=True, timeout=60)
+        assert said.stdout.splitlines() == [
+            "Wolfmux Map could not start",
+            f"Wolfmux Map needs a newer Wolfmux. To {verb} Wolfmux, run this command in Terminal. Then open Wolfmux Map again.",
+            command, "Copy Command | Quit", "copied"], (number, said)
+        assert (place / "alert.png").stat().st_size and (place / "window.png").stat().st_size
+print("  pass  the alert names the command that fits, to install or to update, and Copy Command copies it in the alert, which stays open, and in the window")
+
 given_up = subprocess.run([check, "--given-up"], capture_output=True, text=True, timeout=30)
 assert given_up.stdout == "left open 0\n", given_up
 print("  pass  requests the page gives up before they start leave no descriptor open")
+
+# Its own window and server; it runs beside the rest and is asked at the end.
+links = subprocess.Popen([check, "--links", source / "app/build/Wolfmux Map.app/Contents/Resources"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+atexit.register(links.kill)
 
 # A short path: the name of a socket has at most 103 characters.
 with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
@@ -59,7 +99,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     teamctl, seen, planted = home / "bin/teamctl", home / "teamctl-seen", home / "planted-ran"
     home.mkdir()
 
-    assert "needs a newer Wolfmux. Install or update Wolfmux" in app(home)
+    assert names_a_command(app(home))
     print("  pass  without an installed map the app says so")
 
     installed.mkdir(parents=True)
@@ -127,7 +167,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     # Everything else is whole here, so only the missing teamctl can stop the start.
     teamctl.rename(home / "teamctl-away")
     said = app(home)
-    assert "needs a newer Wolfmux. Install or update Wolfmux" in said and "reply" not in said, said
+    assert names_a_command(said) and "reply" not in said, said
     (home / "teamctl-away").rename(teamctl)
     assert "reply / 200" in app(home)
     print("  pass  a missing teamctl alone is refused, and with it back the map opens")
@@ -135,7 +175,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="map-") as root:
     server = installed / "server.py"
     whole = server.read_text()
     server.write_text(whole.replace('"--inherited-socket"', '"--not-yet-known"'))
-    assert "needs a newer Wolfmux. Install or update Wolfmux" in app(home)
+    assert names_a_command(app(home))
     server.write_text(whole)
     print("  pass  an installed Wolfmux without the app's channel is refused with a clear text")
 
@@ -306,6 +346,11 @@ def _unused("""))
         assert subprocess.run([same, store, other]).returncode == expected, expected
         assert subprocess.run([same, other, store]).returncode == expected, expected
     print("  pass  the build stops when its store format is not the installed one")
+
+said, problem = links.communicate(timeout=240)
+assert links.returncode == 0, (said, problem)
+assert said.splitlines() == ["opened 3", "refused 49", "scripts 37"], said
+print("  pass  a click opens a pull request in the browser; 49 other addresses and 36 ways without a matching press do not")
 PY
 bash "$REPO/tests/map-app-touch.sh" --built
 bash "$REPO/tests/map-app-settings.sh" --built

@@ -5,7 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let windowName = "Map"
     private let command: ServerCommand
     private let show: (MapWindow) -> Void
-    private let refuse: (String) -> Void
+    private let refuse: (ServerEnd) -> Void
     private var server: MapServerProcess?
     private(set) var map: MapWindow?
     private var typing: TypingSwitch?
@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var touchSetup: TouchSetup?
 
     /// `show` and `refuse` are made up in the checks only, which put nothing on the screen.
-    init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((String) -> Void)? = nil) {
+    init(command: ServerCommand, show: ((MapWindow) -> Void)? = nil, refuse: ((ServerEnd) -> Void)? = nil) {
         self.command = command
         self.show = show ?? AppDelegate.showOnScreen
         self.refuse = refuse ?? AppDelegate.refuseOnScreen
@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             map.load()
             show(map)
         } catch {
-            refuse((error as? ServerCommand.Refusal)?.text ?? ServerCommand.needsTools)
+            refuse((error as? ServerCommand.Refusal)?.end ?? ServerEnd(text: ServerCommand.needsTools))
         }
     }
 
@@ -76,12 +76,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
-    private static func refuseOnScreen(_ text: String) {
+    private static func refuseOnScreen(_ end: ServerEnd) {
+        refusal(end).runModal()
+        NSApp.terminate(nil)
+    }
+
+    static func refusal(_ end: ServerEnd, pasteboard: NSPasteboard = .general) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = "Wolfmux Map could not start"
-        alert.informativeText = text
-        alert.runModal()
-        NSApp.terminate(nil)
+        alert.informativeText = end.text
+        guard let command = end.command else { return alert }
+        let field = CommandField.of(command, pasteboard: pasteboard)
+        alert.accessoryView = field
+        field.connect(alert.addButton(withTitle: CommandField.copyTitle))  // The alert stays open: there may be more to read.
+        alert.addButton(withTitle: "Quit").keyEquivalent = "\u{1b}"
+        return alert
     }
 
     /// The settings alone do not keep the app open, and closing them does not end a minimized map.
@@ -107,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         touch = TouchSheet(commands: commands)
         touchSetup = TouchSetup(commands: commands)
         map.loader.onPrepared = { [weak self] in self?.touch?.open(over: self?.map?.window, quietly: true) }
+        AnswerAsk.listen(on: map, isEnrolled: { commands.isEnrolled }, open: { [weak self] isPressed in
+            self?.touch?.openFromPage(over: self?.map?.window, isPressed: isPressed)
+        })
     }
 
     @objc private func openAnswers(_ sender: Any?) {
@@ -131,7 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return SettingsWindow(typing: typing, source: NoSettings(), writer: LockedSettings())
         }
         let source = TeamctlSettings(teamctl: teamctl)
-        return SettingsWindow(typing: typing, source: source, writer: TouchSettings(teamctl: teamctl, source: source))
+        return SettingsWindow(typing: typing, source: source, writer: TouchSettings(teamctl: teamctl, source: source),
+                              github: server.map { MapRepositories(channel: $0.channel) } ?? NoRepositories())
     }
 
     @objc private func showAbout(_ sender: Any?) {

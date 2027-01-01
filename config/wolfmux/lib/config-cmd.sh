@@ -41,7 +41,7 @@ config_policy_of() {
 #   int <min> <max>      a whole number, no leading zero (the readers fall back on one)
 #   policy <key>         what `teamctl policy <key>` accepts (policy_valid)
 #   model <provider>     a model id
-#   percent, window, context, name, app: see _config_fits
+#   percent, window, context, name, app, logins: see _config_fits
 # CFG_WHEN is an extra sentence about when a change counts, only where the code was read for it.
 config_spec() {
   local policy provider up
@@ -56,6 +56,8 @@ config_spec() {
   fi
   case "$1" in
     WOLFMUX_METERED) _config_spec_is words "on|off" off ;;
+    WOLFMUX_MAP_GITHUB) _config_spec_is words "on|off" on "$CONFIG_MAP_NOW" ;;
+    WOLFMUX_MAP_GITHUB_LOGINS) _config_spec_is logins "" "" "$CONFIG_MAP_NOW" ;;
     WOLFMUX_MODEL_POLICY) _config_spec_is words "latest|pinned" latest ;;
     WOLFMUX_FABLE_MODEL | WOLFMUX_OPUS_MODEL | WOLFMUX_SONNET_MODEL | WOLFMUX_HAIKU_MODEL | WOLFMUX_ASTRA_MODEL)
       _config_spec_is model claude "" "$CONFIG_AT_START" ;;
@@ -112,6 +114,7 @@ config_spec() {
 }
 CONFIG_AT_START="An agent takes it when it starts; one that runs now keeps what it has."
 CONFIG_AT_WAIT="A lead that is waiting for a notice uses it from its next wait."
+CONFIG_MAP_NOW="A running Map takes it at once."
 _config_spec_is() { CFG_KIND="$1" CFG_RULE="$2" CFG_DEFAULT="$3" CFG_WHEN="${4:-}"; }
 
 # config_accepts — what the option of the last config_spec takes, for a sentence
@@ -127,6 +130,7 @@ config_accepts() {
     context) printf 'a whole number of tokens from 1000 to 10000000%s\n' "$([ "$CFG_RULE" != glm ] || printf ', or 1m')" ;;
     name) printf 'a name of letters, digits and _ -, not starting with -, at most 64 characters, that no team or agent has\n' ;;
     app) printf 'iterm, terminal, or the name of an application (letters, digits, spaces and . _ -)\n' ;;
+    logins) printf 'owner/name=login, more of them separated by a comma without a space, each repository once, at most 1000 characters\n' ;;
   esac
 }
 
@@ -150,8 +154,31 @@ _config_fits() {
     context) { [ "$CFG_RULE" = glm ] && [ "$1" = 1m ]; } || _config_int "$1" 1000 10000000 ;;
     name) case "$1" in -* | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}_-]*) return 1 ;; esac; [ "${#1}" -le 64 ] && _config_human_free "$1" ;;
     app) case "$1" in -* | .* | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._\ -]*) return 1 ;; esac; [ "${#1}" -le 64 ] ;;
+    logins) _config_logins "$1" ;;
     *) return 1 ;;
   esac
+}
+
+_config_github_name() { # <owner or login>
+  case "$1" in "" | [-_]* | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}_-]*) return 1 ;; esac
+  [ "${#1}" -le 39 ]
+}
+
+# _config_logins <value> — owner/name=login, separated by commas; GitHub ignores the case of a repository.
+# map/github.py reads the value with the same rules.
+_config_logins() {
+  local rest="$1," pair repo name seen=","
+  while [ -n "$rest" ]; do
+    pair="${rest%%,*}" rest="${rest#*,}"
+    case "$pair" in */*=*) ;; *) return 1 ;; esac
+    repo="${pair%%=*}" name="${pair%%=*}" name="${name#*/}"
+    _config_github_name "${repo%%/*}" && _config_github_name "${pair#*=}" || return 1
+    case "$name" in "" | . | .. | *[!${_WM_LOWER}${_WM_UPPER}${_WM_DIGITS}._-]*) return 1 ;; esac
+    [ "${#name}" -le 100 ] || return 1
+    repo="$(printf '%s' "$repo" | /usr/bin/tr 'A-Z' 'a-z')"
+    case "$seen" in *",$repo,"*) return 1 ;; esac
+    seen="$seen$repo,"
+  done
 }
 
 # _config_human_free <name> — 0 when no agent goes by this name. The store, ask and the mail take whoever

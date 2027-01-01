@@ -49,18 +49,26 @@ final class SettingsStore: ObservableObject {
     @Published var search = "" { didSet { if search != oldValue { forgetKeys() } } }
     @Published var drafts: [String: String] = [:]
     @Published var typedKeys: [String: String] = [:]
+    /// The repositories and account information from the Map snapshot.
+    @Published private(set) var repositories: [GitHubRepository] = []
+    /// Logins typed and not saved yet, by repository.
+    @Published var loginDrafts: [String: String] = [:]
+    @Published var newLogin = NewLogin()
 
     private let source: SettingsSource
     private let writer: SettingsWriter
+    private let github: GitHubRepositories
     private var isOpen = false
     private var reading = 0
     private var readingTeams = 0
+    private var readingRepositories = false
     /// For VoiceOver: what a change led to appears far from the control. Made up in the checks.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     private var sending: Task<Void, Never>?
 
-    init(source: SettingsSource, writer: SettingsWriter) {
+    init(source: SettingsSource, writer: SettingsWriter, github: GitHubRepositories = NoRepositories()) {
         self.source = source
+        self.github = github
         self.writer = writer
     }
 
@@ -72,6 +80,22 @@ final class SettingsStore: ObservableObject {
         isOpen = true
         await readTeams()
         await read()
+        await readRepositories()
+    }
+
+    func readRepositories() async {
+        guard isOpen, !readingRepositories else { return }
+        readingRepositories = true
+        defer { readingRepositories = false }
+        let updated = await github.known()
+        if isOpen, !Task.isCancelled, repositories != updated { repositories = updated }
+    }
+
+    func watchRepositories() async {
+        while isOpen, !Task.isCancelled {
+            await readRepositories()
+            try? await Task.sleep(for: .seconds(5))
+        }
     }
 
     /// Nothing typed outlives the window, and no question stays open behind it.
@@ -95,6 +119,7 @@ final class SettingsStore: ObservableObject {
     func readAgain() async {
         await readTeams()
         await read()
+        await readRepositories()
     }
 
     private func readTeams() async {
@@ -210,6 +235,8 @@ final class SettingsStore: ObservableObject {
 
     func saveDraft(of row: SettingsRow) {
         guard let typed = drafts[row.id] else { return }
+        // Wolfmux knows no empty list of logins, only none.
+        if row.id == GitHubSettings.logins, typed.allSatisfy(\.isWhitespace) { return goBack(row) }
         guard row.kind == .int else { return change(row, to: typed) }
         guard let number = Int(typed.trimmingCharacters(in: .whitespaces)),
               number >= row.min ?? .min, number <= row.max ?? .max else {
@@ -234,7 +261,7 @@ final class SettingsStore: ObservableObject {
         run(SettingsChange(id: row.id, place: reach(of: row), value: value), on: row, touch: nil)
     }
 
-    private func tell(_ row: SettingsRow, _ note: Note) {
+    func tell(_ row: SettingsRow, _ note: Note) {
         notes[row.id] = note
         if isOpen { announce(note.text.plain) }
     }
@@ -281,6 +308,7 @@ final class SettingsStore: ObservableObject {
         case .saved(let now):
             asking = nil
             drafts[row.id] = nil
+            if row.id == GitHubSettings.logins { forgetLogins(savedIn: now.value) }
             rows = rows.map { $0.id == row.id ? $0.reading(now) : $0 }
             if case .word(let wanted) = change.value, wanted != now.value {
                 tell(row, .problem(SettingsWords.savedOtherwise(now.value)))
@@ -300,6 +328,10 @@ final class SettingsStore: ObservableObject {
         case .unclear(let what):
             asking = nil
             tell(row, .problem(what))  // Also in a closed window: it stands there when it opens again.
+            if isOpen { await read() }
+        case .needsTouch(let touch) where isMoved(touch, row):
+            asking = nil
+            if isOpen, !wasStopped { tell(row, .problem(SettingsWords.loginsMoved)) }
             if isOpen { await read() }
         case .needsTouch(let touch):
             asking = isOpen && !wasStopped ? Asking(row: row, change: change, touch: touch) : nil
@@ -325,6 +357,7 @@ final class SettingsStore: ObservableObject {
 
     private func forgetTyped() {
         drafts = [:]
+        (loginDrafts, newLogin) = ([:], NewLogin())
         forgetKeys()
     }
 }

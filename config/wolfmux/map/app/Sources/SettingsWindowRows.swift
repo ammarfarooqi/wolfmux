@@ -27,6 +27,7 @@ struct SettingsRow: Decodable, Identifiable, Equatable, Sendable {
         case choice([String])
         case number
         case text
+        case logins(GitHubLogins)
         case key(isStored: Bool)
         case shown
     }
@@ -61,12 +62,13 @@ struct SettingsRow: Decodable, Identifiable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: Key.self)
         id = try box.decode(String.self, forKey: .id)
-        section = try box.decode(SettingsSection.self, forKey: .section)
+        let isGitHub = GitHubSettings.ids.contains(id)
+        section = try isGitHub ? .github : box.decode(SettingsSection.self, forKey: .section)
         name = try box.decode(String.self, forKey: .name)
         help = try box.decode(String.self, forKey: .help)
         place = try box.decode(Place.self, forKey: .where)
         isProtected = try box.decode(Bool.self, forKey: .proof)
-        isAdvanced = try box.decode(Bool.self, forKey: .advanced)
+        isAdvanced = try box.decode(Bool.self, forKey: .advanced) && !isGitHub  // Its section has all of it.
         isShownOnly = try box.decode(Bool.self, forKey: .shown_only)
         kind = try box.decode(Kind.self, forKey: .kind)
         choices = try box.decodeIfPresent([String].self, forKey: .choices) ?? []
@@ -94,7 +96,10 @@ struct SettingsRow: Decodable, Identifiable, Equatable, Sendable {
             return .onOff(isOn: place == 0)
         case .choice: return choices.isEmpty ? .shown : .choice(choices.contains(value) ? choices : [value] + choices)
         case .int: return .number
-        case .text: return .text
+        case .text:
+            // A list that makes no sense stays plain text, so the person can see and mend it.
+            guard id == GitHubSettings.logins, let logins = GitHubLogins(value) else { return .text }
+            return .logins(logins)
         case .key: return .key(isStored: value == Self.keyWords.stored)
         case .info: return .shown
         }
@@ -115,9 +120,10 @@ struct SettingsRow: Decodable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// The sections of the approved list, by their numbers there.
+/// The sections of the approved list, by their numbers there, in the order of the window. Wolfmux names
+/// GitHub's rows in section 7, for the sake of older apps; this one gives them their own.
 enum SettingsSection: Int, Decodable, CaseIterable, Identifiable, Sendable {
-    case providers = 1, models, safety, teams, context, notifications, appearance, disk, advanced, fixed
+    case providers = 1, models, safety, teams, context, notifications, appearance, github = 11, disk = 8, advanced, fixed
 
     var id: Int { rawValue }
 }
