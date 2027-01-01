@@ -2296,38 +2296,30 @@ class Touch(Panes):
         self.assertEqual(term_touch._shown_name("a" * 48), "a" * 48)
 
     @unittest.skipUnless(BROWSER, "set WOLFMUX_PREVIEW_CHROMIUM, and NODE_PATH to a folder with playwright")
-    def test_in_the_app_the_real_page_reads_with_one_touch_and_types_with_another(self):
+    def test_in_the_app_an_enrolled_key_still_uses_one_app_wide_question(self):
         self.patch(patch.object(MapHandler, "says_person", lambda _: True))  # The Mac app says this, never the page.
         self.serve(server.load_assets(LIBRARY / "map/web"))
         self.switch()
         self.rights = self.httpd.terminals.touch
-        page, reached, go = self.work_the_page("1440", "touch")
+        page, reached, go = self.work_the_page("1440", "app-with-key")
 
-        def touch_it(access):
-            wish = json.loads(reached("touch"))
-            self.assertEqual((wish["role"], wish["access"]), ("reader", access))
-            status, asked = self.native("/terminal/ask", wish)
-            self.assertEqual(status, 200, asked)
-            self.assertEqual(self.answer(asked), (200, {"state": "open"}))
-            go()
+        reached("cancelled without opening")
+        self.assertFalse(self.call("state")[1].get("standing"))
+        self.assertFalse(self.httpd.terminals._sessions)
+        self.assert_closed()
+        go()
 
-        touch_it("read")
-        reached("reading")
-        self.assertEqual(self.keys(), b"")
+        reached("approve app typing")
+        self.assertFalse(self.call("state")[1].get("standing"))
+        self.standing.turn_on()  # What the app does after the proof.
         go()
-        touch_it("type")
-        reached("typed")
-        wait_for(lambda: self.keys() == b"a", f"other keys came: {self.keys()!r}")
-        go()
-        reached("left")
-        over = lambda: not self.httpd.terminals._sessions and self.rights._right is None
-        wait_for(over, "the right outlived the terminal")
-        go()
-        touch_it("type")
-        reached("broke")
-        wait_for(over, "the right outlived the terminal that broke")
+
+        reached("typing turned off")
+        self.assertFalse(self.call("state")[1].get("standing"))
+        wait_for(lambda: not self.httpd.terminals._sessions, "a terminal outlived the typing switch")
         go()
         self.assertEqual(page.wait(SECONDS), 0, page.stderr.read())
+        self.assert_closed()
 
     def test_without_a_key_the_app_hears_that_none_is_set_up(self):
         self.place.file.unlink()

@@ -246,8 +246,8 @@ export function createTerminalAccess(request, host) {
     get needsApp() { return Boolean(app) && !standing && !grant.open; },
     get hasApp() { return Boolean(app); },
     askApp,
-    /** One touch for one agent, in place of typing into every agent. */
-    get needsTouch() { return touchReady && !standing && !grant.open; },
+    // This release uses the app's standing typing question for every terminal.
+    get needsTouch() { return false; },
     askTouch: (target, how) => askForTouch(touchApp, grant, target, how),
     endTouch,
     waitForPageClose() { return pageClosing; },

@@ -11,7 +11,7 @@ const APP_ANSWERS = {
   failed: 'This screen stays locked: typing was not turned on. Press again, or turn on “Let me type into agents” in Settings (⌘,).',
 };
 const TYPE_NOTE = "You are typing in this agent's real pane. tmux shortcuts do not work here.";
-const READ_NOTE = 'You can only read this terminal. Typing needs a touch of its own.';
+const READ_NOTE = 'This terminal is read-only.';
 const GRANT_ENDS = new Set(['locked', 'idle', 'expired', 'map_ended']);
 
 export function createTerminalView(access, onPhase = () => {}, hideScreen, onCancel) {
@@ -53,7 +53,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
   enlarge.title = 'Command+Shift+Return';
   const hideLarge = button('Hide screen', hideScreen);
   hideLarge.hidden = true;
-  const typeToo = button('Type with Touch ID', (event) => start(event, focusVersion, 'type'));
+  const typeToo = button('Enable typing', (event) => start(event, focusVersion, 'type'));
   toolbar.append(title, hideLarge, typeToo, enlarge);
   const warning = node('p', 'note', TYPE_NOTE);
   const shared = node('p', 'note', 'Also open in your own terminal: both show the same view.');
@@ -492,7 +492,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
     attempt.busy = true;
     try {
       if (attempt.touch && !grant.open) {
-        show('asking', 'Answer the question of Wolfmux Map, then touch the sensor.');
+        show('asking', 'Answer the Wolfmux Map prompt.');
         attempt.askedApp = true;
         const refusal = await access.askTouch(attempt.target, attempt.touch);
         if (attempt !== current) {
@@ -558,7 +558,7 @@ export function createTerminalView(access, onPhase = () => {}, hideScreen, onCan
     focusPrompt(attempt);
   }
 
-  /** `how`: 'read' or 'type' with one touch for this agent, where the app can ask for one. */
+  /** `how`: the access mode if the app offers separate terminal access. */
   function start(event, focusAtPress = focusVersion, how = null) {
     if (!event?.isTrusted || !target || !visible) return;
     leave();

@@ -25,12 +25,11 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
   agreement.className = 'bay-agent-screen-agreement';
   agreement.id = 'bay-agent-screen-agreement';
   const EVERY_AGENT = 'This lets you type into every agent in this app, until you turn typing off.';
-  const ONE_AGENT = 'One touch opens only this terminal. It closes when you leave it, and after 1 hour at the latest.';
   locked.append(privateButton);
   const touchRow = document.createElement('div');
   touchRow.className = 'bay-agent-touch';
   touchRow.setAttribute('role', 'group');
-  touchRow.setAttribute('aria-label', 'Open this terminal with Touch ID');
+  touchRow.setAttribute('aria-label', 'Terminal access options');
   const [typeButton, readButton] = [['Read and type', 'type'], ['Only read', 'read']].map(([text, how]) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -91,7 +90,7 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
     live.section.hidden = privateScreen || usesTerminalPicture() || !requestLive;
     if (terminal) terminal.section.hidden = canPress() || terminalPhase === 'asking';
     hint.hidden = !terminal || !canType || privateScreen || !canPress() || live.isHiddenByChoice();
-    hint.textContent = unlocked ? 'Click or type here' : byTouch ? 'Click or press Return to open with Touch ID' :
+    hint.textContent = unlocked ? 'Click or type here' : byTouch ? 'Choose how to open the terminal' :
       asksApp ? 'Click or press Return to open with Touch ID or password' : 'Click or type here to unlock';
     locked.hidden = (!privateAvailable && !waitingForPress()) || usesTerminalPicture();
     privateButton.textContent = asksApp ? 'Open with Touch ID or password' : privateAvailable ?
@@ -99,7 +98,7 @@ export function createAgentPane(requestLive, terminalAccess, chat) {
     privateButton.setAttribute('aria-disabled', String(!canPress()));
     privateButton.hidden = byTouch;
     touchRow.hidden = !byTouch || !canPress() || (locked.hidden && hint.hidden);
-    agreement.textContent = byTouch ? ONE_AGENT : EVERY_AGENT;
+    agreement.textContent = byTouch ? 'Choose whether to read or type.' : EVERY_AGENT;
     agreement.hidden = !(asksApp || byTouch) || (locked.hidden && hint.hidden);
     if (agreement.hidden) privateButton.removeAttribute('aria-describedby');
     else privateButton.setAttribute('aria-describedby', agreement.id);

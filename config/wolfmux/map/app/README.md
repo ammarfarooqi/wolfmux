@@ -216,10 +216,14 @@ Everything else the Map may write goes one way (`docs/design/map-act.md`); all o
 - **The app decides nothing.** `teamctl` checks the signature, the state and the limits again, and writes each act down before
   it is done. The signature is handed in once (`ActQuestion.swift`); what came of it is read from that record.
 
-## One terminal with one touch
+## Opening a terminal in the Mac app
 
-With the Touch ID key set up and the switch above off, an agent's page has two buttons: "Read and type" and "Only read".
-One press, one click in the app's own sheet and one touch open the live terminal of that one agent. No code is typed.
+When typing is off, opening a terminal asks for Touch ID or your Mac password once. After approving, you can open any
+agent's terminal in the app until you turn typing off.
+
+### Per-agent terminal access reserved for a future release
+
+The separate flow has two options, "Read and type" and "Only read". The app's sheet asks for a touch for the selected agent.
 
 - **What is signed:** the project, team and agent, read or type, the pane and its process, this run of the server, a
   number that counts once, and how long it lasts (`term_touch.py`). `touch.py` checks the signature.

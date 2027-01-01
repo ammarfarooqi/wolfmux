@@ -10,7 +10,7 @@ draft: false
 - **Find your work.** The Map has one toolbar across its themes. Search shows task texts and shared notes as written, alongside teams and agents. Use the Monitor for a view of all agents, Focus for one agent, and Schedules to see upcoming work.
 - **Follow tasks on the Board.** Open the Board from the toolbar, narrow it to a team or agent, and share a link to that view. The Map also shows recent activity and the messages waiting for you. Board sounds start off and can be turned on.
 - **See GitHub pull requests.** The Map finds GitHub accounts already signed in on your Mac, shows pull requests alongside the agents working on them, and names sign-in and access problems. Clicking a pull request opens it in your browser.
-- **Add agents and send captured text.** The Mac app can add an agent and send a captured text note to the selected agent after Touch ID confirmation. The Mac app also supports Touch ID for answer lists and offers one-touch access to an individual agent's live terminal.
+- **Add agents and send captured text.** The Mac app can add an agent and send a captured text note to the selected agent after Touch ID confirmation. The Mac app also supports Touch ID for answer lists. When typing is off, opening a terminal asks once for Touch ID or your Mac password. You can then open other terminals until you turn typing off.
 
 ### Team upkeep
 
