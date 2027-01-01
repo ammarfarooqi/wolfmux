@@ -463,7 +463,7 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
       label();
       return sent > 0 && sent === results.length;
     },
-    form({ track, editor, redraw, focus, prepare, canPrepare, posting, problems, alerts }) {
+    form({ track, editor, redraw, focus, prepare, canPrepare, posting, problems, alerts, confirmationHint }) {
       const form = [];
       const handoff = loaded && !error && !dialogRows.size && !questions.size && waitingWork > 0;
       let alertLink;
@@ -508,7 +508,7 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
       const readyBar = element('div', 'map-questions-ready-content');
       const readyCopy = element('div', 'map-questions-ready-copy');
       const readyCount = element('strong', '', '');
-      const readyStatus = element('p', '', 'Next, confirm in Terminal.');
+      const readyStatus = element('p', '');
       readyCopy.append(readyCount, readyStatus);
       readyBar.append(readyCopy, prepare);
       function updatePreparation() {
@@ -517,7 +517,7 @@ export function createQuestions({ read, open, close, changed, maxItems, openAler
         readyCount.textContent = picked.length + (picked.length === 1 ? ' answer ready, ' : ' answers ready, ') + 'not sent yet';
         const invalid = picked.map(([, { answer }]) => answerProblem(answer, refused)).find(Boolean);
         readyStatus.textContent = unadded ? 'Add your written reply before preparing answers.' :
-          invalid || 'Next, confirm in Terminal.';
+          invalid || confirmationHint;
         prepare.disabled = !canPrepare();
         if (picked.length || (unadded && refused)) {
           if (!footer.contains(readyBar)) footer.replaceChildren(readyBar);

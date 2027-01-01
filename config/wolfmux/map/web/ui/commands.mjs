@@ -633,12 +633,18 @@ export function createWorkList({ read, submit, open, readAsks, onQuestions }) {
     }
     if (waiting) content.push(...preparedView(waiting));
     else if (shownResult) content.push(...resultsView(shownResult));
-    else if (answering) content.push(...questions.form({
-      track, editor, redraw: render, focus, posting, problems,
-      alerts: alertCount(snapshot),
-      prepare: track(button('Prepare answers', () => prepareList('answer'), true), 'prepare-answers'),
-      canPrepare: () => !posting && loaded && questions.ready(),
-    }));
+    else if (answering) {
+      const touchReady = touch === 'ready';
+      const confirmationHint = touchReady ? 'Next, check your answers and send them.' :
+        !app || touch === 'setup' ? 'Next, confirm in Terminal.' : 'Next, check and confirm.';
+      const prepareLabel = touchReady ? 'Check and send…' : 'Prepare answers';
+      content.push(...questions.form({
+        track, editor, redraw: render, focus, posting, problems,
+        alerts: alertCount(snapshot), confirmationHint,
+        prepare: track(button(prepareLabel, () => prepareList('answer'), true), 'prepare-answers'),
+        canPrepare: () => !posting && loaded && questions.ready(),
+      }));
+    }
     else if (!loaded) content.push(readError ? track(button('Try again', refresh, true), 'refresh') :
       element('p', 'hint', 'Reading prepared lists…'));
     if (draftingAnswers && notice) content.push(notice);
