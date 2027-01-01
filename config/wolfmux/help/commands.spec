@@ -865,6 +865,26 @@ command: policy memory-tidy
 usage: teamctl policy memory-tidy [off|daily]
 summary: default off
 
+command: policy breaker-check
+usage: teamctl policy breaker-check [off|on]
+summary: warn the team lead when an agent reaches a runaway threshold (default off)
+text: Change this through the signed team setting in Wolfmux Settings.
+text: The policy command exits 77 for this key.
+
+command: policy breaker-token-limit
+usage: teamctl policy breaker-token-limit [<tokens>]
+summary: default new-token limit per agent session (0 through 1000000000000)
+text: The default is 0, which turns the token limit off.
+text: Change this through the signed team setting in Wolfmux Settings.
+text: The policy command exits 77 for this key.
+
+command: policy breaker-agent-limits
+usage: teamctl policy breaker-agent-limits [off|<role>=<limit>,...]
+summary: override the team's new-token limit for individual agents (default off)
+text: Use comma-separated role=limit pairs. A limit of 0 turns it off for that role.
+text: Use off to clear all overrides. Change this through the signed team setting
+text: in Wolfmux Settings. The policy command exits 77 for this key.
+
 command: policy preset
 usage: teamctl policy preset [delivery|classic]
 summary: set the delivery keys at once, or back to classic

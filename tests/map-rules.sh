@@ -9,7 +9,6 @@ import http.client
 import json
 import os
 from pathlib import Path
-import re
 import sqlite3
 import subprocess
 import sys
@@ -130,8 +129,14 @@ with tempfile.TemporaryDirectory(prefix="wolfmux-rules-test-") as temporary:
 
             status, body = request(server, server.key)
             assert status == 200, body
-            declared = re.search(r'^POLICY_KEYS="([^"]+)"', (config / "lib/policy.sh").read_text(), re.M)
-            assert set(declared[1].split()) == set(rules.POLICIES)
+            declared = set(subprocess.check_output([
+                "/bin/bash", "-c",
+                '. "$1/breaker-policy.sh"; . "$1/policy.sh"; printf "%s\\n" "$POLICY_KEYS"',
+                "rules", str(config / "lib"),
+            ], text=True).split())
+            settings_only = {"breaker-check", "breaker-token-limit", "breaker-agent-limits"}
+            assert declared - set(rules.POLICIES) == settings_only
+            assert set(rules.POLICIES) <= declared
             sections = {section["id"]: section["items"] for section in body["sections"]}
             assert list(sections) == ["protocol", "policies", "team-rules-memories"]
             assert [row["title"] for row in sections["protocol"]] == [

@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 LIB="$PWD/config/wolfmux/lib"
 . "$LIB/provider-env.sh"
+. "$LIB/breaker-policy.sh"
 . "$LIB/policy.sh"
 . "$LIB/settings-rows.sh"
 
